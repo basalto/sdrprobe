@@ -1,6 +1,7 @@
 #include "check.h"
 
 #include "runtime/app.h"
+#include "runtime/acquisition.h"   /* SPECTRUM_TOP_DBFS */
 #include "runtime/version.h"
 #include "core/device_profile.h"
 #include "model/receiver_view_model.h"
@@ -29,7 +30,7 @@ static void test_the_applied_state_passes_through(void) {
     device.full_scale = 127.5f;
 
     receiver_view_model_build(&applied, &device, TAB_SCOPE, DECODE_FM, 0, 0,
-                              2048, &rvm);
+                              2048, -118.0f, &rvm);
 
     check_int("center_hz is the applied frequency", (long)rvm.center_hz,
               948400000);
@@ -40,6 +41,12 @@ static void test_the_applied_state_passes_through(void) {
               (long)rvm.tuning_generation, 3);
     check_close("full_scale passes through", rvm.full_scale, 127.5, 1e-6);
     check_int("the transform size passes through", rvm.fft_size, 2048);
+    /* The waterfall's colour range: the floor is the receiver's (carried in),
+       the top the one constant the window ever colours it with. */
+    check_close("the waterfall floor passes through",
+                rvm.waterfall_floor_dbfs, -118.0, 1e-6);
+    check_close("the waterfall top is the spectrum top",
+                rvm.waterfall_top_dbfs, SPECTRUM_TOP_DBFS, 1e-6);
     check_str("the screen is the tab's name", rvm.screen, "scope");
     /* The build's version, what the window draws in its corner, so a Viewer's
        footer can say which program it is a view of. */
@@ -60,7 +67,8 @@ static void test_nothing_applied_yet(void) {
     memset(&device, 0, sizeof(device));
     memset(&rvm, 0xff, sizeof(rvm));
 
-    receiver_view_model_build(&applied, &device, TAB_SURVEY, 0, 0, 0, 0, &rvm);
+    receiver_view_model_build(&applied, &device, TAB_SURVEY, 0, 0, 0, 0, 0.0f,
+                              &rvm);
 
     check_int("center_hz is zero", (long)rvm.center_hz, 0);
     check_int("sample_rate_hz is zero", (long)rvm.sample_rate_hz, 0);

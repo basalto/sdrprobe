@@ -323,6 +323,8 @@ static struct scope_view_model a_view_model(void) {
     svm.receiver.tuning_generation = 1;
     svm.receiver.full_scale = 127.5f;
     svm.receiver.fft_size = 2048;
+    svm.receiver.waterfall_floor_dbfs = -114.0f;
+    svm.receiver.waterfall_top_dbfs = 6.0f;
     snprintf(svm.receiver.screen, sizeof(svm.receiver.screen), "scope");
     snprintf(svm.receiver.version, sizeof(svm.receiver.version), "v9.9.9");
     return svm;
@@ -1577,6 +1579,9 @@ static void test_upgrade_and_receiver_state(void) {
               contains(payload, len, "\"version\":\"v9.9.9\""));
     check_true("it names the transform size in use",
               contains(payload, len, "\"fft_size\":2048"));
+    check_true("and the waterfall's colour range",
+              contains(payload, len, "\"waterfall_floor_dbfs\":-114.0,"
+                                     "\"waterfall_top_dbfs\":6.0"));
     check_true("the signal picked and what was done with it",
               contains(payload, len, "\"signal\":{\"hz\":100020000,"
                                      "\"report\":[{\"label\":") &&

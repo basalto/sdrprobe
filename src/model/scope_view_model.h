@@ -142,6 +142,10 @@ struct scope_view_model_input {
     const struct acquisition_recording *recording;
     /* What is picked off a waterfall, or NULL. */
     const struct signal_view_model *signal;
+    /* The waterfall's colour floor (app->waterfall_lower_dbfs), carried onto
+       receiver_state so a Viewer colours the rows over the same range the
+       window does. */
+    float waterfall_floor_dbfs;
 };
 
 void scope_view_model_build(const struct scope_view_model_input *in,

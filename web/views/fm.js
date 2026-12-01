@@ -214,6 +214,17 @@ const FmView = (function () {
   /* The window's waterfall-mark colour, {80, 220, 240}: one pill per found
      carrier at the top of the waterfall, where the newest row is. */
   const MARKER_COLOR = '#50dcf0';
+  /* The tuned carrier's mark, amber, the window's own highlight colour
+     ({255,202,105} in sdrgui_scope.c). */
+  const MARKER_TUNED_COLOR = '#ffca69';
+  /* The extent bracket's width: the window draws every Band II carrier's
+     bracket a fixed 150 kHz wide (view_fm.c), not a measured width, so the
+     browser mirrors that one constant. */
+  const FM_MARKER_BANDWIDTH_HZ = 150000;
+  /* The window's floor under that, so a wide span still shows a bracket. */
+  const MARKER_MIN_PX = 20;
+  /* One character of the names' 11px monospace, and one line of them. */
+  const MARKER_CHAR_PX = 6.7, MARKER_LINE_PX = 18;
   /* Within this of the tuned frequency, a carrier is the one being listened
      to -- the window's own 50 kHz, so the list and the marks highlight the
      same row it does. */
@@ -405,26 +416,60 @@ const FmView = (function () {
     e.bandiiRows.innerHTML = html;
   }
 
-  // The waterfall's station marks: one pill per found carrier at the top row,
-  // positioned by frequency across the received span -- the window's own
-  // marks, as HTML over the canvas rather than drawn into it, so the
-  // scrolling picture underneath never erases them. A carrier outside the
-  // current span is dropped, and the tuned one is brightened.
+  // One `[` or `]` with its corner at `x`, `[` opening right and `]` left --
+  // the shape sdrgui_scope.c draws.
+  function markerBracket(side, x, col) {
+    const line = ':1px solid ' + col;
+    return '<div style="position:absolute;top:2px;width:5px;height:12px;'
+      + 'box-sizing:border-box;left:' + (side === '[' ? x : x - 5) + 'px;'
+      + (side === '[' ? 'border-left' : 'border-right') + line
+      + ';border-top' + line + ';border-bottom' + line + '"></div>';
+  }
+
+  // The waterfall's station marks: for each found carrier an extent bracket, a
+  // dot on the carrier and the station's name beside it. The window's own
+  // marks (sdrgui_waterfall_marker_layout() in sdrgui_geometry.h), as HTML over
+  // the canvas rather than drawn into it, so the scrolling picture underneath
+  // never erases them. A carrier outside the current window is dropped, and so
+  // is a bracket side that a zoom has pushed past the plot, where the axis is.
+  //
+  // A name goes to the right of its bracket, or to the left where the right
+  // would leave the plot. One that would cover another drops a line; the window
+  // shifts it sideways with a leader, which wants more width than this has.
   function renderMarkers() {
     const e = elements();
+    renderCaption();
     if (charting) { e.markers.innerHTML = ''; return; }
+    const width = e.markers.clientWidth;
+    const px = (hz) => width * chart.markerPercent(hz) / 100;
+    const left = px(chart.viewLowerHz()), right = px(chart.viewUpperHz());
+    const half = Math.max(MARKER_MIN_PX, width
+      * chart.markerExtentPercent(FM_MARKER_BANDWIDTH_HZ) / 100) / 2;
+    const placed = [];
     let html = '';
     for (const st of lastStations) {
-      const pct = chart.markerPercent(st.hz);
-      if (pct === null) continue;        // off the current window
+      if (chart.markerPercent(st.hz) === null) continue;
+      const x = px(st.hz);
       const tuned = Math.abs(lastTunedHz - st.hz) < TUNED_NEAR_HZ;
+      const col = tuned ? MARKER_TUNED_COLOR : MARKER_COLOR;
       const label = st.name || 'FM';
-      html += '<div style="position:absolute;top:0;left:' + pct + '%;'
-        + 'transform:translateX(-50%);white-space:nowrap;font:11px monospace;'
-        + 'padding:1px 4px;border:1px solid ' + MARKER_COLOR + ';'
-        + 'border-radius:2px;background:rgba(10,15,22,0.85);color:'
-        + MARKER_COLOR + (tuned ? ';font-weight:bold;background:#133' : '')
-        + '">' + label + '</div>';
+      const wide = label.length * MARKER_CHAR_PX + 10;
+      let at = x + half + 4, line = 0;
+      if (at + wide > right) at = Math.max(left, x - half - 4 - wide);
+      while (placed.some((p) => p.line === line && at < p.end + 4
+                                && at + wide + 4 > p.at)) line++;
+      placed.push({ at: at, end: at + wide, line: line });
+      if (x - half >= left) html += markerBracket('[', x - half, col);
+      if (x + half <= right) html += markerBracket(']', x + half, col);
+      html += '<div style="position:absolute;top:6px;left:' + (x - 2)
+        + 'px;width:4px;height:4px;border-radius:50%;background:' + col
+        + '"></div>'
+        + '<div style="position:absolute;top:' + line * MARKER_LINE_PX
+        + 'px;left:' + at + 'px;white-space:nowrap;font:11px monospace;'
+        + 'padding:1px 4px;border:1px solid ' + col + ';border-radius:2px;'
+        + 'background:rgba(10,15,22,0.85);color:' + col
+        + (tuned ? ';font-weight:bold' : '') + '">'
+        + escapeHtml(label) + '</div>';
     }
     e.markers.innerHTML = html;
   }
@@ -436,18 +481,26 @@ const FmView = (function () {
   // `fm tune` also ends a scan and forgets the station that was left.
   const chart = createFreqChart({ retune: true, tuneCommand: 'fm tune' });
 
-  // The span under the waterfall, from whatever `receiver_state` last
-  // said. A waterfall with no frequencies on it is a picture; the window
-  // labels its axis and so does this.
+  // The span under the waterfall and what its colours stand for, as the window
+  // captions it (`color LO..HI dBFS`). The range is the chart's own, so it
+  // still says the truth after a reader's + or -.
+  function renderCaption() {
+    if (!(lastUpperHz > lastLowerHz)) return;
+    const range = chart.waterfallRange();
+    const text = (lastLowerHz / 1e6).toFixed(3) + ' MHz — '
+      + (lastUpperHz / 1e6).toFixed(3) + ' MHz (newest at top)   color '
+      + range.floor.toFixed(0) + '..' + range.top.toFixed(0) + ' dBFS';
+    const axis = elements().axis;
+    if (axis.textContent !== text) axis.textContent = text;
+  }
+
   function renderAxis(state) {
     lastLowerHz = state.center_hz - state.sample_rate_hz / 2;
     lastUpperHz = state.center_hz + state.sample_rate_hz / 2;
     lastTunedHz = state.center_hz;
-    const lower = lastLowerHz / 1e6;
-    const upper = lastUpperHz / 1e6;
-    elements().axis.textContent =
-      lower.toFixed(3) + ' MHz' + ' — ' + upper.toFixed(3)
-      + ' MHz (newest at top)';
+    // The program's colour range, so both readers start from one scale.
+    chart.setWaterfallRange(state.waterfall_floor_dbfs,
+                            state.waterfall_top_dbfs);
     // The span moved, so the marks move with it, and the row highlight
     // follows the new tuning without waiting for the next fm_state.
     chart.onTuning(state.center_hz, state.sample_rate_hz);
