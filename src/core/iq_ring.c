@@ -7,6 +7,7 @@
 #include <string.h>
 #include <time.h>
 
+#include "core/capture_sidecar.h"
 #include "core/iq_ring.h"
 
 int iq_ring_init(struct iq_ring *ring, double duration_seconds) {
@@ -314,7 +315,7 @@ int iq_snapshot_save(const struct iq_snapshot *snap, const char *path,
         return -1;
 
     char sidecar[512];
-    snprintf(sidecar, sizeof(sidecar), "%s.json", path);
+    capture_sidecar_path(path, sidecar, sizeof(sidecar));
     FILE *json = fopen(sidecar, "w");
     if (!json)
         return -1;

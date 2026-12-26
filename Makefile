@@ -1014,7 +1014,7 @@ check-scan: $(TESTS)/scan_plan_test.c $(TESTS)/check.h $(SRC)/runtime/scan_plan.
 # type only -- it never opens one.
 check-acquisition: $(TESTS)/acquisition_test.c $(TESTS)/check.h \
 		$(SRC)/runtime/acquisition.c $(SRC)/runtime/acquisition.h \
-		$(SRC)/core/iq_ring.c $(SRC)/core/iq_ring.h \
+		$(SRC)/core/iq_ring.c $(SRC)/core/iq_ring.h $(SRC)/core/capture_sidecar.h \
 		$(SRC)/core/device_profile.h
 	@mkdir -p $(BUILD)
 	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -pthread -o $(BUILD)/acquisition_test \
@@ -1023,7 +1023,8 @@ check-acquisition: $(TESTS)/acquisition_test.c $(TESTS)/check.h \
 	$(Q)./$(BUILD)/acquisition_test
 
 check-iq-ring: $(TESTS)/iq_ring_test.c $(TESTS)/check.h \
-		$(SRC)/core/iq_ring.c $(SRC)/core/iq_ring.h $(SRC)/core/device_profile.h
+		$(SRC)/core/iq_ring.c $(SRC)/core/iq_ring.h \
+		$(SRC)/core/capture_sidecar.h $(SRC)/core/device_profile.h
 	@mkdir -p $(BUILD)
 	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -pthread -o $(BUILD)/iq_ring_test \
 		$(TESTS)/iq_ring_test.c $(SRC)/core/iq_ring.c -lm -pthread
@@ -1044,7 +1045,7 @@ check-signal-analysis: $(TESTS)/signal_analysis_test.c $(TESTS)/check.h \
 		$(SRC)/core/signal_probe.c $(SRC)/core/signal_probe.h \
 		$(SRC)/core/signal_findings.h $(SRC)/tech/srd_dsp.c $(SRC)/tech/srd_dsp.h \
 		$(SRC)/core/sdr_dsp.c $(SRC)/core/sdr_dsp.h $(SRC)/core/device_profile.h \
-		$(SRC)/core/iq_ring.c $(SRC)/core/iq_ring.h
+		$(SRC)/core/iq_ring.c $(SRC)/core/iq_ring.h $(SRC)/core/capture_sidecar.h
 	@mkdir -p $(BUILD)
 	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -pthread -o $(BUILD)/signal_analysis_test \
 		$(TESTS)/signal_analysis_test.c $(SRC)/runtime/signal_analysis.c \

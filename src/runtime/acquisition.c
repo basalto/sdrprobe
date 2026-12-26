@@ -1,6 +1,7 @@
 #define _POSIX_C_SOURCE 200809L
 
 #include "runtime/acquisition.h"
+#include "core/capture_sidecar.h"
 
 #include <errno.h>
 #include <math.h>
@@ -16,12 +17,7 @@
    A failure here is reported but does not invalidate the .bin. */
 static void record_write_sidecar(struct acquisition *acq, double seconds) {
     char path[sizeof(acq->record_path) + 8];
-    size_t n = strlen(acq->record_path);
-    if (n > 4 && strcmp(acq->record_path + n - 4, ".bin") == 0)
-        snprintf(path, sizeof(path), "%.*s.json", (int)(n - 4),
-                 acq->record_path);
-    else
-        snprintf(path, sizeof(path), "%s.json", acq->record_path);
+    capture_sidecar_path(acq->record_path, path, sizeof(path));
 
     FILE *f = fopen(path, "w");
     if (!f) {

@@ -11,6 +11,7 @@
 #include <unistd.h>
 
 #include "check.h"
+#include "core/capture_sidecar.h"
 #include "core/iq_ring.h"
 
 static void test_init_and_configure(void) {
@@ -136,6 +137,46 @@ static void test_save_slice(void) {
     iq_ring_free(&ring);
 }
 
+/* A saved slice is only worth its sidecar if the sidecar is where playback
+   looks. This reads one back by the shipping reader, from a 16-bit source,
+   because a missing sidecar means 8-bit and an 8-bit slice cannot tell. */
+static void test_a_saved_slice_reads_back_in_its_own_container(void) {
+    static unsigned char bytes[8000];
+    struct capture_sidecar side;
+    struct iq_ring ring;
+    char bin[] = "/tmp/test_ring_slice_XXXXXX.bin";
+    char json[512];
+    char wrong_json[512];
+    int fd = mkstemps(bin, 4);
+
+    check_true("a temp .bin was created", fd >= 0);
+    if (fd < 0)
+        return;
+    close(fd);
+
+    iq_ring_init(&ring, 1.0);
+    iq_ring_configure(&ring, 2000, SAMPLE_FORMAT_S16, 2040.0f, 433800000, 40,
+                      GAIN_UNIT_INDEX, 1, 0, "B210", "AD9361");
+    iq_ring_push(&ring, bytes, sizeof(bytes), 1.0);
+    check_int("a 16-bit slice saves",
+              iq_ring_save_slice(&ring, 0.0, 1.0, bin, "raw"), 0);
+
+    check_int("its sidecar is usable", capture_sidecar_read(bin, &side), 0);
+    check_int("the sidecar was found, and names a format",
+              side.format_stated, 1);
+    check_int("the format is 16-bit", side.format, SAMPLE_FORMAT_S16);
+    check_close("the full scale is the ring's", side.full_scale, 2040.0, 0.0);
+
+    capture_sidecar_path(bin, json, sizeof(json));
+    snprintf(wrong_json, sizeof(wrong_json), "%s.json", bin);
+    check_true("nothing is left at x.bin.json", access(wrong_json, F_OK) != 0);
+
+    unlink(wrong_json);
+    unlink(json);
+    unlink(bin);
+    iq_ring_free(&ring);
+}
+
 static void test_snapshot_extraction_and_reconfiguration(void) {
     struct iq_ring ring;
     iq_ring_init(&ring, 2.0);
@@ -186,5 +227,6 @@ int main(void) {
     test_push_and_extract();
     test_snapshot_extraction_and_reconfiguration();
     test_save_slice();
+    test_a_saved_slice_reads_back_in_its_own_container();
     return check_report("transversal IQ ring buffer");
 }

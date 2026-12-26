@@ -162,7 +162,8 @@ static inline int capture_sidecar_parse(const char *text,
     return 0;
 }
 
-/* `<path>.bin` -> `<path>.json`, the rule acquisition.c writes by. */
+/* `<path>.bin` -> `<path>.json`. The program writes by this too: a sidecar put
+   anywhere else is one the reader below takes for missing, which means 8-bit. */
 static inline void capture_sidecar_path(const char *bin_path, char *out,
                                         size_t out_size) {
     size_t n = bin_path ? strlen(bin_path) : 0;

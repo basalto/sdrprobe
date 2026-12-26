@@ -48,7 +48,8 @@
 #define RESCALE_FULL_SCALE 2040.0
 
 /* Swap a trailing .bin for .json, or append .json when there is no extension
-   to replace. The same rule acquisition.c uses when it writes a sidecar. */
+   to replace. The same rule as capture_sidecar_path(),
+   copied so this tool builds from one file. */
 static void sidecar_path(const char *bin_path, char *out, size_t out_size) {
     size_t n = strlen(bin_path);
     if (n > 4 && strcmp(bin_path + n - 4, ".bin") == 0)
