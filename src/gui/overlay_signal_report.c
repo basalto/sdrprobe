@@ -12,8 +12,6 @@
 #include "gui/overlay_signal_report.h"
 #include "gui/sdrgui.h"
 #include "runtime/signal_analysis.h"
-#include "core/signal_probe.h"
-#include "tech/srd_dsp.h"
 
 static int point_in_rec(Vector2 p, Rectangle r) {
     return p.x >= r.x && p.x <= r.x + r.width &&
@@ -63,27 +61,18 @@ static void run_signal_report(struct app *app) {
     struct iq_snapshot *snap = iq_ring_extract_snapshot(&app->acq.ring,
                                                         ctx->clicked_age_seconds,
                                                         2.0);
-    if (!snap)
-        return;
-
-    float *i_s = malloc(snap->pair_count * sizeof(float));
-    float *q_s = malloc(snap->pair_count * sizeof(float));
-    float *mag = malloc(snap->pair_count * sizeof(float));
-    if (!i_s || !q_s || !mag) {
-        free(i_s);
-        free(q_s);
-        free(mag);
-        iq_snapshot_free(snap);
+    struct signal_analysis_result res;
+    double offset_hz = snap ? ctx->clicked_freq_hz - (double)snap->frequency_hz
+                            : 0.0;
+    int rc = signal_analysis_snapshot(snap, ctx->clicked_freq_hz,
+                                      ctx->technology, &res);
+    iq_snapshot_free(snap);
+    if (rc < 0) {
+        snprintf(ctx->notice, sizeof(ctx->notice),
+                 "No usable samples in the ring buffer to report on");
+        ctx->notice_time = GetTime();
         return;
     }
-
-    struct device_profile dev = device_profile_rtlsdr("probe", DEVICE_TUNER_R820T, NULL, 0);
-    sdr_dsp_convert_iq(&dev, snap->data, snap->byte_count, i_s, q_s, mag, snap->pair_count);
-
-    double offset_hz = ctx->clicked_freq_hz - (double)snap->frequency_hz;
-    struct signal_analysis_result res;
-    signal_analysis_run(i_s, q_s, snap->pair_count, (double)snap->sample_rate,
-                        offset_hz, snap->full_scale, ctx->technology, &res);
 
     ctx->report_freq_hz = ctx->clicked_freq_hz;
     ctx->report_offset_hz = offset_hz;
@@ -101,11 +90,6 @@ static void run_signal_report(struct app *app) {
     } else {
         ctx->report_technology[0] = '\0';
     }
-
-    free(i_s);
-    free(q_s);
-    free(mag);
-    iq_snapshot_free(snap);
 
     app->sv.waterfall_report_open = 1;
 }

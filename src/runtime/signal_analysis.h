@@ -4,6 +4,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "core/iq_ring.h"
+
 /*
  * Retrospective signal analysis of an extracted I/Q slice.
  *
@@ -51,5 +53,18 @@ int signal_analysis_run(const float *i_samples, const float *q_samples,
                         double target_hz, float full_scale,
                         const char *technology_hint,
                         struct signal_analysis_result *out);
+
+/*
+ * The same analysis of a ring buffer snapshot, asked about the signal at
+ * `signal_hz` on air.
+ *
+ * The samples are converted in the snapshot's own container: a snapshot
+ * carries its format and full scale, so no receiver has to be guessed at.
+ *
+ * Returns 0 on success, -1 on a snapshot that cannot be read or is too short.
+ */
+int signal_analysis_snapshot(const struct iq_snapshot *snap, double signal_hz,
+                             const char *technology_hint,
+                             struct signal_analysis_result *out);
 
 #endif /* SIGNAL_ANALYSIS_H */

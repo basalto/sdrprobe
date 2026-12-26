@@ -3,7 +3,6 @@
 #include <errno.h>
 #include <limits.h>
 #include <math.h>
-#include <pthread.h>
 #include <raylib.h>
 #include <rlgl.h>        /* rlDrawRenderBatchActive, for --screenshot */
 #include <signal.h>
@@ -476,46 +475,13 @@ static int run_gui(struct app *app) {
     app->tab = TAB_SURVEY;
     app->view = VIEW_MAGNITUDE;
 
-    sigset_t worker_signals;
-    sigset_t original_mask;
-    sigemptyset(&worker_signals);
-    sigaddset(&worker_signals, SIGINT);
-    sigaddset(&worker_signals, SIGTERM);
-    int mask_result = pthread_sigmask(SIG_BLOCK, &worker_signals,
-                                      &original_mask);
-    if (mask_result != 0) {
-        fprintf(stderr, "Cannot block worker signals: %s\n",
-                strerror(mask_result));
-        return -1;
-    }
-    if (acquisition_attach_source(&app->acq, &app->source, app->capture,
-                                  app->applied.sample_rate_hz,
-                                  app->device.bytes_per_pair,
-                                  app->options.file_path,
-                                  !app->options.play_once) < 0) {
-        /* Said rather than left blank: this was the one path here that
-           returned -1 with no message, so the headless "Cannot start
-           acquisition" fell through to "unknown" -- or to whatever an
-           unrelated failure had left in the buffer. */
-        snprintf(app->receiver_error, sizeof(app->receiver_error),
-                 "Could not attach the source to the acquisition worker");
-        return -1;
-    }
-    int thread_result = pthread_create(
-        &app->acq.worker, NULL,
-        app->receiver_mode ? receiver_worker : file_worker, &app->acq);
-    if (thread_result == 0)
-        app->acq.worker_started = 1;
-    int restore_result = pthread_sigmask(SIG_SETMASK, &original_mask, NULL);
-    if (restore_result != 0) {
-        fprintf(stderr, "Cannot restore main-thread signal mask: %s\n",
-                strerror(restore_result));
-        request_worker_stop(&app->acq);
-        return -1;
-    }
-    if (thread_result != 0) {
-        fprintf(stderr, "Cannot start acquisition worker: %s\n",
-                strerror(thread_result));
+    /* The one start every mode uses. The window had a copy of its own that
+       never told the I/Q ring the source's container or tuning, so until the
+       first retune a saved slice and a signal report were taken for 8-bit
+       samples at 0 Hz. */
+    if (start_acquisition(app) < 0) {
+        fprintf(stderr, "Cannot start acquisition: %s\n",
+                app->receiver_error[0] ? app->receiver_error : "unknown");
         return -1;
     }
     /* The starting screen is applied here, with the worker already running,

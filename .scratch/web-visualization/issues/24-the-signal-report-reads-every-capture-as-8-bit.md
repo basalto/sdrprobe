@@ -1,6 +1,6 @@
 # 24 - The signal report reads every capture as 8-bit
 
-Status: ready-for-agent
+Status: resolved, 2026-12-26
 Raised 2026-12-26, comparing the window's controls with the browser's.
 
 ## The fault
@@ -25,8 +25,27 @@ may not live in `src/gui/` (ADR-0028).
 
 ## Acceptance criteria
 
-- [ ] A check fails before the fix: one signal in 8- and 16-bit containers gives one report.
-- [ ] No receiver profile is invented in the report path.
-- [ ] The conversion and analysis step is callable without a window, ready for ticket 25.
+- [x] A check fails before the fix: one signal in 8- and 16-bit containers gives one report.
+- [x] No receiver profile is invented in the report path.
+- [x] The conversion and analysis step is callable without a window, ready for ticket 25.
 
 ## Comments
+
+**2026-12-26, resolved.** Reproduced first: the bare 75 MHz carrier reports
+46.8 dB and "Bare carrier" from 8 bits, and 0.5 dB and "No standing carrier"
+from the same samples in 16. `signal_analysis_snapshot()`
+(`src/runtime/signal_analysis.c`) now converts in the snapshot's own container
+and needs no window, which is the entry point for ticket 25.
+`check-signal-analysis` puts four captures through the ring in both containers
+and compares every figure exactly.
+
+**The snapshot itself was wrong too.** The window started its worker with its
+own copy of `start_acquisition()`, which never configured the ring. Until the
+first retune the ring therefore said unsigned 8-bit at 0 Hz, for any receiver
+or capture, so Save Signal's sidecar was wrong as well. The window now calls
+`start_acquisition()`. No check covers this, since it needs a window; it was
+measured in the running window, unretuned, on `gsm_arfcn_69` in 16 bits: 2
+bytes a pair at 0 Hz before, 4 at 948.4 MHz after. Not tried on the B210.
+
+A report that cannot be made now says so instead of doing nothing. Ticket 38
+is what this turned up and did not fix.

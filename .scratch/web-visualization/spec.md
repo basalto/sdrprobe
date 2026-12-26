@@ -105,6 +105,7 @@ measured wrong.
 35. `issues/35-the-startup-form-forgets-a-site-with-no-lock.md`
 36. `issues/36-a-sweep-under-way-is-filed-under-the-new-setup.md`
 37. `issues/37-an-unclaimed-ppm-can-reach-the-file.md`
+38. `issues/38-a-saved-signal-loses-its-sidecar.md`
 
 ## Parity with the window
 

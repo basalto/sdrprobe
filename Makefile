@@ -1043,11 +1043,13 @@ check-signal-analysis: $(TESTS)/signal_analysis_test.c $(TESTS)/check.h \
 		$(SRC)/runtime/signal_analysis.c $(SRC)/runtime/signal_analysis.h \
 		$(SRC)/core/signal_probe.c $(SRC)/core/signal_probe.h \
 		$(SRC)/core/signal_findings.h $(SRC)/tech/srd_dsp.c $(SRC)/tech/srd_dsp.h \
-		$(SRC)/core/sdr_dsp.c $(SRC)/core/sdr_dsp.h $(SRC)/core/device_profile.h
+		$(SRC)/core/sdr_dsp.c $(SRC)/core/sdr_dsp.h $(SRC)/core/device_profile.h \
+		$(SRC)/core/iq_ring.c $(SRC)/core/iq_ring.h
 	@mkdir -p $(BUILD)
-	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/signal_analysis_test \
+	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -pthread -o $(BUILD)/signal_analysis_test \
 		$(TESTS)/signal_analysis_test.c $(SRC)/runtime/signal_analysis.c \
-		$(SRC)/core/signal_probe.c $(SRC)/tech/srd_dsp.c $(SRC)/core/sdr_dsp.c -lm
+		$(SRC)/core/signal_probe.c $(SRC)/tech/srd_dsp.c $(SRC)/core/sdr_dsp.c \
+		$(SRC)/core/iq_ring.c -lm -pthread
 	$(Q)./$(BUILD)/signal_analysis_test
 
 # The 16-bit corpus, and the gate every later device-model ticket is measured
