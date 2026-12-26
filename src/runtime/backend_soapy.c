@@ -49,6 +49,8 @@ struct soapy_handle {
     SoapySDRDevice *dev;
     SoapySDRStream *rx;
     int ppm;            /* last requested; SoapyUHD has no reliable readback */
+    int own_ppm;        /* the driver corrects for itself */
+    uint32_t tuned_hz;  /* the frequency wanted, 0 before the first tuning */
     volatile int stop;
 };
 
@@ -108,6 +110,8 @@ static int soapy_open(struct device_session *s, int index,
         return -1;
     }
     h->dev = dev;
+    h->own_ppm = SoapySDRDevice_hasFrequencyCorrection(dev, SOAPY_SDR_RX,
+                                                       SOAPY_RX_CHANNEL);
 
     *out = device_profile_b210(name, serial[0] ? serial : NULL);
 
@@ -131,12 +135,21 @@ static void soapy_close(struct device_session *s) {
     s->handle = NULL;
 }
 
+/* The correction this file has to make itself: none when the driver does. */
+static int tuning_ppm(const struct soapy_handle *h) {
+    return h->own_ppm ? 0 : h->ppm;
+}
+
 static int soapy_set_frequency(struct device_session *s, uint32_t hz) {
     struct soapy_handle *h = s ? s->handle : NULL;
     if (!h)
         return -1;
-    return SoapySDRDevice_setFrequency(h->dev, SOAPY_SDR_RX, SOAPY_RX_CHANNEL,
-                                       (double)hz, NULL) != 0 ? -1 : 0;
+    if (SoapySDRDevice_setFrequency(
+            h->dev, SOAPY_SDR_RX, SOAPY_RX_CHANNEL,
+            device_tuning_to_ask_for((double)hz, tuning_ppm(h)), NULL) != 0)
+        return -1;
+    h->tuned_hz = hz;
+    return 0;
 }
 
 static int soapy_frequency(struct device_session *s, uint32_t *out) {
@@ -147,7 +160,7 @@ static int soapy_frequency(struct device_session *s, uint32_t *out) {
     hz = SoapySDRDevice_getFrequency(h->dev, SOAPY_SDR_RX, SOAPY_RX_CHANNEL);
     if (!(hz > 0.0))
         return -1;
-    *out = (uint32_t)(hz + 0.5);
+    *out = (uint32_t)(device_tuning_landed_on(hz, tuning_ppm(h)) + 0.5);
     return 0;
 }
 
@@ -172,22 +185,33 @@ static int soapy_sample_rate(struct device_session *s, uint32_t *out) {
 }
 
 /*
- * Frequency correction. SoapySDR expresses it as a ppm double on the RX
- * channel. SoapyUHD may not advertise the component on every device, so the
- * requested value is always stored for readback and only applied when the
- * device says it has the control -- a device without it is not an error here,
- * the same way the capture backend accepts and remembers a ppm it cannot act
- * on.
+ * Frequency correction. SoapyUHD has none for a B210, so there it is made
+ * here, in the frequency asked for: a correction accepted and not acted on
+ * reads as applied, and each calibration then suggests a further one
+ * (`web-visualization/34`).
+ *
+ * Changing it moves the tuning in force, as librtlsdr's does. The sample
+ * clock runs off the same reference and is left alone: at the edge of a
+ * 2 MHz span, 30 ppm of it is 30 Hz.
  */
 static int soapy_set_ppm(struct device_session *s, int ppm) {
     struct soapy_handle *h = s ? s->handle : NULL;
+    int old;
     if (!h)
         return -1;
+    if (h->own_ppm) {
+        if (SoapySDRDevice_setFrequencyCorrection(
+                h->dev, SOAPY_SDR_RX, SOAPY_RX_CHANNEL, (double)ppm) != 0)
+            return -1;
+        h->ppm = ppm;
+        return 0;
+    }
+    old = h->ppm;
     h->ppm = ppm;
-    if (SoapySDRDevice_hasFrequencyCorrection(h->dev, SOAPY_SDR_RX,
-                                              SOAPY_RX_CHANNEL))
-        SoapySDRDevice_setFrequencyCorrection(h->dev, SOAPY_SDR_RX,
-                                              SOAPY_RX_CHANNEL, (double)ppm);
+    if (h->tuned_hz && soapy_set_frequency(s, h->tuned_hz) < 0) {
+        h->ppm = old;
+        return -1;
+    }
     return 0;
 }
 

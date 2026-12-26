@@ -486,6 +486,26 @@ static void test_both_gain_models_step_the_same_way(void) {
               device_gain_option_count(&stepless), 0);
 }
 
+/*
+ * A correction made in the tuning, for a driver that has none (the B210's).
+ * The direction is what matters: backwards, it doubles the error, and a round
+ * trip through the inverse could not tell.
+ */
+static void test_a_correction_made_in_the_tuning(void) {
+    double wanted = 957.6e6;
+    double fast = 1.0 + 32.0 / 1e6;   /* a reference 32 ppm fast */
+
+    check_close("a fast reference lands where it was wanted",
+                device_tuning_to_ask_for(wanted, 32) * fast, wanted, 0.01);
+    check_close("by being asked for 32 ppm less",
+                wanted - device_tuning_to_ask_for(wanted, 32), 30642.2, 0.5);
+    check_close("and that is read back as what was wanted",
+                device_tuning_landed_on(device_tuning_to_ask_for(wanted, 32),
+                                        32), wanted, 0.01);
+    check_true("no correction asks for exactly that",
+               device_tuning_to_ask_for(wanted, 0) == wanted);
+}
+
 int main(void) {
     test_both_gain_models_step_the_same_way();
     test_rtlsdr_reproduces_todays_constants();
@@ -497,5 +517,6 @@ int main(void) {
     test_an_oversized_gain_list_is_refused();
     test_validity_catches_a_mismatched_struct();
     test_a_long_name_is_bounded();
+    test_a_correction_made_in_the_tuning();
     return check_report("what a receiver is, in the terms the numbers need");
 }

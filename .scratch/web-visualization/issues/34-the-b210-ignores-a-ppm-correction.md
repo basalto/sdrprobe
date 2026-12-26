@@ -1,6 +1,6 @@
 # 34 - The B210 ignores a PPM correction
 
-Status: needs-triage
+Status: resolved, 2026-12-26
 Raised 2026-12-26, measured on air while verifying ticket 18. Not a web fault:
 it is the SoapySDR backend's, and it affects the window alike.
 
@@ -20,3 +20,19 @@ after applying. A correction saved on this receiver before the fix is still a
 sound measurement if it came from a first calibration at 0 ppm.
 
 ## Comments
+
+**2026-12-26, fixed.** The driver reports no frequency correction, so
+`backend_soapy.c` makes it in the frequency it asks for and reports the one
+that was wanted. A driver that has its own control still uses it. The sample
+clock is left alone. `check-device-profile` pins the direction.
+
+Verified on air against ARFCN 113, each a stable lock:
+
+| applied | suggested |
+|---|---|
+| 0 | -5 |
+| -5 | -5 |
+| +20 | -5 |
+
+A correction saved on this receiver after more than one Apply on an older
+build has walked past the right value and needs measuring again.

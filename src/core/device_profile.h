@@ -631,4 +631,20 @@ static inline struct device_profile device_profile_b210(const char *name,
     return p;
 }
 
+/*
+ * A PPM correction for a device whose driver has no such control: what to ask
+ * it for so that it lands on `hz`, and what a frequency it reports means.
+ *
+ * `ppm` is this program's correction, positive for a reference that runs
+ * fast. A device asked for F lands on F * (1 + ppm / 1e6), so it is asked for
+ * less. The pair are inverses, because everything above a backend deals in
+ * the frequency wanted and never in the one asked for.
+ */
+static inline double device_tuning_to_ask_for(double hz, int ppm) {
+    return hz / (1.0 + (double)ppm / 1e6);
+}
+static inline double device_tuning_landed_on(double asked_hz, int ppm) {
+    return asked_hz * (1.0 + (double)ppm / 1e6);
+}
+
 #endif /* DEVICE_PROFILE_H */
