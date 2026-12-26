@@ -82,3 +82,37 @@ measured wrong.
 12. `issues/12-three-faults-with-no-check-behind-them.md`
 13. `issues/13-the-page-as-files-rather-than-a-c-string.md`
 14. `issues/14-restructuring-the-web-view.md`
+15. `issues/15-survey-marks-swapped-in-the-browser.md`
+16. `issues/16-the-window-reads-the-model-too.md`
+17. `issues/17-the-two-overlays-as-state-and-commands.md`
+18. `issues/18-a-calibration-applied-in-the-browser-is-never-saved.md`
+19. `issues/19-survey-to-decoder-from-the-browser.md`
+20. `issues/20-tuning-controls-on-the-decode-views.md`
+21. `issues/21-scan-controls-gsm-and-the-lte-band.md`
+22. `issues/22-choosing-the-calibration-reference.md`
+23. `issues/23-recording-from-the-browser.md`
+24. `issues/24-the-signal-report-reads-every-capture-as-8-bit.md`
+25. `issues/25-save-signal-and-signal-report-on-a-waterfall.md`
+26. `issues/26-scope-magnitude-and-scatter-views.md`
+27. `issues/27-gsm-decode-options-and-adsb-hold.md`
+28. `issues/28-site-and-antenna-pick-lists.md`
+29. `issues/29-help-in-the-browser.md`
+30. `issues/30-prototype-fm-audio-in-the-browser.md`
+31. `issues/31-fm-audio-in-the-browser.md`
+
+## Parity with the window
+
+**Decided 2026-12-26: every capability of the window gets a route in the
+browser, though it may look different.** Tickets 18 to 31 are that list, from
+comparing the two in source. The window stays the primary presentation
+(ADR-0027).
+
+Declined, so nobody reopens them by accident:
+
+- **The startup form** -- it runs before a session exists (ticket 17).
+  `--receiver-label` and its environment variable stay the way to set that.
+- **Claiming a legacy correction** -- the window or `--claim-calibration`.
+- **One-click calibration apply** -- staging and applying stay separate acts
+  (ticket 18 makes the second one save).
+- **Letter and number shortcuts** -- tabs and buttons already do that work.
+- **Downloading a capture** -- recordings stay on the receiver's machine.
