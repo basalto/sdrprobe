@@ -755,6 +755,7 @@ check-layout: $(TESTS)/layout_test.c $(TESTS)/check.h $(SRC)/gui/gsm_layout.h \
 # legacy site-only history is never opened, which nothing pure can assert. It
 # runs in a temporary directory of its own and never touches surveys/.
 check-installation: $(TESTS)/installation_test.c $(TESTS)/check.h \
+		$(SRC)/runtime/config.h \
 		$(SRC)/runtime/installation.h $(SRC)/runtime/installation.c $(SRC)/runtime/config.c \
 		$(SRC)/runtime/debug_log.c $(SRC)/runtime/debug_log.h \
 		$(SRC)/runtime/site_history.h $(SRC)/runtime/site_history.c

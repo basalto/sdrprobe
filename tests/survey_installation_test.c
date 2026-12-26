@@ -222,8 +222,9 @@ static void test_what_reaches_the_file(void) {
     int ppm = 0;
 
     begin();
-    /* `--ppm 0` without `--claim-calibration`: held for the run only. */
-    installation_record_ppm(&app.installation, 0);
+    /* `--ppm 0` without `--claim-calibration`: in force, and not held. */
+    app.applied.ppm = app.options.ppm = 0;
+    installation_take_ppm(&app.installation, 0, 0);
     move_to("roof");
     listen_on("discone");
     config_load(&config);

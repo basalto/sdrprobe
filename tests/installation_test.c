@@ -24,6 +24,7 @@
 
 #include "check.h"
 
+#include "runtime/config.h"
 #include "runtime/installation.h"
 #include "runtime/site_history.h"
 
@@ -418,17 +419,88 @@ static void test_a_legacy_baseline_is_inert(void) {
  * uncorrected sweep passes and recording was unconditional.
  */
 static void test_a_command_line_ppm_is_not_a_measurement(void) {
-    check_int("no ppm given, no claim: nothing is written",
-              installation_records_ppm(0, 0), 0);
-    check_int("a ppm given and not claimed: still nothing written",
-              installation_records_ppm(1, 0), 0);
-    check_int("claimed without a ppm is the legacy claim, not this one",
-              installation_records_ppm(0, 1), 0);
-    check_int("a ppm given and claimed: written",
-              installation_records_ppm(1, 1), 1);
+    static struct config config, reread;
+    struct installation inst;
+    char scratch[] = "/tmp/sdrprobe-ppm-XXXXXX";
+    char path[512];
+    int ppm = 0;
+
+    if (!mkdtemp(scratch) || setenv("XDG_CONFIG_HOME", scratch, 1) != 0) {
+        check_true("a scratch directory for the configuration", 0);
+        return;
+    }
+    config_defaults(&config);
+    snprintf(config.site, sizeof(config.site), "home");
+    config_set_calibration(&config, "SN1", "home", 32);
+    installation_load(&inst, &config, "SN1", "");
+
+    check_int("a ppm nobody claimed is not taken",
+              installation_take_ppm(&inst, 0, 0), 0);
+    check_int("there is still a measurement", installation_ppm(&inst, &ppm),
+              1);
+    check_int("and it is the crystal's, not the flag's", ppm, 32);
+    check_int("so there is nothing to write", inst.dirty, 0);
+
+    /* The commit that used to carry it: something else, measured later in
+       the same run, at another site (web-visualization/37). */
+    installation_set_id(inst.site, "roof");
+    installation_record_ppm(&inst, 35);
+    check_int("a later measurement is written",
+              installation_commit(&inst, &config), 0);
+    config_load(&reread);
+    config_calibration_ppm(&reread, "SN1", "roof", &ppm);
+    check_int("where it was made", ppm, 35);
+    config_calibration_ppm(&reread, "SN1", "home", &ppm);
+    check_int("and home keeps its own", ppm, 32);
+
+    installation_set_id(inst.site, "home");
+    check_int("a claimed one is taken", installation_take_ppm(&inst, 25, 1),
+              1);
+    installation_commit(&inst, &config);
+    config_load(&reread);
+    config_calibration_ppm(&reread, "SN1", "home", &ppm);
+    check_int("and written", ppm, 25);
+
+    installation_identify(&inst, "", "");
+    check_int("but not for a receiver with no identity",
+              installation_take_ppm(&inst, 25, 1), 0);
+
+    if (config_path(path, sizeof(path)) == 0)
+        unlink(path);
+    snprintf(path, sizeof(path), "%s/sdrprobe", scratch);
+    rmdir(path);
+    rmdir(scratch);
+}
+
+/* The note offering a legacy value, and when it would be bad advice. */
+static void test_when_a_legacy_value_is_mentioned(void) {
+    static struct config config;
+    struct installation inst;
+    int ppm = 0;
+
+    config_defaults(&config);
+    snprintf(config.site, sizeof(config.site), "attic");
+    config_set_site_ppm(&config, "attic", -36);
+
+    installation_load(&inst, &config, "SN1", "");
+    check_int("one that could be claimed is mentioned",
+              installation_mentions_legacy(&inst, 0, &ppm), 1);
+    check_int("by its number", ppm, -36);
+    check_int("but not beside a --ppm, which a claim would store instead",
+              installation_mentions_legacy(&inst, 1, &ppm), 0);
+    installation_record_ppm(&inst, 32);
+    check_int("nor when this receiver has its own",
+              installation_mentions_legacy(&inst, 0, &ppm), 0);
+
+    installation_load(&inst, &config, "", "");
+    check_int("a receiver with no identity is told either way",
+              installation_mentions_legacy(&inst, 0, &ppm), 1);
+    check_int("since it can claim neither",
+              installation_mentions_legacy(&inst, 1, &ppm), 1);
 }
 
 int main(void) {
+    test_when_a_legacy_value_is_mentioned();
     test_the_history_path();
     test_a_legacy_baseline_is_inert();
     test_who_the_receiver_is();

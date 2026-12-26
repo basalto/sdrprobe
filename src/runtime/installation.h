@@ -310,9 +310,10 @@ static inline int installation_history_path(const struct installation *inst,
 }
 
 /*
- * May a run that names a correction write it down?
+ * A correction named on the command line. Returns 1 when it was taken as this
+ * receiver's at this site, or 0 when it is for this run only.
  *
- * **Only when the operator says so**, and the asymmetry is the point. A
+ * **Taken only when the operator says so**, and the asymmetry is the point. A
  * correction is an on-air measurement against whatever reference a place
  * offers (ADR-0018); a number on a command line is a number on a command
  * line, and for most of this program's life the two were the same act. So
@@ -329,12 +330,34 @@ static inline int installation_history_path(const struct installation *inst,
  * for an unowned legacy value, and it is how a headless `--calibrate` result
  * is stored -- that run measures and prints, and writes nothing itself.
  *
- * A predicate rather than an `if` beside `main()`: ADR-0012 wants every
- * decision reachable by a check, and this one decides whether a measurement
- * survives.
+ * Unclaimed, it is not held here either. It used to be recorded and only the
+ * commit skipped, so the next commit of anything else wrote it over the
+ * measurement (`web-visualization/37`), and `survey_reading_clock()` took the
+ * flag for the crystal's error, which is a different number.
+ *
+ * Here rather than an `if` beside `main()`: ADR-0012 wants every decision
+ * reachable by a check, and this one decides whether a measurement survives.
  */
-static inline int installation_records_ppm(int ppm_given, int claimed) {
-    return ppm_given && claimed;
+static inline int installation_take_ppm(struct installation *inst, int ppm,
+                                        int claimed) {
+    return claimed && installation_record_ppm(inst, ppm) == 0;
+}
+
+/*
+ * Whether to mention this site's legacy correction at startup, and which.
+ *
+ * Not when this receiver has its own. Nor beside a `--ppm`, for a receiver
+ * that could claim: the note suggests `--claim-calibration`, which would then
+ * store the flag's number and drop the legacy one. With no identity nothing
+ * can be claimed and the note says to name the receiver, which still holds.
+ */
+static inline int installation_mentions_legacy(const struct installation *inst,
+                                               int ppm_given, int *ppm) {
+    if (!inst || installation_ppm(inst, NULL))
+        return 0;
+    if (ppm_given && installation_identified(inst))
+        return 0;
+    return installation_legacy_ppm(inst, ppm);
 }
 
 /*

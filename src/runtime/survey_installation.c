@@ -99,8 +99,8 @@ static void restore_correction(struct app *app) {
  * and the correction (ADR-0018, ADR-0022), and left behind a watch at the new
  * site folded its sweeps into the old one's file (`web-visualization/32`).
  *
- * `config_save()` and not `installation_commit()`: the installation may hold a
- * `--ppm` nobody claimed, and a commit would write it over a measurement.
+ * `config_save()` and not `installation_commit()`, which saves nothing unless
+ * a correction changed and would lose the new site.
  */
 void survey_commit_installation(struct app *app) {
     struct survey_view *s = &app->survey;

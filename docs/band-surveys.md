@@ -37,8 +37,10 @@ against whatever reference the site offers and it drifts -- so neither another
 receiver at the same place nor the same receiver carried elsewhere inherits
 it. Picking a site applies the correction recorded for that receiver there,
 and `Apply PPM` in the calibration overlay records a new one against both.
-`--ppm` still wins for one run; `--claim-calibration` is the explicit act that
-stores it. Survey history is narrower still: receiver, site, and antenna,
+`--ppm` still wins for one run, until the site is changed;
+`--claim-calibration` is the explicit act that stores it. Unclaimed, it is the
+correction in force and never the crystal's error, which stays whatever was
+measured here. Survey history is narrower still: receiver, site, and antenna,
 because changing the antenna changes what can be heard (ADR-0018, ADR-0022).
 
 ## Maxima and signals

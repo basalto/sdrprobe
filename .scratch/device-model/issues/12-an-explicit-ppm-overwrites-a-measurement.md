@@ -116,3 +116,7 @@ Both paths verified on air rather than only in the unit:
 
 And `scripts/artifact_sweep.sh` lost the `HOME` redirection it was born with,
 which existed only to survive this bug.
+
+`web-visualization/37` finished this: the unclaimed value was still recorded in
+memory and a later commit wrote it. The decision is `installation_take_ppm()`
+now, not `installation_records_ppm()`.
