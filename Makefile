@@ -142,7 +142,7 @@ CORE_SRC=$(SRC)/runtime/installation.c $(SRC)/runtime/backend_rtlsdr.c $(SRC)/ru
 	$(SRC)/runtime/gsm_runtime.c $(SRC)/runtime/adsb_runtime.c $(SRC)/runtime/tetra_runtime.c \
 	$(SRC)/runtime/srd_runtime.c $(SRC)/runtime/lte_runtime.c $(SRC)/runtime/scope_runtime.c \
 	$(SRC)/runtime/scan_runtime.c $(SRC)/runtime/calibration_runtime.c $(SRC)/runtime/calibration_apply.c $(SRC)/runtime/startup_runtime.c \
-	$(SRC)/runtime/survey_runtime.c \
+	$(SRC)/runtime/survey_runtime.c $(SRC)/runtime/survey_installation.c \
 	$(SRC)/core/band_plan.c \
 	$(SRC)/runtime/signal_analysis.c \
 	$(SRC)/runtime/survey_report.c $(SRC)/runtime/survey_store.c $(SRC)/runtime/survey_session.c \
@@ -1231,6 +1231,25 @@ check-survey-session: $(TESTS)/survey_session_test.c $(TESTS)/check.h \
 		$(SRC)/core/sdr_dsp.c -lm
 	$(Q)./$(BUILD)/survey_session_test
 
+check-survey-installation: $(TESTS)/survey_installation_test.c \
+		$(TESTS)/check.h $(SRC)/runtime/app.h $(SRC)/runtime/runtime.h \
+		$(SRC)/runtime/survey_session.h $(SRC)/runtime/installation.h \
+		$(SRC)/runtime/config.h $(SRC)/runtime/site_history.h \
+		$(SRC)/runtime/survey_installation.c $(SRC)/runtime/survey_session.c \
+		$(SRC)/runtime/installation.c $(SRC)/runtime/config.c \
+		$(SRC)/runtime/site_history.c $(SRC)/runtime/debug_log.c \
+		$(SRC)/core/band_plan.c $(SRC)/core/signal_probe.c \
+		$(SRC)/core/sdr_dsp.c
+	@mkdir -p $(BUILD)
+	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/survey_installation_test \
+		$(TESTS)/survey_installation_test.c \
+		$(SRC)/runtime/survey_installation.c $(SRC)/runtime/survey_session.c \
+		$(SRC)/runtime/installation.c $(SRC)/runtime/config.c \
+		$(SRC)/runtime/site_history.c $(SRC)/runtime/debug_log.c \
+		$(SRC)/core/band_plan.c $(SRC)/core/signal_probe.c \
+		$(SRC)/core/sdr_dsp.c -lm
+	$(Q)./$(BUILD)/survey_installation_test
+
 # The band survey's window arithmetic: zoom, pan, and what Sweep would sweep.
 # No raylib, no receiver, no window -- which is the point. Every one of these
 # decisions previously had to be checked by building an instrumented binary and
@@ -1285,7 +1304,7 @@ CHECK_UNITS=check-signal-probe check-layers check-no-window-link check-no-raylib
 	check-lte-transport check-lte-turbo check-options check-tetra-sync \
 	check-gsm-bcch check-adsb-dsp check-suspect check-acquisition check-iq-ring check-config \
 	check-signal-findings check-signal-analysis check-device-backend check-site-history \
-	check-installation check-calibration check-freq-window check-device-profile \
+	check-installation check-survey-installation check-calibration check-freq-window check-device-profile \
 	check-survey-carrier check-scan check-survey-sweep check-survey-bands \
 	check-lte-confirm check-lte-findings check-text-wrap check-capture-sidecar \
 	check-band-plan check-debug-log check-adsb-analysis check-input \

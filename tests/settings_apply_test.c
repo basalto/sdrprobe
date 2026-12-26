@@ -28,13 +28,6 @@ static double clock_now;
 
 double monotonic_seconds(void) { return clock_now; }
 
-/* Which site's history the survey was last told to hold. */
-static char history_site[64];
-
-void survey_history_refresh(struct app *a) {
-    snprintf(history_site, sizeof(history_site), "%s", a->installation.site);
-}
-
 static int worker(void *ctx) {
     (void)ctx;
     return 0;
@@ -299,28 +292,26 @@ static void test_a_refusal_files_nothing_and_can_be_retried(void) {
     check_int("files it", on_file("SN1", "home", -999), 32);
 }
 
-/*
- * Which site. The survey's field writes the configuration and leaves the
- * installation behind, so a correction measured after a move was filed where
- * the program started.
- */
+/* What naming another site does; `check-survey-installation` has the rest. */
+static void move_to(const char *site) {
+    snprintf(app.config.site, sizeof(app.config.site), "%s", site);
+    installation_set_id(app.installation.site, site);
+}
+
 static void test_it_is_filed_where_it_was_measured(void) {
     begin();
-    snprintf(app.config.site, sizeof(app.config.site), "roof");
+    move_to("roof");
     lock(CALIBRATION_SOURCE_FCCH, 113, 32);
     settings_stage_lock(&app);
     check_int("measured after moving", apply(), 0);
     check_int("filed at the new site", on_file("SN1", "roof", -999), 32);
     check_int("and not the old one", on_file("SN1", "home", -999), -999);
     check_str("which stays the site in hand", app.config.site, "roof");
-    /* Or the next sweep saves home's history over roof's. */
-    check_str("and the survey holds that site's history", history_site,
-              "roof");
 
     begin();
     lock(CALIBRATION_SOURCE_FCCH, 113, 32);
     settings_stage_lock(&app);
-    snprintf(app.config.site, sizeof(app.config.site), "roof");
+    move_to("roof");
     check_int("moved after measuring", apply(), 0);
     check_int("applies", app.applied.ppm, 32);
     check_int("and is filed at neither", on_file("SN1", "roof", -999), -999);
@@ -340,7 +331,7 @@ static void test_nobody_to_file_it_for(void) {
                strstr(app.set.notice, "run only: no receiver") != NULL);
 
     begin();
-    app.config.site[0] = '\0';
+    move_to("");
     lock(CALIBRATION_SOURCE_FCCH, 113, 32);
     settings_stage_lock(&app);
     apply();

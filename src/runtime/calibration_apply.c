@@ -69,22 +69,6 @@ static enum calibration_save_result save_profile(
 
     if (strcmp(lock->site, app->config.site) != 0)
         return CALIBRATION_SITE_CHANGED;
-    /*
-     * The survey's site and antenna fields write the configuration and not
-     * the installation, so it is brought up to date first, as the startup
-     * form does. Without this the correction is saved under the site the
-     * program started at, and the commit puts that site back.
-     *
-     * The history the survey holds is named by the installation, so it is
-     * reloaded with it: left behind, the next sweep saves the old site's
-     * history over the new site's file.
-     */
-    if (strcmp(inst->site, app->config.site) != 0 ||
-        strcmp(inst->antenna, app->config.antenna) != 0) {
-        installation_set_id(inst->site, app->config.site);
-        installation_set_id(inst->antenna, app->config.antenna);
-        survey_history_refresh(app);
-    }
     if (!installation_identified(inst) || !inst->site[0])
         return CALIBRATION_NOBODY;
     if (installation_record_ppm(inst, lock->ppm) < 0 ||

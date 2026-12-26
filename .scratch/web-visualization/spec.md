@@ -102,6 +102,9 @@ measured wrong.
 32. `issues/32-changing-site-leaves-the-installation-behind.md`
 33. `issues/33-applying-during-a-drift-re-check-strands-the-receiver.md`
 34. `issues/34-the-b210-ignores-a-ppm-correction.md`
+35. `issues/35-the-startup-form-forgets-a-site-with-no-lock.md`
+36. `issues/36-a-sweep-under-way-is-filed-under-the-new-setup.md`
+37. `issues/37-an-unclaimed-ppm-can-reach-the-file.md`
 
 ## Parity with the window
 

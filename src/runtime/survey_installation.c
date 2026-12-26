@@ -1,0 +1,125 @@
+/*
+ * Which site and antenna the survey is at, and what follows from a change.
+ *
+ * Apart from `survey_runtime.c` so its check needs no view, no report and no
+ * store: `check-survey-installation` reads the files back off disk.
+ */
+
+#include <stdio.h>
+#include <string.h>
+
+#include "runtime/app.h"
+#include "runtime/config.h"
+#include "runtime/installation.h"
+#include "runtime/runtime.h"
+#include "runtime/site_history.h"
+#include "runtime/survey_session.h"
+
+/*
+ * Reload what this site has heard, and re-mark this sweep against it.
+ *
+ * The one place the history reaches a file on this side: the session holds it
+ * and marks against it, and only the program knows which installation the
+ * baseline belongs to (ADR-0022). Done when the site changes or a sweep ends
+ * rather than per frame -- it reads a file, and the answer does not change
+ * between frames. It used to be inside the peak finder, which runs on every
+ * folded block.
+ */
+void survey_history_refresh(struct app *app) {
+    struct survey_session *ss = &app->survey.session;
+    struct site_history history;
+
+    if (!app->config.site[0]) {
+        survey_session_set_history(ss, NULL, 0);
+        return;
+    }
+    if (installation_history_load(&app->installation, &history) < 0) {
+        survey_session_set_history(ss, NULL, 0);
+        return;
+    }
+    survey_session_set_history(ss, &history, 1);
+}
+
+/* The fields start from whatever the last session left. */
+void survey_load_installation(struct app *app) {
+    struct survey_view *s = &app->survey;
+    snprintf(s->site, sizeof(s->site), "%s", app->config.site);
+    s->site_length = (int)strlen(s->site);
+    snprintf(s->antenna, sizeof(s->antenna), "%s", app->config.antenna);
+    s->antenna_length = (int)strlen(s->antenna);
+}
+
+/*
+ * This receiver's correction at the site just named, if it has one.
+ *
+ * ADR-0018: a correction belongs to a receiver **and** a site, so only a
+ * profile naming both is restored. With none the one in force stays -- it is
+ * the same crystal as a moment ago -- and unless that is zero the status line
+ * says so, because a reader who has moved would otherwise take it for this
+ * site's.
+ */
+static void restore_correction(struct app *app) {
+    struct survey_session *ss = &app->survey.session;
+    const char *site = app->installation.site;
+    int ppm = 0;
+
+    if (!app->receiver_mode || !site[0])
+        return;
+    if (installation_ppm(&app->installation, &ppm)) {
+        if (ppm == app->applied.ppm)
+            return;
+        if (retune_receiver(app, app->applied.frequency_hz, ppm) < 0) {
+            snprintf(ss->status, sizeof(ss->status),
+                     "Site %s: %+d PPM not restored: %.90s", site, ppm,
+                     app->receiver_error);
+            return;
+        }
+        app->options.ppm = ppm;
+        snprintf(ss->status, sizeof(ss->status),
+                 "Site %s: restored this receiver's %+d PPM.", site, ppm);
+    } else if (installation_legacy_ppm(&app->installation, &ppm)) {
+        snprintf(ss->status, sizeof(ss->status),
+                 "Site %s: its %+d PPM names no receiver, so it is not "
+                 "applied; %+d PPM stays.", site, ppm, app->applied.ppm);
+    } else if (app->applied.ppm != 0) {
+        snprintf(ss->status, sizeof(ss->status),
+                 "Site %s: this receiver is not calibrated here; %+d PPM "
+                 "stays.", site, app->applied.ppm);
+    }
+}
+
+/*
+ * And an edit goes straight back to the file.
+ *
+ * Saved when the field loses focus rather than on every keystroke: a
+ * half-typed site is a wrong site, and writing it would leave the wrong one
+ * behind if the operator then walked away.
+ *
+ * The installation moves with the configuration. It is what names the history
+ * and the correction (ADR-0018, ADR-0022), and left behind a watch at the new
+ * site folded its sweeps into the old one's file (`web-visualization/32`).
+ *
+ * `config_save()` and not `installation_commit()`: the installation may hold a
+ * `--ppm` nobody claimed, and a commit would write it over a measurement.
+ */
+void survey_commit_installation(struct app *app) {
+    struct survey_view *s = &app->survey;
+    int moved = strcmp(app->config.site, s->site) != 0;
+    int swapped = s->antenna[0] && strcmp(app->config.antenna, s->antenna);
+
+    if (!moved && !swapped)
+        return;
+    if (moved)
+        snprintf(app->config.site, sizeof(app->config.site), "%s", s->site);
+    if (swapped)
+        snprintf(app->config.antenna, sizeof(app->config.antenna), "%s",
+                 s->antenna);
+    installation_set_id(app->installation.site, app->config.site);
+    installation_set_id(app->installation.antenna, app->config.antenna);
+    config_remember_site(&app->config, app->config.site);
+    config_remember_antenna(&app->config, app->config.antenna);
+    config_save(&app->config);
+    survey_history_refresh(app);
+    if (moved)
+        restore_correction(app);
+}

@@ -13,3 +13,9 @@ ARFCN, and the decode view underneath is then refused its own return as out of
 order.
 
 ## Comments
+
+**2026-12-26, from ticket 32.** `restore_correction()` in
+`src/runtime/survey_installation.c` also changes the PPM, and it
+touches none of the drift state: moving to a site with another correction
+leaves `gsm_valid` set and the indicator green for the old one. Whatever ends a
+re-check properly should be called from there too.

@@ -224,6 +224,10 @@ static void startup_commit(struct app *app) {
     }
     if (changed)
         installation_commit(&app->installation, &app->config);
+    /* The survey is already up behind the form, holding the old site's name
+       and history: its next edit would move everything back. */
+    survey_load_installation(app);
+    survey_history_refresh(app);
     debug_log_write("startup", "done, %s, site \"%s\", antenna \"%s\"",
                     startup_reason_name(s->session.reason), app->config.site,
                     app->config.antenna);

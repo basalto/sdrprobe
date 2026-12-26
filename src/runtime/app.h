@@ -1084,7 +1084,8 @@ struct app {
     /*
      * The receiving setup -- receiver, site, antenna -- and what has been
      * calibrated for it (installation.h, ADR-0018 and ADR-0022). Views set
-     * fields on it and never save; `installation_commit()` is the one writer.
+     * fields on it and never save: `installation_commit()` writes it, and
+     * `survey_commit_installation()` writes a change of site or antenna.
      */
     struct installation installation;
     /* The open source, whatever kind it is: a receiver, a capture, later a

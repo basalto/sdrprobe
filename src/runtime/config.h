@@ -123,13 +123,12 @@ void config_defaults(struct config *config);
  */
 int config_remember_site(struct config *config, const char *site);
 
-/* The correction recorded for a site, or 0 when it has none -- which is also
-   what an uncalibrated receiver uses, so an unknown site is simply
-   uncorrected rather than wrong. */
 /* The same for antennas, which carry no correction of their own -- only a
    name, and the discipline of using one name for one antenna. */
 int config_remember_antenna(struct config *config, const char *antenna);
 
+/* The legacy correction recorded for a site, naming no receiver, or 0. It is
+   never what to apply: `installation_ppm()` answers that (ADR-0018). */
 int config_site_ppm(const struct config *config, const char *site);
 
 /* Record one against a site, remembering the site if it is new. Returns 1 when

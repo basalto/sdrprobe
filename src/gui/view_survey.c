@@ -156,8 +156,8 @@ static struct survey_field survey_field_at(struct survey_view *s, int focus) {
 }
 
 /*
- * survey_save_sweep() and survey_commit_installation() moved to
- * survey_runtime.c (declared in view.h). They write a file and write the
+ * survey_save_sweep() is in survey_runtime.c and
+ * survey_commit_installation() in survey_installation.c. They write a file and write the
  * config -- actions, not drawing -- so the browser's `survey save` /
  * `survey site` / `survey antenna` commands reach them too (ADR-0012). The
  * buttons below still call them by the same names.

@@ -413,32 +413,7 @@ int survey_peak_visible(const struct survey_view *s, int index) {
 }
 
 /*
- * Reload what this site has heard, and re-mark this sweep against it.
- *
- * The one place the history reaches a file on this side: the session holds it
- * and marks against it, and only the program knows which installation the
- * baseline belongs to (ADR-0022). Done when the site changes or a sweep ends
- * rather than per frame -- it reads a file, and the answer does not change
- * between frames. It used to be inside the peak finder, which runs on every
- * folded block.
- */
-void survey_history_refresh(struct app *app) {
-    struct survey_session *ss = &app->survey.session;
-    struct site_history history;
-
-    if (!app->config.site[0]) {
-        survey_session_set_history(ss, NULL, 0);
-        return;
-    }
-    if (installation_history_load(&app->installation, &history) < 0) {
-        survey_session_set_history(ss, NULL, 0);
-        return;
-    }
-    survey_session_set_history(ss, &history, 1);
-}
-
-/*
- * Entering and leaving the survey tab, and the four it stands on.
+ * Entering and leaving the survey tab, and the three it stands on.
  *
  * `set_tab()` calls both, and `set_tab()` is application layer -- it is in
  * `app_runtime.c` with the rest of it (ticket 04), so a pair defined beside
@@ -447,20 +422,10 @@ void survey_history_refresh(struct app *app) {
  * line asked for; the other stops the sweep and gives the lease back, inside
  * out.
  *
- * `survey_start`, `survey_clear`, `survey_reset_view` and
- * `survey_load_installation` were `static` and are declared in `runtime.h`
- * now, because the view's own buttons still call them -- clicking Sweep and
+ * `survey_start`, `survey_clear` and `survey_reset_view` were `static` and are
+ * declared in `runtime.h` now, because the view's own buttons still call them -- clicking Sweep and
  * arriving on the tab with `--survey-range` are the same act.
  */
-/* The fields start from whatever the last session left. */
-void survey_load_installation(struct app *app) {
-    struct survey_view *s = &app->survey;
-    snprintf(s->site, sizeof(s->site), "%s", app->config.site);
-    s->site_length = (int)strlen(s->site);
-    snprintf(s->antenna, sizeof(s->antenna), "%s", app->config.antenna);
-    s->antenna_length = (int)strlen(s->antenna);
-}
-
 /* What the drawing forgets when the measurements under it are replaced. */
 void survey_clear(struct survey_view *s) {
     survey_session_clear(&s->session);
@@ -717,49 +682,4 @@ void survey_save_sweep(struct app *app) {
                  slash ? slash + 1 : path);
     }
     survey_history_refresh(app);
-}
-
-/*
- * And an edit goes straight back to the file.
- *
- * Saved when the field loses focus rather than on every keystroke: a
- * half-typed site is a wrong site, and writing it would leave the wrong one
- * behind if the operator then walked away.
- */
-void survey_commit_installation(struct app *app) {
-    struct survey_view *s = &app->survey;
-    int changed = 0;
-
-    if (strcmp(app->config.site, s->site)) {
-        snprintf(app->config.site, sizeof(app->config.site), "%s", s->site);
-        changed = 1;
-    }
-    if (s->antenna[0] && strcmp(app->config.antenna, s->antenna)) {
-        snprintf(app->config.antenna, sizeof(app->config.antenna), "%s",
-                 s->antenna);
-        changed = 1;
-    }
-    if (changed) {
-        config_remember_site(&app->config, app->config.site);
-        config_remember_antenna(&app->config, app->config.antenna);
-        config_save(&app->config);
-        survey_history_refresh(app);
-        /*
-         * Moving to a site the receiver has been calibrated at restores that
-         * calibration. Levels and frequencies from two sites are only
-         * comparable if the receiver was corrected the same way at both, and
-         * the operator should not have to remember which number went with
-         * which room.
-         */
-        if (app->receiver_mode && app->config.site[0]) {
-            int ppm = config_site_ppm(&app->config, app->config.site);
-            if (ppm != app->applied.ppm &&
-                retune_receiver(app, app->applied.frequency_hz, ppm) == 0) {
-                app->options.ppm = ppm;
-                snprintf(s->session.status, sizeof(s->session.status),
-                         "Site %s: applied its %+d PPM correction.",
-                         app->config.site, ppm);
-            }
-        }
-    }
 }
