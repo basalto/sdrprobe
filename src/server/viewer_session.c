@@ -121,6 +121,24 @@ static int viewer_session_handle_command(void *ctx, const struct viewer_command 
         {
             double now = monotonic_seconds() - viewer_session_started_at;
 
+            /*
+             * Leaving for a tab puts the overlays away, which the window does
+             * with Exit and Escape and a browser has no other way to ask for.
+             * Left up, a visit to Calibration stopped every decode view and
+             * the drift re-check for the rest of the session. Before the
+             * switch, so a borrowed receiver is given back before the next
+             * view takes it.
+             */
+            if (cmd->screen != VIEWER_SCREEN_SETTINGS &&
+                cmd->screen != VIEWER_SCREEN_CALIBRATION &&
+                close_overlays(app) < 0) {
+                snprintf(error, error_cap, "%s",
+                         app->receiver_error[0]
+                             ? app->receiver_error
+                             : "the calibration would not give the receiver "
+                               "back");
+                return -1;
+            }
             switch (cmd->screen) {
             case VIEWER_SCREEN_SURVEY:
                 set_tab(app, TAB_SURVEY, now);
@@ -159,7 +177,11 @@ static int viewer_session_handle_command(void *ctx, const struct viewer_command 
                 open_settings(app);
                 break;
             case VIEWER_SCREEN_CALIBRATION:
-                open_calibration(app);
+                /* Settings opens over calibration, so coming back is closing
+                   it: opening again would throw away the run underneath. */
+                app->set.open = 0;
+                if (!app->cal.open)
+                    open_calibration(app);
                 break;
             case VIEWER_SCREEN_SCOPE:
             default:
@@ -178,8 +200,7 @@ static int viewer_session_handle_command(void *ctx, const struct viewer_command 
          */
         switch (cmd->setting) {
         case VIEWER_SETTING_PPM:
-            snprintf(app->set.ppm, sizeof(app->set.ppm), "%d", cmd->value);
-            app->set.ppm_length = (int)strlen(app->set.ppm);
+            settings_stage_ppm(app, cmd->value);
             break;
         case VIEWER_SETTING_FFT: {
             int choice = sdr_dsp_fft_choice_of(cmd->value);
@@ -214,12 +235,20 @@ static int viewer_session_handle_command(void *ctx, const struct viewer_command 
         return 0;
     case VIEWER_COMMAND_CALIBRATE:
         /*
-         * Starting a measurement, and nothing more -- it does **not** apply
+         * Starting, stopping or staging a measurement -- none of them applies
          * the result. A calibration writes a standing fact about this
          * receiver at this site (ADR-0018, ADR-0022), and applying it is
-         * `set ppm` plus `apply`: one more deliberate act, which is what
-         * stops a browser silently recalibrating a receiver.
+         * `calibrate stage` plus `apply`: one more deliberate act, which is
+         * what stops a browser silently recalibrating a receiver.
          */
+        if (cmd->reference == VIEWER_CALIBRATE_STAGE) {
+            if (settings_stage_lock(app) < 0) {
+                snprintf(error, error_cap,
+                         "no stable lock to stage a correction from");
+                return -1;
+            }
+            return 0;
+        }
         if (cmd->reference == VIEWER_CALIBRATE_STOP) {
             if (calibration_stop_measuring(app) < 0) {
                 snprintf(error, error_cap, "%s",
@@ -869,8 +898,11 @@ int viewer_session_run(struct app *app) {
                                VIEWER_SESSION_STATE_INTERVAL_SECONDS, 0)) {
             struct calibration_view_model cvm;
 
-            calibration_view_model_build(&app->cal, now, app->applied.ppm,
-                                         &cvm);
+            /* `cal.started_at` is on the monotonic clock, not this loop's.
+               Handed `now`, the gate read as "too soon" for ever and the page
+               never showed a lock. */
+            calibration_view_model_build(&app->cal, monotonic_seconds(),
+                                         app->applied.ppm, &cvm);
             viewer_link_publish_cal_state(&link, &cvm, now_ms);
             cal_published_at = now;
         }

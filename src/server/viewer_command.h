@@ -33,12 +33,15 @@ enum viewer_command_type {
     VIEWER_COMMAND_APPLY,
     /*
      * `calibrate gsm|lte` starts a measurement against that reference and
-     * `calibrate stop` ends it. Starting is all a command does -- it does
-     * **not** apply the result, and that is deliberate: a calibration writes
-     * a standing fact about this receiver at this site (ADR-0018, ADR-0022),
-     * and applying it is `set ppm` plus `apply`, which is one more
-     * deliberate act. A browser that could silently recalibrate a receiver
-     * would be a worse thing than one that cannot.
+     * `calibrate stop` ends it. Neither applies the result, and that is
+     * deliberate: a calibration writes a standing fact about this receiver at
+     * this site (ADR-0018, ADR-0022). `calibrate stage` stages a lock's
+     * suggestion and `apply` commits it, which is one more deliberate act.
+     *
+     * Staging is its own word rather than `set ppm <n>` because the number
+     * cannot say where it came from: Apply records a measured correction and
+     * not a typed one, and a typed one may equal the suggestion
+     * (`web-visualization/18`).
      */
     VIEWER_COMMAND_CALIBRATE,
     /*
@@ -118,11 +121,13 @@ enum viewer_select {
     VIEWER_SELECT_CANDIDATE
 };
 
-/* Which reference a `calibrate` names, or that it is asking for a stop. */
+/* Which reference a `calibrate` names, or that it is asking for a stop or
+   for the locked suggestion to be staged. */
 enum viewer_calibrate {
     VIEWER_CALIBRATE_GSM = 0,
     VIEWER_CALIBRATE_LTE,
-    VIEWER_CALIBRATE_STOP
+    VIEWER_CALIBRATE_STOP,
+    VIEWER_CALIBRATE_STAGE
 };
 
 /* What a `scan` names: the FM band walk, the LTE band walk, or a stop. Two

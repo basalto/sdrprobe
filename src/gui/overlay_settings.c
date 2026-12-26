@@ -66,16 +66,10 @@ void handle_settings_input(struct app *app) {
 
     /* PPM is the only field left here: the centre frequency moved to the
        Scope header, where the chart it moves can be seen. */
-    while ((character = GetCharPressed()) != 0) {
-        int valid = (character >= '0' && character <= '9') ||
-                    (character == '-' && app->set.ppm_length == 0);
-        if (valid && app->set.ppm_length < (int)sizeof(app->set.ppm) - 1) {
-            app->set.ppm[app->set.ppm_length++] = (char)character;
-            app->set.ppm[app->set.ppm_length] = '\0';
-        }
-    }
-    if (IsKeyPressed(KEY_BACKSPACE) && app->set.ppm_length > 0)
-        app->set.ppm[--app->set.ppm_length] = '\0';
+    while ((character = GetCharPressed()) != 0)
+        settings_type_ppm(app, character);
+    if (IsKeyPressed(KEY_BACKSPACE))
+        settings_backspace_ppm(app);
 
     if (app->receiver_mode && clicked(l.gain_previous)) {
         app->set.gain_choice--;

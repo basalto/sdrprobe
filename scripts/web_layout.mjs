@@ -244,6 +244,15 @@ async function run() {
 
   await sleep(2000);
 
+  const settled = async () => {
+    const deadline = Date.now() + 5000;
+    for (;;) {
+      if (await evaluate('pendingScreen === null')) return true;
+      if (Date.now() > deadline) return false;
+      await sleep(100);
+    }
+  };
+
   for (const size of SIZES) {
     // Resizing through CDP rather than relaunching: the page's own resize
     // handling is part of what is under test.
@@ -286,6 +295,16 @@ async function run() {
          (await evaluate(
             `(document.querySelector('#panels > div:not([hidden])')||{}).id || ''`))
              === `panel-${tab}`);
+      /*
+       * And the *server* agrees, which the panel alone cannot say: a click
+       * shows the panel at once whatever comes back. The overlays never
+       * closed, so after Calibration every tab looked right in the page
+       * while the server stayed on the overlay and ran no decoder
+       * (web-visualization/18). `pendingScreen` clears only when
+       * `receiver_state` names the screen asked for.
+       */
+      ok(`${size.w}x${size.h} ${tab}: and the server is on it too`,
+         await settled());
       /*
        * On FM, wait for the decode to actually name the station rather than
        * sleeping a fixed span and hoping. A programme service name is four
@@ -550,6 +569,43 @@ async function run() {
         `document.getElementById('health').style.paddingBottom = ''; true`);
       await sleep(200);
     }
+    /*
+     * The two halves of saving a calibration. A capture can never lock, so
+     * the states are put through the views' own render.
+     */
+    const calib = await evaluate(`(function(){
+      const cal={type:'cal_state',open:true,running:true,status:'',
+        source:'fcch',observed_ppm:-32,centre_ppm:-31.84,sem_ppm:0.1,
+        spread_ppm:0.4,measurements:80,residuals:64,locked:false,
+        unmet:'too-soon',suggested_ppm:32,applied_ppm:0,
+        gsm:{valid:false},lte:{valid:false},have_both:false,apart_ppm:0,
+        health:'unknown',notice:''};
+      const stage=document.getElementById('cal-stage');
+      CalibrationView.render({kind:'state',state:cal});
+      const early=stage.disabled;
+      CalibrationView.render({kind:'state',
+        state:Object.assign({},cal,{locked:true,unmet:''})});
+      const head=document.getElementById('cal-head').textContent;
+      const v={ppm:'32',ppm_note:'NOTE',gain:'a',fft:'f',fft_size:2048};
+      SettingsView.render({kind:'state',state:{type:'settings_state',
+        dirty:true,staged:v,applied:{ppm:32,gain:'a',fft_size:2048},
+        error:'',notice:'SAVED'}});
+      const text=(id)=>document.getElementById(id).textContent;
+      return {early:early,late:stage.disabled,head:head,
+        note:text('set-ppm-origin'),notice:text('set-error'),
+        apply:document.getElementById('set-apply').disabled};
+    })()`);
+    ok(`${size.w}x${size.h}: only a lock can be staged`,
+       calib.early && !calib.late, JSON.stringify(calib));
+    ok(`${size.w}x${size.h}: the headline is the correction, not the residual`,
+       /\+32 ppm/.test(calib.head), calib.head);
+    ok(`${size.w}x${size.h}: Settings says what Apply will do and what it did`,
+       calib.note === 'NOTE' && calib.notice === 'SAVED' && !calib.apply,
+       JSON.stringify(calib));
+    // Calibration is last above, so this is the way out of it.
+    await evaluate(`document.getElementById('tab-scope').click(); true`);
+    ok(`${size.w}x${size.h}: leaving Calibration leaves it on the server`,
+       await settled());
   }
 
   if (PNG) {

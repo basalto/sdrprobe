@@ -142,7 +142,8 @@ int viewer_command_parse(const char *line, size_t len, struct viewer_command *ou
         } references[] = {
             { "gsm",  VIEWER_CALIBRATE_GSM },
             { "lte",  VIEWER_CALIBRATE_LTE },
-            { "stop", VIEWER_CALIBRATE_STOP }
+            { "stop", VIEWER_CALIBRATE_STOP },
+            { "stage", VIEWER_CALIBRATE_STAGE }
         };
         char which[32];
         int which_consumed = 0;
@@ -153,7 +154,7 @@ int viewer_command_parse(const char *line, size_t len, struct viewer_command *ou
             value_start++;
         if (sscanf(value_start, "%31s%n", which, &which_consumed) != 1) {
             set_error(error, error_cap,
-                      "calibrate requires gsm, lte or stop");
+                      "calibrate requires gsm, lte, stop or stage");
             return -1;
         }
         for (i = 0; value_start[which_consumed + i] != '\0'; i++) {

@@ -201,6 +201,42 @@ int lte_on_grid(const struct app *app);
 struct receiver_runtime runtime_over(struct app *app);
 
 void open_settings(struct app *app);
+/* Stage a typed correction: applied for this run and never recorded. */
+void settings_stage_ppm(struct app *app, int ppm);
+/* Stage a locked calibration's suggestion, which Apply will also record.
+   Returns -1 and stages nothing when no lock stands. */
+int settings_stage_lock(struct app *app);
+
+/* The window's PPM field, a key at a time. Editing it makes the number typed
+   rather than measured, wherever it came from. */
+void settings_type_ppm(struct app *app, int character);
+void settings_backspace_ppm(struct app *app);
+
+/*
+ * Whether a locked calibration's correction was written down once the
+ * receiver took it. Only CALIBRATION_SAVED is on disk; the rest are in force
+ * for this run only.
+ */
+enum calibration_save_result {
+    CALIBRATION_SAVED = 0,
+    CALIBRATION_NOBODY,        /* no receiver identity, or no site */
+    CALIBRATION_SITE_CHANGED,  /* the site is not the one it was staged at */
+    CALIBRATION_NOT_WRITTEN    /* the configuration would not save */
+};
+/* That result as the end of a sentence, for every reader of it. */
+const char *calibration_save_text(enum calibration_save_result result);
+/* Copy the standing lock out. Returns -1 when the gate is not satisfied. */
+int calibration_lock_take(const struct app *app,
+                          struct calibration_lock *out);
+/* Everything that follows a receiver taking `lock->ppm`: the log line, which
+   reference is now valid, the health indicator, the residuals started over,
+   and the correction recorded for this receiver and site. The window's Apply
+   PPM and the browser's Apply both end here. `was` is what it replaced. */
+enum calibration_save_result calibration_lock_applied(
+    struct app *app, const struct calibration_lock *lock, int was);
+/* Start the residuals over, because the correction they were measured
+   against is no longer the one in force. */
+void calibration_restart_residuals(struct app *app);
 void open_calibration(struct app *app);
 void close_calibration(struct app *app);
 int start_calibration(struct app *app);
@@ -213,6 +249,9 @@ void calibration_select_channel(struct app *app, int arfcn);
 int cal_band_count(const struct app *app);
 int calibration_borrow(struct app *app, int *acquired);
 int settings_apply(struct app *app, int *clear_waterfall_out);
+/* Put both overlays away, giving back a receiver a measurement had. Returns
+   -1 when it would not come back, and leaves the calibration open. */
+int close_overlays(struct app *app);
 /* Which band the scan's picker has selected, or NULL when the receiver
    reaches none -- a capture. Read by the drawing and by the scan alike. */
 const struct lte_band *selected_band(const struct app *app);

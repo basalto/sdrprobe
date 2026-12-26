@@ -131,6 +131,7 @@ void settings_view_model_build(const struct settings_panel *set,
     }
 
     snprintf(out->error, sizeof(out->error), "%s", set->error);
+    snprintf(out->notice, sizeof(out->notice), "%s", set->notice);
 
     /*
      * Whether Apply would change anything.
@@ -140,9 +141,19 @@ void settings_view_model_build(const struct settings_panel *set,
      * *not* parse counts as dirty, because it is certainly not what is
      * applied and a reader who typed it should be told Apply has work to do
      * rather than shown a panel that looks settled.
+     *
+     * A staged lock is dirty even when the number is the one in force: a
+     * calibration confirming a typed correction still has to be recorded.
      */
     staged_ppm_parsed = sscanf(set->ppm, "%d", &staged_ppm) == 1;
-    out->dirty = !staged_ppm_parsed ||
+    if (set->staged_lock.valid)
+        snprintf(out->staged_ppm_note, sizeof(out->staged_ppm_note),
+                 "from a locked calibration: Apply also saves it, if this "
+                 "receiver and site are named");
+    else if (staged_ppm_parsed && staged_ppm != applied_ppm)
+        snprintf(out->staged_ppm_note, sizeof(out->staged_ppm_note),
+                 "typed: Apply uses it for this run only");
+    out->dirty = !staged_ppm_parsed || set->staged_lock.valid ||
                  staged_ppm != applied_ppm ||
                  out->staged_gain_choice != applied_choice ||
                  out->staged_fft_size != applied_fft_size ||

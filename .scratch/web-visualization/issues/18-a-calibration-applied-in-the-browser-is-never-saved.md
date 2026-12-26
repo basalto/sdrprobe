@@ -1,6 +1,6 @@
 # 18 - A calibration applied in the browser is never saved
 
-Status: ready-for-agent
+Status: resolved, 2026-12-26
 Raised 2026-12-26, comparing the window's controls with the browser's.
 
 ## The fault
@@ -40,10 +40,45 @@ may not live in `src/gui/` (ADR-0028).
 
 ## Acceptance criteria
 
-- [ ] A check fails before the fix and passes after: a locked result staged and applied is on file for that receiver and site.
-- [ ] A hand-typed PPM is not recorded, including one equal to the suggestion.
-- [ ] An unlocked result is never recorded.
-- [ ] An FCCH-backed apply leaves the same drift and health state as the window.
-- [ ] The page reports "saved for this receiver and site" or "this run only".
+- [x] A check fails before the fix and passes after: a locked result staged and applied is on file for that receiver and site.
+- [x] A hand-typed PPM is not recorded, including one equal to the suggestion.
+- [x] An unlocked result is never recorded.
+- [x] An FCCH-backed apply leaves the same drift and health state as the window.
+- [x] The page reports "saved for this receiver and site" or "this run only".
 
 ## Comments
+
+**2026-12-26, implemented.** `calibrate stage` stages a stable lock with where
+it came from (`struct calibration_lock`), and `apply` records it through
+`calibration_lock_applied()` in `src/runtime/calibration_apply.c`, which the
+window's button now calls too. `set ppm` clears that provenance.
+`check-settings-apply` reads the configuration back off disk; with the lock
+branch disabled it fails, with it the suite passes.
+
+Four more faults stood between the browser and a saved calibration, and none
+was in this ticket:
+
+- **Opening Settings discarded the staged suggestion.** `view settings` seeds
+  the panel from what is applied, so staging on one tab and applying on the
+  other applied nothing.
+- **The page could never show a lock.** The view model was handed the serve
+  loop's clock and `cal.started_at` is on the monotonic one, so the gate read
+  `too-soon` for ever. The window passed `GetTime()` and had the same fault.
+- **The overlays never closed.** After a visit to Calibration the server
+  stayed on it, which stopped every decode view and the drift re-check.
+  Leaving for a tab closes them now, and `check-web-layout` asserts it.
+- **The correction was filed at the site the program started at**, because the
+  survey's site field writes the configuration and not the installation. It is
+  brought up to date before filing, and the survey's history reloaded with
+  it. A site changed between staging and Apply is not filed at all. Ticket 32
+  has the rest of that fault.
+
+The window changed with it: its Apply PPM now files under the site in hand,
+its status line says whether the correction was saved, and a typed PPM starts
+a running measurement's residuals over. The page's headline shows the
+suggested correction, where it showed the residual with the opposite sign.
+
+Staging an unlocked result is refused, as the window's Apply PPM is.
+
+Not verified on air: the receiver was in use. The lock itself is only
+exercised over a fake device.

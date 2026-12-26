@@ -428,7 +428,7 @@ static void test_the_overlays_are_screens(void) {
  * `calibrate <reference>` starts a measurement, and `calibrate stop` ends
  * one. It does **not** apply the result, and the check says so by what it
  * does not assert: a calibration writes a standing fact about this receiver
- * at this site (ADR-0018, ADR-0022), so applying it is `set ppm` plus
+ * at this site (ADR-0018, ADR-0022), so applying it is `calibrate stage` plus
  * `apply` -- one more deliberate act, which is what stops a browser
  * silently recalibrating a receiver.
  */
@@ -446,6 +446,15 @@ static void test_calibrate_names_its_reference(void) {
     check_int("and stopping", parse("calibrate stop", &cmd, error), 0);
     check_int("is the same command", cmd.type, VIEWER_COMMAND_CALIBRATE);
     check_int("asking for a stop", cmd.reference, VIEWER_CALIBRATE_STOP);
+
+    /* Its own word and not `set ppm <n>`: the number cannot say it was
+       measured, and only a measured one is saved (ticket 18). */
+    check_int("and staging a lock", parse("calibrate stage", &cmd, error), 0);
+    check_int("is the same command too", cmd.type, VIEWER_COMMAND_CALIBRATE);
+    check_int("asking for the suggestion", cmd.reference,
+              VIEWER_CALIBRATE_STAGE);
+    check_int("which carries no number of its own",
+              parse("calibrate stage 32", &cmd, error), -1);
 
     check_int("a reference nobody has",
               parse("calibrate nmr", &cmd, error), -1);

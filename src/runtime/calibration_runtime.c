@@ -271,6 +271,13 @@ void close_calibration(struct app *app) {
     app->cal.open = 0;
 }
 
+int close_overlays(struct app *app) {
+    app->set.open = 0;
+    if (app->cal.open)
+        close_calibration(app);
+    return app->cal.open ? -1 : 0;
+}
+
 void open_calibration(struct app *app) {
     app->cal.open = 1;
     app->cal.running = 0;

@@ -5,8 +5,9 @@
 //
 // It can *start* a measurement and stop one. It cannot apply the result:
 // a calibration writes a standing fact about this receiver at this site
-// (ADR-0018, ADR-0022), so applying is `set ppm` plus `apply` on the
-// Settings tab -- one more deliberate act.
+// (ADR-0018, ADR-0022), so applying is `calibrate stage` plus `apply` on the
+// Settings tab -- one more deliberate act. `stage` and not `set ppm`: only the
+// server can say a number was measured, and only a measured one is saved.
 const CalibrationView = (function () {
   let els = null;
 
@@ -20,6 +21,7 @@ const CalibrationView = (function () {
         health: document.getElementById('cal-health'),
         notice: document.getElementById('cal-notice'),
         stop: document.getElementById('cal-stop'),
+        stage: document.getElementById('cal-stage'),
       };
     }
     return els;
@@ -56,8 +58,6 @@ const CalibrationView = (function () {
     'weak-carrier': 'the carrier barely stands clear of its floor',
   };
 
-  let last = null;
-
   function send(line) {
     if (typeof sendCommand === 'function') sendCommand(line);
   }
@@ -75,10 +75,9 @@ const CalibrationView = (function () {
 
   function renderState(s) {
     const e = elements();
-    last = s;
 
     e.head.textContent = s.locked
-      ? 'Locked — ' + signed(s.centre_ppm, 2) + ' ppm suggested'
+      ? 'Locked — ' + signed(s.suggested_ppm, 0) + ' ppm suggested'
       : (s.running ? 'Measuring…' : 'Not measuring');
     e.head.style.color = s.locked ? LOCKED : (s.running ? WAITING : MUTED);
 
@@ -132,6 +131,9 @@ const CalibrationView = (function () {
 
     e.stop.disabled = !s.running;
     e.stop.style.opacity = s.running ? '1' : '0.45';
+    // Only a lock can be staged, the same rule as the window's Apply PPM.
+    e.stage.disabled = !s.locked;
+    e.stage.style.opacity = s.locked ? '1' : '0.45';
   }
 
   function button(id, label) {
@@ -153,10 +155,10 @@ const CalibrationView = (function () {
         () => send('calibrate lte'));
       elements().stop.addEventListener('click',
         () => send('calibrate stop'));
-      // Applying is deliberately not here: it is `set ppm` then `apply` on
-      // the Settings tab, and the button says where rather than doing it.
-      document.getElementById('cal-apply-hint').addEventListener('click',
-        () => last && send('set ppm ' + last.suggested_ppm));
+      // Applying is deliberately not here: it is `apply` on the Settings tab,
+      // and the button says where rather than doing it.
+      elements().stage.addEventListener('click',
+        () => send('calibrate stage'));
     },
     markup:
       '<div style="flex:0 0 auto;background:' + PANEL_FILL + ';border:1px solid '
@@ -175,10 +177,10 @@ const CalibrationView = (function () {
       + '<div id="cal-refs" style="font-size:13px;color:' + LABEL + ';'
       + 'margin-bottom:10px"></div>'
       + '<div style="margin-bottom:10px">'
-      + button('cal-apply-hint', 'Stage the suggestion')
+      + button('cal-stage', 'Stage the suggestion')
       + '<span style="color:' + MUTED + ';font-size:12px;margin-left:10px">'
-      + 'then press Apply on the Settings tab — a calibration is a '
-      + 'standing fact about this receiver, so applying it is its own act'
+      + 'once locked, then press Apply on the Settings tab to use it and '
+      + 'save it, if this receiver and site are named'
       + '</span></div>'
       + '<div id="cal-health" style="font-size:13px"></div>'
       + '<div id="cal-notice" style="font-size:12px;color:' + MUTED + ';'

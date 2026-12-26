@@ -197,64 +197,15 @@ void handle_calibration_input(struct app *app) {
                      sizeof(app->cal.status),
                      "Nothing to claim, or this receiver has no identity");
     }
-    if (clicked(apply_ppm) && app->cal.track.stable) {
+    if (clicked(apply_ppm)) {
+        struct calibration_lock lock;
         int was = app->applied.ppm;
-        if (retune_receiver(app, app->cal.tune_hz,
-                            app->cal.suggested_ppm) == 0) {
-            /* What was applied and what it replaced. Overwriting a measured
-               correction is the most destructive thing this program does to
-               its own state, and until this it happened with a line on a
-               stream a windowed run does not capture. */
-            debug_log_write("cal",
-                            "apply %+d ppm (was %+d) source %s measurements %d "
-                            "sem_ppm %.2f",
-                            app->cal.suggested_ppm, was,
-                            calibration_source_name(app->cal.track.source),
-                            app->cal.track.measurements,
-                            app->cal.track.recent_sem);
-            app->options.ppm = app->cal.suggested_ppm;
-            if (app->cal.technology == 1) {
-                app->cal.lte_valid = 1;
-                app->cal.lte_ppm = app->cal.suggested_ppm;
-            }
-            /*
-             * A measured correction belongs to where it was measured **and to
-             * the crystal it compensates** (ADR-0018). One writer, which is
-             * what installation_commit() is for.
-             */
-            if (installation_record_ppm(&app->installation,
-                                        app->cal.suggested_ppm) == 0)
-                installation_commit(&app->installation, &app->config);
-            app->cal.track.measurements = 0;
-            app->cal.track.recent_count = 0;
-            app->cal.track.recent_head = 0;
-            app->cal.track.stable = 0;
-            app->cal.started_at = monotonic_seconds();
-            snprintf(app->cal.status,
-                     sizeof(app->cal.status),
-                     "Applied %+d PPM; measuring residual error",
-                     app->applied.ppm);
-            /* The health indicator turns green only for an FCCH-backed lock;
-               record the calibrated channel so drift can be re-checked. */
-            if (app->cal.track.source == CALIBRATION_SOURCE_FCCH) {
-                int arfcn = 0;
-                parse_int(app->cal.channel, &arfcn);
-                app->cal.gsm_valid = 1;
-                app->cal.gsm_expected_hz = app->cal.expected_hz;
-                app->cal.gsm_tune_hz = app->cal.tune_hz;
-                app->cal.gsm_ppm = app->applied.ppm;
-                app->cal.gsm_arfcn = arfcn;
-                app->cal.drift_health = CAL_HEALTH_GOOD;
-                app->cal.drift_ppm = 0.0;
-                app->cal.drift_notice[0] = '\0';
-                app->cal.drift_phase = DRIFT_IDLE;
-                app->cal.drift_last_check_at = monotonic_seconds();
-            } else {
-                app->cal.gsm_valid = 0;
-                app->cal.drift_health = CAL_HEALTH_UNKNOWN;
-                app->cal.drift_notice[0] = '\0';
-            }
-        }
+
+        /* What follows the retune is `calibration_lock_applied()`'s, shared
+           with the browser's Apply (`web-visualization/18`). */
+        if (calibration_lock_take(app, &lock) == 0 &&
+            retune_receiver(app, lock.tune_hz, lock.ppm) == 0)
+            calibration_lock_applied(app, &lock, was);
     }
     /*
      * Back is one step up, Exit leaves. Escape follows Back while there is a
@@ -305,7 +256,8 @@ void draw_calibration(struct app *app) {
      * satisfied and -- when it is not -- which clause is outstanding. The
      * drawing picks a colour for a verdict it was handed.
      */
-    calibration_view_model_build(&app->cal, GetTime(), app->applied.ppm, &m);
+    calibration_view_model_build(&app->cal, monotonic_seconds(),
+                                 app->applied.ppm, &m);
     Rectangle tech_5g = cl.tech[2];
     Rectangle scan = cl.scan;
     Rectangle channel = cl.channel;

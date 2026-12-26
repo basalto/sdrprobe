@@ -141,7 +141,7 @@ CORE_SRC=$(SRC)/runtime/installation.c $(SRC)/runtime/backend_rtlsdr.c $(SRC)/ru
 	$(SRC)/server/viewer_link.c $(SRC)/server/viewer_session.c $(SRC)/runtime/fm_runtime.c \
 	$(SRC)/runtime/gsm_runtime.c $(SRC)/runtime/adsb_runtime.c $(SRC)/runtime/tetra_runtime.c \
 	$(SRC)/runtime/srd_runtime.c $(SRC)/runtime/lte_runtime.c $(SRC)/runtime/scope_runtime.c \
-	$(SRC)/runtime/scan_runtime.c $(SRC)/runtime/calibration_runtime.c $(SRC)/runtime/startup_runtime.c \
+	$(SRC)/runtime/scan_runtime.c $(SRC)/runtime/calibration_runtime.c $(SRC)/runtime/calibration_apply.c $(SRC)/runtime/startup_runtime.c \
 	$(SRC)/runtime/survey_runtime.c \
 	$(SRC)/core/band_plan.c \
 	$(SRC)/runtime/signal_analysis.c \
@@ -466,6 +466,31 @@ check-settings-view-model: $(TESTS)/settings_view_model_test.c $(TESTS)/check.h 
 		$(TESTS)/settings_view_model_test.c \
 		$(SRC)/runtime/settings_view_model.c $(SRC)/core/sdr_dsp.c -lm
 	$(Q)./$(BUILD)/settings_view_model_test
+
+# Pressing Apply, from the staged set to the configuration on disk, over a
+# fake receiver and in a configuration directory of its own.
+#: [Checks] applying Settings: what is measured is saved and what is typed is not
+check-settings-apply: $(TESTS)/settings_apply_test.c $(TESTS)/check.h \
+		$(TESTS)/fake_backend.c $(TESTS)/fake_backend.h \
+		$(SRC)/runtime/settings_runtime.c $(SRC)/runtime/calibration_apply.c \
+		$(SRC)/runtime/receiver_runtime.c $(SRC)/runtime/installation.c \
+		$(SRC)/runtime/config.c $(SRC)/runtime/site_history.c \
+		$(SRC)/runtime/options.c $(SRC)/runtime/debug_log.c \
+		$(SRC)/core/signal_frame.c $(SRC)/core/sdr_dsp.c \
+		$(SRC)/tech/gsm_dsp.c $(SRC)/runtime/app.h $(SRC)/runtime/runtime.h \
+		$(SRC)/runtime/calibration_gate.h $(SRC)/model/settings_view_model.h \
+		$(SRC)/runtime/installation.h $(SRC)/runtime/config.h
+	@mkdir -p $(BUILD)
+	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -I$(TESTS) \
+		-o $(BUILD)/settings_apply_test \
+		$(TESTS)/settings_apply_test.c $(TESTS)/fake_backend.c \
+		$(SRC)/runtime/settings_runtime.c $(SRC)/runtime/calibration_apply.c \
+		$(SRC)/runtime/receiver_runtime.c $(SRC)/runtime/installation.c \
+		$(SRC)/runtime/config.c $(SRC)/runtime/site_history.c \
+		$(SRC)/runtime/options.c $(SRC)/runtime/debug_log.c \
+		$(SRC)/core/signal_frame.c $(SRC)/core/sdr_dsp.c \
+		$(SRC)/tech/gsm_dsp.c -lm
+	$(Q)./$(BUILD)/settings_apply_test
 
 #: [Checks] the LTE screen's cell, statistics, broadcast and findings
 check-lte-view-model: $(TESTS)/lte_view_model_test.c $(TESTS)/check.h \
@@ -1251,7 +1276,7 @@ check-receiver-lease: $(TESTS)/receiver_lease_test.c $(TESTS)/check.h \
 #
 #   for r in $(CHECK_UNITS); do /usr/bin/time -f "%e $$r" $(MAKE) $$r; done
 #
-CHECK_UNITS=check-signal-probe check-layers check-no-window-link check-no-raylib-headers check-signal-frame check-receiver-runtime check-frame-advance check-viewer-session check-scope-view-model check-receiver-view-model check-gsm-view-model check-adsb-view-model check-tetra-view-model check-srd-view-model check-lte-view-model check-settings-view-model check-calibration-view-model check-survey-view-model check-fm-view-model check-web-layout check-websocket check-viewer-link check-process-cpu check-viewer-command check-tetra-session check-lte-dsp \
+CHECK_UNITS=check-signal-probe check-layers check-no-window-link check-no-raylib-headers check-signal-frame check-receiver-runtime check-frame-advance check-viewer-session check-scope-view-model check-receiver-view-model check-gsm-view-model check-adsb-view-model check-tetra-view-model check-srd-view-model check-lte-view-model check-settings-view-model check-settings-apply check-calibration-view-model check-survey-view-model check-fm-view-model check-web-layout check-websocket check-viewer-link check-process-cpu check-viewer-command check-tetra-session check-lte-dsp \
 	check-fm-dsp check-lte-mib check-gsm-session check-fm-session \
 	check-lte-session check-survey-session check-startup-session \
 	check-gsm-dsp check-rds \

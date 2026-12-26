@@ -63,6 +63,9 @@ struct settings_view_model {
      * reader can be in and no integer represents it.
      */
     char staged_ppm[16];
+    /* Where that number came from and so what Apply will do with it, or empty
+       when it is the one in force. */
+    char staged_ppm_note[96];
     int staged_gain_choice;             /* 0 is automatic */
     char staged_gain[SETTINGS_GAIN_TEXT];
     int staged_fft_size;
@@ -109,6 +112,9 @@ struct settings_view_model {
        this carries it, so a command's refusal and the window's notice are
        the same sentence. */
     char error[160];
+    /* And what the last Apply did with the correction: saved for this
+       receiver and site, or this run only. Empty when it changed none. */
+    char notice[160];
 };
 
 struct settings_panel;

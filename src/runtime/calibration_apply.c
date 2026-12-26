@@ -1,0 +1,139 @@
+#define _POSIX_C_SOURCE 200809L
+
+#include <stdio.h>
+#include <string.h>
+
+#include "runtime/app.h"
+#include "runtime/calibration_gate.h"
+#include "runtime/debug_log.h"
+#include "runtime/installation.h"
+#include "runtime/runtime.h"
+
+/*
+ * What follows a receiver taking a measured correction.
+ *
+ * This was inline in the window's Apply PPM button, so the browser's Apply
+ * -- which reaches the receiver through `settings_apply()` -- did none of it:
+ * the correction was lost at the next start, the health indicator stayed grey
+ * and the drift re-check never ran (`web-visualization/18`). Apart from
+ * `calibration_runtime.c` so its check needs no cell search and no scan.
+ */
+
+int calibration_lock_take(const struct app *app,
+                          struct calibration_lock *out) {
+    memset(out, 0, sizeof(*out));
+    if (!app->cal.open || !app->cal.track.stable)
+        return -1;
+    out->ppm = app->cal.suggested_ppm;
+    out->source = app->cal.track.source;
+    parse_int(app->cal.channel, &out->channel);
+    out->expected_hz = app->cal.expected_hz;
+    out->tune_hz = app->cal.tune_hz;
+    out->measurements = app->cal.track.measurements;
+    out->sem_ppm = app->cal.track.recent_sem;
+    installation_set_id(out->site, app->config.site);
+    out->valid = 1;
+    return 0;
+}
+
+void calibration_restart_residuals(struct app *app) {
+    calibration_tracker_reset(&app->cal.track);
+    app->cal.started_at = monotonic_seconds();
+}
+
+const char *calibration_save_text(enum calibration_save_result result) {
+    switch (result) {
+    case CALIBRATION_SAVED:
+        return "saved for this receiver and site";
+    case CALIBRATION_NOBODY:
+        return "applied for this run only: no receiver identity or no site "
+               "to save it under";
+    case CALIBRATION_SITE_CHANGED:
+        return "applied for this run only: the site changed since it was "
+               "staged";
+    case CALIBRATION_NOT_WRITTEN:
+        break;
+    }
+    return "applied for this run only: the configuration could not be "
+           "written";
+}
+
+/*
+ * Save it as this receiver's calibration profile at this site: a correction
+ * belongs to where it was measured **and to the crystal it compensates**
+ * (ADR-0018).
+ */
+static enum calibration_save_result save_profile(
+    struct app *app, const struct calibration_lock *lock) {
+    struct installation *inst = &app->installation;
+
+    if (strcmp(lock->site, app->config.site) != 0)
+        return CALIBRATION_SITE_CHANGED;
+    /*
+     * The survey's site and antenna fields write the configuration and not
+     * the installation, so it is brought up to date first, as the startup
+     * form does. Without this the correction is saved under the site the
+     * program started at, and the commit puts that site back.
+     *
+     * The history the survey holds is named by the installation, so it is
+     * reloaded with it: left behind, the next sweep saves the old site's
+     * history over the new site's file.
+     */
+    if (strcmp(inst->site, app->config.site) != 0 ||
+        strcmp(inst->antenna, app->config.antenna) != 0) {
+        installation_set_id(inst->site, app->config.site);
+        installation_set_id(inst->antenna, app->config.antenna);
+        survey_history_refresh(app);
+    }
+    if (!installation_identified(inst) || !inst->site[0])
+        return CALIBRATION_NOBODY;
+    if (installation_record_ppm(inst, lock->ppm) < 0 ||
+        installation_commit(inst, &app->config) < 0)
+        return CALIBRATION_NOT_WRITTEN;
+    return CALIBRATION_SAVED;
+}
+
+enum calibration_save_result calibration_lock_applied(
+    struct app *app, const struct calibration_lock *lock, int was) {
+    enum calibration_save_result result = save_profile(app, lock);
+
+    /* What was applied and what it replaced. Overwriting a measured
+       correction is the most destructive thing this program does to its own
+       state, so it leaves a record whichever frontend asked. */
+    debug_log_write("cal",
+                    "apply %+d ppm (was %+d) source %s measurements %d "
+                    "sem_ppm %.2f, %s",
+                    lock->ppm, was, calibration_source_name(lock->source),
+                    lock->measurements, lock->sem_ppm,
+                    calibration_save_text(result));
+    app->options.ppm = lock->ppm;
+    calibration_restart_residuals(app);
+    snprintf(app->cal.status, sizeof(app->cal.status),
+             "%+d PPM %s%s", app->applied.ppm, calibration_save_text(result),
+             app->cal.running ? "; measuring residual error" : "");
+
+    if (lock->source == CALIBRATION_SOURCE_LTE) {
+        app->cal.lte_valid = 1;
+        app->cal.lte_ppm = lock->ppm;
+        app->cal.lte_earfcn = lock->channel;
+    }
+    /* The health indicator turns green only for an FCCH-backed lock; record
+       the calibrated channel so drift can be re-checked. */
+    if (lock->source == CALIBRATION_SOURCE_FCCH) {
+        app->cal.gsm_valid = 1;
+        app->cal.gsm_expected_hz = lock->expected_hz;
+        app->cal.gsm_tune_hz = lock->tune_hz;
+        app->cal.gsm_ppm = app->applied.ppm;
+        app->cal.gsm_arfcn = lock->channel;
+        app->cal.drift_health = CAL_HEALTH_GOOD;
+        app->cal.drift_ppm = 0.0;
+        app->cal.drift_notice[0] = '\0';
+        app->cal.drift_phase = DRIFT_IDLE;
+        app->cal.drift_last_check_at = monotonic_seconds();
+    } else {
+        app->cal.gsm_valid = 0;
+        app->cal.drift_health = CAL_HEALTH_UNKNOWN;
+        app->cal.drift_notice[0] = '\0';
+    }
+    return result;
+}

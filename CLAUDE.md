@@ -31,6 +31,7 @@ make check-reading-origin # whose oscillator a reading belongs to
 make check-clock-chain # a clock family in octaves, not harmonics
 make check-lte-chain-analysis # one LTE chain walk, over both LTE captures
 make check-calibration # the lock gate, and the machine that fills its buffer
+make check-settings-apply # what is measured is saved and what is typed is not
 make check-scan       # the band scan's coverage and the channel it chooses
 make check-adsb-analysis # trace latching, the message log, the funnel
 make check-gsm-continuity # whether consecutive SCH decodes hang together

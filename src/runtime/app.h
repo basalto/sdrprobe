@@ -456,6 +456,29 @@ struct calibration {
 };
 
 /*
+ * A stable lock's result, copied out of the calibration that measured it.
+ *
+ * A copy, because a browser stages it on one screen and applies it on
+ * another, and the tracker may have moved on, or been reset, in between.
+ * `valid` is the only thing that says a correction was measured: a number a
+ * reader typed can equal the suggestion and is still not a measurement
+ * (`web-visualization/18`).
+ */
+struct calibration_lock {
+    int valid;
+    int ppm;
+    int source;                    /* enum calibration_source */
+    int channel;                   /* ARFCN or EARFCN, by `source` */
+    uint32_t expected_hz;
+    uint32_t tune_hz;
+    int measurements;
+    double sem_ppm;
+    /* The site in force when it was staged. A correction belongs to a receiver
+       *and* a site (ADR-0018), and the site can change before Apply. */
+    char site[INSTALLATION_ID_MAX];
+};
+
+/*
  * What the Settings panel is holding while it is open: the text being
  * typed and which control has focus. Applying it writes through to the
  * applied_* fields; until then this is the panel's own draft.
@@ -484,6 +507,12 @@ struct settings_panel {
        parsers. */
     char ppm[16];
     int ppm_length;
+    /* Where the PPM above came from, when that was a locked calibration.
+       Anything typed into the field clears it. */
+    struct calibration_lock staged_lock;
+    /* What the last Apply did with the correction: saved, or this run only.
+       Empty when it changed none. */
+    char notice[160];
     int gain_choice;
     int remove_dc;
     int auto_drift;       /* Settings-panel working copy */

@@ -75,6 +75,9 @@ transmitted information lives in a second bounded context (see
   that should happen and does not is a wrong tuning or a capture labelled as
   something it is not. Pure text in, a struct out, so it is also the cheapest
   thing here to check exhaustively.
+- `make check-settings-apply` — pressing Apply, read back off disk: a locked
+  calibration staged and applied is on file for that receiver and site, and a
+  typed number is not, including one equal to the suggestion.
 - `make check-calibration` — the rule that decides whether a frequency
   correction may be applied, and the robust statistics behind it, from
   `src/runtime/calibration_gate.h`. Each clause of the gate is refused on its own, and
@@ -437,6 +440,11 @@ C sources and headers live in `src/`; hardware-free DSP test sources live in
   synchronisation signals found, and what the broadcast said. A cell identity
   with an empty panel beside it is a carrier that is present and too weak to
   read, which one panel alone could not tell from an empty band.
+- `src/runtime/calibration_apply.c` — what follows a receiver taking a locked
+  calibration's correction: which reference is valid, the health indicator, the
+  residuals started over, and the correction recorded for this receiver and
+  site. The window's Apply PPM and the browser's Apply (`settings_apply()`)
+  both end here. A typed correction never does, so it lasts one run.
 - `src/gui/overlay_calibration.c` — GSM 900 calibration and the periodic drift
   re-check, which is a calibration re-run.
 - `src/gui/overlay_scan.c` — the band scan that picks a calibration reference. It

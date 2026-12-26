@@ -99,6 +99,8 @@ measured wrong.
 29. `issues/29-help-in-the-browser.md`
 30. `issues/30-prototype-fm-audio-in-the-browser.md`
 31. `issues/31-fm-audio-in-the-browser.md`
+32. `issues/32-changing-site-leaves-the-installation-behind.md`
+33. `issues/33-applying-during-a-drift-re-check-strands-the-receiver.md`
 
 ## Parity with the window
 

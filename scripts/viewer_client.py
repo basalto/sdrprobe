@@ -402,6 +402,8 @@ def run_print(client, count):
                      f"gain={st['gain']!r}/{ap['gain']!r} "
                      f"fft={st['fft_size']}/{ap['fft_size']} "
                      f"dc={st['remove_dc']}/{ap['remove_dc']} "
+                     f"note={st['ppm_note']!r} "
+                     f"notice={state['notice']!r} "
                      f"err={state['error']!r} "
                      f"age={now_ms - state['timestamp_ms']:.1f} ms")
             elif state.get("type") == "cal_state":
