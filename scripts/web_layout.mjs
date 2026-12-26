@@ -578,6 +578,7 @@ async function run() {
         source:'fcch',observed_ppm:-32,centre_ppm:-31.84,sem_ppm:0.1,
         spread_ppm:0.4,measurements:80,residuals:64,locked:false,
         unmet:'too-soon',suggested_ppm:32,applied_ppm:0,
+        staged_note:'STAGED',
         gsm:{valid:false},lte:{valid:false},have_both:false,apart_ppm:0,
         health:'unknown',notice:''};
       const stage=document.getElementById('cal-stage');
@@ -591,7 +592,7 @@ async function run() {
         dirty:true,staged:v,applied:{ppm:32,gain:'a',fft_size:2048},
         error:'',notice:'SAVED'}});
       const text=(id)=>document.getElementById(id).textContent;
-      return {early:early,late:stage.disabled,head:head,
+      return {early:early,staged:text('cal-staged'),late:stage.disabled,head:head,
         note:text('set-ppm-origin'),notice:text('set-error'),
         apply:document.getElementById('set-apply').disabled};
     })()`);
@@ -602,6 +603,15 @@ async function run() {
     ok(`${size.w}x${size.h}: Settings says what Apply will do and what it did`,
        calib.note === 'NOTE' && calib.notice === 'SAVED' && !calib.apply,
        JSON.stringify(calib));
+    ok(`${size.w}x${size.h}: Calibration says a correction is staged`,
+       calib.staged === 'STAGED', JSON.stringify(calib));
+    // Over the real link: a capture has no lock, so this is refused.
+    await evaluate(`sendCommand('calibrate stage'); true`);
+    await sleep(500);
+    const refused = await evaluate(
+      `document.getElementById('refusal').textContent`);
+    ok(`${size.w}x${size.h}: a refused command says why`,
+       /no stable lock/.test(refused), refused);
     // Calibration is last above, so this is the way out of it.
     await evaluate(`document.getElementById('tab-scope').click(); true`);
     ok(`${size.w}x${size.h}: leaving Calibration leaves it on the server`,

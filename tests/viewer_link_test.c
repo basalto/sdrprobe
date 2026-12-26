@@ -813,6 +813,37 @@ static void test_settings_state_says_what_apply_will_save(void) {
     viewer_link_close(&vlink);
 }
 
+/* The Calibration page's only sign that staging worked. */
+static void test_cal_state_says_what_is_staged(void) {
+    uint16_t port = open_test_link();
+    struct test_client tc;
+    struct calibration_view_model cvm;
+    int opcode;
+    const uint8_t *payload;
+    size_t len;
+
+    memset(&cvm, 0, sizeof(cvm));
+    cvm.suggested_ppm = 32;
+    snprintf(cvm.staged_note, sizeof(cvm.staged_note), "+32 PPM staged");
+
+    client_connect(&tc, port);
+    client_pump(&tc, 10);
+    client_handshake(&tc);
+    client_send_text(&tc, "subscribe cal_state");
+    client_pump(&tc, 10);
+    viewer_link_publish_cal_state(&vlink, &cvm, 500);
+    client_pump(&tc, 10);
+
+    check_true("a cal_state message arrived",
+               client_next_frame(&tc, &opcode, &payload, &len));
+    check_true("and it carries the staged sentence",
+               contains(payload, len,
+                        "\"suggested_ppm\":32,\"applied_ppm\":0,"
+                        "\"staged_note\":\"+32 PPM staged\",\"gsm\""));
+    client_close_conn(&tc);
+    viewer_link_close(&vlink);
+}
+
 /* The three analysis-chart binary streams behind "Show charts". Each guards on
    its own count, framed like the stream it most resembles: the waveform like a
    waterfall row (one array), the audio spectrum like the multiplex (range
@@ -2206,6 +2237,7 @@ int main(void) {
     test_fm_spectrum_with_no_bins_publishes_nothing();
     test_fm_state_wire_format();
     test_settings_state_says_what_apply_will_save();
+    test_cal_state_says_what_is_staged();
     test_fm_streams_are_not_sent_when_unsubscribed();
     test_every_stream_name_can_be_subscribed_to();
     test_a_required_token_gates_the_plain_page();

@@ -80,5 +80,10 @@ suggested correction, where it showed the residual with the opposite sign.
 
 Staging an unlocked result is refused, as the window's Apply PPM is.
 
-Not verified on air: the receiver was in use. The lock itself is only
-exercised over a fake device.
+Verified on air the same evening, on the B210 against ARFCN 113: locked,
+staged, applied, "-4 PPM saved for this receiver and site", and the line in
+the configuration. That run also found ticket 34.
+
+First use found that staging looked like a button that did nothing. The
+Calibration page now says what is staged and where to apply it, and the page
+shows why a command was refused or not sent; it had been discarding both.

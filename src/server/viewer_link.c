@@ -2205,6 +2205,7 @@ void viewer_link_publish_cal_state(struct viewer_link *link,
                         "\"residuals\":%d,\"quality\":%.2f,"
                         "\"locked\":%s,\"unmet\":\"%s\","
                         "\"suggested_ppm\":%d,\"applied_ppm\":%d,"
+                        "\"staged_note\":\"%s\","
                         "\"gsm\":{\"valid\":%s,\"ppm\":%d,"
                         "\"arfcn\":%d},"
                         "\"lte\":{\"valid\":%s,\"ppm\":%d,"
@@ -2222,6 +2223,7 @@ void viewer_link_publish_cal_state(struct viewer_link *link,
                         cvm->residuals, cvm->quality,
                         cvm->locked ? "true" : "false", cvm->unmet,
                         cvm->suggested_ppm, cvm->applied_ppm,
+                        cvm->staged_note,
                         cvm->gsm_valid ? "true" : "false", cvm->gsm_ppm,
                         cvm->gsm_arfcn,
                         cvm->lte_valid ? "true" : "false", cvm->lte_ppm,

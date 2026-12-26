@@ -3,6 +3,7 @@
 // active -- tab routing through a registry, and the Health panel.
 // Composes `VIEWS`; draws nothing itself.
 const hud = document.getElementById('hud');
+const refusal = document.getElementById('refusal'); // why the last command did nothing
 const health = document.getElementById('health');
 const versionEl = document.getElementById('version');
 
@@ -85,10 +86,12 @@ function mountViews() {
 
 // The one way a view sends anything. Views never touch the socket (the
 // layer rule in the web-view skill), and a command sent before the link is
-// up is dropped rather than queued -- the server's state is the truth and
-// the next `settings_state` will say what actually happened.
+// up is dropped rather than queued -- and said to be, because a button that
+// does nothing in silence cannot be told from one that worked.
 function sendCommand(line) {
   if (ws && ws.readyState === 1) ws.send(line);
+  else refusal.textContent = 'not connected to sdrprobe: "' + line
+    + '" was not sent';
 }
 
 // Ticket 07: which view is showing, and which the server has confirmed.
@@ -257,6 +260,8 @@ function handleState(state) {
     // A refused `view` is the one thing that could leave a request
     // outstanding for ever, so it is the one thing this has to notice.
     if (!state.ok && /^view /.test(state.command || '')) pendingScreen = null;
+    refusal.textContent = state.ok ? ''
+      : '"' + state.command + '" refused: ' + (state.error || 'no reason given');
     return;
   }
   if (state.type === 'receiver_state') {

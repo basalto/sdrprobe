@@ -101,6 +101,7 @@ measured wrong.
 31. `issues/31-fm-audio-in-the-browser.md`
 32. `issues/32-changing-site-leaves-the-installation-behind.md`
 33. `issues/33-applying-during-a-drift-re-check-strands-the-receiver.md`
+34. `issues/34-the-b210-ignores-a-ppm-correction.md`
 
 ## Parity with the window
 

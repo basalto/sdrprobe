@@ -22,6 +22,7 @@ const CalibrationView = (function () {
         notice: document.getElementById('cal-notice'),
         stop: document.getElementById('cal-stop'),
         stage: document.getElementById('cal-stage'),
+        staged: document.getElementById('cal-staged'),
       };
     }
     return els;
@@ -134,6 +135,7 @@ const CalibrationView = (function () {
     // Only a lock can be staged, the same rule as the window's Apply PPM.
     e.stage.disabled = !s.locked;
     e.stage.style.opacity = s.locked ? '1' : '0.45';
+    e.staged.textContent = s.staged_note || '';
   }
 
   function button(id, label) {
@@ -182,6 +184,8 @@ const CalibrationView = (function () {
       + 'once locked, then press Apply on the Settings tab to use it and '
       + 'save it, if this receiver and site are named'
       + '</span></div>'
+      + '<div id="cal-staged" style="font-size:13px;margin-bottom:10px;'
+      + 'color:' + LOCKED + ';min-height:1.3em"></div>'
       + '<div id="cal-health" style="font-size:13px"></div>'
       + '<div id="cal-notice" style="font-size:12px;color:' + MUTED + ';'
       + 'min-height:1.2em"></div>'

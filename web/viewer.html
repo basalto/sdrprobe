@@ -21,6 +21,8 @@
   h1 { font-size:13px; color:#e8edf0; margin:0 0 6px; flex:0 0 auto; }
   #hud { margin-bottom:6px; color:#5adca4; flex:0 0 auto; }
   #hud .stale { color:#ff6864; }
+  #refusal { color:#ff6864; flex:0 0 auto; }
+  #refusal:not(:empty) { margin-bottom:6px; }
   /* min-height:0 is what lets a flex child be *smaller* than its content;
      without it a canvas or a long table pushes the column past the
      viewport and the scrollbar comes back. */
@@ -64,6 +66,7 @@
      this file. -->
 <div id="tabs"></div>
 <div id="hud">connecting...</div>
+<div id="refusal"></div>
 <div id="panels"></div>
 <div class="label">link health</div>
 <div id="health">awaiting link_health...</div>

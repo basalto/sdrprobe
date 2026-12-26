@@ -18,6 +18,7 @@
 
 void calibration_view_model_build(const struct calibration *cal, double now,
                                   int applied_ppm,
+                                  const struct calibration_lock *staged,
                                   struct calibration_view_model *out) {
     const struct calibration_tracker *t = &cal->track;
     double elapsed = cal->started_at > 0.0 ? now - cal->started_at : 0.0;
@@ -80,6 +81,10 @@ void calibration_view_model_build(const struct calibration *cal, double now,
 
     out->suggested_ppm = cal->suggested_ppm;
     out->applied_ppm = applied_ppm;
+    if (staged->valid)
+        snprintf(out->staged_note, sizeof(out->staged_note),
+                 "%+d PPM staged, not applied yet: press Apply on the "
+                 "Settings tab", staged->ppm);
 
     out->gsm_valid = cal->gsm_valid;
     out->gsm_ppm = cal->gsm_ppm;

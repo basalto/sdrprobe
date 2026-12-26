@@ -902,7 +902,8 @@ int viewer_session_run(struct app *app) {
                Handed `now`, the gate read as "too soon" for ever and the page
                never showed a lock. */
             calibration_view_model_build(&app->cal, monotonic_seconds(),
-                                         app->applied.ppm, &cvm);
+                                         app->applied.ppm,
+                                         &app->set.staged_lock, &cvm);
             viewer_link_publish_cal_state(&link, &cvm, now_ms);
             cal_published_at = now;
         }
