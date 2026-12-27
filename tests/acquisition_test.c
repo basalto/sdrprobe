@@ -2,6 +2,7 @@
 
 #include "runtime/acquisition.h"
 #include <fcntl.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 #include "check.h"
@@ -419,7 +420,58 @@ static void test_a_recording_says_how_it_went(void) {
     teardown();
 }
 
+/* A retune ends a recording, and the file and its sidecar have to agree. */
+static void test_a_recording_cut_short_says_why(void) {
+    struct acquisition_record_request req = {
+        .frequency_hz = 434000000, .sample_rate = 2000000,
+        .seconds = 30.0, .format = SAMPLE_FORMAT_U8, .full_scale = 127.5f
+    };
+    struct acquisition_recording r;
+    char text[400];
+    struct stat st;
+
+    setup();
+    acquisition_recording_report(&acq, &r);
+    check_int("nothing to say before the first",
+              acquisition_recording_notice(&r, text, sizeof(text)), 0);
+    acquisition_stop_recording(&acq, "the receiver was retuned");
+    acquisition_recording_report(&acq, &r);
+    check_str("ending nothing is not an error", r.error, "");
+
+    fill(0x7f);
+    check_int("starts", acquisition_start_recording(&acq,
+              "build/acquisition_cut.bin", &req), 0);
+    publish_block(&acq, block, acquisition_block_bytes(&acq));
+    acquisition_recording_report(&acq, &r);
+    check_int("nothing to say while it runs",
+              acquisition_recording_notice(&r, text, sizeof(text)), 0);
+    acquisition_stop_recording(&acq, "the receiver was retuned");
+    publish_block(&acq, block, acquisition_block_bytes(&acq));
+    acquisition_recording_report(&acq, &r);
+    check_int("ended", r.active, 0);
+    check_str("and why", r.error, "stopped early: the receiver was retuned");
+    check_close("its length is what was kept", r.seconds, 0.0655, 0.0005);
+    check_int("there is something to say",
+              acquisition_recording_notice(&r, text, sizeof(text)), 1);
+    check_str("in one line", text, "Recording stopped early: the receiver "
+              "was retuned   0.1 s   build/acquisition_cut.bin");
+    check_int("the file is there", stat("build/acquisition_cut.bin", &st), 0);
+    check_size("without the block that came after", (size_t)st.st_size,
+               acquisition_block_bytes(&acq));
+
+    check_int("the next one starts", acquisition_start_recording(&acq,
+              "build/acquisition_cut.bin", &req), 0);
+    acquisition_stop_recording(&acq, NULL);
+    acquisition_recording_report(&acq, &r);
+    check_str("and does not inherit the reason", r.error, "");
+    unlink("build/acquisition_cut.bin");
+    unlink("build/acquisition_cut.bin.json");
+    unlink("build/acquisition_cut.json");
+    teardown();
+}
+
 int main(void) {
+    test_a_recording_cut_short_says_why();
     test_a_recording_says_how_it_went();
     test_block_bytes_follow_the_container();
     test_the_slot_overwrites();

@@ -230,7 +230,7 @@ static void draw_option_row(int active, const char **labels, int count,
    (tabs, Settings, Calibration, health) on the right. The mode display renders
    below it. */
 
-static void draw_header(const struct app *app) {
+static void draw_header(struct app *app) {
     static const char *scope_opts[3] = {
         "1 magnitude", "2 spectrum + waterfall", "3 I/Q scatter"
     };
@@ -275,6 +275,19 @@ static void draw_header(const struct app *app) {
         DrawText(SDRPROBE_SIGNATURE,
                  (int)(chrome.footer.x + chrome.footer.width - (float)w),
                  (int)chrome.footer.y, 14, (Color){ 88, 108, 122, 255 });
+    }
+    /* On every screen, because the retune that ends a recording is often the
+       one that opened another view. It stands until the next recording. */
+    {
+        struct chrome_layout chrome = chrome_layout_now();
+        struct acquisition_recording recording;
+        char text[400];
+
+        acquisition_recording_report(&app->acq, &recording);
+        if (acquisition_recording_notice(&recording, text, sizeof(text)))
+            sdrgui_text_fit(text, (int)chrome.notice.x, (int)chrome.notice.y,
+                            14, chrome.notice.width,
+                            (Color){ 255, 202, 105, 255 });
     }
 
     draw_tab_bar(app);

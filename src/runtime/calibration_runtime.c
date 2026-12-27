@@ -541,6 +541,10 @@ void update_drift_check(struct app *app, int have_block) {
     if (app->cal.drift_phase == DRIFT_IDLE) {
         if (now - app->cal.drift_last_check_at < DRIFT_CHECK_INTERVAL_SECONDS)
             return;
+        /* Nobody asked for this retune, so it waits for a recording rather
+           than cutting it short. */
+        if (acquisition_recording_status(&app->acq, NULL, NULL, 0))
+            return;
         app->cal.drift_health_prev = app->cal.drift_health;
         /* Borrowed from whichever decode view is on screen, and given back
            before that view can leave. */

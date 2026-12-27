@@ -271,12 +271,21 @@ struct acquisition_recording {
 void acquisition_recording_report(struct acquisition *acq,
                                   struct acquisition_recording *out);
 
+/* What a reader has to be told about a recording that ended badly, as one
+   line. Returns 0 with `out` empty while one is under way, when the last one
+   was whole, and before the first. */
+int acquisition_recording_notice(const struct acquisition_recording *r,
+                                 char *out, size_t out_size);
+
 /* Lifecycle: the recording mutex, the block slot's mutex, and the condition a
    lossless publisher waits on. Call init before anything else here, and
    destroy after the worker has been joined -- it returns the first error it
    met, or 0. */
 int acquisition_init(struct acquisition *acq);
 int acquisition_destroy(struct acquisition *acq);
-void acquisition_stop_recording(struct acquisition *acq);
+/* End a recording early, writing its sidecar for what there is. `why` is
+   reported as "stopped early: <why>"; NULL leaves the report clean. Does
+   nothing when nothing is recording. */
+void acquisition_stop_recording(struct acquisition *acq, const char *why);
 
 #endif

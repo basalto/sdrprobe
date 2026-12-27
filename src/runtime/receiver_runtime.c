@@ -40,6 +40,11 @@ static int life_stop(struct receiver_runtime *rt) {
     return rt->life.stop ? rt->life.stop(rt->life.ctx) : 0;
 }
 
+static void life_break(struct receiver_runtime *rt, const char *why) {
+    if (rt->life.samples_break)
+        rt->life.samples_break(rt->life.ctx, why);
+}
+
 static int life_start(struct receiver_runtime *rt) {
     return rt->life.start ? rt->life.start(rt->life.ctx) : 0;
 }
@@ -94,6 +99,8 @@ static int apply_locked(struct receiver_runtime *rt, uint32_t frequency_hz,
     }
     old_frequency = rt->applied->frequency_hz;
     old_ppm = rt->applied->ppm;
+    life_break(rt, want ? "the receiver settings were changed"
+                        : "the receiver was retuned");
 
     /*
      * Live retune: a backend whose stream takes a `setFrequency` without being
@@ -214,6 +221,7 @@ int receiver_runtime_tune_at_rate(struct receiver_runtime *rt,
     if (sample_rate_hz == old_rate)
         return receiver_runtime_tune(rt, frequency_hz, ppm);
 
+    life_break(rt, "the receiver was retuned");
     if (life_stop(rt) < 0)
         return -1;
     if (device_set_sample_rate_hz(rt->source, sample_rate_hz) < 0 ||

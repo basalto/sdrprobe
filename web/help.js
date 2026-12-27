@@ -33,7 +33,8 @@ const HELP_WATERFALL = ['A waterfall', [
 ]];
 
 const HELP_RECORD = 'writes raw samples to a file on the machine with the '
-  + 'receiver. The line under the tabs says how long it is and where it went.';
+  + 'receiver. The line under the tabs says how long it is and where it went. '
+  + 'Retuning the receiver, or changing its settings, ends the recording there.';
 
 const HELP = {
   scope: [

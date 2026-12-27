@@ -33,6 +33,11 @@ static struct {
     int stops;
     int fail_start_in;
     int fail_stop_in;
+    int breaks;
+    int running_at_break;
+    uint32_t hz_at_break;
+    uint32_t rate_at_break;
+    char why[64];
 } worker;
 
 static int due(int *countdown) {
@@ -65,6 +70,17 @@ static int worker_start(void *ctx) {
     return 0;
 }
 
+/* Keeps the first of a transaction, which is the one that ends a recording. */
+static void worker_samples_break(void *ctx, const char *why) {
+    (void)ctx;
+    if (worker.breaks++ > 0)
+        return;
+    worker.running_at_break = worker.running;
+    worker.hz_at_break = fake_backend_state()->frequency_hz;
+    worker.rate_at_break = fake_backend_state()->sample_rate_hz;
+    snprintf(worker.why, sizeof(worker.why), "%s", why);
+}
+
 static struct receiver_runtime a_runtime(void) {
     struct receiver_runtime rt;
 
@@ -87,6 +103,7 @@ static struct receiver_runtime a_runtime(void) {
     rt.live = 1;
     rt.life.stop = worker_stop;
     rt.life.start = worker_start;
+    rt.life.samples_break = worker_samples_break;
     return rt;
 }
 
@@ -488,6 +505,56 @@ static void test_a_gain_change_still_takes_the_full_transaction(void) {
     check_int("and is running", worker.running, 1);
 }
 
+/*
+ * A recording names one tuning, so it has to be told before the samples stop
+ * being that tuning's: with the device still where it was, on every path that
+ * moves it, the live one included.
+ */
+static void test_the_break_comes_before_the_change(void) {
+    struct receiver_runtime rt = a_runtime();
+    struct receiver_gain want = { 1, 300 };
+    struct receiver_gain had = { 1, 100 };
+    uint32_t hz = fake_backend_state()->frequency_hz;
+    uint32_t rate = fake_backend_state()->sample_rate_hz;
+
+    check_int("a retune", receiver_runtime_tune(&rt, 948400000, 0), 0);
+    check_int("says so once", worker.breaks, 1);
+    check_int("with the worker still running", worker.running_at_break, 1);
+    check_int("before the device moved", (int)worker.hz_at_break, (int)hz);
+    check_str("and why", worker.why, "the receiver was retuned");
+
+    rt = a_runtime();
+    rt.live_retune = 1;
+    hz = fake_backend_state()->frequency_hz;
+    check_int("a live retune", receiver_runtime_tune(&rt, 948400000, 0), 0);
+    check_int("says so too", worker.breaks, 1);
+    check_int("before the device moved", (int)worker.hz_at_break, (int)hz);
+
+    rt = a_runtime();
+    rate = fake_backend_state()->sample_rate_hz;
+    check_int("a rate change",
+              receiver_runtime_tune_at_rate(&rt, 806000000, 1920000, 0), 0);
+    check_true("says so", worker.breaks >= 1);
+    check_int("before the rate changed", (int)worker.rate_at_break,
+              (int)rate);
+
+    rt = a_runtime();
+    check_int("a gain change",
+              receiver_runtime_apply(&rt, 100000000, 0, want, had), 0);
+    check_str("is not called a retune", worker.why,
+              "the receiver settings were changed");
+
+    rt = a_runtime();
+    rt.live = 0;
+    check_int("a capture refuses", receiver_runtime_tune(&rt, 1, 0), -1);
+    check_int("and nothing broke", worker.breaks, 0);
+
+    rt = a_runtime();
+    rt.life.samples_break = NULL;
+    check_int("and nobody has to be listening",
+              receiver_runtime_tune(&rt, 948400000, 0), 0);
+}
+
 /* And what it refuses to be asked. */
 static void test_refusals(void) {
     struct receiver_runtime rt = a_runtime();
@@ -530,6 +597,7 @@ int main(void) {
     test_a_refused_tuning_puts_the_gain_back();
     test_a_gain_that_refuses();
     test_a_retune_does_not_touch_the_gain();
+    test_the_break_comes_before_the_change();
     test_refusals();
     return check_report("the receiver's transitions, and their rollback");
 }

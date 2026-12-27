@@ -498,13 +498,29 @@ void acquisition_recording_report(struct acquisition *acq,
     pthread_mutex_unlock(&acq->record_mutex);
 }
 
-/* Close an in-progress recording, writing its sidecar. Safe to call when
-   nothing is recording. */
-void acquisition_stop_recording(struct acquisition *acq) {
+int acquisition_recording_notice(const struct acquisition_recording *r,
+                                 char *out, size_t out_size) {
+    if (!out || out_size == 0)
+        return 0;
+    out[0] = '\0';
+    if (!r || r->active || !r->path[0] || !r->error[0])
+        return 0;
+    /* The path last: a narrow window cuts the end, and the reason matters
+       more. */
+    snprintf(out, out_size, "Recording %s   %.1f s   %s", r->error, r->seconds,
+             r->path);
+    return 1;
+}
+
+void acquisition_stop_recording(struct acquisition *acq, const char *why) {
     pthread_mutex_lock(&acq->record_mutex);
     if (acq->record_file) {
-        fprintf(stderr, "Recording %s stopped early at %.1f MB\n",
-                acq->record_path, acq->record_bytes / 1e6);
+        fprintf(stderr, "Recording %s stopped early at %.1f MB%s%s\n",
+                acq->record_path, acq->record_bytes / 1e6,
+                why ? ": " : "", why ? why : "");
+        if (why)
+            snprintf(acq->record_error, sizeof(acq->record_error),
+                     "stopped early: %s", why);
         record_write_sidecar(acq, (double)acq->record_bytes /
                                   ((double)acq->record_sample_rate *
                                    (double)acq->record_bytes_per_pair));
@@ -550,7 +566,7 @@ int acquisition_destroy(struct acquisition *acq) {
     int result = 0;
     int failed;
 
-    acquisition_stop_recording(acq);
+    acquisition_stop_recording(acq, NULL);
     iq_ring_free(&acq->ring);
     if (!acq->mutex_ready)
         return pthread_mutex_destroy(&acq->record_mutex);

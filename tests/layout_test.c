@@ -1513,6 +1513,10 @@ static void check_footer_and_version(void) {
         check_msg(l.footer.y > height * 0.8f,
                   "%.0fx%.0f the signature is not at the bottom\n", width,
                   height);
+        check_msg(l.notice.x >= 0.0f && l.notice.width > width * 0.5f &&
+                      !overlaps(l.notice, l.footer),
+                  "%.0fx%.0f the recording notice meets the signature\n",
+                  width, height);
         /* And clear of the chrome above it. */
         check_msg(!overlaps(l.footer, l.settings_button) &&
                       !overlaps(l.footer, l.calibration_button),

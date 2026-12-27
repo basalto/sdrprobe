@@ -768,6 +768,11 @@ static int runtime_start(void *ctx) {
     return start_acquisition((struct app *)ctx);
 }
 
+/* A recording's sidecar names one tuning, so it ends where that does. */
+static void runtime_samples_break(void *ctx, const char *why) {
+    acquisition_stop_recording(&((struct app *)ctx)->acq, why);
+}
+
 struct receiver_runtime runtime_over(struct app *app) {
     struct receiver_runtime rt;
 
@@ -788,6 +793,7 @@ struct receiver_runtime runtime_over(struct app *app) {
                      app->source.backend == device_backend_soapy();
     rt.life.stop = runtime_stop;
     rt.life.start = runtime_start;
+    rt.life.samples_break = runtime_samples_break;
     rt.life.ctx = app;
     return rt;
 }
