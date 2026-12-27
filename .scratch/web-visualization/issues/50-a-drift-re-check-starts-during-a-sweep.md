@@ -25,6 +25,21 @@ still until the receiver is back.
 Seen live on a B210 the same day, twice, at 88-108 MHz. In a watch, a check due
 during the 109th sweep started 5 ms after it ended, and the next sweep walked
 every step. In a plain sweep with a 3 s dwell, one due about 25 s before the end
-started 0.1 s after it. Not seen live: waiting for a confirmation pass, a
-candidate being measured, or the GSM, LTE and FM scans, which only the check
-covers.
+started 0.1 s after it.
+
+And in a second run, one due partway through each of the rest. Every one ran to
+its end first, with the check starting within 0.1 s of it, except that the log
+does not say when a measurement ends: that one is known from its five blocks
+and its "Measured" line.
+
+| walk | held the check off for |
+|---|---|
+| LTE scan, band 20 | 107 s |
+| confirmation pass, 24 targets | 54 s |
+| FM scan | 30 s |
+| GSM scan | 9 s |
+| a candidate being measured | 2 s |
+
+Each was given back the tuning it had, the LTE view its 1.92 MS/s included. A
+check that cannot return the receiver has not been seen live: the tuner would
+have to refuse at that moment.
