@@ -967,6 +967,68 @@ static void test_fm_scatter_wire_format(void) {
     viewer_link_close(&vlink);
 }
 
+/* The Scope's magnitude and scatter: figures ahead of the peaks in one array,
+   i then q in two, and a stream wanted only while a page subscribes to it. */
+static void test_scope_chart_wire_format(void) {
+    static struct scope_charts charts;
+    uint16_t port = open_test_link();
+    struct test_client tc;
+    int opcode;
+    const uint8_t *payload;
+    size_t len;
+    uint32_t bins;
+    float value;
+
+    memset(&charts, 0, sizeof(charts));
+    charts.magnitude_min = 1.0f;
+    charts.magnitude_max = 90.0f;
+    charts.duration_ms = 65.536f;
+    charts.magnitude_points = 2;
+    charts.magnitude[0] = 7.0f;
+    charts.scatter_points = 3;
+    charts.scatter_q[0] = -0.25f;
+
+    client_connect(&tc, port);
+    client_pump(&tc, 10);
+    client_handshake(&tc);
+    client_send_text(&tc, "subscribe magnitude");
+    client_pump(&tc, 10);
+    check_int("a subscribed stream is wanted",
+              viewer_link_wanted(&vlink, VIEWER_STREAM_MAGNITUDE), 1);
+    check_int("and one nobody shows is not",
+              viewer_link_wanted(&vlink, VIEWER_STREAM_SCATTER), 0);
+
+    viewer_link_publish_scatter(&vlink, &charts, 2, 99);
+    viewer_link_publish_magnitude(&vlink, &charts, 2, 99);
+    client_pump(&tc, 10);
+    check_true("a magnitude message arrived",
+              client_next_frame(&tc, &opcode, &payload, &len));
+    check_int("and it is the only type sent", payload[1], 25);
+    memcpy(&bins, payload + 16, 4);
+    check_int("it counts the figures with the peaks", (int)bins, 7);
+    check_size("one array long", len, 20 + 7 * 4);
+    memcpy(&value, payload + 20 + 2 * 4, 4);
+    check_close("the third figure is the maximum", value, 90.0, 1e-6);
+    memcpy(&value, payload + 20 + 4 * 4, 4);
+    check_close("the fifth is the block's length", value, 65.536, 1e-4);
+    memcpy(&value, payload + 20 + 5 * 4, 4);
+    check_close("and the peaks follow", value, 7.0, 1e-6);
+
+    client_send_text(&tc, "subscribe scatter");
+    client_pump(&tc, 10);
+    viewer_link_publish_scatter(&vlink, &charts, 2, 99);
+    client_pump(&tc, 10);
+    check_true("a scatter message arrived",
+              client_next_frame(&tc, &opcode, &payload, &len));
+    check_int("of its own type", payload[1], 26);
+    check_size("carrying both arrays", len, 20 + 2 * 3 * 4);
+    memcpy(&value, payload + 20 + 3 * 4, 4);
+    check_close("i first, then q", value, -0.25, 1e-6);
+
+    client_close_conn(&tc);
+    viewer_link_close(&vlink);
+}
+
 /* The TETRA analysis-chart streams behind "Show charts": the phase-steps
    constellation (two arrays, x then y) and the repeats-within-a-slot profile
    (one array). */
@@ -1305,6 +1367,7 @@ static void test_every_stream_name_can_be_subscribed_to(void) {
         "srd_envelope", "srd_chips",
         "lte_state",
         "lte_pss", "lte_sss", "lte_channel", "lte_ports", "lte_scatter",
+        "magnitude", "scatter",
         "settings_state", "cal_state"
     };
     size_t n = sizeof(names) / sizeof(names[0]);
@@ -1544,6 +1607,7 @@ static void test_link_health_reports_this_clients_own_counters(void) {
             "srd_state", "srd_envelope", "srd_chips",
             "lte_state",
         "lte_pss", "lte_sss", "lte_channel", "lte_ports", "lte_scatter",
+        "magnitude", "scatter",
         "settings_state", "cal_state"
         };
         size_t n = sizeof(names) / sizeof(names[0]);
@@ -2304,6 +2368,7 @@ int main(void) {
     test_fm_audio_wire_format();
     test_fm_audio_spectrum_wire_format();
     test_fm_scatter_wire_format();
+    test_scope_chart_wire_format();
     test_tetra_chart_wire_format();
     test_srd_chart_wire_format();
     test_adsb_chart_wire_format();

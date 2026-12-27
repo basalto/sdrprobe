@@ -740,6 +740,42 @@ async function run() {
        tuning.sent === 'fm tune 89500000,fm tune 89500000,fm tune 9x,'
          + 'srd tune 433920000,srd down,srd up,srd home,adsb home,'
          + 'tune 948400000', tuning.sent);
+    /* The Scope's three views: each subscribes only to its own chart, and the
+       choice is still there after another tab. */
+    const views = await evaluate(`(async function(){
+      const q=(id)=>document.getElementById(id), was=activeView;
+      const lines=[], send=ws.send.bind(ws);
+      const wait=(ms)=>new Promise((r)=>setTimeout(r,ms));
+      ws.send=(line)=>{ lines.push(line); send(line); };
+      const last=()=>lines.filter((l)=>l.startsWith('subscribe'))
+        .pop().replace('subscribe receiver_state link_health ','');
+      const lit=(id)=>{ const c=q(id), d=c.getContext('2d')
+        .getImageData(0,0,c.width,c.height).data; let n=0;
+        for (let k=0;k<d.length;k+=4) if (d[k+1]>120&&d[k+2]<220) n++;
+        return n; };
+      const go=async(v)=>{ selectView(v,true); await wait(600); };
+      await go(ScopeView);
+      const out={};
+      for (const v of ['magnitude','scatter']) {
+        q('scope-view-'+v).click(); await wait(700);
+        out[v]=last(); out[v+'Lit']=lit('scope-'+v);
+      }
+      out.figures=q('scope-figures').textContent;
+      await go(FmView); out.away=last();
+      await go(ScopeView); out.back=last();
+      out.shown=q('scope-scatter-box').style.display;
+      q('scope-view-spectrum').click(); out.spectrum=last();
+      delete ws.send; await go(was);
+      return out; })()`);
+    ok(`${size.w}x${size.h}: the Scope subscribes to the chart it shows`,
+       views.magnitude === 'magnitude' && views.scatter === 'scatter'
+         && views.spectrum === 'spectrum waterfall'
+         && !/magnitude|scatter/.test(views.away.replace('fm_scatter', '')),
+       JSON.stringify(views));
+    ok(`${size.w}x${size.h}: both charts draw, and the choice outlives a tab`,
+       views.magnitudeLit > 50 && views.scatterLit > 50
+         && /maximum \d/.test(views.figures) && views.back === 'scatter'
+         && views.shown === 'flex', JSON.stringify(views));
     const scans = await evaluate(`(function(){
       const sent=[], send=sendCommand;
       sendCommand=(line)=>{ sent.push(line); };

@@ -28,6 +28,9 @@ const ScopeView = (function () {
         scaleDown: document.getElementById('scope-scale-down'),
         scaleUp: document.getElementById('scope-scale-up'),
         reset: document.getElementById('scope-reset'),
+        figures: document.getElementById('scope-figures'),
+        magnitude: document.getElementById('scope-magnitude'),
+        scatter: document.getElementById('scope-scatter'),
       };
     }
     return els;
@@ -72,6 +75,81 @@ const ScopeView = (function () {
   // received edge retunes the receiver, which on the Scope is always allowed.
   const chart = createFreqChart({ hasSpectrum: true, retune: true });
 
+  // Which of the window's three Scope views is up. It is this page's choice:
+  // it changes what is subscribed and drawn, never the receiver.
+  const STREAMS = { spectrum: ['spectrum', 'waterfall'],
+                    magnitude: ['magnitude'], scatter: ['scatter'] };
+  const streams = STREAMS.spectrum.slice();
+  let shown = 'spectrum';
+
+  // The window's starting scales and step (view_scope_defaults(),
+  // SCALE_FACTOR).
+  const UPPER = 64, LIMIT = 0.5, SCALE_FACTOR = 0.8;
+  let upper = UPPER, limit = LIMIT;
+  let block = null;       // the latest magnitude message
+  let blocks = [];        // the last second of scatter messages
+
+  function show(name) {
+    shown = name;
+    block = null; blocks = [];
+    for (const k in STREAMS) {
+      const on = k === name;
+      document.getElementById('scope-' + k + '-box').style.display =
+        on ? 'flex' : 'none';
+      const b = document.getElementById('scope-view-' + k);
+      b.style.background = on ? '#2b4152' : '#1b2836';
+      b.setAttribute('aria-pressed', on);
+    }
+    // In place: the registry holds this array.
+    streams.splice(0, streams.length, ...STREAMS[name]);
+    if (typeof subscribeToActiveView === 'function') subscribeToActiveView();
+    if (typeof resizeActiveView === 'function') resizeActiveView();
+    drawShown();
+  }
+
+  function drawShown() {
+    const e = elements();
+    if (shown === 'magnitude') {
+      drawMagnitudeChart(e.magnitude, block, upper);
+      e.figures.textContent = block ? 'minimum ' + block.min.toFixed(2)
+        + '   mean ' + block.mean.toFixed(2)
+        + '   maximum ' + block.max.toFixed(2) + ' sample units' : '--';
+    } else if (shown === 'scatter') {
+      drawScatterChart(e.scatter, blocks, limit, performance.now() / 1000);
+    }
+  }
+
+  function rescale(up) {
+    const by = up ? SCALE_FACTOR : 1 / SCALE_FACTOR;
+    if (shown === 'spectrum') {
+      if (up) chart.scaleUp(); else chart.scaleDown();
+    } else if (shown === 'magnitude') {
+      const most = block ? block.physicalMax : upper;
+      upper = Math.max(1, Math.min(most, upper * by));
+    } else {
+      limit = Math.max(0.01, Math.min(1, limit * by));
+    }
+    drawShown();
+  }
+
+  function reset() {
+    if (shown === 'spectrum') chart.resetZoom();
+    else if (shown === 'magnitude') upper = UPPER;
+    else limit = LIMIT;
+    drawShown();
+  }
+
+  // The scale and reset keys for the two charts lib/freqchart.js does not
+  // draw; it answers them itself for the spectrum.
+  function onKey(ev) {
+    if (shown === 'spectrum' || !active()) return;
+    if (ev.key === '+' || ev.key === '=') rescale(true);
+    else if (ev.key === '-' || ev.key === '_') rescale(false);
+    else if (ev.key === '0') reset();
+    else return;
+    ev.preventDefault();
+  }
+
   // The keys act only on the Scope, and only when no field is taking typed
   // input -- input_view_keys_live / input_scale_keys, in the browser.
   function active() {
@@ -82,10 +160,14 @@ const ScopeView = (function () {
                    a.isContentEditable));
   }
 
+  const BOX = (name, display) => '<div id="scope-' + name + '-box" '
+    + 'style="display:' + display + ';flex-direction:column;flex:1 1 0;'
+    + 'min-height:0">';
+
   return {
     id: 'scope',
     label: 'Scope',
-    streams: ['spectrum', 'waterfall'],
+    streams: streams,
     // Each canvas is matched to what CSS laid it out at, then everything is
     // redrawn -- a fit clears the canvas, so the traces and both axes have to
     // be drawn again whether or not the geometry changed.
@@ -96,6 +178,11 @@ const ScopeView = (function () {
       fitCanvas(specCanvas, spec.width, spec.height);
       fitCanvas(wfCanvas, wfBox.width, wfBox.height);
       chart.resize();
+      for (const c of [elements().magnitude, elements().scatter]) {
+        const box = measure(c);
+        fitCanvas(c, box.width, box.height);
+      }
+      drawShown();
     },
     mounted() {
       const e = elements();
@@ -103,14 +190,26 @@ const ScopeView = (function () {
         onTune: (text) => send('tune ' + text) });
       e.fftDown.addEventListener('click', () => stepFft(-1));
       e.fftUp.addEventListener('click', () => stepFft(1));
-      e.scaleDown.addEventListener('click', () => chart.scaleDown());
-      e.scaleUp.addEventListener('click', () => chart.scaleUp());
-      e.reset.addEventListener('click', () => chart.resetZoom());
-      chart.mount({ specCanvas: e.specCanvas, wfCanvas: e.wfCanvas, isActive: active });
+      e.scaleDown.addEventListener('click', () => rescale(false));
+      e.scaleUp.addEventListener('click', () => rescale(true));
+      e.reset.addEventListener('click', reset);
+      for (const k in STREAMS)
+        document.getElementById('scope-view-' + k)
+          .addEventListener('click', () => show(k));
+      window.addEventListener('keydown', onKey);
+      chart.mount({ specCanvas: e.specCanvas, wfCanvas: e.wfCanvas,
+                    isActive: () => shown === 'spectrum' && active() });
     },
     markup:
       '<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;'
       + 'flex:0 0 auto;margin-bottom:6px">'
+      + '<span>' + ['magnitude', 'spectrum', 'scatter'].map((k) =>
+          '<button id="scope-view-' + k + '" aria-pressed="'
+          + (k === 'spectrum') + '" style="background:'
+          + (k === 'spectrum' ? '#2b4152' : '#1b2836') + ';color:' + CAPTION
+          + ';border:1px solid ' + PANEL_EDGE + ';padding:4px 12px;'
+          + 'font:inherit;cursor:pointer">' + k[0].toUpperCase() + k.slice(1)
+          + '</button>').join('') + '</span>'
       + '<label style="color:' + LABEL + '">centre <input id="scope-centre" '
       + 'size="10" style="background:#16222e;color:' + VALUE
       + ';border:1px solid ' + PANEL_EDGE + ';font:inherit;padding:3px 6px">'
@@ -139,17 +238,38 @@ const ScopeView = (function () {
       + ';border:1px solid ' + PANEL_EDGE + ';padding:4px 12px;font:inherit;'
       + 'cursor:pointer;margin-left:8px">Reset zoom</button>'
       + '</div>' +
+      BOX('spectrum', 'flex') +
       '<div class="label">spectrum (average: cyan, peak hold: orange) — scroll '
       + 'to zoom, drag to pan; arrows zoom/pan, +/− scale, 0 reset</div>' +
       '<canvas id="spectrum" style="flex:1 1 0;min-height:110px;width:100%;'
       + 'margin-bottom:10px"></canvas>' +
       '<div class="label">waterfall (built from rows in this browser; never re-sent)</div>' +
       '<canvas id="waterfall" style="flex:1 1 0;min-height:110px;width:100%">'
-      + '</canvas>',
+      + '</canvas></div>'
+      + BOX('magnitude', 'none')
+      + '<div class="label">magnitude over one sample block, the highest in '
+      + 'each step -- +/− scale, 0 reset</div>'
+      + '<div id="scope-figures" class="label" style="white-space:pre">--</div>'
+      + '<canvas id="scope-magnitude" style="flex:1 1 0;min-height:110px;'
+      + 'width:100%"></canvas></div>'
+      + BOX('scatter', 'none')
+      + '<div class="label">scatter, I across and Q up, in units of full scale; '
+      + 'the last second, fading -- +/− scale, 0 reset</div>'
+      + '<canvas id="scope-scatter" style="flex:1 1 0;min-height:110px;'
+      + 'width:100%"></canvas></div>',
     render(msg) {
       if (msg.kind === 'spectrum') chart.renderSpectrum(msg.average, msg.peak);
       else if (msg.kind === 'waterfall_row') chart.renderRow(msg.row, msg.at);
-      else if (msg.kind === 'state' && msg.state.type === 'receiver_state') {
+      else if (msg.kind === 'magnitude') {
+        // A message sent before the view changed is still on its way.
+        if (shown === 'magnitude') { block = msg; drawShown(); }
+      } else if (msg.kind === 'scatter') {
+        if (shown !== 'scatter') return;
+        const now = performance.now() / 1000;
+        blocks = blocks.filter((b) => now - b.at <= SCATTER_SECONDS);
+        blocks.push({ i: msg.i, q: msg.q, at: now });
+        drawShown();
+      } else if (msg.kind === 'state' && msg.state.type === 'receiver_state') {
         const e = elements();
         const hz = msg.state.center_hz;
         centreField.show(hz);

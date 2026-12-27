@@ -603,6 +603,7 @@ int viewer_session_run(struct app *app) {
        zeroed model before the first block sends nothing. */
     double fm_charts_published_at = -1.0;
     struct fm_view_model fm_svm;
+    struct scope_charts scope_charts;
     /* The TETRA analysis charts, persisted for the same reason as FM's. */
     double tetra_charts_published_at = -1.0;
     struct tetra_view_model tetra_svm;
@@ -865,6 +866,20 @@ int viewer_session_run(struct app *app) {
                                now, -1.0, 0.0, 0)) {
             viewer_link_publish_spectrum(&link, &svm, now_ms);
             viewer_link_publish_waterfall_row(&link, &svm, now_ms);
+            if (viewer_link_wanted(&link, VIEWER_STREAM_MAGNITUDE)) {
+                scope_charts_magnitude(&svm, &scope_charts);
+                viewer_link_publish_magnitude(&link, &scope_charts,
+                                              rvm->tuning_generation, now_ms);
+            }
+            if (viewer_link_wanted(&link, VIEWER_STREAM_SCATTER)) {
+                scope_charts.scatter_points = (int)scope_scatter_points(
+                    app->frame.i_samples, app->frame.q_samples,
+                    app->frame.pair_count, app->device.full_scale,
+                    scope_charts.scatter_i, scope_charts.scatter_q,
+                    SCOPE_CHART_POINTS);
+                viewer_link_publish_scatter(&link, &scope_charts,
+                                            rvm->tuning_generation, now_ms);
+            }
             /*
              * Ticket 07's Survey tab, gated on the same signal and for the
              * same reason spectrum/waterfall already are: `publish_*()`

@@ -43,6 +43,10 @@ const MSG_LTE_SSS = 21;
 const MSG_LTE_CHANNEL = 22;
 const MSG_LTE_PORTS = 23;
 const MSG_LTE_SCATTER = 24;
+// The Scope's magnitude (five figures, then the peaks) and scatter (i, q).
+const MSG_MAGNITUDE = 25;
+const MSG_SCATTER = 26;
+const MAGNITUDE_FIGURES = 5;
 
 // Decodes one WebSocket message and returns a plain object naming its
 // `kind`:
@@ -84,6 +88,19 @@ function decodeMessage(ev, latestGeneration) {
     return { kind: 'waterfall_row', bytes: bytes,
              at: Number(view.getBigUint64(8, true)),
              row: new Float32Array(ev.data, 20, bins) };
+  }
+  if (type === MSG_MAGNITUDE) {
+    const f = new Float32Array(ev.data, 20, MAGNITUDE_FIGURES);
+    return { kind: 'magnitude', bytes: bytes,
+             min: f[0], mean: f[1], max: f[2], physicalMax: f[3],
+             durationMs: f[4],
+             peaks: new Float32Array(ev.data, 20 + MAGNITUDE_FIGURES * 4,
+                                     bins - MAGNITUDE_FIGURES) };
+  }
+  if (type === MSG_SCATTER) {
+    return { kind: 'scatter', bytes: bytes,
+             i: new Float32Array(ev.data, 20, bins),
+             q: new Float32Array(ev.data, 20 + bins * 4, bins) };
   }
   // The audio waveform: one float array on the base header, a time trace with
   // no frequency axis to carry.

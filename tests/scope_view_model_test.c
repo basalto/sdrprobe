@@ -2,6 +2,7 @@
 
 #include "runtime/app.h"
 #include "core/device_profile.h"
+#include "model/scope_charts.h"
 #include "model/scope_view_model.h"
 
 #include <string.h>
@@ -115,6 +116,49 @@ static void test_measurements_pass_through(void) {
                 svm.signal_stats.clipping_percent, 0.25, 1e-6);
 }
 
+/* What a browser's magnitude and scatter charts are given of a block. */
+static void test_the_reduced_charts(void) {
+    static struct scope_charts charts;
+    struct scope_view_model_input in = zero_input();
+    struct scope_view_model svm;
+    size_t n;
+
+    frame.pair_count = 131072;
+    applied.sample_rate_hz = 2000000;
+    scope_view_model_build(&in, &svm);
+    scope_charts_magnitude(&svm, &charts);
+    check_int("no block, no magnitudes", charts.magnitude_points, 0);
+
+    frame.have_samples = 1;
+    frame.magnitude_max = 90.0f;
+    frame.magnitudes[131071] = 90.0f;
+    frame.magnitudes[200] = 50.0f;
+    scope_view_model_build(&in, &svm);
+    scope_charts_magnitude(&svm, &charts);
+    check_int("a block fills every bin", charts.magnitude_points,
+              SCOPE_CHART_POINTS);
+    check_close("one sample high in a bin is the bin's peak",
+                charts.magnitude[1], 50.0, 1e-6);
+    check_close("the last sample is in the last bin",
+                charts.magnitude[SCOPE_CHART_POINTS - 1], 90.0, 1e-6);
+    check_close("the length goes with it", charts.duration_ms, 65.536, 1e-3);
+
+    for (n = 0; n < 131072; n++)
+        frame.i_samples[n] = (float)n;
+    charts.scatter_points = (int)scope_scatter_points(
+        frame.i_samples, frame.q_samples, 131072, 131071.0f, charts.scatter_i,
+        charts.scatter_q, SCOPE_CHART_POINTS);
+    check_int("the scatter is thinned to what the chart holds",
+              charts.scatter_points, SCOPE_CHART_POINTS);
+    check_close("from the first sample", charts.scatter_i[0], 0.0, 1e-9);
+    check_close("to the last, in units of full scale",
+                charts.scatter_i[SCOPE_CHART_POINTS - 1], 1.0, 1e-6);
+    check_size("a short block gives what it has",
+               scope_scatter_points(frame.i_samples, frame.q_samples, 1, 1.0f,
+                                    charts.scatter_i, charts.scatter_q, 8),
+               1);
+}
+
 /* A block with nothing measured yet: duration is zero rather than a
    division against a rate nothing was measured at. */
 static void test_no_samples_yet(void) {
@@ -214,6 +258,7 @@ static void test_scatter_newest_block_wraps(void) {
 
 int main(void) {
     test_measurements_pass_through();
+    test_the_reduced_charts();
     test_no_samples_yet();
     test_waterfall_row_is_the_rings_front();
     test_waterfall_not_ready();

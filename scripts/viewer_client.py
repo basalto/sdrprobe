@@ -84,7 +84,8 @@ MESSAGE_TYPE_NAMES = {1: "spectrum", 2: "waterfall", 3: "survey_spectrum",
                       16: "gsm_corr", 17: "gsm_soft", 18: "gsm_phase",
                       19: "gsm_scatter",
                       20: "lte_pss", 21: "lte_sss", 22: "lte_channel",
-                      23: "lte_ports", 24: "lte_scatter"}
+                      23: "lte_ports", 24: "lte_scatter",
+                      25: "magnitude", 26: "scatter"}
 
 # The message types carrying VIEWER_RANGE_HEADER_BYTES rather than the
 # plain 20-byte one: an array whose frequencies are its own, not the
@@ -113,6 +114,7 @@ ALL_STREAMS = ("spectrum", "waterfall", "receiver_state", "link_health",
                "srd_state", "srd_envelope", "srd_chips",
                "lte_state",
                "lte_pss", "lte_sss", "lte_channel", "lte_ports", "lte_scatter",
+               "magnitude", "scatter",
                "settings_state", "cal_state")
 
 
@@ -284,7 +286,7 @@ def decode_binary(payload):
         # constellations (i/x then q/y: FM's RDS and TETRA's phase steps); one
         # for everything else on the base header (the waterfall row, the FM
         # audio waveform, the TETRA profile).
-        array_count = 2 if mtype in (1, 7, 8, 15, 19, 24) else 1
+        array_count = 2 if mtype in (1, 7, 8, 15, 19, 24, 26) else 1
     arrays_bytes = len(payload) - header_len
     expected = bins * 4 * array_count
     if arrays_bytes != expected:

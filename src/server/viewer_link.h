@@ -12,6 +12,7 @@
 #include "model/settings_view_model.h"
 #include "model/srd_view_model.h"
 #include "model/tetra_view_model.h"
+#include "model/scope_charts.h"
 #include "model/scope_view_model.h"
 #include "model/survey_view_model.h"
 #include "server/viewer_command.h"
@@ -147,8 +148,16 @@ enum viewer_message_type {
     VIEWER_MESSAGE_LTE_SSS = 21,
     VIEWER_MESSAGE_LTE_CHANNEL = 22,
     VIEWER_MESSAGE_LTE_PORTS = 23,
-    VIEWER_MESSAGE_LTE_SCATTER = 24
+    VIEWER_MESSAGE_LTE_SCATTER = 24,
+    /* The Scope's other two charts. Magnitude is one array whose first
+       VIEWER_MAGNITUDE_FIGURES values are the block's own minimum, mean,
+       maximum, the receiver's largest magnitude and the block's length in
+       ms, then the peaks. Scatter is i then q. */
+    VIEWER_MESSAGE_MAGNITUDE = 25,
+    VIEWER_MESSAGE_SCATTER = 26
 };
+
+#define VIEWER_MAGNITUDE_FIGURES 5
 
 /*
  * The header a binary message carries when its array does *not* sit on the
@@ -244,6 +253,8 @@ enum viewer_stream {
     VIEWER_STREAM_LTE_CHANNEL,
     VIEWER_STREAM_LTE_PORTS,
     VIEWER_STREAM_LTE_SCATTER,
+    VIEWER_STREAM_MAGNITUDE,
+    VIEWER_STREAM_SCATTER,
     VIEWER_STREAM_SETTINGS_STATE,
     VIEWER_STREAM_CAL_STATE,
     VIEWER_STREAM_COUNT
@@ -476,6 +487,18 @@ void viewer_link_publish_spectrum(struct viewer_link *link,
 void viewer_link_publish_waterfall_row(struct viewer_link *link,
                                        const struct scope_view_model *svm,
                                        uint64_t now_ms);
+/* Whether any page is subscribed to a stream, so a caller can skip the work
+   behind one nobody is showing. */
+int viewer_link_wanted(const struct viewer_link *link,
+                       enum viewer_stream stream);
+void viewer_link_publish_magnitude(struct viewer_link *link,
+                                   const struct scope_charts *charts,
+                                   uint32_t tuning_generation,
+                                   uint64_t now_ms);
+void viewer_link_publish_scatter(struct viewer_link *link,
+                                 const struct scope_charts *charts,
+                                 uint32_t tuning_generation,
+                                 uint64_t now_ms);
 void viewer_link_publish_receiver_state(struct viewer_link *link,
                                         const struct receiver_view_model *rvm,
                                         uint64_t now_ms);

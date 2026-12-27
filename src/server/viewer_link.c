@@ -98,6 +98,7 @@ static const char *const stream_names[VIEWER_STREAM_COUNT] = {
     "srd_state", "srd_envelope", "srd_chips",
     "lte_state",
     "lte_pss", "lte_sss", "lte_channel", "lte_ports", "lte_scatter",
+    "magnitude", "scatter",
     "settings_state", "cal_state"
 };
 
@@ -2411,6 +2412,53 @@ static void signal_json(const struct signal_view_model *s, char *out,
                                  signal_report_tone_name(s->lines[i].tone));
     }
     snprintf(out + used, cap - used, "%s}", s->reported ? "]" : "");
+}
+
+int viewer_link_wanted(const struct viewer_link *link,
+                       enum viewer_stream stream) {
+    int i;
+
+    for (i = 0; i < VIEWER_LINK_MAX_CLIENTS; i++)
+        if (link->clients[i].state == VIEWER_CLIENT_OPEN &&
+            link->clients[i].subscribed[stream])
+            return 1;
+    return 0;
+}
+
+void viewer_link_publish_magnitude(struct viewer_link *link,
+                                   const struct scope_charts *charts,
+                                   uint32_t tuning_generation,
+                                   uint64_t now_ms) {
+    float values[VIEWER_MAGNITUDE_FIGURES + SCOPE_CHART_POINTS];
+
+    if (charts->magnitude_points <= 0 ||
+        charts->magnitude_points > SCOPE_CHART_POINTS)
+        return;
+    values[0] = charts->magnitude_min;
+    values[1] = charts->magnitude_mean;
+    values[2] = charts->magnitude_max;
+    values[3] = charts->physical_magnitude_max;
+    values[4] = charts->duration_ms;
+    memcpy(values + VIEWER_MAGNITUDE_FIGURES, charts->magnitude,
+           (size_t)charts->magnitude_points * sizeof(*values));
+    publish_binary(link, VIEWER_STREAM_MAGNITUDE, VIEWER_MESSAGE_MAGNITUDE,
+                   tuning_generation, now_ms,
+                   (uint32_t)(VIEWER_MAGNITUDE_FIGURES +
+                              charts->magnitude_points),
+                   values, NULL);
+}
+
+void viewer_link_publish_scatter(struct viewer_link *link,
+                                 const struct scope_charts *charts,
+                                 uint32_t tuning_generation,
+                                 uint64_t now_ms) {
+    if (charts->scatter_points <= 0 ||
+        charts->scatter_points > SCOPE_CHART_POINTS)
+        return;
+    publish_binary(link, VIEWER_STREAM_SCATTER, VIEWER_MESSAGE_SCATTER,
+                   tuning_generation, now_ms,
+                   (uint32_t)charts->scatter_points, charts->scatter_i,
+                   charts->scatter_q);
 }
 
 void viewer_link_publish_receiver_state(struct viewer_link *link,
