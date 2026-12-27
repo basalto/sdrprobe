@@ -155,11 +155,6 @@ static int parse_number(const char *text, int *out, char *error, size_t cap) {
     return 0;
 }
 
-/*
- * One of a view's own controls. Returns 1 when the line is not one of these at
- * all, so the caller carries on: a view's word may also be a command of its
- * own.
- */
 /* "<hz> <timestamp_ms>": where on a waterfall somebody clicked. */
 static int parse_row(const char *text, struct viewer_command *out,
                      char *error, size_t cap) {
@@ -189,6 +184,11 @@ static int parse_row(const char *text, struct viewer_command *out,
     return 0;
 }
 
+/*
+ * One of a view's own controls. Returns 1 when the line is not one of these at
+ * all, so the caller carries on: a view's word may also be a command of its
+ * own.
+ */
 static int parse_action(const char *word, const char *rest,
                         struct viewer_command *out, char *error, size_t cap) {
     char name[16];

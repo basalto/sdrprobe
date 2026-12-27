@@ -19,12 +19,14 @@
 static struct calibration cal;
 static double now = 100.0;
 static int applied_ppm;
+static int gsm_scanning;
 static struct calibration_lock staged;
 
 static struct calibration_view_model build(void) {
     struct calibration_view_model out;
 
-    calibration_view_model_build(&cal, now, applied_ppm, &staged, &out);
+    calibration_view_model_build(&cal, now, applied_ppm, gsm_scanning,
+                                 &staged, &out);
     return out;
 }
 
@@ -250,7 +252,20 @@ static void test_a_staged_lock_says_what_is_left_to_do(void) {
               "tab");
 }
 
+/* Either scan is a scan to a reader who wants to stop it. */
+static void test_either_scan_counts(void) {
+    memset(&cal, 0, sizeof(cal));
+    check_int("no scan", build().scanning, 0);
+    cal.lte_scanning = 1;
+    check_int("LTE's", build().scanning, 1);
+    cal.lte_scanning = 0;
+    gsm_scanning = 1;
+    check_int("GSM's", build().scanning, 1);
+    gsm_scanning = 0;
+}
+
 int main(void) {
+    test_either_scan_counts();
     test_the_source_is_named();
     test_a_staged_lock_says_what_is_left_to_do();
     test_the_gate_says_which_clause_is_unmet();

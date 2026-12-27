@@ -125,6 +125,7 @@ struct gsm_view_model {
     int have_scan;          /* any channel has been visited */
     float power[GSM_VIEW_MODEL_CHANNELS];
     float bcch_confidence[GSM_VIEW_MODEL_CHANNELS];
+    float bcch_min_confidence;  /* from here up a channel is a broadcast one */
 
     /* -- The analysis charts behind "View: Burst": the SCH burst the window's
           charts read -- the timing-correlation landscape, the soft symbol

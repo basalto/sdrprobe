@@ -17,7 +17,7 @@
  */
 
 void calibration_view_model_build(const struct calibration *cal, double now,
-                                  int applied_ppm,
+                                  int applied_ppm, int gsm_scanning,
                                   const struct calibration_lock *staged,
                                   struct calibration_view_model *out) {
     const struct calibration_tracker *t = &cal->track;
@@ -32,7 +32,7 @@ void calibration_view_model_build(const struct calibration *cal, double now,
     out->technology = cal->technology;
     snprintf(out->channel, sizeof(out->channel), "%s", cal->channel);
     out->band = cal->band;
-    out->scanning = cal->lte_scanning;
+    out->scanning = cal->lte_scanning || gsm_scanning;
     out->expected_hz = cal->expected_hz;
     snprintf(out->status, sizeof(out->status), "%s", cal->status);
 

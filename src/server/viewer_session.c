@@ -1053,6 +1053,7 @@ int viewer_session_run(struct app *app) {
                never showed a lock. */
             calibration_view_model_build(&app->cal, monotonic_seconds(),
                                          app->applied.ppm,
+                                         app->bandscan.running,
                                          &app->set.staged_lock, &cvm);
             viewer_link_publish_cal_state(&link, &cvm, now_ms);
             cal_published_at = now;

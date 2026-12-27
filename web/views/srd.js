@@ -212,7 +212,7 @@ const SrdView = (function () {
     const e = elements();
     autoSaving = s.auto_save;
     e.autosave.textContent = s.auto_save ? 'Auto-save: ON' : 'Auto-save';
-    e.autosave.style.color = s.auto_save ? '#63e4aa' : '#8291a0';
+    setSwitch(e.autosave, s.auto_save);
 
     // Outside the allocation there is nothing to expect, and an empty table
     // says nothing about the air. The server decides "inside 430-440 MHz at

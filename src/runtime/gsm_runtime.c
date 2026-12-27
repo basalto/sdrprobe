@@ -104,6 +104,13 @@ void gsm_back_to_scan(struct app *app) {
     app->gsm.selected_hz = 0.0;
 }
 
+int gsm_resume_inspecting(struct app *app) {
+    if (app->gsm.selected_hz <= 0.0)
+        return 0;
+    app->gsm.selected_arfcn = gsm_arfcn_for_hz(app->gsm.selected_hz);
+    return 1;
+}
+
 int gsm_scan_begin(struct app *app) {
     if (start_scan(app) < 0)
         return -1;

@@ -143,6 +143,10 @@ static void test_a_save_says_where(void) {
     check_int("saved from the report",
               signal_pick_save(&pick, 10.0, error, sizeof(error)), 0);
     check_int("which stays up", pick.report_open, 1);
+    check_int("a refused row", signal_pick_open(&pick, &ring, TUNED, 9.0,
+                                                "scope", error,
+                                                sizeof(error)), -1);
+    check_int("leaves it up too", pick.report_open, 1);
     signal_view_model_build(&pick, 11.0, &m);
     check_int("the path is said",
               sscanf(m.notice, "saved %63s 2.0 s", path), 1);

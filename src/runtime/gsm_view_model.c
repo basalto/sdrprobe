@@ -164,6 +164,7 @@ void gsm_view_model_build(const struct gsm_view *gsm,
     out->scanning = scan->running;
     out->step = scan->step;
     out->step_count = scan->plan.step_count;
+    out->bcch_min_confidence = SCAN_BCCH_MIN_CONF;
     for (arfcn = 0; arfcn < GSM_VIEW_MODEL_CHANNELS; arfcn++) {
         out->power[arfcn] = scan->power[arfcn];
         out->bcch_confidence[arfcn] = scan->bcch_conf[arfcn];

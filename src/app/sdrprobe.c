@@ -980,7 +980,7 @@ static int run_gui(struct app *app) {
                 struct scope_view_model svm;
 
                 {
-            struct scope_view_model_input in;
+            struct scope_view_model_input in = {0};
 
             in.frame = &app->frame;
             in.sv = &app->sv;

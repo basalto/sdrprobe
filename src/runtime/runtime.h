@@ -161,8 +161,8 @@ static inline int view_lte_bands(const struct app *app, int *out) {
 /*
  * The decode views' own controls, as a browser asks for them
  * (decode_controls.c). Each returns 0, or -1 with the reason in `error`; none
- * of them acts unless its view is the screen that is up, because they move a
- * receiver that view has borrowed. `now` is the serve loop's clock.
+ * of them but the scan's stop acts unless its view is the screen that is up,
+ * because they move a receiver that view has borrowed.
  */
 int decode_fm_tune(struct app *app, uint32_t hz, char *error, size_t cap);
 /* The signal at `hz` on the row drawn `age_seconds` ago, off whichever
@@ -188,6 +188,10 @@ void decode_scan_stop(struct app *app);
 
 /* No channel inspected, the receiver left where it is. */
 void gsm_back_to_scan(struct app *app);
+/* After somebody else's scan gave the receiver back: the GSM view is still on
+   the channel it was inspecting, so it is named again. Returns 0 when it was
+   on none. */
+int gsm_resume_inspecting(struct app *app);
 /* The GSM view's own scan: shown inline, and choosing the best channel when it
    is done. Returns -1 with `receiver_error` set. */
 int gsm_scan_begin(struct app *app);

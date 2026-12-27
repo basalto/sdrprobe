@@ -114,7 +114,7 @@ struct calibration_lock;
    measures against, and what the receiver is actually corrected by. `staged`
    is the Settings panel's staged lock. */
 void calibration_view_model_build(const struct calibration *cal, double now,
-                                  int applied_ppm,
+                                  int applied_ppm, int gsm_scanning,
                                   const struct calibration_lock *staged,
                                   struct calibration_view_model *out);
 

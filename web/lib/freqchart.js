@@ -17,11 +17,13 @@
 // (the Scope and the decode views, which the server lets move or refuses); a
 // chart whose data is not the receiver's own span -- a swept survey, an
 // audio-baseband spectrum -- passes `retune:false` and the pan simply stops
-// at the edge.
+// at the edge. `tuneCommand` is for a view whose own tuning does more than
+// move the receiver.
 function createFreqChart(opts) {
   opts = opts || {};
   const minSpan = opts.minSpanHz || FW_MIN_SPAN_HZ;
   const retune = opts.retune !== false;
+  const tuneCommand = opts.tuneCommand || 'tune';
   const hasSpectrum = !!opts.hasSpectrum;
   // A view with more than one frequency chart (FM's two baseband spectra) can
   // only let the keys act on the one under the pointer; a view with a single
@@ -154,7 +156,7 @@ function createFreqChart(opts) {
     if (retune && want !== 0 && lastCentreHz) {
       const target = Math.round(lastCentreHz + want);
       if (target > 0 && typeof sendCommand === 'function')
-        sendCommand('tune ' + target);
+        sendCommand(tuneCommand + ' ' + target);
     }
     redrawAll();
   }

@@ -232,7 +232,8 @@ void draw_calibration(struct app *app) {
      * drawing picks a colour for a verdict it was handed.
      */
     calibration_view_model_build(&app->cal, monotonic_seconds(),
-                                 app->applied.ppm, &app->set.staged_lock,
+                                 app->applied.ppm, app->bandscan.running,
+                                 &app->set.staged_lock,
                                  &m);
     Rectangle tech_5g = cl.tech[2];
     Rectangle scan = cl.scan;

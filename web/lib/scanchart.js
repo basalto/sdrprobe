@@ -6,7 +6,6 @@
 // (gsm_view_model.h); these are only the axis the chart draws over.
 const SCAN_FIRST_ARFCN = 1;
 const SCAN_LAST_ARFCN = 124;
-const SCAN_BCCH_CONFIDENT = 0.5;
 const SCAN_SENTINEL = -300.0;   /* a channel no step has visited */
 
 // Returns the range drawn, or null when there is nothing measured to draw.
@@ -42,7 +41,7 @@ function drawChannelScan(canvas, ctx, s) {
     const x = Math.round(w * (a - SCAN_FIRST_ARFCN) / span);
     const bw = Math.max(1, Math.round(w / span) - 1);
     const y = Math.round(h * (1 - (p - lo) / (hi - lo)));
-    ctx.fillStyle = s.bcch_confidence[a] >= SCAN_BCCH_CONFIDENT
+    ctx.fillStyle = s.bcch_confidence[a] >= s.bcch_min_confidence
       ? '#63e4aa' : '#e08a4a';
     ctx.fillRect(x, y, bw, h - y);
   }

@@ -77,7 +77,9 @@ file runs: `viewer.js` is concatenated last and inserts it at
   `fitCanvas`, `measure`), `waterfall.js`, `table.js` (`renderRows`), and
   the shared controls: `tunefield.js`, `record.js`, `signalmenu.js`,
   `scanchart.js`, `scopecharts.js`, `sound.js`. Look there before writing a
-  control; `escapeHtml` is in `format.js`.
+  control; `escapeHtml` is in `format.js`. A drawing there takes plain data;
+  a shared control may also call `sendCommand`, and nothing else of the
+  shell's.
 - `web/views/` never opens a socket and never names a message type.
 - `web/viewer.js` owns everything that is not drawing: the socket, the
   reconnect, ADR-0027's generation rule, the registry, tab routing, the

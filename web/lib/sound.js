@@ -17,12 +17,18 @@ const SOUND_STRETCH_MAX = 0.005;
 const SOUND_BEHIND_SECONDS = 1.0;
 
 function createSound(makeContext) {
-  const open = makeContext || ((rate) => new AudioContext({ sampleRate: rate }));
+  const make = makeContext || ((rate) => new AudioContext({ sampleRate: rate }));
   let ctx = null;
   let wanted = false;
   let rate = 0, generation = 0;
   let next = 0;              // when the last piece scheduled ends
   let playing = [];          // the pieces scheduled and not finished
+
+  function open(hz) {
+    const c = make(hz);
+    if (c.resume) c.resume();
+    return c;
+  }
 
   function silence() {
     for (const s of playing) s.stop();
@@ -58,7 +64,6 @@ function createSound(makeContext) {
       wanted = true;
       rate = 50000;
       ctx = open(rate);
-      if (ctx.resume) ctx.resume();
     },
     stop() { wanted = false; close(); },
     push(msg) {

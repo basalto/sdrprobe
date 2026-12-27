@@ -107,14 +107,16 @@ static int gsm_is_scanning(const struct app *app, char *error, size_t cap) {
 }
 
 int decode_gsm_back(struct app *app, char *error, size_t cap) {
-    if (gsm_is_scanning(app, error, cap))
+    if (!view_is_up(app, DECODE_GSM, "GSM", error, cap) ||
+        gsm_is_scanning(app, error, cap))
         return -1;
     gsm_back_to_scan(app);
     return 0;
 }
 
 int decode_gsm_select(struct app *app, int arfcn, char *error, size_t cap) {
-    if (gsm_is_scanning(app, error, cap))
+    if (!view_is_up(app, DECODE_GSM, "GSM", error, cap) ||
+        gsm_is_scanning(app, error, cap))
         return -1;
     gsm_tune_selected(app, arfcn);
     return 0;
@@ -137,6 +139,8 @@ int decode_lte_band(struct app *app, int number, char *error, size_t cap) {
 }
 
 int decode_lte_select(struct app *app, int row, char *error, size_t cap) {
+    if (!view_is_up(app, DECODE_LTE, "LTE", error, cap))
+        return -1;
     if (app->lte.scan.running) {
         snprintf(error, cap, "a band scan is running; stop it first");
         return -1;
@@ -164,6 +168,9 @@ int decode_record(struct app *app, enum decode_kind kind, double seconds,
     int started;
 
     if (!view_is_up(app, kind, name, error, cap))
+        return -1;
+    /* The receiver is moving, and a recording names one frequency. */
+    if (kind == DECODE_GSM && gsm_is_scanning(app, error, cap))
         return -1;
     if (acquisition_recording_status(&app->acq, NULL, path, sizeof(path))) {
         snprintf(error, cap, "already recording to %.100s", path);

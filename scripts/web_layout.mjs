@@ -957,7 +957,8 @@ async function run() {
       const power=new Array(125).fill(-300), conf=new Array(125).fill(0);
       for (let a=1;a<125;a++) power[a]=-90+a%7;
       const gsm=(scanning)=>st({type:'gsm_state',arfcn:0,have_scan:true,
-        scanning,power,bcch_confidence:conf});
+        scanning,power,bcch_confidence:conf,
+        bcch_min_confidence:0.85});
       const lte=(found)=>st({type:'lte_state',bands:[20,8],found});
       st({type:'receiver_state',live:true});
       q('cal-arfcn').value='69'; q('cal-gsm').click();

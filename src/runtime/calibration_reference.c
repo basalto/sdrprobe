@@ -29,8 +29,11 @@ static void forget_measurement(struct app *app) {
  */
 int calibration_stop_measuring(struct app *app) {
     /* Inside out: a channel scan's claim is nested in this one. */
-    if (app->bandscan.running)
+    if (app->bandscan.running) {
         gsm_scan_stop(app);
+        gsm_resume_inspecting(app);
+        snprintf(app->cal.status, sizeof(app->cal.status), "Scan stopped");
+    }
     if (app->cal.lte_scanning) {
         scan_stop(app);
         app->cal.lte_scanning = 0;

@@ -1883,7 +1883,9 @@ void viewer_link_publish_gsm_state(struct viewer_link *link,
          i++)
         used += snprintf(json + used, sizeof(json) - (size_t)used, "%s%.2f",
                          i ? "," : "", (double)gvm->bcch_confidence[i]);
-    used += snprintf(json + used, sizeof(json) - (size_t)used, "]}");
+    used += snprintf(json + used, sizeof(json) - (size_t)used,
+                     "],\"bcch_min_confidence\":%.2f}",
+                     (double)gvm->bcch_min_confidence);
 
     json_len = used;
     if (json_len <= 0 || (size_t)json_len >= sizeof(json))

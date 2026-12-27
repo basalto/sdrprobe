@@ -208,6 +208,8 @@ static void test_an_unvisited_band_is_not_a_quiet_one(void) {
     check_int("one channel measured is a scan", m.have_scan, 1);
     check_close("its power passes through", m.power[69], -42.0, 1e-6);
     check_close("and its BCCH confidence", m.bcch_confidence[69], 0.9, 1e-6);
+    check_close("and what makes it a broadcast channel",
+                m.bcch_min_confidence, SCAN_BCCH_MIN_CONF, 1e-6);
     check_close("an unvisited neighbour keeps the sentinel", m.power[70],
                 SCAN_SENTINEL_DBFS, 1e-6);
 }

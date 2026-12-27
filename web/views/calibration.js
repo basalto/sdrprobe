@@ -35,7 +35,6 @@ const CalibrationView = (function () {
   }
 
   // overlay_calibration.c's own colours, as the hex of their exact RGB.
-  let shownChannel = '';
   const PANEL_FILL = '#0c141d';
   const PANEL_EDGE = '#6f8b9a';
   const CAPTION = '#ebf2f6';
@@ -86,7 +85,6 @@ const CalibrationView = (function () {
       drawChannelScan(e.scan, e.scan.getContext('2d'),
         Object.assign({}, s, { arfcn: 0 }));
     }
-    renderStop();
   }
 
   let listSig = null, found = [];
@@ -107,11 +105,12 @@ const CalibrationView = (function () {
     found = s.found;
   }
 
+  let shownChannel = '';     // the last one put in its field
+
   // One Stop for a measurement and for either scan.
   let cal = null;
   function renderStop() {
-    const busy = !!((cal && (cal.running || cal.scanning))
-      || (gsm && gsm.scanning));
+    const busy = !!(cal && (cal.running || cal.scanning));
     elements().stop.disabled = !busy;
     elements().stop.style.opacity = busy ? '1' : '0.45';
   }
@@ -189,9 +188,10 @@ const CalibrationView = (function () {
     // The channel being measured, unless somebody is typing another.
     const field = s.technology === 1 ? e.earfcn : e.arfcn;
     if (s.running && s.channel !== shownChannel
-        && document.activeElement !== field)
+        && document.activeElement !== field) {
       field.value = s.channel;
-    shownChannel = s.channel;
+      shownChannel = s.channel;
+    }
     // Only a lock can be staged, the same rule as the window's Apply PPM.
     e.stage.disabled = !s.locked;
     e.stage.style.opacity = s.locked ? '1' : '0.45';

@@ -26,8 +26,8 @@ int signal_pick_open(struct signal_pick *pick, struct iq_ring *ring,
                      double hz, double age_seconds, const char *technology,
                      char *error, size_t cap) {
     double held = iq_ring_available_seconds(ring);
+    struct iq_snapshot *snap;
 
-    signal_pick_close(pick);
     if (age_seconds < 0.0)
         age_seconds = 0.0;
     /* The ring would answer with the oldest it has, which is a different
@@ -37,12 +37,15 @@ int signal_pick_open(struct signal_pick *pick, struct iq_ring *ring,
                              "back %.1f s", age_seconds, held);
         return -1;
     }
-    pick->snap = iq_ring_extract_snapshot(ring, age_seconds,
-                                          SIGNAL_PICK_SECONDS);
-    if (!pick->snap) {
+    snap = iq_ring_extract_snapshot(ring, age_seconds, SIGNAL_PICK_SECONDS);
+    if (!snap) {
         snprintf(error, cap, "the samples for that row could not be kept");
         return -1;
     }
+    /* Only now: a refusal leaves whatever was picked before, which another
+       page may be reading. */
+    signal_pick_close(pick);
+    pick->snap = snap;
     pick->hz = hz;
     pick->age_seconds = age_seconds;
     snprintf(pick->technology, sizeof(pick->technology), "%s",

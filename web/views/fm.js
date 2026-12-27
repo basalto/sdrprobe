@@ -433,7 +433,8 @@ const FmView = (function () {
   // the Scope's controller -- the FM screen draws the same rows over the same
   // span. Retune on, which is how the band is walked (the server refuses it
   // over a capture).
-  const chart = createFreqChart({ retune: true });
+  // `fm tune` also ends a scan and forgets the station that was left.
+  const chart = createFreqChart({ retune: true, tuneCommand: 'fm tune' });
 
   // The span under the waterfall, from whatever `receiver_state` last
   // said. A waterfall with no frequencies on it is a picture; the window

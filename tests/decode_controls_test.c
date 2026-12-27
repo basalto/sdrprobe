@@ -227,6 +227,14 @@ static void test_gsm_scans_and_goes_back(void) {
     check_int("a channel after",
               decode_gsm_select(&app, 73, error, sizeof(error)), 0);
     check_int("is chosen", app.gsm.selected_arfcn, 73);
+    app.decode = DECODE_FM;
+    check_int("not from another view",
+              decode_gsm_select(&app, 69, error, sizeof(error)), -1);
+    check_int("nor back", decode_gsm_back(&app, error, sizeof(error)), -1);
+    check_int("nor a cell",
+              decode_lte_select(&app, 0, error, sizeof(error)), -1);
+    check_int("and the choice stands", app.gsm.selected_arfcn, 73);
+    app.decode = DECODE_GSM;
     app.receiver_mode = 0;
     check_int("a capture has no band to scan",
               decode_gsm_scan(&app, error, sizeof(error)), -1);
@@ -252,6 +260,10 @@ static void test_each_view_records_as_its_button_does(void) {
     check_int("GSM", decode_record(&app, DECODE_GSM, 0.0, error,
                                    sizeof(error)), 0);
     check_int("with its channel", record_arfcn, 69);
+    app.bandscan.running = 1;
+    check_int("not while the receiver walks the band",
+              decode_record(&app, DECODE_GSM, 0.0, error, sizeof(error)), -1);
+    app.bandscan.running = 0;
     check_int("not a view that is not up",
               decode_record(&app, DECODE_LTE, 0.0, error, sizeof(error)), -1);
     begin(DECODE_SRD);

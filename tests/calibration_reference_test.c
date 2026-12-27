@@ -53,6 +53,8 @@ int start_scan(struct app *a) {
 }
 
 void gsm_scan_stop(struct app *a) { a->bandscan.running = 0; }
+static int resumed;
+int gsm_resume_inspecting(struct app *a) { (void)a; return ++resumed; }
 
 void scan_stop(struct app *a) { a->lte.scan.running = 0; }
 
@@ -124,6 +126,7 @@ static void test_scans_give_way_to_each_other(void) {
     check_int("is not a screen of its own", app.bandscan.open, 0);
     check_int("LTE", calibration_scan_lte(&app, 20), 0);
     check_int("ends the GSM scan", app.bandscan.running, 0);
+    check_int("and gives the GSM view its channel back", resumed, 1);
     check_int("and its band is the one shown", app.cal.lte_band, 4);
     check_int("on LTE's rate", (int)app.applied.sample_rate_hz,
               LTE_SAMPLE_RATE_HZ);
