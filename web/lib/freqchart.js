@@ -38,8 +38,9 @@ function createFreqChart(opts) {
   // The spectrum's dBFS axis (top fixed at full scale, floor moved by +/-),
   // and the waterfall's colour floor (the same keys where there is no
   // spectrum -- the window's INPUT_SCALE_WATERFALL).
-  let specTop = 0, specBottom = -120;
-  let wfFloor = -100, wfTop = -10;
+  const SPEC_BOTTOM = -120, WF_FLOOR = -100;
+  let specTop = 0, specBottom = SPEC_BOTTOM;
+  let wfFloor = WF_FLOOR, wfTop = -10;
   // The range the program last gave, so a repeat of it is not news.
   let givenFloor = null, givenTop = null;
   let captionEl = null, captionText = '';
@@ -182,6 +183,15 @@ function createFreqChart(opts) {
     redrawAll();
   }
 
+  // The whole span, and both scales where they started: for the waterfall that
+  // is the program's range once it has said one.
+  function reset() {
+    fwReset(fw);
+    specBottom = SPEC_BOTTOM;
+    wfFloor = givenFloor === null ? WF_FLOOR : givenFloor;
+    redrawAll();
+  }
+
   function pointerHz(canvas, clientX) {
     const rect = canvas.getBoundingClientRect();
     const plot = chartArea(canvas.width, canvas.height);
@@ -281,7 +291,7 @@ function createFreqChart(opts) {
       case 'ArrowRight': pan(FW_PAN_FRACTION); break;
       case '+': case '=': scale(true); break;
       case '-': case '_': scale(false); break;
-      case '0': fwReset(fw); redrawAll(); break;
+      case '0': reset(); break;
       default: return;
     }
     ev.preventDefault();
@@ -350,7 +360,7 @@ function createFreqChart(opts) {
     // The same gestures as the keys, for a view's on-screen buttons.
     scaleUp() { scale(true); },
     scaleDown() { scale(false); },
-    resetZoom() { fwReset(fw); redrawAll(); },
+    resetZoom() { reset(); },
 
     // --- what a view's markers need: where a frequency lands, as a percent of
     // the waterfall canvas's width (gutter included), or null when it is off
