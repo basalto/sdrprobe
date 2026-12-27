@@ -73,8 +73,10 @@ function screenIsSettled(state) {
 function mountViews() {
   const tabs = document.getElementById('tabs');
   const panels = document.getElementById('panels');
-  tabs.innerHTML = VIEWS.map((v) => '<button id="tab-' + v.id + '">' + v.label + '</button>').join('');
+  tabs.innerHTML = VIEWS.map((v) => '<button id="tab-' + v.id + '">' + v.label + '</button>').join('')
+    + '<button id="help-open">Help</button>';
   panels.innerHTML = VIEWS.map((v) => '<div id="panel-' + v.id + '" hidden>' + v.markup + '</div>').join('');
+  mountHelp(() => activeView || VIEWS[0]);
   VIEWS.forEach((v) => {
     document.getElementById('tab-' + v.id).onclick = () => selectView(v, true);
     // A view with controls binds them once, here, after its markup is in
@@ -115,6 +117,7 @@ function selectView(view, announce) {
     pendingScreen = view.id;
     ws.send('view ' + view.id);
   }
+  followHelp(view);
   if (changed) subscribeToActiveView();
   // After the panel is shown, not before: a hidden element has no layout,
   // so a view measured while it was hidden would size its canvases to

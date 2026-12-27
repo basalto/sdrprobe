@@ -801,6 +801,44 @@ async function run() {
        !scans.capture && scans.hidden && scans.shown
          && scans.sent === 'scan gsm,scan stop,gsm back',
        JSON.stringify(scans));
+    const help = await evaluate(`(function(){
+      const sent=[], send=sendCommand, bad=[];
+      sendCommand=(line)=>{ sent.push(line); };
+      const q=(id)=>document.getElementById(id);
+      const before=activeView;
+      for (const v of VIEWS) {
+        const entries=(HELP[v.id]||[]).flatMap((s)=>s[1]);
+        const named=new Set();
+        for (const [name,,ids] of entries)
+          for (const id of (ids||'').split(' ').filter(Boolean)) {
+            const e=q(id);
+            named.add(id);
+            if (!e) { bad.push(id+' is not on the page'); continue; }
+            const label=e.tagName==='BUTTON' ? e.textContent.trim() : '';
+            if (label && !name.includes(label) &&
+                !/^(set-|survey-inspect)/.test(id))
+              bad.push(name+' does not name '+label);
+          }
+        for (const e of q('panel-'+v.id).querySelectorAll(
+               'button[id],input[id],select[id]'))
+          if (!named.has(e.id)) bad.push(e.id+' has no help');
+      }
+      q('help-open').click();
+      const up=!q('help').hidden, box=q('help-box').getBoundingClientRect();
+      const inside=box.top>=0 && box.bottom<=innerHeight &&
+                   box.left>=0 && box.right<=innerWidth;
+      const press=(key)=>q('help-box').dispatchEvent(
+        new KeyboardEvent('keydown',{key,bubbles:true,cancelable:true}));
+      for (let i=0;i<9;i++) press('ArrowLeft');
+      press('Escape');
+      sendCommand=send;
+      return {bad,up,inside,closed:q('help').hidden,sent,
+              same:before===activeView}; })()`);
+    ok(`${size.w}x${size.h}: the help names every control and no other`,
+       help.bad.length === 0, JSON.stringify(help.bad));
+    ok(`${size.w}x${size.h}: and opens and closes without a command sent`,
+       help.up && help.inside && help.closed && help.same
+         && help.sent.length === 0, JSON.stringify(help));
     const places = await evaluate(`(function(){
       const sent=[], send=sendCommand;
       sendCommand=(line)=>{ sent.push(line); };

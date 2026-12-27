@@ -71,6 +71,7 @@ JS_ORDER = [
     "views/lte.js",
     "views/settings.js",
     "views/calibration.js",
+    "help.js",
     "viewer.js",
 ]
 

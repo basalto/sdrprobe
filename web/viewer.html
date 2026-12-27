@@ -37,6 +37,21 @@
   #signal-box .verdict td { color:#fad26e; }
   #signal-box .evidence td { color:#78e6ff; }
   #signal-box button { margin:12px 8px 0 0; }
+  #help { position:fixed; inset:0; z-index:11; background:rgba(0,0,0,.6); }
+  #help-box { position:absolute; inset:5vh 0; margin:0 auto; width:760px;
+    max-width:92vw; box-sizing:border-box; overflow:auto; outline:none;
+    padding:14px 20px; background:#121c26; border:1px solid #5a82a0;
+    color:#bed7eb; font-size:13px; line-height:1.45; }
+  #help-box h2 { font-size:14px; color:#e8edf0; margin:18px 0 6px; }
+  #help-box h2:first-of-type { margin-top:2px; }
+  #help-box dl { display:grid; grid-template-columns:190px 1fr; gap:5px 14px;
+    margin:0; }
+  #help-box dt { color:#5adca4; }
+  #help-box dd { margin:0; }
+  #help-close { position:sticky; top:0; float:right; background:#16202c;
+    color:#c7d3dc; border:1px solid #232f3b; font:12px monospace;
+    padding:5px 12px; cursor:pointer; }
+  @media (max-width:600px) { #help-box dl { grid-template-columns:1fr; } }
   #refusal { color:#ff6864; flex:0 0 auto; }
   #refusal:not(:empty) { margin-bottom:6px; }
   /* min-height:0 is what lets a flex child be *smaller* than its content;
@@ -62,6 +77,7 @@
   #version { color:#55606b; text-align:right; margin-top:4px; flex:0 0 auto; }
   #tabs { margin-bottom:8px; flex:0 0 auto; }
   #tabs button { background:#16202c; color:#8291a0; border:1px solid #232f3b; font:12px monospace; padding:4px 12px; cursor:pointer; }
+  #tabs #help-open { float:right; }
   #tabs button.active { background:#1d3b3a; color:#5adca4; border-color:#2e5a58; }
   table { border-collapse:collapse; width:100%; }
   /* The information panels are a reference a reader glances at, not the
@@ -90,6 +106,7 @@
 <div id="version"></div>
 <div id="signal-menu" hidden></div>
 <div id="signal-report" hidden></div>
+<div id="help" hidden></div>
 <script>
 /*BUILD:SCRIPT*/
 </script>

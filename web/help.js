@@ -1,0 +1,296 @@
+// The Help button: what the view that is up shows, and what its controls do.
+// Written for the browser, not copied from the window's overlay_help.c, whose
+// keys and gestures are not these.
+//
+// One entry is [name, text] or [name, text, ids]. The ids are the controls the
+// entry is about, and `check-web-layout` holds both directions: every control
+// of a view is in its help, and every control named here exists and carries
+// that label. Nothing here is sent anywhere.
+const helpFrequency = (drag) => ['A chart with a frequency axis', [
+  ['Drag', drag],
+  ['Wheel', 'zooms on the pointer. A zoom changes what is drawn and never '
+    + 'moves the receiver.'],
+  ['Arrow keys', 'up and down zoom, left and right pan.'],
+  ['+ and - keys', 'raise and lower the bottom of the scale: the level axis of '
+    + 'a spectrum, the colours of a waterfall. Raise it to pick a carrier out '
+    + 'of the noise.'],
+  ['0 key', 'goes back to the whole span.'],
+]];
+const HELP_FREQUENCY = helpFrequency('pans. A drag past the edge of what is '
+  + 'being received retunes, where there is a receiver to move.');
+// A swept range is a measurement already made: there is nothing past its edge.
+const HELP_SWEPT = helpFrequency('pans, as far as the range that was swept.');
+
+const HELP_WATERFALL = ['A waterfall', [
+  ['Reading it', 'the newest row is at the top and the left edge is age in '
+    + 'seconds. Blue is weak, white is strong. An upright stripe is a carrier '
+    + 'that stays on, short dashes are bursts, a leaning stripe is a frequency '
+    + 'that is moving.'],
+  ['Right-click', 'on a signal opens a menu for that frequency and moment. '
+    + 'Save Signal writes the two seconds around it to a file; Run Signal '
+    + 'Report measures them first. The samples are taken when the menu opens, '
+    + 'and the file is kept on the machine with the receiver.'],
+]];
+
+const HELP_RECORD = 'writes raw samples to a file on the machine with the '
+  + 'receiver. The line under the tabs says how long it is and where it went.';
+
+const HELP = {
+  scope: [
+    ['Scope: the signal itself, before any decoding', [
+      ['Magnitude', 'how strong the samples of one block are, over 65 ms at '
+        + '2 MS/s. An even stripe is a quiet band, tall spikes are bursts, and '
+        + 'a trace flat against its top is clipping: lower the gain in '
+        + 'Settings. The figures above it are the noise, the signal and the '
+        + 'room left before clipping.', 'scope-view-magnitude'],
+      ['Spectrum', 'level against frequency, with the waterfall under it. Cyan '
+        + 'is the average, orange the peak hold, which falls slowly so a burst '
+        + 'can be seen after it has gone. A spike exactly in the middle is '
+        + 'usually the receiver and not a signal.', 'scope-view-spectrum'],
+      ['Scatter', 'I against Q for the last second. A round blob is noise, a '
+        + 'ring is a signal of constant strength, a blob off centre is a DC '
+        + 'offset, and a hard square edge is clipping. Nothing here has been '
+        + 'demodulated.', 'scope-view-scatter'],
+      ['centre, Tune', 'the frequency to receive, in MHz.',
+        'scope-centre scope-tune'],
+      ['FFT ‹ ›', 'more points separate closer carriers and average less. It '
+        + 'lasts for this run; Settings keeps it.',
+        'scope-fft-down scope-fft-up'],
+      ['scale − +', 'the same as the - and + keys. Magnitude and Scatter keep '
+        + 'zero in place and move the top.',
+        'scope-scale-down scope-scale-up'],
+      ['Reset zoom', 'back to the whole span and the starting scale.',
+        'scope-reset'],
+    ]], HELP_FREQUENCY, HELP_WATERFALL],
+
+  survey: [
+    ['Survey: what is on a range wider than the receiver hears', [
+      ['Range, dwell, Sweep', 'walks the receiver across the range and keeps '
+        + 'the highest level heard at each frequency. The dwell is how long it '
+        + 'listens at each step: a short one misses anything that transmits '
+        + 'now and then. The button stops a sweep that is running.',
+        'survey-from survey-to survey-dwell survey-sweep'],
+      ['Band…', 'fills the range and dwell from an allocation this receiver '
+        + 'can reach.', 'survey-band'],
+      ['Ask again', 'goes back to the candidates and listens to each one '
+        + 'several times, to say which are really there.', 'survey-ask'],
+      ['Watch', 'keeps sweeping and adds each sweep to the history of this '
+        + 'site, so a signal that comes and goes shows as one.',
+        'survey-watch'],
+      ['site, antenna', 'where the receiver is and what it is listening with. '
+        + 'Sweeps are only compared within one pair, so pick a name used '
+        + 'before from the menu beside the field rather than spelling it '
+        + 'again. A name is taken when you leave the field.',
+        'survey-site survey-site-menu survey-antenna survey-antenna-menu'],
+      ['Save survey', 'writes the sweep to a file and adds it to the history. '
+        + 'It needs a site.', 'survey-save'],
+      ['Candidates', 'the peaks that stand clear of what is around them, in '
+        + 'the chart and in the list. The mark says whether a peak looks like '
+        + 'a signal, looks like the receiver itself, or turned out to be '
+        + 'empty. Click one to tune to it and measure it.'],
+      ['Scan this frequency', 'sweeps a few MHz around the selected '
+        + 'candidate, in finer steps.', 'survey-around'],
+      ['Back to the wider sweep', 'puts back the sweep that a narrower one '
+        + 'replaced.', 'survey-back'],
+      ['Open waterfall', 'tunes to the candidate and opens the Scope.',
+        'survey-waterfall'],
+      ['Button naming a decoder', 'offered where the band plan gives that '
+        + 'frequency to something this program can decode. That is a lookup, '
+        + 'not a detection.', 'survey-inspect'],
+    ]], HELP_SWEPT],
+
+  fm: [
+    ['FM: broadcast stations and their RDS', [
+      ['MHz, Tune', 'the station to receive.', 'fm-freq fm-tune'],
+      ['Scan band', 'walks band II and lists the stations. Click a row to tune '
+        + 'to it. The button stops a scan that is running.', 'fm-scan'],
+      ['Show charts', 'swaps the table and the waterfall for the charts of the '
+        + 'station: the multiplex, the audio, and the RDS symbols, timing and '
+        + 'groups. The first and third are frequency charts, and their keys '
+        + 'work on the one under the pointer.', 'fm-charts'],
+      ['Signal', 'whether the 19 kHz pilot was found, and what follows from '
+        + 'it. Stereo and RDS both need it.'],
+      ['Where the decode stopped', 'read it from the top: the first count that '
+        + 'stays at nothing is where the trouble is.'],
+    ]], HELP_FREQUENCY, HELP_WATERFALL],
+
+  gsm: [
+    ['GSM: a cell, from its synchronisation bursts', [
+      ['Scan', 'measures the power of every GSM 900 channel. The button stops '
+        + 'a scan that is running.', 'gsm-rescan'],
+      ['Channel chart', 'a bar for each channel. Green ones carry the tone a '
+        + 'cell sends on its broadcast channel, so choose the strongest green '
+        + 'bar and not the tallest. Click a bar to listen to it.'],
+      ['Back to scan', 'leaves the channel and shows the scan again.',
+        'gsm-back'],
+      ['Show burst charts', 'swaps the waterfall for the inside of one burst: '
+        + 'where its training sequence matched, how sure each bit is, its '
+        + 'phase, and its symbols. One sharp peak in the first chart means the '
+        + 'burst was found; without it, trust nothing below.', 'gsm-charts'],
+      ['Filter, FnCFO, Trellis', 'steps of the decode that can be turned off to '
+        + 'see what each is worth: the channel filter, the fine frequency '
+        + 'correction, and the trellis equaliser. They act on the receiver, so '
+        + 'everybody watching sees the change.',
+        'gsm-filter gsm-fncfo gsm-trellis'],
+      ['Amp, Derot', 'how the symbol chart is drawn, on this page only. Amp '
+        + 'keeps each symbol\'s strength instead of putting them all on a '
+        + 'circle; Derot draws the symbols themselves instead of the step from '
+        + 'one to the next.', 'gsm-amp gsm-derot'],
+      ['Record 2 s', HELP_RECORD, 'gsm-record'],
+    ]], HELP_FREQUENCY, HELP_WATERFALL],
+
+  adsb: [
+    ['ADS-B: messages from aircraft at 1090 MHz', [
+      ['Retune to 1090 MHz', 'shown when the receiver is somewhere else.',
+        'adsb-home'],
+      ['The log', 'newest first, and every row passed its check. ICAO is the '
+        + 'address of the aircraft. A position needs two messages close '
+        + 'together, so the first one waits for its partner. Click a row to '
+        + 'find its mark on the waterfall.'],
+      ['The counts above the log', 'nothing at all is a quiet band, the '
+        + 'antenna or the tuning. Many starts of message and no messages is a '
+        + 'signal received badly.'],
+      ['Show charts', 'swaps the waterfall for the inside of one message: '
+        + 'where it was found, how sure each bit is, its shape, and the bit '
+        + 'decisions. It shows failed messages too, which the log cannot.',
+        'adsb-charts'],
+      ['Hold last good', 'keeps the last message that passed on the charts, to '
+        + 'compare with.', 'adsb-hold'],
+      ['Record 2 s', HELP_RECORD, 'adsb-record'],
+    ]], HELP_FREQUENCY, HELP_WATERFALL],
+
+  tetra: [
+    ['TETRA: which network a carrier belongs to', [
+      ['Lock', 'how much the carrier looks like TETRA. About 0.80 is a TETRA '
+        + 'carrier, and empty spectrum stays under 0.04.'],
+      ['The log', 'a row for each identity read, with the country and network '
+        + 'codes. Click a row to highlight it.'],
+      ['Show charts', 'swaps the waterfall for the phase steps, which should '
+        + 'gather in four places, and for how much of each slot repeats.',
+        'tetra-charts'],
+    ]], HELP_FREQUENCY, HELP_WATERFALL],
+
+  srd: [
+    ['SRD: remote controls and sensors, 430 to 440 MHz', [
+      ['< and >', 'move half of what the receiver hears at once, so a walk '
+        + 'across the band misses nothing.', 'srd-down srd-up'],
+      ['MHz, Tune', 'the frequency to receive.', 'srd-freq srd-tune'],
+      ['Retune to 434 MHz', 'shown when the receiver is outside the band.',
+        'srd-home'],
+      ['The log', 'a row for each transmission. FULL and REPEAT are frames '
+        + 'that were read; anything else was heard and not decoded. Click a '
+        + 'row, or its mark on the waterfall, to match the two.'],
+      ['Show charts', 'swaps the waterfall for the last transmission: its '
+        + 'envelope, the chips it was cut into, and what it measured to.',
+        'srd-charts'],
+      ['Record', HELP_RECORD + ' The field beside it is the length, from 0.1 '
+        + 'to 30 seconds.', 'srd-record srd-seconds'],
+      ['Auto-save', 'writes each burst that was not decoded to a file as it is '
+        + 'heard.', 'srd-autosave'],
+    ]], HELP_FREQUENCY, HELP_WATERFALL],
+
+  lte: [
+    ['LTE: cells, and what they say about themselves', [
+      ['Band buttons', 'the bands this receiver can reach. The lit one is what '
+        + 'a scan walks.', 'lte-bands'],
+      ['Scan band', 'tries every channel, the likely ones first, then looks '
+        + 'again at what it found and drops what it cannot find twice. Click a '
+        + 'row to tune to that cell. The button stops a scan that is running.',
+        'lte-scan'],
+      ['Cell search', 'the cell identity, and how clearly its two '
+        + 'synchronisation signals were found.'],
+      ['Broadcast', 'what the cell says about itself. It is shown once two '
+        + 'messages agree, because one can pass its check by chance.'],
+      ['Show charts', 'swaps the waterfall for the search itself: both '
+        + 'synchronisation signals, the channel, the antennas and the '
+        + 'broadcast symbols.', 'lte-charts'],
+      ['Record 2 s', HELP_RECORD, 'lte-record'],
+    ]], HELP_FREQUENCY, HELP_WATERFALL],
+
+  settings: [
+    ['Settings: how the receiver is set up', [
+      ['PPM', 'the correction for this receiver\'s crystal. Calibration '
+        + 'measures it.', 'set-ppm'],
+      ['Gain', 'too little hides weak signals and too much clips. Watch the '
+        + 'room left before clipping, in the Scope\'s Magnitude.',
+        'set-gain-down set-gain-up'],
+      ['Scope resolution', 'the points in each transform, kept for the next '
+        + 'run.', 'set-fft-down set-fft-up'],
+      ['Remove DC spike', 'takes the receiver\'s own spike out of the spectrum '
+        + 'and the waterfall. What is decoded is not touched.', 'set-dc'],
+      ['Auto GSM drift check', 'measures the correction again from time to '
+        + 'time, after a calibration on GSM. It retunes for a moment to do '
+        + 'it.', 'set-drift'],
+      ['Apply', 'nothing above takes effect until it is pressed. The table '
+        + 'shows what is chosen beside what is in force.', 'set-apply'],
+    ]]],
+
+  calibration: [
+    ['Calibration: how far out the receiver\'s crystal is', [
+      ['GSM ARFCN, Measure', 'measures against the tone of a GSM cell on that '
+        + 'channel.', 'cal-arfcn cal-gsm'],
+      ['Scan GSM 900', 'finds the channels. Green ones carry the tone; click '
+        + 'one to measure on it.', 'cal-scan-gsm'],
+      ['LTE EARFCN, Measure', 'the same against an LTE cell.',
+        'cal-earfcn cal-lte'],
+      ['Scan band buttons', 'find LTE cells in that band. Click a row to '
+        + 'measure on it.', 'cal-bands'],
+      ['Stop', 'ends the measurement or the scan.', 'cal-stop'],
+      ['Stage the suggestion', 'offered once the measurement has settled. It '
+        + 'puts the correction in Settings, where Apply uses it and keeps it.',
+        'cal-stage'],
+    ]]],
+};
+
+const HELP_PAGE = ['Every tab', [
+  ['Tabs', 'the receiver has one screen, so changing tab changes it for '
+    + 'everybody connected. Help does not: it only covers this page.'],
+  ['The line under the tabs', 'where the receiver is tuned, how fast it '
+    + 'samples and its correction. A refusal is written below it in red.'],
+  ['link health', 'messages sent and lost on this connection. Losses mean this '
+    + 'page or the network is too slow, and never hold up the receiver.'],
+]];
+
+let helpView = null;
+
+function helpMarkup(view) {
+  return '<div id="help-box" tabindex="-1"><button id="help-close">Close'
+    + '</button>' + HELP[view.id].concat([HELP_PAGE]).map(([title, entries]) =>
+      '<h2>' + escapeHtml(title) + '</h2><dl>' + entries.map(([name, text]) =>
+        '<dt>' + escapeHtml(name) + '</dt><dd>' + escapeHtml(text) + '</dd>')
+        .join('') + '</dl>').join('') + '</div>';
+}
+
+function openHelp(view) {
+  const help = document.getElementById('help');
+
+  helpView = view;
+  help.innerHTML = helpMarkup(view);
+  help.hidden = false;
+  document.getElementById('help-close').onclick = closeHelp;
+  document.getElementById('help-box').focus();
+}
+
+function closeHelp() {
+  helpView = null;
+  document.getElementById('help').hidden = true;
+}
+
+// The screen can change underneath, from another page or the server.
+function followHelp(view) {
+  if (helpView !== null && helpView !== view) openHelp(view);
+}
+
+function mountHelp(currentView) {
+  document.getElementById('help-open').onclick = () => openHelp(currentView());
+  document.getElementById('help').addEventListener('mousedown', (ev) => {
+    if (ev.target.id === 'help') closeHelp();
+  });
+  // Before any chart: an arrow key scrolls the help, and must not pan the
+  // chart behind it, which could retune.
+  window.addEventListener('keydown', (ev) => {
+    if (helpView === null) return;
+    ev.stopImmediatePropagation();
+    if (ev.key === 'Escape') closeHelp();
+  }, true);
+}

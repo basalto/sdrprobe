@@ -1,6 +1,6 @@
 # 29 - Help in the browser
 
-Status: ready-for-agent
+Status: resolved, 2026-12-27
 Raised 2026-12-26, comparing the window's controls with the browser's.
 
 ## The gap
@@ -25,8 +25,20 @@ may not live in `src/gui/` (ADR-0028).
 
 ## Acceptance criteria
 
-- [ ] Every tab has help covering its controls and the chart gestures.
-- [ ] It names no control the browser lacks.
-- [ ] It opens and closes without disturbing the receiver or a running scan.
+- [x] Every tab has help covering its controls and the chart gestures.
+- [x] It names no control the browser lacks.
+- [x] It opens and closes without disturbing the receiver or a running scan.
 
 ## Comments
+
+**2026-12-27, resolved.** A Help button at the end of the tab bar covers the view that is up: its
+controls, its charts, the gestures, and the right-click menu. It is
+`web/help.js`, one table keyed by view.
+
+`check-web-layout` holds both directions of the second criterion: every button,
+field and menu of a view must be in its help, and every control the help names
+must be on the page and carry that label. A control added without help fails.
+
+It is page-local and sends nothing. While it is open its keys stop there, so
+an arrow key scrolls the text and does not pan the chart behind it, which could
+have retuned the receiver.
