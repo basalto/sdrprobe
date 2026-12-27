@@ -91,8 +91,8 @@ struct survey_candidate_view {
  * eleventh place this repository's two readers quietly came apart (the web-view
  * skill lists the other ten). So the decision is the *list*: the builder decides
  * every line and its tone once, the window draws it and the browser renders it,
- * and neither chooses what to show. The interactive buttons (Scan this
- * frequency, Open waterfall, inspect) stay window-only -- the web defers them.
+ * and neither chooses what to show. The same goes for the button that opens a
+ * decoder: whether there is one, and what it says, is `inspect_label`.
  */
 enum survey_detail_tone {
     SURVEY_DETAIL_BRIGHT = 0,  /* the headline: the selected frequency */
@@ -118,6 +118,10 @@ struct survey_detail_view {
     int selected;
     int line_count;
     struct survey_detail_line line[SURVEY_DETAIL_MAX_LINES];
+    /* What the button that opens this in its decoder reads, or empty when
+       there is no such button: nothing here decodes the allocation, or the
+       candidate has not been measured and so has no centre to point at. */
+    char inspect_label[40];
 };
 
 /* The tone's name, keyed on the wire and in the browser by name and never by
@@ -169,6 +173,9 @@ struct survey_view_model {
        round again -- so the browser's Watch button can read "Stop", the way the
        window's does. */
     int watching;
+    /* Whether a narrowing sweep set an earlier one aside that can be gone
+       back to now -- not while the receiver is walking or asking again. */
+    int can_go_back;
     char status[200];
 
     /* The range actually swept, and its own spectrum -- power against

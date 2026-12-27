@@ -46,6 +46,9 @@ function createFreqChart(opts) {
   let ref = null;                   // attached canvases + contexts
   let isActive = () => false;
   let onRedraw = () => {};
+  // What a view does with a click that was not a drag, given the canvas x it
+  // landed on. Null for a chart with nothing to click.
+  let onClick = null;
 
   function fracs() {
     const span = fw.dataUpperHz - fw.dataLowerHz;
@@ -174,6 +177,11 @@ function createFreqChart(opts) {
   }
 
   let dragCanvas = null, dragLastX = 0, dragging = false;
+  // A press that has not travelled this far is a click -- the window's own
+  // threshold (view_survey.c). Asked only of a chart with something to click:
+  // every other one pans from the first pixel.
+  const CLICK_SLOP_PX = 5;
+  let pressX = 0, pressY = 0, pressLeft = false, moved = false;
 
   function bindMouse(canvas) {
     if (!canvas) return;
@@ -188,6 +196,8 @@ function createFreqChart(opts) {
       if (!isActive()) return;
       ev.preventDefault();
       dragCanvas = canvas; dragLastX = ev.clientX; dragging = true;
+      pressX = ev.clientX; pressY = ev.clientY;
+      pressLeft = ev.button === 0; moved = false;
     });
     canvas.addEventListener('mouseenter', () => { hovered = true; });
     canvas.addEventListener('mouseleave', () => { hovered = false; });
@@ -195,6 +205,9 @@ function createFreqChart(opts) {
 
   function onDragMove(ev) {
     if (!dragging || !dragCanvas) return;
+    if (onClick && !moved && Math.abs(ev.clientX - pressX) < CLICK_SLOP_PX)
+      return;
+    moved = true;
     const rect = dragCanvas.getBoundingClientRect();
     const scaleX = rect.width > 0 ? dragCanvas.width / rect.width : 1;
     const plot = chartArea(dragCanvas.width, dragCanvas.height);
@@ -206,6 +219,22 @@ function createFreqChart(opts) {
     // Grab and drag: the frequency under the pointer stays under it, so moving
     // right shows lower frequencies -- the view shifts left.
     pan(-dxPix / plot.width);
+  }
+
+  function onDragEnd() {
+    const canvas = dragCanvas, clicked = dragging && pressLeft && !moved;
+
+    dragging = false; dragCanvas = null;
+    if (!clicked || !canvas || !onClick) return;
+    const rect = canvas.getBoundingClientRect();
+    const scaleX = rect.width > 0 ? canvas.width / rect.width : 1;
+    const scaleY = rect.height > 0 ? canvas.height / rect.height : 1;
+    const x = (pressX - rect.left) * scaleX, y = (pressY - rect.top) * scaleY;
+    const plot = chartArea(canvas.width, canvas.height);
+    // The labels around the plot are not the plot.
+    if (x >= plot.x && x < plot.x + plot.width &&
+        y >= plot.y && y < plot.y + plot.height)
+      onClick(x);
   }
 
   function onKey(ev) {
@@ -238,10 +267,11 @@ function createFreqChart(opts) {
       };
       if (cfg.isActive) isActive = cfg.isActive;
       if (cfg.onRedraw) onRedraw = cfg.onRedraw;
+      if (cfg.onClick) onClick = cfg.onClick;
       bindMouse(ref.specCanvas);
       bindMouse(ref.wfCanvas);
       window.addEventListener('mousemove', onDragMove);
-      window.addEventListener('mouseup', () => { dragging = false; dragCanvas = null; });
+      window.addEventListener('mouseup', onDragEnd);
       window.addEventListener('keydown', onKey);
     },
     // --- the view feeds it data ---

@@ -70,6 +70,19 @@ static int viewer_session_handle_command(void *ctx, const struct viewer_command 
                                          char *error, size_t error_cap) {
     struct app *app = ctx;
 
+    /* A confirmation pass has the receiver, and the window waits on it.
+       Anything that starts the survey on something else would strand what the
+       pass borrowed, and the next retune would be undone later. */
+    if (survey_session_confirming(&app->survey.session) &&
+        (cmd->type == VIEWER_COMMAND_SWEEP ||
+         (cmd->type == VIEWER_COMMAND_SELECT &&
+          cmd->select == VIEWER_SELECT_CANDIDATE) ||
+         (cmd->type == VIEWER_COMMAND_SURVEY &&
+          cmd->survey_action == VIEWER_SURVEY_WATCH))) {
+        snprintf(error, error_cap, "%s",
+                 "still asking again; wait for it to finish");
+        return -1;
+    }
     switch (cmd->type) {
     case VIEWER_COMMAND_TUNE:
         if (retune_receiver(app, cmd->hz, app->applied.ppm) < 0) {
@@ -432,6 +445,44 @@ static int viewer_session_handle_command(void *ctx, const struct viewer_command 
             app->survey.antenna_length = (int)strlen(app->survey.antenna);
             survey_commit_installation(app);
             return 0;
+        case VIEWER_SURVEY_AROUND:
+        case VIEWER_SURVEY_BACK:
+        case VIEWER_SURVEY_WATERFALL:
+        case VIEWER_SURVEY_INSPECT: {
+            int done = -1;
+
+            /* These act on the survey's own claim to the receiver, so it has
+               to be the screen that is up. */
+            if (app->tab != TAB_SURVEY || app->cal.open || app->set.open) {
+                snprintf(error, error_cap, "%s",
+                         "the Survey is not the screen that is up");
+                return -1;
+            }
+            switch (cmd->survey_action) {
+            case VIEWER_SURVEY_AROUND:
+                if (cmd->sweep_dwell[0]) {
+                    snprintf(app->survey.dwell, sizeof(app->survey.dwell),
+                             "%s", cmd->sweep_dwell);
+                    app->survey.dwell_length = (int)strlen(app->survey.dwell);
+                }
+                done = survey_sweep_around(app, now);
+                break;
+            case VIEWER_SURVEY_BACK:
+                done = survey_sweep_back(app);
+                break;
+            case VIEWER_SURVEY_WATERFALL:
+                done = survey_open_waterfall(app, now);
+                break;
+            default:
+                done = survey_inspect(app, now);
+                break;
+            }
+            if (done < 0) {
+                snprintf(error, error_cap, "%s", ss->status);
+                return -1;
+            }
+            return 0;
+        }
         }
         return 0;
     }

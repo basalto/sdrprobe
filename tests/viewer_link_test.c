@@ -418,6 +418,7 @@ static void test_survey_state_wire_format(void) {
     uint16_t port = open_test_link();
     struct test_client tc;
     struct survey_view_model svm = a_survey_view_model();
+    struct survey_detail_view detail;
     int opcode;
     const uint8_t *payload;
     size_t len;
@@ -428,8 +429,12 @@ static void test_survey_state_wire_format(void) {
     client_send_text(&tc, "subscribe survey_state");
     client_pump(&tc, 10);
 
-    viewer_link_publish_survey_state(&vlink, &svm,
-                                     &(struct survey_detail_view){0}, 500);
+    memset(&detail, 0, sizeof(detail));
+    detail.selected = 1;
+    snprintf(detail.inspect_label, sizeof(detail.inspect_label),
+             "Listen in Decode > FM");
+    svm.can_go_back = 1;
+    viewer_link_publish_survey_state(&vlink, &svm, &detail, 500);
     client_pump(&tc, 10);
 
     check_true("a survey_state message arrived",
@@ -439,6 +444,11 @@ static void test_survey_state_wire_format(void) {
               "\"type\":\"survey_state\""));
     check_true("carries sweeping", contains(payload, len,
               "\"sweeping\":true"));
+    check_true("carries whether there is a sweep to go back to",
+              contains(payload, len, "\"can_go_back\":true"));
+    check_true("carries what the decoder button reads",
+              contains(payload, len,
+              "\"inspect_label\":\"Listen in Decode > FM\""));
     check_true("carries the status verbatim", contains(payload, len,
               "Sweeping 88.000 - 108.000 MHz in 13 steps"));
     check_true("carries the candidate count", contains(payload, len,

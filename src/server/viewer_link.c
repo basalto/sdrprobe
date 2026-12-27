@@ -1425,12 +1425,14 @@ void viewer_link_publish_survey_state(struct viewer_link *link,
                             "{\"type\":\"survey_state\","
                             "\"timestamp_ms\":%llu,"
                             "\"sweeping\":%s,\"watching\":%s,"
+                            "\"can_go_back\":%s,"
                             "\"status\":\"%s\","
                             "\"lower_hz\":%.0f,\"upper_hz\":%.0f,"
                             "\"candidate_count\":%d,\"candidates\":[",
                             (unsigned long long)now_ms,
                             svm->sweeping ? "true" : "false",
                             svm->watching ? "true" : "false",
+                            svm->can_go_back ? "true" : "false",
                             status_escaped, svm->lower_hz, svm->upper_hz, n);
     for (i = 0; i < n && len < sizeof(json) - 200; i++) {
         const struct survey_candidate_view *cnd = &svm->candidates[i];
@@ -1479,8 +1481,10 @@ void viewer_link_publish_survey_state(struct viewer_link *link,
      * candidates' because one escaped line can reach ~300 bytes.
      */
     len += (size_t)snprintf(json + len, sizeof(json) - len,
-                            ",\"detail\":{\"selected\":%s,\"lines\":[",
-                            detail->selected ? "true" : "false");
+                            ",\"detail\":{\"selected\":%s,"
+                            "\"inspect_label\":\"%s\",\"lines\":[",
+                            detail->selected ? "true" : "false",
+                            detail->inspect_label);
     for (i = 0; i < detail->line_count && len < sizeof(json) - 400; i++) {
         const struct survey_detail_line *dl = &detail->line[i];
         char escaped[SURVEY_DETAIL_TEXT * 2];

@@ -416,6 +416,51 @@ static void test_detail_of_a_selected_candidate(void) {
                detail.line_count <= SURVEY_DETAIL_MAX_LINES);
 }
 
+/* The button is absent rather than dead where there is nowhere to go. */
+static void test_the_decoder_a_candidate_offers(void) {
+    static struct survey_session ss;
+    struct survey_record_tuning tuning;
+    struct survey_detail_view detail;
+
+    zero_sweep(&ss, &tuning);
+    set_minimal_sweep(&ss, &tuning);
+    ss.peak_count = 1;
+    ss.peaks[0].index = 50;
+
+    survey_detail_view_build(&ss, &tuning, 0, 100505000.0, &detail);
+    check_str("none before it is measured", detail.inspect_label, "");
+
+    ss.report_valid = 1;
+    ss.report.centre_hz = 100500000.0;
+    survey_detail_view_build(&ss, &tuning, 0, 100505000.0, &detail);
+    check_str("a broadcast station is listened to", detail.inspect_label,
+              "Listen in Decode > FM");
+
+    /* The ILS markers: allocated, and nothing here decodes them. */
+    ss.report.centre_hz = 75000000.0;
+    survey_detail_view_build(&ss, &tuning, 0, 75000000.0, &detail);
+    check_int("an allocation with no decoder is still a candidate",
+              detail.selected, 1);
+    check_str("and offers none", detail.inspect_label, "");
+}
+
+static void test_when_there_is_a_sweep_to_go_back_to(void) {
+    static struct survey_session ss;
+    struct survey_record_tuning tuning;
+    struct survey_view_model svm;
+
+    zero_sweep(&ss, &tuning);
+    set_minimal_sweep(&ss, &tuning);
+    survey_view_model_build(&ss, &tuning, &svm);
+    check_int("not when nothing was set aside", svm.can_go_back, 0);
+    survey_session_keep(&ss);
+    survey_view_model_build(&ss, &tuning, &svm);
+    check_int("once something was", svm.can_go_back, 1);
+    ss.state = SURVEY_SESSION_SWEEPING;
+    survey_view_model_build(&ss, &tuning, &svm);
+    check_int("but not while a sweep is walking", svm.can_go_back, 0);
+}
+
 static void test_bands_come_from_the_tuner_reach(void) {
     static struct survey_session ss;
     struct survey_record_tuning tuning;
@@ -442,6 +487,8 @@ static void test_bands_come_from_the_tuner_reach(void) {
 }
 
 int main(void) {
+    test_the_decoder_a_candidate_offers();
+    test_when_there_is_a_sweep_to_go_back_to();
     test_bands_come_from_the_tuner_reach();
     test_detail_is_empty_when_nothing_is_selected();
     test_detail_of_a_selected_candidate();

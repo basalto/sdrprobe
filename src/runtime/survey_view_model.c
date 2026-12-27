@@ -4,6 +4,7 @@
 #include <string.h>
 
 #include "model/survey_view_model.h"
+#include "model/band_plan_view.h"
 #include "runtime/survey_session.h"
 #include "core/survey_suspect.h"
 #include "core/signal_findings.h"
@@ -30,6 +31,9 @@ void survey_view_model_build(const struct survey_session *ss,
 
     out->sweeping = survey_session_sweeping(ss);
     out->watching = ss->watching;
+    out->can_go_back = survey_session_has_kept(ss) &&
+                       !survey_session_sweeping(ss) &&
+                       !survey_session_confirming(ss);
     snprintf(out->status, sizeof(out->status), "%s", ss->status);
     out->lower_hz = ss->lower_hz;
     out->upper_hz = ss->upper_hz;
@@ -220,6 +224,10 @@ void survey_detail_view_build(const struct survey_session *ss,
     {
         const struct band_plan_entry *entry = band_plan_lookup(shown_hz);
 
+        if (entry && ss->report_valid &&
+            band_plan_can_inspect(entry->decoder))
+            snprintf(out->inspect_label, sizeof(out->inspect_label), "%s",
+                     band_plan_inspect_label(entry->decoder));
         if (entry) {
             snprintf(text, sizeof(text), "band plan: %s", entry->name);
             detail_add(out, 0, SURVEY_DETAIL_INFO, text);

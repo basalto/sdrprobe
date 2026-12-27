@@ -86,6 +86,9 @@ enum viewer_command_type {
      * there is no window to press them. Each is the window's own handler reached
      * from the browser; the session refuses with its own words (no receiver,
      * nothing to ask about, no site) where the window would.
+     *
+     * `survey around [dwell]`, `back`, `waterfall` and `inspect` are where the
+     * selected candidate goes next (survey_handoff.c).
      */
     VIEWER_COMMAND_SURVEY,
     /*
@@ -110,7 +113,14 @@ enum viewer_survey_action {
     VIEWER_SURVEY_WATCH_STOP,
     VIEWER_SURVEY_SAVE,
     VIEWER_SURVEY_SITE,
-    VIEWER_SURVEY_ANTENNA
+    VIEWER_SURVEY_ANTENNA,
+    /* Where the selected candidate goes next: a sweep around it, back from
+       that sweep, the waterfall, or the decoder its allocation has. They name
+       no candidate, because the one selected is the server's to know. */
+    VIEWER_SURVEY_AROUND,
+    VIEWER_SURVEY_BACK,
+    VIEWER_SURVEY_WATERFALL,
+    VIEWER_SURVEY_INSPECT
 };
 
 /* What a `select` names: a GSM channel by ARFCN, an LTE scan row by index, or
@@ -214,7 +224,9 @@ struct viewer_command {
     int sweep_stop;
 
     enum viewer_survey_action survey_action; /* VIEWER_COMMAND_SURVEY */
-    /* The site or antenna name for `survey site`/`survey antenna` -- free text
+    /* `survey around` may carry a dwell in `sweep_dwell`, or leave it empty
+       for the one already in the field.
+       The site or antenna name for `survey site`/`survey antenna` -- free text
        (a site may contain spaces), sized like the survey view's own fields. */
     char survey_text[64];
 };

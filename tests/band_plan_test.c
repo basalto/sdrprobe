@@ -1,5 +1,5 @@
 #include "core/band_plan.h"
-#include "gui/band_plan_view.h"
+#include "model/band_plan_view.h"
 #include "check.h"
 
 #include <stdio.h>

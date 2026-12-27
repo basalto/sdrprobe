@@ -605,6 +605,108 @@ async function run() {
        JSON.stringify(calib));
     ok(`${size.w}x${size.h}: Calibration says a correction is staged`,
        calib.staged === 'STAGED', JSON.stringify(calib));
+    /*
+     * The Survey's candidates, clicked in the chart with a real pointer. A
+     * capture is never swept, so the sweep is put through the view's own
+     * render, and what the page would have sent is written down instead. The
+     * server's own states are held off meanwhile: they say there is no sweep.
+     */
+    await evaluate(`document.getElementById('tab-survey').click(); true`);
+    await settled();
+    const survey = await evaluate(`(function(){
+      window.__sent=[]; window.__send=sendCommand;
+      sendCommand=(line)=>{ window.__sent.push(line); };
+      window.__render=SurveyView.render;
+      SurveyView.render=()=>{};
+      const at=(hz)=>({hz:hz,power_dbfs:-40,has_carrier:false,width_hz:0,
+        shape:'-',seen:'new',mark:'signal'});
+      const lines=[];
+      for(let i=0;i<24;i++) lines.push({text:'line '+i,indent:0,tone:'value'});
+      window.__state=(label,back)=>window.__render({kind:'state',state:{
+        type:'survey_state',sweeping:false,watching:false,can_go_back:back,
+        status:'',lower_hz:88000000,upper_hz:108000000,candidate_count:2,
+        candidates:[at(93000000),at(98000000)],bands:[],
+        detail:{selected:true,inspect_label:label,lines:lines}}});
+      window.__state('',false);
+      window.__render({kind:'survey_spectrum',lowerHz:88e6,upperHz:108e6,
+        power:new Float32Array(2048).fill(-90)});
+      const shown=(id)=>document.getElementById(id).offsetParent!==null;
+      const none=!shown('survey-inspect'), noBack=!shown('survey-back');
+      window.__state('Listen in Decode > FM',true);
+      const c=document.getElementById('survey-chart');
+      const r=c.getBoundingClientRect(), p=chartArea(c.width,c.height);
+      const box=(id)=>document.getElementById(id).getBoundingClientRect();
+      const panel=document.getElementById('panel-survey')
+        .getBoundingClientRect();
+      const label=box('survey-inspect');
+      return {none:none,noBack:noBack,back:shown('survey-back'),
+        offers:shown('survey-inspect')
+          &&document.getElementById('survey-inspect').textContent,
+        inside:label.bottom<=panel.bottom+1&&label.right<=panel.right+1,
+        from:document.getElementById('survey-from').value,
+        x:r.left+(p.x+p.width/2)*r.width/c.width, y:r.top+r.height/2,
+        scrolls:document.documentElement.scrollHeight
+          >document.documentElement.clientHeight};
+    })()`);
+    const at = `${size.w}x${size.h} survey`;
+    ok(`${at}: no decoder, no decoder button`, survey.none);
+    ok(`${at}: a decoder's button reads what the server said`,
+       survey.offers === 'Listen in Decode > FM', JSON.stringify(survey));
+    ok(`${at}: going back is offered only when there is somewhere to go`,
+       survey.noBack && survey.back, JSON.stringify(survey));
+    ok(`${at}: the buttons stay in the panel under a long reading`,
+       survey.inside && !survey.scrolls, JSON.stringify(survey));
+    ok(`${at}: the range fields follow the sweep`, survey.from === '88M',
+       survey.from);
+    const mouse = (type, x, buttons) => cdp.send('Input.dispatchMouseEvent',
+      { type, x, y: survey.y, button: type === 'mouseMoved' ? 'none' : 'left',
+        buttons, clickCount: type === 'mouseMoved' ? 0 : 1 });
+    const press = async (x0, x1) => {
+      await evaluate(`window.__sent=[]; true`);
+      await mouse('mousePressed', x0, 1);
+      await mouse('mouseMoved', x1, 1);
+      await mouse('mouseReleased', x1, 0);
+      return evaluate(`({sent: window.__sent.slice(),
+        lower: SurveyView.chartLowerHz()})`);
+    };
+    // The second candidate is in the middle of the range; three pixels off.
+    const hit = await press(survey.x + 3, survey.x + 5);
+    ok(`${at}: a click near a mark selects it`,
+       hit.sent.join() === 'select candidate 1', JSON.stringify(hit));
+    const miss = await press(survey.x + 40, survey.x + 40);
+    ok(`${at}: a click on nothing selects nothing`, miss.sent.length === 0,
+       JSON.stringify(miss));
+    await evaluate(`window.__sent=[]; true`);
+    for (const type of ['mousePressed', 'mouseReleased'])
+      await cdp.send('Input.dispatchMouseEvent', { type, x: survey.x,
+        y: survey.y, button: 'middle', clickCount: 1 });
+    ok(`${at}: only the left button selects`,
+       (await evaluate(`window.__sent.length`)) === 0);
+    // Zoomed in, so there is somewhere to pan to.
+    await cdp.send('Input.dispatchMouseEvent', { type: 'mouseWheel',
+      x: survey.x, y: survey.y, deltaX: 0, deltaY: -240 });
+    await sleep(200);
+    const before = await evaluate(`SurveyView.chartLowerHz()`);
+    const drag = await press(survey.x, survey.x + 60);
+    ok(`${at}: a drag from a mark pans and selects nothing`,
+       drag.sent.length === 0 && drag.lower < before && before > 88e6,
+       JSON.stringify({ before, drag }));
+    await evaluate(`window.__sent=[];
+      for (const id of ['around','waterfall','inspect','back'])
+        document.getElementById('survey-'+id).click(); true`);
+    const asked = await evaluate(`window.__sent.join()`);
+    ok(`${at}: each button asks for its own action`,
+       asked === 'survey around 0.10,survey waterfall,survey inspect,survey back',
+       asked);
+    await evaluate(`sendCommand=window.__send;
+      SurveyView.render=window.__render; true`);
+    // And over the real link: nothing is selected, and the server says so.
+    await evaluate(`sendCommand('survey inspect'); true`);
+    await sleep(500);
+    const nothing = await evaluate(
+      `document.getElementById('refusal').textContent`);
+    ok(`${at}: with nothing selected the server refuses`,
+       /Select a candidate first/.test(nothing), nothing);
     // Over the real link: a capture has no lock, so this is refused.
     await evaluate(`sendCommand('calibrate stage'); true`);
     await sleep(500);

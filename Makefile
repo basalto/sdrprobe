@@ -143,7 +143,7 @@ CORE_SRC=$(SRC)/runtime/installation.c $(SRC)/runtime/backend_rtlsdr.c $(SRC)/ru
 	$(SRC)/runtime/srd_runtime.c $(SRC)/runtime/lte_runtime.c $(SRC)/runtime/scope_runtime.c \
 	$(SRC)/runtime/scan_runtime.c $(SRC)/runtime/calibration_runtime.c $(SRC)/runtime/calibration_apply.c $(SRC)/runtime/startup_runtime.c \
 	$(SRC)/runtime/survey_runtime.c $(SRC)/runtime/survey_installation.c \
-	$(SRC)/core/band_plan.c \
+	$(SRC)/runtime/survey_handoff.c $(SRC)/core/band_plan.c \
 	$(SRC)/runtime/signal_analysis.c \
 	$(SRC)/runtime/survey_report.c $(SRC)/runtime/survey_store.c $(SRC)/runtime/survey_session.c \
 	$(SRC)/runtime/startup_session.c \
@@ -170,7 +170,7 @@ CORE_HDR=$(SRC)/runtime/options.h $(SRC)/runtime/config.h $(SRC)/core/reading_or
 	$(SRC)/core/survey_confirm.h $(SRC)/runtime/site_history.h $(SRC)/runtime/survey_store.h \
 	$(SRC)/runtime/survey_record.h $(SRC)/core/signal_frame.h $(SRC)/runtime/receiver_runtime.h \
 	$(SRC)/runtime/frame_advance.h $(SRC)/model/receiver_view_model.h $(SRC)/model/scope_view_model.h \
-	$(SRC)/model/survey_view_model.h $(SRC)/model/site_seen.h $(SRC)/model/survey_tuning.h \
+	$(SRC)/model/survey_view_model.h $(SRC)/model/band_plan_view.h $(SRC)/model/site_seen.h $(SRC)/model/survey_tuning.h \
 	$(SRC)/model/fm_view_model.h $(SRC)/model/gsm_view_model.h $(SRC)/model/adsb_view_model.h $(SRC)/model/tetra_view_model.h $(SRC)/model/srd_view_model.h $(SRC)/model/lte_view_model.h $(SRC)/model/settings_view_model.h $(SRC)/model/calibration_view_model.h $(SRC)/runtime/runtime.h $(SRC)/server/websocket.h \
 	$(SRC)/server/viewer_link.h $(SRC)/server/viewer_session.h $(SRC)/server/process_cpu.h \
 	$(SRC)/server/viewer_command.h $(SRC)/tech/srd_session.h $(SRC)/server/browser.h \
@@ -426,7 +426,7 @@ check-receiver-view-model: $(TESTS)/receiver_view_model_test.c $(TESTS)/check.h 
 # replaces. --cflags raylib alone for app.h's types; no raylib call in it.
 check-survey-view-model: $(TESTS)/survey_view_model_test.c $(TESTS)/check.h \
 		$(SRC)/runtime/survey_view_model.c $(SRC)/model/survey_view_model.h \
-		$(SRC)/runtime/survey_session.c $(SRC)/runtime/survey_session.h \
+		$(SRC)/model/band_plan_view.h $(SRC)/runtime/survey_session.c $(SRC)/runtime/survey_session.h \
 		$(SRC)/runtime/site_history.c $(SRC)/core/band_plan.c \
 		$(SRC)/core/signal_probe.c $(SRC)/core/sdr_dsp.c
 	@mkdir -p $(BUILD)
@@ -690,7 +690,7 @@ check-survey-bands: $(TESTS)/survey_bands_test.c $(TESTS)/check.h \
 		$(TESTS)/survey_bands_test.c $(SRC)/core/band_plan.c -lm
 	$(Q)./$(BUILD)/survey_bands_test
 
-check-band-plan: $(TESTS)/band_plan_test.c $(TESTS)/check.h $(SRC)/core/band_plan.c $(SRC)/core/band_plan.h $(SRC)/gui/band_plan_view.h
+check-band-plan: $(TESTS)/band_plan_test.c $(TESTS)/check.h $(SRC)/core/band_plan.c $(SRC)/core/band_plan.h $(SRC)/model/band_plan_view.h
 	@mkdir -p $(BUILD)
 	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/band_plan_test \
 		$(TESTS)/band_plan_test.c $(SRC)/core/band_plan.c -lm
@@ -1254,6 +1254,25 @@ check-survey-installation: $(TESTS)/survey_installation_test.c \
 		$(SRC)/core/sdr_dsp.c -lm
 	$(Q)./$(BUILD)/survey_installation_test
 
+# What the survey's runtime stands on, short of the receiver and the tabs.
+HANDOFF_SRC=$(SRC)/runtime/survey_installation.c $(SRC)/runtime/survey_session.c \
+	$(SRC)/runtime/survey_view_model.c $(SRC)/runtime/survey_record.c \
+	$(SRC)/runtime/survey_store.c $(SRC)/runtime/installation.c \
+	$(SRC)/runtime/config.c $(SRC)/runtime/site_history.c \
+	$(SRC)/runtime/debug_log.c $(SRC)/runtime/options.c \
+	$(SRC)/core/band_plan.c $(SRC)/core/signal_probe.c $(SRC)/core/sdr_dsp.c \
+	$(SRC)/tech/gsm_dsp.c $(SRC)/tech/lte_dsp.c
+
+#: [Checks] where a survey candidate goes next, and where that leaves the receiver
+check-survey-handoff: $(TESTS)/survey_handoff_test.c $(TESTS)/check.h \
+		$(SRC)/runtime/survey_handoff.c $(SRC)/runtime/survey_runtime.c \
+		$(HANDOFF_SRC) $(CORE_HDR) $(DSP_HDR)
+	@mkdir -p $(BUILD)
+	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/survey_handoff_test \
+		$(TESTS)/survey_handoff_test.c $(SRC)/runtime/survey_handoff.c \
+		$(SRC)/runtime/survey_runtime.c $(HANDOFF_SRC) -lm
+	$(Q)./$(BUILD)/survey_handoff_test
+
 # The band survey's window arithmetic: zoom, pan, and what Sweep would sweep.
 # No raylib, no receiver, no window -- which is the point. Every one of these
 # decisions previously had to be checked by building an instrumented binary and
@@ -1308,7 +1327,7 @@ CHECK_UNITS=check-signal-probe check-layers check-no-window-link check-no-raylib
 	check-lte-transport check-lte-turbo check-options check-tetra-sync \
 	check-gsm-bcch check-adsb-dsp check-suspect check-acquisition check-iq-ring check-config \
 	check-signal-findings check-signal-analysis check-device-backend check-site-history \
-	check-installation check-survey-installation check-calibration check-freq-window check-device-profile \
+	check-installation check-survey-installation check-survey-handoff check-calibration check-freq-window check-device-profile \
 	check-survey-carrier check-scan check-survey-sweep check-survey-bands \
 	check-lte-confirm check-lte-findings check-text-wrap check-capture-sidecar \
 	check-band-plan check-debug-log check-adsb-analysis check-input \

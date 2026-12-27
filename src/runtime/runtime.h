@@ -429,6 +429,22 @@ void survey_obey(struct app *app, const struct survey_session_event *event,
 void survey_confirm_if_asked(struct app *app, double now);
 int survey_strongest_visible(const struct survey_view *s, int rank);
 void survey_select(struct app *app, int index, double now);
+/*
+ * Where a selected candidate goes next (survey_handoff.c). The window's
+ * buttons and the browser's `survey around|back|waterfall|inspect` both end
+ * here; -1 means it was not done, and the session's status line says why.
+ */
+int survey_sweep_around(struct app *app, double now);
+int survey_sweep_back(struct app *app);
+int survey_open_waterfall(struct app *app, double now);
+int survey_inspect(struct app *app, double now);
+/* Set aside the survey a narrowing sweep is about to replace, for
+   `survey_sweep_back()`. */
+void survey_keep_current(struct survey_view *s);
+/* Point the range fields at a span and sweep it. */
+int survey_sweep_span(struct app *app, double from, double to, double now);
+/* Re-anchor the frequency window on the range fields, when they changed. */
+void survey_refresh_fields(struct survey_view *s);
 void update_survey(struct app *app, double now, int spectrum_updated);
 
 /* --- FM: the discriminator, the RDS chain, the band scan, the tuning --- */

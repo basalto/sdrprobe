@@ -353,25 +353,54 @@ int viewer_command_parse(const char *line, size_t len, struct viewer_command *ou
         return 0;
     }
     if (strcmp(word, "survey") == 0) {
+        /* The actions that are one word and carry nothing. */
+        static const struct {
+            const char *name;
+            enum viewer_survey_action action;
+        } plain[] = {
+            { "ask",       VIEWER_SURVEY_ASK },
+            { "save",      VIEWER_SURVEY_SAVE },
+            { "back",      VIEWER_SURVEY_BACK },
+            { "waterfall", VIEWER_SURVEY_WATERFALL },
+            { "inspect",   VIEWER_SURVEY_INSPECT }
+        };
         char action[16];
         int ac = 0;
+        size_t k;
 
         value_start = buf + word_consumed;
         while (*value_start == ' ' || *value_start == '\t')
             value_start++;
         if (sscanf(value_start, "%15s%n", action, &ac) != 1) {
             set_error(error, error_cap,
-                      "survey requires 'ask', 'watch' or 'watch stop'");
+                      "survey requires an action");
             return -1;
         }
-        if (strcmp(action, "ask") == 0) {
+        for (k = 0; k < sizeof(plain) / sizeof(plain[0]); k++) {
+            if (strcmp(action, plain[k].name) != 0)
+                continue;
             for (i = (size_t)ac; value_start[i] != '\0'; i++)
                 if (!isspace((unsigned char)value_start[i])) {
                     set_error(error, error_cap, "unexpected trailing field");
                     return -1;
                 }
             out->type = VIEWER_COMMAND_SURVEY;
-            out->survey_action = VIEWER_SURVEY_ASK;
+            out->survey_action = plain[k].action;
+            return 0;
+        }
+        if (strcmp(action, "around") == 0) {
+            /* The dwell in the page's field, as `sweep` carries it. */
+            int dc = 0;
+
+            if (sscanf(value_start + ac, "%11s%n", out->sweep_dwell, &dc) == 1)
+                ac += dc;
+            for (i = (size_t)ac; value_start[i] != '\0'; i++)
+                if (!isspace((unsigned char)value_start[i])) {
+                    set_error(error, error_cap, "unexpected trailing field");
+                    return -1;
+                }
+            out->type = VIEWER_COMMAND_SURVEY;
+            out->survey_action = VIEWER_SURVEY_AROUND;
             return 0;
         }
         if (strcmp(action, "watch") == 0) {
@@ -400,16 +429,6 @@ int viewer_command_parse(const char *line, size_t len, struct viewer_command *ou
             set_error(error, error_cap, "survey watch takes nothing or 'stop'");
             return -1;
         }
-        if (strcmp(action, "save") == 0) {
-            for (i = (size_t)ac; value_start[i] != '\0'; i++)
-                if (!isspace((unsigned char)value_start[i])) {
-                    set_error(error, error_cap, "unexpected trailing field");
-                    return -1;
-                }
-            out->type = VIEWER_COMMAND_SURVEY;
-            out->survey_action = VIEWER_SURVEY_SAVE;
-            return 0;
-        }
         if (strcmp(action, "site") == 0 || strcmp(action, "antenna") == 0) {
             char *rest = value_start + ac;
 
@@ -431,7 +450,8 @@ int viewer_command_parse(const char *line, size_t len, struct viewer_command *ou
             return 0;
         }
         set_error(error, error_cap,
-                  "survey takes ask, watch[ stop], save, site or antenna");
+                  "survey takes ask, watch[ stop], save, around, back, "
+                  "waterfall, inspect, site or antenna");
         return -1;
     }
     if (strcmp(word, "select") == 0) {

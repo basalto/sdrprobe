@@ -582,6 +582,25 @@ static void test_survey_actions(void) {
     check_int("sets the antenna", cmd.survey_action, VIEWER_SURVEY_ANTENNA);
     check_str("carrying it", cmd.survey_text, "telescopic");
 
+    /* What can be done with the candidate that is selected. */
+    check_int("around", parse("survey around", &cmd, error), 0);
+    check_int("sweeps around it", cmd.survey_action, VIEWER_SURVEY_AROUND);
+    check_str("at the dwell already set", cmd.sweep_dwell, "");
+    check_int("or at one it names",
+              parse("survey around 0.50", &cmd, error), 0);
+    check_str("carried as typed", cmd.sweep_dwell, "0.50");
+    check_int("and nothing after that",
+              parse("survey around 0.50 now", &cmd, error), -1);
+    check_int("back", parse("survey back", &cmd, error), 0);
+    check_int("goes back", cmd.survey_action, VIEWER_SURVEY_BACK);
+    check_int("waterfall", parse("survey waterfall", &cmd, error), 0);
+    check_int("opens the waterfall", cmd.survey_action,
+              VIEWER_SURVEY_WATERFALL);
+    check_int("inspect", parse("survey inspect", &cmd, error), 0);
+    check_int("opens its decoder", cmd.survey_action, VIEWER_SURVEY_INSPECT);
+    check_int("naming no candidate",
+              parse("survey inspect 3", &cmd, error), -1);
+
     check_int("an action nobody has", parse("survey confirm", &cmd, error), -1);
     check_int("none at all", parse("survey", &cmd, error), -1);
     check_int("a trailing field after ask",

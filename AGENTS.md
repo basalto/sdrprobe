@@ -449,6 +449,9 @@ C sources and headers live in `src/`; hardware-free DSP test sources live in
   Naming another moves the configuration and the installation together, reloads
   the history that setup has, and restores this receiver's correction for that
   site when it has one (ADR-0018, ADR-0022).
+- `src/runtime/survey_handoff.c` — where a selected candidate goes next: a sweep
+  around it and back, the waterfall, or the decoder its allocation has. The
+  window's buttons and the browser's `survey` commands both call it.
 - `src/gui/overlay_calibration.c` — GSM 900 calibration and the periodic drift
   re-check, which is a calibration re-run.
 - `src/gui/overlay_scan.c` — the band scan that picks a calibration reference. It
