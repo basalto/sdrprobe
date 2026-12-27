@@ -13,13 +13,12 @@
  * the top of each test.
  */
 /*
- * The four structs the builder reads, and nothing else. It took a
- * `const struct app *`, so this suite filled nine megabytes to set four
- * fields and compiled against raylib to do it
+ * The four structs the builder reads, and nothing else. It took a `const
+ * struct app *`, so this suite filled nine megabytes to set four fields
  * (`.scratch/layer-boundaries/issues/03-*`).
  *
- * `frame` and `sv` stay `static`: a `struct signal_frame` is one whole
- * sample block and a `struct scope_view` carries the scatter history.
+ * `frame` and `sv` stay `static`: a `struct signal_frame` is one whole sample
+ * block of samples.
  */
 static struct signal_frame frame;
 static struct scope_view sv;
@@ -178,88 +177,6 @@ static void test_no_samples_yet(void) {
                 1e-9);
 }
 
-/* The waterfall row is the ring's front slot, and only trustworthy when the
-   ring itself is ready -- advance_waterfall_row() (view_scope.c) always
-   writes the newest row at index 0. */
-static void test_waterfall_row_is_the_rings_front(void) {
-    struct scope_view_model_input in = zero_input();
-    static float ring[SDR_DSP_FFT_MAX * 4];
-
-    sv.waterfall_ready = 1;
-    sv.waterfall_dbfs = ring;
-    ring[0] = -30.5f;
-
-    struct scope_view_model svm;
-    scope_view_model_build(&in, &svm);
-
-    check_int("waterfall_ready passes through", svm.waterfall_ready, 1);
-    check_true("waterfall_row aliases the ring's front",
-              svm.waterfall_row == sv.waterfall_dbfs);
-    check_close("the front slot reads through the alias", svm.waterfall_row[0],
-                -30.5, 1e-6);
-}
-
-static void test_waterfall_not_ready(void) {
-    struct scope_view_model_input in = zero_input();
-
-    struct scope_view_model svm;
-    scope_view_model_build(&in, &svm);
-
-    check_int("waterfall_ready is false with no ring", svm.waterfall_ready, 0);
-}
-
-/* An empty scatter history is not a wraparound case: no block has ever been
-   inserted, so there is nothing to point at. */
-static void test_scatter_empty_history(void) {
-    struct scope_view_model_input in = zero_input();
-
-    struct scope_view_model svm;
-    scope_view_model_build(&in, &svm);
-
-    check_true("scatter_i is null with no history", svm.scatter_i == NULL);
-    check_true("scatter_q is null with no history", svm.scatter_q == NULL);
-    check_size("scatter_count is zero with no history", svm.scatter_count, 0);
-}
-
-/* advance_scatter_history() (view_scope.c) writes the newest block at
-   scatter_history_head and then advances it, so the block just inserted is
-   one slot behind the head, with wraparound at either end of the ring. */
-static void test_scatter_newest_block_no_wrap(void) {
-    struct scope_view_model_input in = zero_input();
-    sv.scatter_history_count = 3;
-    sv.scatter_history_head = 3; /* three inserted, none wrapped yet */
-    sv.scatter_history[2].count = 5;
-    sv.scatter_history[2].i[0] = 0.25f;
-    sv.scatter_history[2].q[0] = -0.5f;
-
-    struct scope_view_model svm;
-    scope_view_model_build(&in, &svm);
-
-    check_size("scatter_count is the newest block's count",
-              svm.scatter_count, 5);
-    check_true("scatter_i aliases the newest block",
-              svm.scatter_i == sv.scatter_history[2].i);
-    check_close("a scatter_i sample reads through the alias", svm.scatter_i[0],
-                0.25, 1e-6);
-    check_close("a scatter_q sample reads through the alias", svm.scatter_q[0],
-                -0.5, 1e-6);
-}
-
-static void test_scatter_newest_block_wraps(void) {
-    struct scope_view_model_input in = zero_input();
-    sv.scatter_history_count = SCATTER_HISTORY_BLOCKS;
-    sv.scatter_history_head = 0; /* head wrapped back to the start */
-    sv.scatter_history[SCATTER_HISTORY_BLOCKS - 1].count = 9;
-
-    struct scope_view_model svm;
-    scope_view_model_build(&in, &svm);
-
-    check_size("scatter_count follows the block at the ring's far end",
-              svm.scatter_count, 9);
-    check_true("scatter_i aliases the ring's last slot",
-              svm.scatter_i == sv.scatter_history[SCATTER_HISTORY_BLOCKS - 1].i);
-}
-
 static void test_the_level_verdict(void) {
     struct sdr_signal_stats st;
 
@@ -282,10 +199,5 @@ int main(void) {
     test_measurements_pass_through();
     test_the_reduced_charts();
     test_no_samples_yet();
-    test_waterfall_row_is_the_rings_front();
-    test_waterfall_not_ready();
-    test_scatter_empty_history();
-    test_scatter_newest_block_no_wrap();
-    test_scatter_newest_block_wraps();
     return check_report("the Scope's view model, built from known inputs");
 }

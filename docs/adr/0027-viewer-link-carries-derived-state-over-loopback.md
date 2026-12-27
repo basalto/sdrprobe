@@ -2,7 +2,7 @@
 
 ## Status
 
-accepted
+accepted; amended 2026-12-27 by ADR-0029
 
 ## Context and decision
 
@@ -285,3 +285,17 @@ the same step the window plays; raw I/Q still does not cross the link.
 **What it does not fix.** The acquisition slot still drops a block when the
 serving loop is late (ADR-0002), and a dropped block is 65 ms of sound that no
 queue can bring back.
+
+## Amendment, 2026-12-27 -- the window is retired
+
+This is the accounting the first amendment said retiring it would owe.
+ADR-0029 is the decision.
+
+- **ADR-0012's windowless checks** stay, and are most of the suite: they were
+  written against view models, sessions and the DSP, none of which drew.
+- **`*_layout.h`, `check-layout` and `panel_rows.h`** are deleted. They
+  computed positions from raylib's font, and a browser lays itself out.
+  `check-web-layout` asks a real one whether anything overlaps or runs off.
+- **`make screens`** photographs the browser.
+- **The input half** needed no solution: a gesture on the page becomes a
+  Viewer command, and the decision behind it was already on the server.

@@ -12,7 +12,7 @@
  * changed", and that needs a memory: which signals this place has produced
  * before, how often, and when each was last heard. The saved JSON under
  * `surveys/` is the archive and is read by the reporting script; this is the
- * small derived summary the window itself needs, in a form C can read back in
+ * small derived summary the program itself needs, in a form C can read back in
  * a dozen lines rather than a JSON parser.
  *
  * One file per receiving setup -- receiver, site and antenna, ADR-0022 --
@@ -156,7 +156,7 @@ int site_history_daily_spread(const struct site_history *history,
                               int *quietest);
 /* Short enough for a column: "new", "steady", "on/off", "gone". */
 
-/* What the window says about one frequency in the sweep in front of it. */
+/* What the survey says about one frequency in the sweep in front of it. */
 enum site_status {
     SITE_STATUS_UNKNOWN = 0,  /* no history for this site yet */
     SITE_STATUS_NEW,          /* this site has never heard it before */

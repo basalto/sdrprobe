@@ -44,20 +44,19 @@ the bar for a decoder here rather than a demodulator.
 
 ## What is on screen
 
-Three peer tabs organize the window: **Survey**, **Scope**, and **Decode**.
-Survey is the default; Scope's number keys select four ways to inspect the
-current tuning, while Decode's select six technology views. Settings,
-Calibration, Help, and the startup form are overlays over that navigation.
+The program serves a page and opens a browser at it. The page has a tab for
+each thing there is to look at: **Scope**, where it opens, **Survey**, one for each decoder,
+**Calibration** and **Settings**, with Help over any of them.
 
-- **Survey.** The tab the program opens on: the sweep, its candidate
+- **Survey.** The sweep, its candidate
   list with each maximum's width, shape and what this site has heard of it
   before, a band picker over the 54 allocations the tuner reaches, and
   **Save survey** and **Watch** beside the site and antenna fields.
 - **Four scope views** — magnitude over time, dBFS spectrum with average and
-  peak hold, I/Q scatter, and a frequency/time waterfall. Cursor readouts
-  everywhere; drag to zoom, `+`/`-`, `Left`/`Right` to pan, `0` to reset.
+  peak hold, I/Q scatter, and a frequency/time waterfall. Scroll to
+  zoom, drag to pan; `+`/`-`, `Left`/`Right` and `0` do the same.
 - **A decode view per technology** — FM, ADS-B, GSM, LTE, TETRA and SRD.
-  Each has data and analysis arrangements; `--analysis` opens on the second.
+  **Show charts** opens the analysis behind the data.
 - **A decode funnel on every one of them.** Two empty panels look identical
   whether nothing is transmitting or every message is failing parity, and the
   funnel is the difference: blocks → bursts → parity → messages.
@@ -71,19 +70,11 @@ Calibration, Help, and the startup form are overlays over that navigation.
   ring. Right-click a waterfall to save the past two seconds or run a signal
   report without interrupting reception.
 
-`--startup` asks for the site, antenna, and receiver identity while it looks
-for a calibration reference: GSM first, then a reachable LTE band when no GSM
-broadcast carrier is found. Those installation facts persist in
+The site, the antenna and the correction measured there persist in
 `~/.config/sdrprobe/config`, so a receiver that has not moved keeps the
-correction it was given and the health indicator says what that is.
+correction it was given, and the page says what that is.
 
-It is opt-in because it costs a cold launch 12.8 s of GSM scanning where GSM
-900 is on air, and minutes of LTE band scan where it is not (ADR-0024, amended
-2026-09-15). A launcher that cannot reach the command line can use
-`SDRPROBE_STARTUP`; `--no-startup` still refuses, and beats a request from
-either route.
-
-## Without a window
+## Without a browser
 
 Every decision the program makes is reachable from the command line, because
 one that needs a person to click cannot be checked (ADR-0012):
@@ -107,7 +98,7 @@ one that needs a person to click cannot be checked (ADR-0012):
 
 ## Versioning
 
-`sdrprobe --version`, and the same string in the window's bottom-right corner.
+`sdrprobe --version`, and the same string in the page's corner.
 
 It follows [Semantic Versioning 2.0.0](https://semver.org). For an application
 rather than a library, the three numbers are read against the interfaces other
@@ -134,62 +125,59 @@ move without a MAJOR bump. It has, recently. `docs/adr/0016` sets out what
 
 ## Requirements
 
-- `librtlsdr` and `raylib` development headers
+- `librtlsdr` development headers
+- Python 3, for the build; a browser, to look at anything live
 - `pkg-config`, a C compiler, and `make`
 - An RTL‑SDR dongle for live use (not needed for `--file` playback or the tests)
 
-On Arch‑based systems: `pacman -S rtl-sdr raylib pkgconf`.
+On Arch‑based systems: `pacman -S rtl-sdr pkgconf`.
 
 ## Build & run
 
 ```sh
 make                 # lists every target and what it is for
-make all             # builds both: ./sdrprobe and ./sdrprobe-gui
-make sdrprobe        # just the no-window one -- no raylib needed
-./sdrprobe-gui       # live receiver; Survey opens after installation startup
-./sdrprobe-gui --file testfiles/adsb_modes1.bin   # hardware-free paced playback
-
-./sdrprobe web       # the browser Viewer (ADR-0027): serves it, and opens
-                     # a browser at it unless --no-browser says not to
-./sdrprobe headless  # no window and no link; prints to stdout -- pair with
+make sdrprobe        # builds ./sdrprobe
+./sdrprobe           # serves the browser Viewer and opens a browser at it
+./sdrprobe --file testfiles/adsb_modes1.bin   # the same with no receiver
+./sdrprobe headless  # no browser; prints to stdout -- pair with
                      # --decode, --survey, --record-seconds, etc.
 ```
 
-The command names who is looking -- this window, nobody, or a browser --
-and nothing else. Every flag below works the same under all three.
+A bare `./sdrprobe` is `./sdrprobe web`. It listens on this machine only,
+unless `--serve-bind` says otherwise; `--no-browser` serves without opening
+one, which is how to run it beside an antenna and look from elsewhere through
+a tunnel (ADR-0027).
 
-There were four commands and two of them were one: `server` meant "the link
-with no browser", which is `web --no-browser`. It still parses, as exactly
-that spelling, so nothing that used it breaks -- and `SDRPROBE_NO_BROWSER`
-says the same thing for a launcher that cannot reach the command line.
+There was a desktop window as well until 0.70.0 (ADR-0029). `v0.69.0` is the
+last tag that has it.
 
 ```
-./sdrprobe-gui [--frequency Hz|K|M|G] [--sample-rate samples_per_second]
+./sdrprobe [web|headless]
+           [--frequency Hz|K|M|G] [--sample-rate samples_per_second]
            [--gain max|auto|dB] [--ppm signed_integer] [--file capture.bin]
            [--device index]
-           [--view magnitude|spectrum|scatter|waterfall|survey|fm|adsb|gsm|lte|tetra|srd]
+           [--view scope|survey|fm|adsb|gsm|lte|tetra|srd|calibration|settings]
            [--record-seconds n] [--technology fm|adsb|gsm|lte|tetra|srd|raw]
-           [--antenna name] [--site name] [--startup]
+           [--antenna name] [--site name]
            [--arfcn 1-124] [--earfcn n] [--lte-scan band]
            [--survey-range low:high] [--survey-dwell seconds]
            [--duration n] [--once] [--decode]
 ```
 
-`./sdrprobe-gui --help` is the built-in option reference. Scripted calibration,
-LTE chain analysis, screenshots, debug logging, analysis mode, Scope FFT size,
-and survey selection controls are catalogued in [`AGENTS.md`](AGENTS.md).
+`./sdrprobe --help` is the built-in option reference. Scripted calibration,
+LTE chain analysis, debug logging, Scope FFT size and survey selection controls are catalogued in [`AGENTS.md`](AGENTS.md).
 
-Scripted use, no window and no clicking:
+Scripted use, with nothing to click:
 
 ```sh
-./sdrprobe-gui --list-devices                       # what is attached, and is it free
+./sdrprobe --list-devices                           # what is attached, and is it free
 ./sdrprobe headless --record-seconds 3 \
            --technology adsb                    # capture 3 s + sidecar, print the path
-./sdrprobe-gui --view adsb --duration 20            # open on a screen, quit by itself
-./sdrprobe-gui --survey-range 88M:108M              # sweep a band and show what is on it
+./sdrprobe --view adsb --duration 20                # open on a tab, quit by itself
+./sdrprobe --survey-range 88M:108M                  # sweep a band and show what is on it
 ./sdrprobe headless --arfcn 73 --record-seconds 2   # a GSM channel, sidecar and all
 
-# Decode a capture with no window and no clicking:
+# Decode a capture:
 ./sdrprobe headless --file testfiles/adsb_cpr_pair.bin \
            --technology adsb --decode --once
 ./sdrprobe headless --file testfiles/gsm_arfcn_73.bin \
@@ -207,33 +195,31 @@ A recording lands in `captures/<technology>_<stamp>.bin` with a `.json` sidecar
 recording the tuning it was taken at, so a capture never has to be explained in
 prose afterwards.
 
-Keys and controls:
+On the page:
 
 | Input | Action |
 | --- | --- |
-| Survey / Scope / Decode tabs | switch the top-level activity |
-| Scope: `1` `2` `3` `4` | magnitude / spectrum / scatter / waterfall |
-| Decode: `1` ... `6` | FM / ADS-B / GSM / LTE / TETRA / SRD |
-| `Up` / `Down` | narrow / widen the active chart's scale |
-| `s` or Settings button | change frequency, gain, PPM, DC filter |
-| `c` or Calibration button | open GSM or LTE calibration |
-| `h` | help: what each chart plots and how to read it |
-| Record button | save raw I/Q + sidecar to `captures/` from a decode view |
+| Scroll, or `+` `-`, on a chart | zoom |
+| Drag, or `Left` `Right` | pan |
+| `0`, or Reset zoom | the whole range again |
+| Record | save raw I/Q and a sidecar to `captures/` |
 | Right-click a waterfall | save or inspect recent raw I/Q from that point |
-| `q`, `Esc`, `Ctrl‑C` | quit |
+| Help | what each chart plots and how to read it |
+
+`Ctrl-C` in the terminal stops the program.
 
 ## Calibrating the receiver
 
-The startup form (`--startup`) finds a reference automatically: it verifies a
-GSM broadcast carrier and measures its FCCH, falling back to an LTE band scan
-when GSM is unavailable. It asks for two independent references before applying an
-automatically selected correction. A named `--arfcn` or `--earfcn` remains an
-explicit instruction and is not second-guessed.
+**Auto**, on the Calibration tab, finds a reference by itself: it verifies a GSM
+broadcast carrier and measures its FCCH, falling back to an LTE band scan when
+GSM is unavailable, and asks for two references that agree before it offers a
+correction. A named `--arfcn` or `--earfcn` remains an explicit instruction and
+is not second-guessed.
 
-For a manual run, press **Calibration**, choose 2G or 4G, select a channel or
+For a manual run, choose 2G or 4G, select a channel or
 band, and wait for the stability gate. **Apply PPM** records the correction for
-this receiver and site. The top-right health indicators show which references
-remain valid; the optional GSM drift check periodically re-verifies an
+this receiver and site. The dot in the receiver bar shows whether it still
+holds; the optional GSM drift check periodically re-verifies an
 FCCH-backed correction.
 
 See [`docs/cellular-frequency-correction.md`](docs/cellular-frequency-correction.md)
@@ -241,10 +227,10 @@ for the full procedure and the DSP details.
 
 ## Testing
 
-Everything is checkable without a window, a receiver, or a person:
+Everything is checkable without a receiver or a person:
 
 ```sh
-make check           # complete gate, no window or receiver
+make check           # complete gate, no receiver
 make check-touched   # suites selected from the files changed
 ```
 
@@ -255,12 +241,12 @@ make check-survey-session # sweep, confirmation, watch and measurement
 make check-calibration # when a frequency correction may be trusted
 make check-receiver-runtime # receiver transitions and rollback
 make check-signal-frame # one converted and measured sample block
-make check-layout      # view geometry at several window sizes
+make check-web-layout  # the page in a real browser, at several sizes
 make check-pipelines   # the built program over testfiles/, asserting on stdout
 ```
 
-The decision checks need no window, receiver, or person. DSP and domain suites
-keep raylib and librtlsdr out of their dependency boundary. `check-pipelines`
+The page's own check needs node and Chromium, and says so when it skips. DSP
+and domain suites keep librtlsdr out of their dependency boundary. `check-pipelines`
 runs the real binary against the external capture corpus: GSM, ADS-B, LTE, TETRA, FM,
 survey, recording, and both supported sample containers must keep their
 end-to-end invariants.
@@ -268,30 +254,16 @@ end-to-end invariants.
 ## Project layout
 
 ```
-src/  sdrprobe.c            process lifecycle, tabs, frame and headless loops
-  device_backend.h      receiver/capture operations behind one seam
-  device_profile.h      format, full scale, reach, gain and reference clock
-  acquisition.{c,h}     worker, block slot, recording and retrospective I/Q
-  signal_frame.{c,h}    one converted and measured sample block
-  receiver_runtime.*    checked retune transaction and rollback
-  receiver_lease.h      nested temporary ownership of receiver settings
-      view_*.c              one file per screen: survey, scope, fm, gsm, adsb,
-            lte, tetra, srd
-  survey_session.*      sweep, confirmation, watch and measurement machine
-  survey_record.*       immutable finished survey before text or JSON
-  startup_session.*     GSM-first, LTE-fallback installation calibration
-      sdr_dsp.{c,h}         generic, technology-independent DSP core
-      gsm_dsp.{c,h}  gsm_bcch.{c,h}     GSM: SCH, then System Information
-      adsb_dsp.{c,h}                    Mode S: preamble, CRC-24, CPR
-      fm_dsp.{c,h}   rds.{c,h}          FM: pilot, audio, and RDS groups
-      lte_dsp.{c,h}  lte_mib.{c,h}      LTE: cell search, then the MIB
-      tetra_dsp.{c,h} tetra_sync.{c,h}  TETRA: dibits, then the broadcast layer
-  srd_dsp.{c,h}  srd_frame.{c,h}    SRD: OOK/2-FSK shape, Manchester frames
-      *_layout.h            where each screen puts things, as pure arithmetic
-      sdrgui*.{c,h}         reusable chart components over vendored raygui
+src/        six link boundaries, each using only what is above it here
+  core/     sdr_dsp, signal_probe, device_profile, band_plan, survey arithmetic
+  tech/     gsm_*, adsb_*, fm_* and rds, lte_*, tetra_*, srd_*
+  model/    what each screen shows, as plain data
+  runtime/  acquisition, the receiver, sessions, the survey, options, config
+  server/   the Viewer link: HTTP, WebSocket, commands
+  app/      main, and the serve and headless loops
+web/        the browser Viewer, embedded in the binary at build time
 tests/      one check per area, each hardware-free -- see `make check`
 scripts/    survey_tool.py, and the white-box probes behind `make probe-*`
-vendor/     raygui.h        pinned immediate-mode widget toolkit
 docs/       ARCHITECTURE.md, adr/, band-surveys.md, ...
 testfiles/  test captures, one .json sidecar each
 surveys/    saved sweeps and receiving-setup history (gitignored)

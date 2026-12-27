@@ -6,11 +6,8 @@
  * into retunes, history saves and the lines a scripted watch prints -- which
  * `frame_advance()` calls on every path.
  *
- * Out of `view_survey.c` by `.scratch/layer-boundaries/issues/02-*`. The
- * view keeps the chart, the candidate list, the band picker and the clicks,
- * and calls back into these: selecting a candidate and obeying an event are
- * things a click does too, so they live with the step rather than beside the
- * drawing.
+ * Selecting a candidate and obeying an event are things a command does too, so
+ * they live with the step rather than beside the drawing.
  *
  * `update_survey()` is called *every frame* with `spectrum_updated` as a
  * parameter rather than gated on it, and that is load-bearing: a look counts
@@ -27,7 +24,6 @@
 #include "runtime/installation.h"
 #include "runtime/runtime.h"
 #include "runtime/survey_session.h"
-#include "runtime/survey_window.h"
 #include "runtime/options.h"
 #include "runtime/survey_record.h"
 #include "runtime/survey_store.h"
@@ -44,11 +40,8 @@
  * than by every caller that builds a `struct survey_record` or a view model
  * of its own -- `survey_report.c` and this file are the two.
  *
- * Declared in view.h rather than here: both callers already include it, and a
- * survey record's tuning is not only this view model's business. What moved
- * is which file defines the bodies, so that this one compiles with no
- * raylib call in it and check-survey-view-model can link `-lm` alone --
- * they used to live in view_survey.c, which draws.
+ * Declared in runtime.h: a survey record's tuning is not only this view
+ * model's business.
  */
 struct reading_clock survey_reading_clock(const struct app *app) {
     struct reading_clock clock = { 0.0, 0.0 };
@@ -93,11 +86,7 @@ struct survey_block survey_block_of(struct app *app) {
 }
 
 /*
- * `now` is the caller's clock (`frame_advance.h`'s own rule): this used to
- * call raylib's `GetTime()` itself, which is exactly `0.0` before
- * `InitWindow()` -- confirmed, not assumed -- and every function in this
- * file that reached it is one step from being called from the headless
- * Viewer session, which never calls `InitWindow()` at all. Threaded through
+ * `now` is the caller's clock (`frame_advance.h`'s own rule), threaded through
  * from here down to `survey_obey()`, `survey_select()`,
  * `survey_confirm_if_asked()` and `survey_start()`.
  */
@@ -220,13 +209,13 @@ void survey_confirm_if_asked(struct app *app, double now) {
 }
 
 /*
- * The nth strongest candidate on screen, counting from one, or -1.
+ * The nth strongest candidate, counting from one, or -1.
  *
  * By power rather than by frequency: a script asking for "the strongest" and
  * getting whatever happens to be lowest in the band is asking a different
  * question. Kept next to the walk it shares an ordering idea with.
  */
-int survey_strongest_visible(const struct survey_view *s, int rank) {
+int survey_strongest(const struct survey_view *s, int rank) {
     int taken[SURVEY_MAX_PEAKS];
     int i, r, best = -1;
 
@@ -237,7 +226,7 @@ int survey_strongest_visible(const struct survey_view *s, int rank) {
     for (r = 0; r < rank; r++) {
         best = -1;
         for (i = 0; i < s->session.peak_count; i++) {
-            if (taken[i] || !survey_peak_visible(s, i))
+            if (taken[i])
                 continue;
             if (best < 0 ||
                 s->session.peaks[i].power_dbfs >
@@ -261,15 +250,6 @@ void survey_select(struct app *app, int index, double now) {
         return;
     s->selected = index;
     hz = survey_bin_hz(s, ss->peaks[index].index);
-    /* Stepping the list with Up/Down can land on a candidate the window is
-       zoomed past; follow it rather than selecting something invisible. */
-    if (hz < s->view_lower_hz || hz > s->view_upper_hz) {
-        double span = s->view_upper_hz - s->view_lower_hz;
-        s->view_lower_hz = hz - span / 2.0;
-        s->view_upper_hz = s->view_lower_hz + span;
-        survey_clamp_view(s);
-    }
-
     if (!app->receiver_mode) {
         /* The measurement goes, the sweep stays: the candidates are what the
            sweep found, and a click cannot empty the list it was a click in. */
@@ -308,24 +288,13 @@ void update_survey(struct app *app, double now, int spectrum_updated) {
     if (event.sweep_finished && app->options.survey_select > 0 &&
         !survey_session_confirming(ss)) {
         int rank = app->options.survey_select;
-        int best = survey_strongest_visible(s, rank);
+        int best = survey_strongest(s, rank);
         app->options.survey_select = 0;
         if (best >= 0)
             survey_select(app, best, now);
     }
 }
 
-/*
- * The seven below came out of `view_survey.c` by ticket 04 of
- * `.scratch/layer-boundaries/`, and the link is what found them: every one
- * was already called from this file, so a server built without the window
- * could not link. Three are a *headless* pass's own `printf`s, which had
- * been living in the file named for the screen that pass does not have.
- *
- * The other four are `freq_window` arithmetic over `struct survey_view`,
- * `static` here only because the two adapters they stand on were -- those
- * are `survey_window.h` now.
- */
 /*
  * Print what a confirmation pass settled, for a pass nobody is watching.
  *
@@ -380,36 +349,15 @@ void survey_print_confirm_summary(const struct survey_session *ss) {
     fflush(stdout);
 }
 
-/* The frequency at the middle of a survey bin, through the window the chart
-   is drawn against rather than through the session's own range: they differ
-   only before the first sweep, where the fields are the honest answer. */
+/* The frequency at the middle of a survey bin. Bins span what was swept, so
+   before a sweep the range's low edge is the honest answer. */
 double survey_bin_hz(const struct survey_view *s, int bin) {
-    struct freq_window w = survey_freq_window_of(s);
+    const struct survey_session *ss = &s->session;
 
-    /* Bins span what was swept, so before a sweep there is nothing to index
-       into and the range's low edge is the honest answer. */
-    if (s->session.bins <= 0)
-        return s->session.lower_hz;
-    return freq_window_bin_hz(&w, s->session.bins, bin);
-}
-
-void survey_clamp_view(struct survey_view *s) {
-    struct freq_window w = survey_freq_window_of(s);
-
-    freq_window_clamp(&w, SURVEY_MIN_SPAN_HZ);
-    survey_freq_window_put(s, &w);
-}
-
-/* Candidates inside the window on screen. Zooming into a band and still
-   being shown a list of what is loudest elsewhere is no use, so the list, the
-   count and the Up/Down walk all follow the window. */
-int survey_peak_visible(const struct survey_view *s, int index) {
-    struct freq_window w = survey_freq_window_of(s);
-
-    if (index < 0 || index >= s->session.peak_count)
-        return 0;
-    return freq_window_bin_visible(&w, s->session.bins,
-                                   s->session.peaks[index].index);
+    if (ss->bins <= 0)
+        return ss->lower_hz;
+    return ss->lower_hz + (ss->upper_hz - ss->lower_hz) *
+                              ((double)bin + 0.5) / (double)ss->bins;
 }
 
 /*
@@ -429,16 +377,7 @@ int survey_peak_visible(const struct survey_view *s, int index) {
 /* What the drawing forgets when the measurements under it are replaced. */
 void survey_clear(struct survey_view *s) {
     survey_session_clear(&s->session);
-    s->list_scroll = 0;
     s->selected = -1;
-    s->hover = -1;
-}
-
-void survey_reset_view(struct survey_view *s) {
-    struct freq_window w = survey_freq_window_of(s);
-
-    freq_window_reset(&w);
-    survey_freq_window_put(s, &w);
 }
 
 int survey_start(struct app *app, double now) {
@@ -486,7 +425,6 @@ int survey_start(struct app *app, double now) {
     }
     /* The drawing follows the range that is about to be swept. */
     survey_clear(s);
-    survey_reset_view(s);
     view_survey_enter(app, now);
     survey_obey(app, &event, now);
     return survey_session_sweeping(ss) ? 0 : -1;
@@ -509,13 +447,10 @@ void view_survey_enter(struct app *app, double now) {
        being asked twice: someone who typed it has already asked. */
     if (app->options.survey_seen && !survey_session_sweeping(&s->session)) {
         survey_format_hz(s->from, sizeof(s->from), app->options.survey_from_hz);
-        s->from_length = (int)strlen(s->from);
         survey_format_hz(s->to, sizeof(s->to), app->options.survey_to_hz);
-        s->to_length = (int)strlen(s->to);
         if (app->options.survey_dwell_seconds > 0.0) {
             snprintf(s->dwell, sizeof(s->dwell), "%.2f",
                      app->options.survey_dwell_seconds);
-            s->dwell_length = (int)strlen(s->dwell);
         }
         app->options.survey_seen = 0;   /* only the first entry */
         survey_start(app, now);
@@ -553,18 +488,10 @@ void view_survey_defaults(struct app *app) {
        there" means. R820T limits; another tuner simply refuses to tune part of
        it, and the sweep reports the steps it could not take. */
     snprintf(s->from, sizeof(s->from), "24M");
-    s->from_length = (int)strlen(s->from);
     snprintf(s->to, sizeof(s->to), "1766M");
-    s->to_length = (int)strlen(s->to);
     snprintf(s->dwell, sizeof(s->dwell), "%.2f", SURVEY_DWELL_DEFAULT);
-    s->dwell_length = (int)strlen(s->dwell);
     survey_load_installation(app);
-    s->list_scroll = 0;
     s->selected = -1;
-    s->hover = -1;
-    /* No field is focused until one is clicked, so the number keys keep
-       switching views the way they do in every other Scope view. */
-    s->focus = -1;
     snprintf(s->session.status, sizeof(s->session.status),
              "Set a range and press Sweep. The whole tuner takes a few minutes;"
              " a band takes seconds.");
@@ -582,9 +509,8 @@ static int survey_hour_of_day(void) {
 /*
  * Write the sweep down, so the next one has something to be compared with.
  *
- * Moved here from view_survey.c: writing a file and folding the history are
- * actions, not drawing, so both the window's Save button and the browser's
- * `survey save` reach the one copy (ADR-0012).
+ * The browser's `survey save` and a scripted `--survey-save` reach the one
+ * copy (ADR-0012).
  *
  * The spectrum is only handed over when the whole survey came from one tuning;
  * across a swept range it belongs to whichever step happened to be last, and a
@@ -611,7 +537,6 @@ void survey_save_sweep(struct app *app) {
         snprintf(ss->status, sizeof(ss->status),
                  "Name the site first -- a sweep without one cannot be "
                  "compared with another.");
-        s->focus = 3;
         return;
     }
     /*
@@ -642,7 +567,7 @@ void survey_save_sweep(struct app *app) {
     }
     /*
      * The archive and the memory are written together. If they drift apart --
-     * a sweep in surveys/ that the history never saw -- the window starts
+     * a sweep in surveys/ that the history never saw -- the marks start
      * calling known signals new, which is worse than having no memory at all.
      */
     {

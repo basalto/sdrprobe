@@ -179,8 +179,7 @@ const CalibrationView = (function () {
     e.head.style.color = s.locked ? LOCKED
       : (s.running || s.searching ? WAITING : MUTED);
 
-    // The overlay's own status line, verbatim, so a reader at the browser
-    // and a reader at the window see the same sentence.
+    // The server's own status line, verbatim.
     e.status.textContent = s.status || '';
 
     const mhz = (hz) => hz > 0 ? (hz / 1e6).toFixed(6) + ' MHz' : '--';

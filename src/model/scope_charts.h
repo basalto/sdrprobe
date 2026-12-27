@@ -22,14 +22,14 @@ struct scope_charts {
     int magnitude_points;
     float magnitude[SCOPE_CHART_POINTS];
 
-    /* In units of full scale, as the window's scatter is. */
+    /* In units of full scale. */
     int scatter_points;
     float scatter_i[SCOPE_CHART_POINTS];
     float scatter_q[SCOPE_CHART_POINTS];
 };
 
 /* Up to `capacity` points evenly spaced through a block, first and last
-   included, in units of full scale. The window's scatter uses it too. */
+   included, in units of full scale. */
 size_t scope_scatter_points(const float *i_samples, const float *q_samples,
                             size_t pair_count, float full_scale,
                             float *i_out, float *q_out, size_t capacity);

@@ -1,6 +1,4 @@
 // The Help button: what the view that is up shows, and what its controls do.
-// Written for the browser, not copied from the window's overlay_help.c, whose
-// keys and gestures are not these.
 //
 // One entry is [name, text] or [name, text, ids]. The ids are the controls the
 // entry is about, and `check-web-layout` holds both directions: every control

@@ -2,9 +2,6 @@
  * ADS-B's runtime: the tuning check, entering and leaving the view, one
  * block of Mode S, and the row formatting the log and the Viewer both read.
  *
- * Out of `view_adsb.c` by `.scratch/layer-boundaries/issues/02-*`. The
- * drawing and the input stayed behind. No raylib here, and it must not gain
- * any.
  */
 
 #include <stdio.h>
@@ -24,7 +21,6 @@ void view_adsb_defaults(struct app *app) {
     if (!app)
         return;
     memset(&app->adsb, 0, sizeof(app->adsb));
-    app->adsb.selected_log = -1;
 }
 
 void enter_adsb(struct app *app) {
@@ -39,10 +35,6 @@ void enter_adsb(struct app *app) {
 
 void leave_adsb(struct app *app) {
     receiver_return(app, &app->adsb.lease_token);
-}
-
-int adsb_analysis_showing(const struct app *app) {
-    return adsb_analysis_visible(app->adsb.analysis_mode, adsb_tuned(app));
 }
 
 static void adsb_format(const struct adsb_message *msg,

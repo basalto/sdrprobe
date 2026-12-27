@@ -53,8 +53,8 @@ enum srd_frame_kind {
 };
 
 /*
- * The kind, as a name -- the same word the window's KIND column prints, so
- * the window and the wire cannot come to spell it differently.
+ * The kind, as a name -- the one word for it, so the headless report and the
+ * wire cannot come to spell it differently.
  *
  * Names and never the ordinal: an enum that crossed as an integer is what
  * drew the survey's marks swapped for months with every check green
@@ -143,10 +143,10 @@ const char *srd_device_type_name(enum srd_device_type type);
  * returns SRD_DEVICE_UNKNOWN for anything it cannot recognise, including
  * every frame that carries no decode at all.
  *
- * Takes the three facts it reads rather than a struct, because the window
- * keeps its log rows in a type of its own and building a `struct srd_frame`
- * to ask a question about three fields is how a decision ends up copied
- * instead of called.
+ * Takes the three facts it reads rather than a struct, because the log keeps
+ * its rows in a type of its own and building a `struct srd_frame` to ask a
+ * question about three fields is how a decision ends up copied instead of
+ * called.
  */
 enum srd_device_type srd_device_type_of(enum srd_frame_kind kind,
                                         const uint8_t *bytes,

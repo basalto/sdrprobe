@@ -13,7 +13,6 @@
 void signal_pick_close(struct signal_pick *pick) {
     iq_snapshot_free(pick->snap);
     pick->snap = NULL;
-    pick->menu_open = 0;
     pick->report_open = 0;
 }
 
@@ -50,7 +49,6 @@ int signal_pick_open(struct signal_pick *pick, struct iq_ring *ring,
     pick->age_seconds = age_seconds;
     snprintf(pick->technology, sizeof(pick->technology), "%s",
              technology ? technology : "raw");
-    pick->menu_open = 1;
     return 0;
 }
 
@@ -83,7 +81,6 @@ int signal_pick_save(struct signal_pick *pick, double now, char *error,
     snprintf(said, sizeof(said), "saved %s   %.1f s", path,
              pick->snap->duration_seconds);
     signal_pick_say(pick, said, now);
-    pick->menu_open = 0;
     if (!pick->report_open)
         signal_pick_close(pick);
     return 0;
@@ -98,7 +95,6 @@ int signal_pick_report(struct signal_pick *pick, char *error, size_t cap) {
         snprintf(error, cap, "too few samples to report on");
         return -1;
     }
-    pick->menu_open = 0;
     pick->report_open = 1;
     return 0;
 }

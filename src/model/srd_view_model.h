@@ -8,8 +8,7 @@
 #include "tech/srd_frame.h"
 
 /*
- * What the SRD screen says, as plain data -- no raylib type anywhere
- * (`web-visualization/07`).
+ * What the SRD screen says, as plain data (`web-visualization/07`).
  *
  * The screen is a tuning, two counters and a table of decoded frames, and
  * the table's KIND column is the interesting part: `srd_device_type_of()`
@@ -25,7 +24,7 @@
  */
 
 /*
- * One decoded frame, as the window's table draws a row of it.
+ * One decoded frame, as the table draws a row of it.
  *
  * It was in `runtime/app.h` beside the view that keeps them. The browser
  * renders these rows, so it is a contract, and a contract may not live
@@ -63,14 +62,14 @@ struct srd_log_entry {
  * One row, as both readers draw it: the entry, and the three pieces of text
  * somebody had to *choose* about it.
  *
- * They were chosen inside `draw_log()` and `srd_markers_build()`, in seven
- * and four branches respectively, and the browser could not see either -- so
- * `web/views/srd.js` had grown its own, different, sentence for the same
- * row. Three of the window's seven read protocol fields out of the payload
- * by byte offset, which is the kind of knowledge that must not be spelled
- * out in a drawing: the marker's version of the 2-FSK prefix test checks
- * **two** bytes and ignores the frame kind where `srd_device_type_of()`
- * checks three and requires GENERIC.
+ * They were chosen inside `draw_log()` and `srd_markers_build()`, in seven and
+ * four branches respectively, and the browser could not see either -- so
+ * `web/views/srd.js` had grown its own, different, sentence for the same row.
+ * Three of the seven read protocol fields out of the payload by byte offset,
+ * which is the kind of knowledge that must not be spelled out in a drawing:
+ * the marker's version of the 2-FSK prefix test checks **two** bytes and
+ * ignores the frame kind where `srd_device_type_of()` checks three and
+ * requires GENERIC.
  */
 struct srd_frame_view {
     struct srd_log_entry entry;
@@ -104,10 +103,10 @@ struct srd_frame_view {
  * Whether this screen can expect to hear anything, and if not, whose
  * problem it is.
  *
- * Two states rather than one, because they are different answers and only
- * one of them is actionable: a receiver pointed elsewhere can be retuned
- * from this screen, and a capture taken somewhere else cannot. The window
- * drew two sentences for these and the browser drew one for both.
+ * Two states rather than one, because they are different answers and only one
+ * of them is actionable: a receiver pointed elsewhere can be retuned from this
+ * screen, and a capture taken somewhere else cannot. So each has its own
+ * sentence.
  */
 enum srd_readiness {
     SRD_READY = 0,              /* tuned inside 430-440 MHz, fast enough */
@@ -133,8 +132,8 @@ struct srd_view_model {
     enum srd_readiness readiness;
     double centre_hz;
 
-    /* The header's two counters, and where the last carrier was heard --
-       as an offset from the tuning, which is how the window says it. */
+    /* The header's two counters, and where the last carrier was heard -- as an
+       offset from the tuning, which is how the view says it. */
     int transmissions;
     int frames;
     int have_carrier;
@@ -162,8 +161,8 @@ struct srd_view_model {
     /* -- The analysis charts behind "Show charts": the last transmission's
           demodulated envelope (the work rate) and its discretised chips
           (preamble, delimiter, data). Both are the session's own last-burst
-          arrays, carried whole -- 1024 and 512 are a few KB -- and the browser
-          draws what the window's charts read. Empty until a burst. -- */
+          arrays, carried whole -- 1024 and 512 are a few KB. Empty until a
+          burst. -- */
     int envelope_count;
     float envelope[SRD_VIEW_MODEL_ENVELOPE];
     int chips_count;
@@ -172,7 +171,7 @@ struct srd_view_model {
 
 struct srd_view;
 
-/* Fills `out`. Reads plain fields only -- no I/O, no raylib call. */
+/* Fills `out`. Reads plain fields only -- no I/O. */
 void srd_view_model_build(const struct srd_view *srd, uint32_t centre_hz,
                           uint32_t sample_rate_hz, int receiver_mode,
                           struct srd_view_model *out);

@@ -22,7 +22,7 @@
  * `.scratch/device-model/issues/11-*` is the derivation and the measurement.
  *
  * This is arithmetic over three numbers and nothing else. No receiver, no
- * window, no samples: ADR-0012 is satisfied by construction, and
+ * samples: ADR-0012 is satisfied by construction, and
  * tests/reading_origin_test.c is the whole of it.
  */
 

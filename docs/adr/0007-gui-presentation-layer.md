@@ -2,7 +2,7 @@
 
 ## Status
 
-accepted
+superseded by ADR-0029; the last version that had this layer is v0.69.0
 
 ## Context and decision
 

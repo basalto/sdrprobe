@@ -341,9 +341,9 @@ int config_load(struct config *config) {
  * is here and not at the four call sites.
  *
  * `installation_commit()` writes through this too, so a correction being
- * overwritten -- the most destructive thing this program does to its own
- * state -- leaves a record. Until now it said so only on stderr, which a
- * windowed run does not capture.
+ * overwritten -- the most destructive thing this program does to its own state
+ * -- leaves a record. Until now it said so only on stderr, which nobody
+ * watching a browser sees.
  */
 int config_save(const struct config *config) {
     char path[512], text[4096], *slash;

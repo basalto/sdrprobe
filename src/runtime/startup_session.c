@@ -7,9 +7,9 @@
 #include "core/sdr_dsp.h"
 
 /*
- * The machine described in startup_session.h. Nothing here touches a
- * receiver, a file or a window; see the header for the two refusals and why
- * they are what keep two copies of this from drifting apart.
+ * The machine described in startup_session.h. Nothing here touches a receiver
+ * or a file; see the header for the two refusals and why they are what keep
+ * two copies of this from drifting apart.
  */
 
 const char *startup_reason_name(enum startup_reason reason) {
@@ -46,19 +46,6 @@ void startup_session_reset(struct startup_session *s) {
         return;
     memset(s, 0, sizeof(*s));
     calibration_tracker_init(&s->track);
-}
-
-/*
- * Committable exactly when nothing is running, which includes a session that
- * never began.
- *
- * Written as the three finished phases first, and that was wrong in a way the
- * check caught: every skip condition in ticket 04 -- a capture, a stated
- * --ppm, a scripted run -- leaves the machine IDLE, and a form whose Continue
- * is gated on a calibration that was never started would never open again.
- */
-int startup_session_may_commit(const struct startup_session *s) {
-    return !startup_session_running(s);
 }
 
 int startup_session_running(const struct startup_session *s) {
@@ -667,11 +654,11 @@ static void measure_gsm_tick(struct startup_session *s,
      * an FCCH accumulation, and the peak/floor/prominence are worth reporting
      * whichever source the residual comes from.
      *
-     * The startup form says no. It files a correction unattended, and a
-     * centroid residual is a different measurement of a different thing --
-     * ADR-0004's whole subject is a buffer that held two. `--calibrate` says
-     * yes, because an operator is reading every residual as it arrives and a
-     * reading that keeps moving between bursts is worth having.
+     * The search says no. It chose its own reference, and a centroid residual
+     * is a different measurement of a different thing -- ADR-0004's whole
+     * subject is a buffer that held two. `--calibrate` says yes, because an
+     * operator is reading every residual as it arrives and a reading that
+     * keeps moving between bursts is worth having.
      */
     if (s->allow_centroid && block->spectrum && block->scratch) {
         double lower = block->centre_hz - block->sample_rate / 2.0;

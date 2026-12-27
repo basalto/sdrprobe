@@ -23,7 +23,7 @@ its own:
 
 If that constraint is ever deliberately reopened, the least-bad path is a
 vendored, JSX-free build (`solid-js/html`'s tagged templates, not the
-compiler) checked in like `vendor/raygui.h` is on the native side — see the
+compiler) checked in like `vendor/raygui.h` was (gone since 0.70.0) on the native side — see the
 last section for exactly what that would and wouldn't buy.
 
 ## What SolidJS actually is

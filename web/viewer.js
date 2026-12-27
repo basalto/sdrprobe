@@ -2,6 +2,10 @@
 // generation rule, the subscription -- now following whichever view is
 // active -- tab routing through a registry, and the Health panel.
 // Composes `VIEWS`; draws nothing itself.
+//
+// "The window" in this directory's comments is the desktop window the program
+// had until v0.69.0, which is where these colours, scales and gestures were
+// measured. The files they name are in that tag.
 const hud = document.getElementById('hud');
 const refusal = document.getElementById('refusal'); // why the last command did nothing
 const health = document.getElementById('health');
@@ -52,8 +56,8 @@ let ws = null; // module-scope so the tab buttons can send on it
 // `screen` name now, from the same vocabulary `view <name>` uses, and it is
 // each view's own `id`.
 //
-// The fallback is the Scope, reached when the window is on a decode view
-// this page does not have yet (ticket 07's remaining list). Showing the
+// The fallback is the Scope, reached when the server is on a screen
+// this page does not know. Showing the
 // Scope is honest there -- showing nothing, or a panel for a screen that is
 // not up, would not be.
 function viewForState(state) {

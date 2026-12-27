@@ -17,7 +17,7 @@
  * the demodulator is the problem, and a counter that double-counts sends them
  * after the wrong one.
  *
- * Plain data, no raylib (ADR-0012); checked by tests/adsb_analysis_test.c.
+ * Plain data (ADR-0012); checked by tests/adsb_analysis_test.c.
  */
 
 #define ADSB_LOG_CAPACITY 256
@@ -54,13 +54,6 @@ static inline int adsb_receiver_ready(uint32_t frequency_hz,
         delta = -delta;
     return delta < ADSB_TUNED_TOLERANCE_HZ &&
            sample_rate >= ADSB_MIN_SAMPLE_RATE;
-}
-
-/* Analysis panels are worth drawing only when Mode S could actually be there;
-   off frequency the retune affordance is the useful thing to show, not three
-   empty charts. */
-static inline int adsb_analysis_visible(int analysis_mode, int ready) {
-    return analysis_mode && ready;
 }
 
 /*

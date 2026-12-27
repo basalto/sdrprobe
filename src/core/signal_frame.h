@@ -11,21 +11,20 @@
  * One sample block, converted and measured: everything both contexts read
  * before anybody decides what it means.
  *
- * `process_block()` in `sdrprobe.c` did all of this and left the answers in
- * more than twenty loose arrays, counters and ready flags on `struct app`,
- * read directly by views, overlays, survey adapters and headless paths. The
- * primitives underneath are each checked in `check-sdr-dsp` and the rule that
- * picks the transform size is checked in `check-input`; **their composition
- * was checked nowhere**, and the composition is where the interesting faults
- * are. A primitive can be right and the assembled frame still wrong -- a peak
- * hold kept across a change of transform size, or DC-filtered samples handed
- * to a decoder that must have the raw ones.
+ * `process_block()` did all of this and left the answers in more than twenty
+ * loose arrays, counters and ready flags on `struct app`, read directly by
+ * views, survey adapters and headless paths. The primitives underneath are
+ * each checked in `check-sdr-dsp` and the rule that picks the transform size
+ * is checked in `check-frame-advance`; **their composition was checked
+ * nowhere**, and the composition is where the interesting faults are. A
+ * primitive can be right and the assembled frame still wrong -- a peak hold
+ * kept across a change of transform size, or DC-filtered samples handed to a
+ * decoder that must have the raw ones.
  *
  * So the conversion, the filtering policy, the transform workspace, the
- * readiness and the invalidation are implementation here, and a consumer
- * reads a result. Delete this module and all of that goes back into
- * `sdrprobe.c` and into every consumer, which is the test for whether it
- * earns its place.
+ * readiness and the invalidation are implementation here, and a consumer reads
+ * a result. Delete this module and all of that goes back into every consumer,
+ * which is the test for whether it earns its place.
  *
  * **What it deliberately does not know**: which tab or view is on screen. The
  * transform size is an argument, because `input_scope_owns_spectrum()` is a

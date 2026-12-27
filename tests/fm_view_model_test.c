@@ -20,10 +20,10 @@
  *
  * The input is a `struct fm_view`, not a `struct app`. The builder used to
  * take the whole application and reach for one member, so this suite zeroed
- * nine megabytes to fill a handful of fields, and compiled against raylib to
- * do it (`.scratch/layer-boundaries/issues/03-*`). Still a `static`: a
- * `struct fm_view` carries an audio ring and two spectra and has no business
- * on a stack.
+ * nine megabytes to fill a handful of fields
+ * (`.scratch/layer-boundaries/issues/03-*`). Still a `static`: a `struct
+ * fm_view` carries an audio ring and two spectra and has no business on a
+ * stack.
  */
 static void zero_fm(struct fm_view *fm) {
     memset(fm, 0, sizeof(*fm));
@@ -296,44 +296,14 @@ static void test_the_programme_type_waits_for_its_valid_flag(void) {
               rds_traffic_name(1, 1));
 }
 
-/*
- * The sound is this machine's business, not the station's: a remote reader
- * cannot hear it. `broadcast_stereo` is a fact about the transmission and is
- * carried either way; the rate is only meaningful while a device is open.
- */
-static void test_the_audio_rate_waits_for_something_playing(void) {
+static void test_whether_the_station_is_stereo(void) {
     static struct fm_view fm;
     struct fm_view_model out;
 
     zero_fm(&fm);
     fm.audio.stereo = 1;
-    fm.audio.audio_rate = 50000.0;
-
     fm_view_model_build(&fm, &out);
-
     check_int("the station transmits stereo", out.broadcast_stereo, 1);
-    check_int("nothing is playing", out.playing, 0);
-    check_close("so no rate is reported", out.audio_rate_hz, 0.0, 0.0);
-
-    fm.playing = 1;
-    fm_view_model_build(&fm, &out);
-
-    check_int("playing", out.playing, 1);
-    check_close("and the rate is the device's", out.audio_rate_hz, 50000.0,
-                1e-9);
-}
-
-static void test_the_audio_error_is_carried_verbatim(void) {
-    static struct fm_view fm;
-    struct fm_view_model out;
-
-    zero_fm(&fm);
-    snprintf(fm.audio_error, sizeof(fm.audio_error), "%s",
-             "no audio device");
-
-    fm_view_model_build(&fm, &out);
-
-    check_str("the reason, as written", out.audio_error, "no audio device");
 }
 
 static void test_the_multiplex_spectrum_is_copied(void) {
@@ -540,8 +510,7 @@ int main(void) {
     test_the_station_panel_fields();
     test_ps_segments_is_a_count_not_a_mask();
     test_the_programme_type_waits_for_its_valid_flag();
-    test_the_audio_rate_waits_for_something_playing();
-    test_the_audio_error_is_carried_verbatim();
+    test_whether_the_station_is_stereo();
     test_the_multiplex_spectrum_is_copied();
     test_no_spectrum_before_the_first_refresh();
     test_the_bin_count_is_clamped_to_the_array();

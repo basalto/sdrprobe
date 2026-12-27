@@ -18,7 +18,7 @@
  * needs the whole 1.92 MS/s grid to say anything, so neither can be triaged
  * from a spectrum the way a 200 kHz-wide FM carrier can.
  *
- * Plain doubles, no raylib and no receiver (ADR-0012).
+ * Plain doubles, no receiver (ADR-0012).
  */
 
 /* Band II, inset so a carrier is never measured on the shoulder of the

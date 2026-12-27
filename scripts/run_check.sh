@@ -11,7 +11,7 @@ TMP_INDEX="$BUILD/.check_tmp_index"
 mkdir -p "$BUILD"
 rm -f "$TALLY" "$CHECK_STAMP"
 
-printf '\nsdrprobe checks -- no window, no receiver, nobody watching\n\n'
+printf '\nsdrprobe checks -- no receiver, nobody watching\n\n'
 
 start_time=$(date -u +'%Y-%m-%d %H:%M:%S UTC')
 t0=$(date +%s)

@@ -72,8 +72,3 @@ gives neither guarantee.
 A picture answers *did it draw, and does it look right*. For **values** the
 headless paths are exact and already asserted by `check-pipelines`:
 `--decode`, `--survey`, `--lte-scan`. A misread digit looks like a decode bug.
-
-## The window
-
-`./sdrprobe-gui --view gsm --duration 8 --screenshot /tmp/shot.png` still
-writes a window's last frame, and needs a graphical session.

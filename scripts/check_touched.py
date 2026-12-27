@@ -7,7 +7,7 @@ after every edit is how a fast loop becomes a slow one, so this picks the
 suites whose own prerequisites name a file that changed.
 
 The mapping is not maintained here. Every check target in the Makefile already
-declares what it is a check *of* -- `check-layout` names the layout headers,
+declares what it is a check *of* -- `check-rds` names rds.c,
 `check-gsm-dsp` names gsm_dsp.c -- so that list is read rather than restated,
 and a new check is covered the moment it has a rule.
 

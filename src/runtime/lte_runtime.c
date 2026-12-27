@@ -3,8 +3,6 @@
  * scan and its confirmation pass, and one block of cell search and broadcast
  * decode.
  *
- * Out of `view_lte.c` by `.scratch/layer-boundaries/issues/02-*`. The
- * drawing and the input stayed behind. No raylib here.
  */
 
 #include <math.h>
@@ -425,7 +423,7 @@ void update_lte_scan(struct app *app, double now, int have_block) {
  * Everything the decode does is `lte_session.h`'s -- the cell search, the
  * reference power, the port coherence, the channel shape, the statistics and
  * the rule that a broadcast counts only when a second one agrees. This is the
- * adapter, and `print_lte()` in sdrprobe.c is the other.
+ * adapter, and `print_lte()` in headless_run.c is the other.
  */
 void update_lte(struct app *app, double now) {
     struct lte_session_event event;

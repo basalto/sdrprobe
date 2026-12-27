@@ -41,7 +41,7 @@
  * about every position, so one function computes the permutation and both
  * directions read it.
  *
- * Nothing here touches raylib, librtlsdr, a receiver or a sample (ADR-0012).
+ * Nothing here touches librtlsdr, a receiver or a sample (ADR-0012).
  */
 
 /* The sub-block interleaver is 32 columns wide, whatever the block size. */

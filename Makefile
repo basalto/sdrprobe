@@ -86,11 +86,10 @@ SRC=src
 #
 # The point is that the boundary is visible where the dependency is
 # *written*, not only in a folder listing -- a `runtime/` file reaching for
-# `gui/` says so on the line, and `check-layers` no longer has to map a
+# `server/` says so on the line, and `check-layers` no longer has to map a
 # basename to a folder to find it.
 SRC_INC=-I$(SRC)
 TESTS=tests
-VENDOR=vendor
 BUILD=build
 
 # `make` with no target prints the list of targets rather than building.
@@ -112,30 +111,20 @@ BUILD=build
 help:
 	$(Q)python3 scripts/make_help.py $(firstword $(MAKEFILE_LIST))
 
-# Both, because a machine with raylib should get both and a machine
-# without should still get the one that matters: `make sdrprobe` alone
-# needs librtlsdr and nothing else. That is the inversion this release
-# made -- the default build used to *fail* without raylib dev headers, on
-# a box that was never going to open a window.
-#: [Build] build both binaries: ./sdrprobe and ./sdrprobe-gui
-all: sdrprobe sdrprobe-gui
+#: [Build] build ./sdrprobe
+all: sdrprobe
 
 DSP_SRC=$(SRC)/tech/gsm_session.c $(SRC)/tech/tetra_session.c $(SRC)/tech/lte_session.c $(SRC)/tech/adsb_session.c $(SRC)/tech/fm_session.c $(SRC)/tech/srd_session.c $(SRC)/core/signal_probe.c $(SRC)/core/sdr_dsp.c $(SRC)/tech/gsm_dsp.c $(SRC)/tech/gsm_bcch.c $(SRC)/tech/adsb_dsp.c \
 	$(SRC)/tech/lte_dsp.c $(SRC)/tech/lte_mib.c $(SRC)/tech/fm_dsp.c $(SRC)/tech/rds.c \
 	$(SRC)/tech/tetra_dsp.c $(SRC)/tech/tetra_sync.c $(SRC)/tech/srd_dsp.c $(SRC)/tech/srd_frame.c
 #
-# CORE_SRC is every application source that does **not** draw: it compiles
-# with no raylib header and links with no raylib library, which is what
-# `./sdrprobe` is built from and what `check-no-window-link` asserts
-# (`.scratch/layer-boundaries/issues/04-*`). VIEW_SRC is the window's half.
-# APP_SRC is both, and is what `./sdrprobe` is built from -- so there is one
-# list, split, rather than two lists to keep in step.
+# Every application source but main(), so a check can link them all.
 CORE_SRC=$(SRC)/runtime/installation.c $(SRC)/runtime/backend_rtlsdr.c $(SRC)/runtime/backend_capture.c \
 	$(SRC)/runtime/backend_uhd.c $(SRC)/runtime/backend_soapy.c \
-	$(SRC)/runtime/acquisition.c $(SRC)/core/iq_ring.c $(SRC)/runtime/options.c $(SRC)/runtime/chart_window.c \
+	$(SRC)/runtime/acquisition.c $(SRC)/core/iq_ring.c $(SRC)/runtime/options.c \
 	$(SRC)/runtime/config.c $(SRC)/runtime/site_history.c $(SRC)/runtime/survey_record.c \
 	$(SRC)/tech/lte_chain_analysis.c $(SRC)/core/signal_frame.c $(SRC)/runtime/receiver_runtime.c \
-	$(SRC)/runtime/frame_advance.c $(SRC)/runtime/app_runtime.c $(SRC)/app/app_main.c \
+	$(SRC)/runtime/frame_advance.c $(SRC)/runtime/app_runtime.c \
 	$(SRC)/app/headless_run.c $(SRC)/runtime/receiver_view_model.c $(SRC)/runtime/scope_view_model.c \
 	$(SRC)/runtime/scope_charts.c \
 	$(SRC)/runtime/survey_view_model.c $(SRC)/runtime/fm_view_model.c $(SRC)/runtime/gsm_view_model.c $(SRC)/runtime/adsb_view_model.c $(SRC)/runtime/tetra_view_model.c $(SRC)/runtime/srd_view_model.c $(SRC)/runtime/lte_view_model.c $(SRC)/runtime/settings_view_model.c $(SRC)/runtime/settings_runtime.c $(SRC)/runtime/calibration_view_model.c $(SRC)/server/websocket.c \
@@ -150,23 +139,6 @@ CORE_SRC=$(SRC)/runtime/installation.c $(SRC)/runtime/backend_rtlsdr.c $(SRC)/ru
 	$(SRC)/runtime/survey_report.c $(SRC)/runtime/survey_store.c $(SRC)/runtime/survey_session.c \
 	$(SRC)/runtime/startup_session.c \
 	$(SRC)/runtime/debug_log.c $(SRC)/server/process_cpu.c $(SRC)/server/viewer_command.c $(SRC)/server/browser.c
-VIEW_SRC=$(SRC)/gui/view_scope.c $(SRC)/gui/view_gsm.c \
-	$(SRC)/gui/view_adsb.c $(SRC)/gui/view_lte.c $(SRC)/gui/view_fm.c $(SRC)/gui/view_tetra.c \
-	$(SRC)/gui/view_srd.c \
-	$(SRC)/gui/view_survey.c \
-	$(SRC)/gui/overlay_calibration.c $(SRC)/gui/overlay_startup.c $(SRC)/gui/overlay_scan.c \
-	$(SRC)/gui/overlay_settings.c $(SRC)/gui/overlay_help.c $(SRC)/gui/overlay_signal_report.c
-APP_SRC=$(CORE_SRC) $(VIEW_SRC)
-# The headers, split by whether the no-window build can possibly see them.
-#
-# `CORE_HDR` is every header at or below `server/`; `GUI_HDR_APP` is the
-# `gui/` ones. `./sdrprobe` depends on the first list only, and that is not a
-# guess: `check-layers` refuses an include from `CORE_SRC` up into `gui/`
-# (ADR-0028), so a gui header provably cannot reach it.
-#
-# It was one flat list, so editing any of the 23 `gui/` headers rebuilt the
-# no-window binary too -- **28.6 s of compiling, measured, for a file it
-# cannot include**.
 CORE_HDR=$(SRC)/runtime/options.h $(SRC)/runtime/config.h $(SRC)/core/reading_origin.h \
 	$(SRC)/core/clock_chain.h $(SRC)/tech/lte_chain_analysis.h $(SRC)/core/survey_carrier.h \
 	$(SRC)/core/survey_confirm.h $(SRC)/runtime/site_history.h $(SRC)/runtime/survey_store.h \
@@ -176,31 +148,21 @@ CORE_HDR=$(SRC)/runtime/options.h $(SRC)/runtime/config.h $(SRC)/core/reading_or
 	$(SRC)/model/fm_view_model.h $(SRC)/model/gsm_view_model.h $(SRC)/model/adsb_view_model.h $(SRC)/model/tetra_view_model.h $(SRC)/model/srd_view_model.h $(SRC)/model/lte_view_model.h $(SRC)/model/settings_view_model.h $(SRC)/model/calibration_view_model.h $(SRC)/runtime/runtime.h $(SRC)/server/websocket.h \
 	$(SRC)/server/viewer_link.h $(SRC)/server/viewer_session.h $(SRC)/server/process_cpu.h \
 	$(SRC)/server/viewer_command.h $(SRC)/tech/srd_session.h $(SRC)/server/browser.h \
-	$(SRC)/runtime/survey_window.h $(SRC)/core/freq_window.h $(SRC)/core/survey_sweep.h \
+	$(SRC)/core/survey_sweep.h \
 	$(SRC)/runtime/survey_session.h $(SRC)/runtime/startup_session.h $(SRC)/core/survey_suspect.h \
 	$(SRC)/core/reading_origin.h $(SRC)/core/clock_chain.h $(SRC)/core/band_plan.h \
 	$(SRC)/runtime/calibration_gate.h $(SRC)/runtime/scan_plan.h $(SRC)/tech/adsb_analysis.h \
-	$(SRC)/tech/gsm_continuity.h $(SRC)/runtime/input_route.h $(SRC)/runtime/view_input.h \
+	$(SRC)/tech/gsm_continuity.h $(SRC)/runtime/screen.h \
 	$(SRC)/tech/srd_log.h $(SRC)/runtime/debug_log.h $(SRC)/runtime/receiver_lease.h \
 	$(SRC)/core/device_profile.h $(SRC)/runtime/signal_analysis.h $(SRC)/runtime/signal_pick.h $(SRC)/model/signal_report.h $(SRC)/runtime/installation.h \
 	$(SRC)/core/capture_sidecar.h $(SRC)/runtime/device_backend.h $(SRC)/runtime/app.h \
 	$(SRC)/runtime/version.h $(SRC)/tech/lte_stats.h $(SRC)/tech/lte_confirm.h \
-	$(SRC)/tech/lte_findings.h $(SRC)/runtime/chart_window.h
-GUI_HDR_APP=$(SRC)/gui/calibration_layout.h $(SRC)/gui/gui_state.h $(SRC)/gui/gsm_layout.h \
-	$(SRC)/gui/adsb_layout.h $(SRC)/gui/tetra_layout.h $(SRC)/gui/lte_layout.h \
-	$(SRC)/gui/fm_layout.h $(SRC)/gui/srd_layout.h $(SRC)/gui/survey_layout.h \
-	$(SRC)/gui/startup_layout.h $(SRC)/gui/chrome_layout.h $(SRC)/gui/overlay_signal_report.h \
-	$(SRC)/gui/view.h $(SRC)/gui/panel_rows.h $(SRC)/gui/help_layout.h \
-	$(SRC)/gui/scan_layout.h $(SRC)/gui/scope_layout.h $(SRC)/gui/settings_layout.h
-APP_HDR=$(CORE_HDR) $(GUI_HDR_APP)
+	$(SRC)/tech/lte_findings.h $(SRC)/tech/fm_scan.h $(SRC)/core/iq_ring.h \
+	$(SRC)/core/survey_bands.h $(SRC)/model/survey_mark.h $(SRC)/runtime/acquisition.h
 DSP_HDR=$(SRC)/tech/gsm_session.h $(SRC)/tech/tetra_session.h $(SRC)/tech/lte_session.h $(SRC)/tech/adsb_session.h $(SRC)/tech/fm_session.h $(SRC)/core/device_profile.h $(SRC)/core/signal_probe.h $(SRC)/core/signal_findings.h $(SRC)/core/sdr_dsp.h $(SRC)/tech/gsm_dsp.h $(SRC)/tech/gsm_bcch.h $(SRC)/tech/adsb_dsp.h \
 	$(SRC)/tech/lte_dsp.h $(SRC)/tech/lte_mib.h $(SRC)/tech/lte_gold.h $(SRC)/tech/lte_scan.h \
 	$(SRC)/tech/fm_dsp.h $(SRC)/tech/rds.h $(SRC)/tech/tetra_dsp.h $(SRC)/tech/tetra_sync.h \
 	$(SRC)/tech/srd_dsp.h $(SRC)/tech/srd_frame.h $(SRC)/tech/srd_record.h
-GUI_SRC=$(SRC)/gui/sdrgui_plot.c $(SRC)/gui/sdrgui_scope.c \
-	$(SRC)/gui/sdrgui_decode.c $(SRC)/gui/sdrgui_widgets.c $(SRC)/gui/chart_window_input.c
-GUI_HDR=$(SRC)/gui/sdrgui.h $(SRC)/gui/sdrgui_geometry.h
-RAYGUI_FLAGS=-I$(VENDOR) $(shell pkg-config --cflags raylib)
 
 # The Viewer page (tickets 13 and 14): a person edits these,
 # `scripts/embed_web.py` turns them into the C string `viewer_link.c`
@@ -213,8 +175,8 @@ WEB_HTML=web/viewer.html
 WEB_SRC=$(shell python3 scripts/embed_web.py --list $(WEB_HTML))
 
 # `build/` and not `src/`, per ticket 13: it keeps `src/` free of generated
-# files and keeps the `MISSING:` audit below (`ls src/*.h` must be in
-# APP_HDR) meaning what it says, at the cost of this -I on every compile
+# files and keeps the `MISSING:` audit in CLAUDE.md (every header must be in
+# CORE_HDR) meaning what it says, at the cost of this -I on every compile
 # that reaches `viewer_link.c`.
 WEB_CFLAGS=-I$(BUILD)
 
@@ -233,117 +195,32 @@ $(BUILD)/viewer_page.h: scripts/embed_web.py $(WEB_SRC)
 	$(Q)printf '  gen %s\n' $@
 	$(Q)python3 scripts/embed_web.py $(WEB_HTML) $@
 
-# The vendored raygui header is not -Wall -W clean; compile it in isolation.
-# The one intermediate object lives under $(BUILD)/ to keep the root tidy.
-$(BUILD)/raygui_impl.o: $(SRC)/gui/raygui_impl.c $(VENDOR)/raygui.h
-	@mkdir -p $(BUILD)
-	$(Q)printf '  cc  %s\n' $@
-	$(Q)$(CC) -O2 $(SRC_INC) $(RAYGUI_FLAGS) -w -c $(SRC)/gui/raygui_impl.c -o $@
-
-#: [Build] build ./sdrprobe-gui, the window (needs raylib dev headers)
-sdrprobe-gui: $(SRC)/app/sdrprobe.c $(APP_SRC) $(APP_HDR) $(DSP_SRC) $(DSP_HDR) \
-		$(GUI_SRC) $(GUI_HDR) $(BUILD)/raygui_impl.o $(BUILD)/viewer_page.h
-	$(Q)printf '  cc  %s\n' $@
-	$(Q)$(CC) $(CFLAGS) $(SRC_INC) $(RAYGUI_FLAGS) $(WEB_CFLAGS) -pthread \
-		-o $@ $(SRC)/app/sdrprobe.c $(APP_SRC) $(DSP_SRC) $(GUI_SRC) \
-		$(BUILD)/raygui_impl.o \
-		$(LDFLAGS) $(LDLIBS) $(shell pkg-config --libs raylib) -pthread
-
-# The failure is explained rather than dumped. A linker naming
-# `undefined reference to IsKeyPressed' in a file called `survey_runtime.c'
-# is telling the truth and burying it: what actually happened is that
-# something in the server's half reached into the window's. So the recipe
-# reads its own ld output back and says which file called what, before
-# printing the raw text underneath for anyone who wants it.
-#: [Build] build ./sdrprobe: headless and web, with no raylib (needs librtlsdr only)
-sdrprobe: $(SRC)/app/sdrprobe_main.c $(CORE_SRC) $(CORE_HDR) $(DSP_SRC) $(DSP_HDR) \
+#: [Build] build ./sdrprobe: the browser Viewer and headless (needs librtlsdr)
+sdrprobe: $(SRC)/app/app_main.c $(CORE_SRC) $(CORE_HDR) $(DSP_SRC) $(DSP_HDR) \
 		$(BUILD)/viewer_page.h
-	@mkdir -p $(BUILD)
 	$(Q)printf '  cc  %s\n' $@
 	$(Q)$(CC) $(CFLAGS) $(SRC_INC) $(WEB_CFLAGS) -pthread \
-		-o $@ $(SRC)/app/sdrprobe_main.c $(CORE_SRC) $(DSP_SRC) \
-		$(LDFLAGS) $(LDLIBS) -pthread 2> $(BUILD)/server_link.err || { \
-		echo ""; \
-		echo "  The server pulled in the window. What reached for it:"; \
-		sed -n "s|.*\(src/[a-z]*/[a-z_0-9]*\.c\):\([0-9]*\):.*undefined reference to .\([A-Za-z_0-9]*\).*|    \1 line \2 calls \3()|p" \
-			$(BUILD)/server_link.err | sort -u; \
-		echo ""; \
-		echo "  Each of those is raylib's or a view's, and CORE_SRC may not"; \
-		echo "  reach either. Take the decision out of the drawing into a"; \
-		echo "  *_runtime.c, or move the file out of CORE_SRC (Makefile)."; \
-		echo ""; \
-		cat $(BUILD)/server_link.err >&2; \
-		rm -f $@; \
-		exit 1; \
-	}
-	$(Q)cat $(BUILD)/server_link.err
+		-o $@ $(SRC)/app/app_main.c $(CORE_SRC) $(DSP_SRC) \
+		$(LDFLAGS) $(LDLIBS) -pthread
 
-# The boundary tickets 01-04 built, held by the linker rather than by review.
-# Not one raylib cflag and not one raylib library reaches this line, so a
-# server-side file that reaches for a view, an overlay, raygui or raylib
-# stops the gate rather than a reader.
-#
-# It is the whole `./sdrprobe` binary and not a contrivance: the same
-# rule ships it. A check that built something nobody runs would rot exactly
-# the way `check-signal-probe` did while it was green and ungated.
-# Folders are link boundaries (ADR-0028): core -> tech -> runtime -> model
-# -> server -> gui -> app, and a layer may include only what is beneath it.
-# Checked rather than described, because a list kept by hand is what ticket
-# 04's own header audit was -- and it silently began reporting 104 false
-# positives the moment the files moved.
+# Folders are link boundaries (ADR-0028): core -> tech -> model -> runtime
+# -> server -> app, and a layer may include only what is beneath it.
 #: [Checks] a layer includes only what is beneath it (ADR-0028)
 check-layers: $(wildcard $(SRC)/*/*.c) $(wildcard $(SRC)/*/*.h) \
 		scripts/layer_audit.py
 	$(Q)CHECK_TALLY=$(CHECK_TALLY) python3 scripts/layer_audit.py $(SRC)
 
-# The linker cannot catch this and did not. Two CORE_SRC files included
-# `view.h`, which includes `<raylib.h>` -- they called nothing from it, so
-# `check-no-window-link` passed and the trial link resolved every symbol,
-# while `make sdrprobe` would have **failed outright on a machine with no
-# raylib dev headers installed**. Which is the whole reason the plain name
-# went to that build.
-#
-# The test is a `#error` raylib.h placed *earlier on the include path* than
-# the real one. Dropping `pkg-config --cflags raylib` proves nothing here:
-# the system header is in /usr/include and is found anyway.
-#: [Checks] no CORE_SRC file even *compiles* against raylib (poisoned header)
-check-no-raylib-headers: $(CORE_SRC) $(DSP_SRC) $(APP_HDR) $(DSP_HDR) \
-		$(BUILD)/viewer_page.h
-	@mkdir -p $(BUILD)/poison
-	$(Q)printf '#error "a CORE_SRC file must not compile against raylib"\n' \
-		> $(BUILD)/poison/raylib.h
-	$(Q)printf '#error "a CORE_SRC file must not compile against raygui"\n' \
-		> $(BUILD)/poison/raygui.h
-	$(Q)n=0; bad=0; \
-	for f in $(CORE_SRC) $(DSP_SRC); do \
-		n=$$((n + 1)); \
-		$(CC) -fsyntax-only $(CFLAGS) -I$(BUILD)/poison $(SRC_INC) \
-			$(WEB_CFLAGS) $$f 2>$(BUILD)/poison/err || { \
-			echo "  FAIL  $$f compiles against the window:"; \
-			sed -n '1,4p' $(BUILD)/poison/err | sed 's/^/        /'; \
-			bad=$$((bad + 1)); \
-		}; \
-	done; \
-	if [ $$bad -ne 0 ]; then \
-		echo "  $$bad of $$n files in the no-window build reach for raylib."; \
-		echo "  A header they include does: view.h, gui_state.h or"; \
-		echo "  sdrgui.h. Move what they need into runtime.h."; \
-		exit 1; \
-	fi; \
-	printf '  %-56s %5d checks   ok\n' \
-		"no no-window source compiles against raylib" $$n; \
-	if [ -n "$$CHECK_TALLY" ]; then echo "$$n 0" >> "$$CHECK_TALLY"; fi
-
-#: [Checks] ./sdrprobe links no window: no raylib header, no raylib library
-check-no-window-link: sdrprobe
+# The program runs on a box beside an antenna with no graphics stack, and the
+# browser does the drawing (ADR-0029). Asked of the binary that ships.
+#: [Checks] ./sdrprobe needs no graphics library
+check-no-graphics: sdrprobe
 	$(Q)./sdrprobe --version > /dev/null
-	$(Q)if ldd ./sdrprobe | grep -qiE 'raylib|libGL|libX11|wayland'; then \
-		echo "  FAIL  ./sdrprobe links the window:"; \
-		ldd ./sdrprobe | grep -iE 'raylib|libGL|libX11|wayland'; \
+	$(Q)if ldd ./sdrprobe | grep -iE 'raylib|libGL|libX11|wayland'; then \
+		echo "  FAIL  ./sdrprobe links the graphics libraries above"; \
 		exit 1; \
 	fi
 	$(Q)printf '  %-56s %5d checks   ok\n' \
-		"./sdrprobe links no window" 2
+		"./sdrprobe needs no graphics library" 2
 	$(Q)if [ -n "$$CHECK_TALLY" ]; then echo "2 0" >> "$$CHECK_TALLY"; fi
 
 # Per-technology hardware-free DSP checks. Each technology's checks build and
@@ -361,7 +238,7 @@ check-receiver-runtime: $(TESTS)/receiver_runtime_test.c $(TESTS)/check.h \
 	$(Q)./$(BUILD)/receiver_runtime_test
 
 # The per-block dispatch, with every callee faked -- see the file comment.
-# No raylib and no sockets: viewer_session.h's pacing decision is a header
+# No sockets: viewer_session.h's pacing decision is a header
 # function precisely so a check can reach it without the loop it lives in.
 # Pure predicates: the pacing table and the two "is this due?" rules, which
 # take an enum and some doubles. Deliberately still `-lm` alone -- linking
@@ -376,8 +253,6 @@ check-viewer-session: $(TESTS)/viewer_session_test.c $(TESTS)/check.h \
 		$(TESTS)/viewer_session_test.c -lm
 	$(Q)./$(BUILD)/viewer_session_test
 
-# `--cflags raylib` alone (no `--libs`) is the point: app.h needs raylib's
-# types, and frame_advance.c must not need its library.
 check-frame-advance: $(TESTS)/frame_advance_test.c $(TESTS)/check.h \
 		$(SRC)/runtime/fm_runtime.c $(SRC)/tech/fm_session.c $(SRC)/tech/fm_dsp.c \
 		$(SRC)/tech/rds.c $(SRC)/core/sdr_dsp.c $(SRC)/runtime/debug_log.c \
@@ -392,16 +267,6 @@ check-frame-advance: $(TESTS)/frame_advance_test.c $(TESTS)/check.h \
 
 # The Scope's view model, built from known inputs -- see the file comment
 # in scope_view_model.h for what stays view-owned and why.
-#
-# No raylib cflags since 2026-09-26: `app.h` no longer includes raylib
-# (`.scratch/layer-boundaries/issues/01-*`), and this suite compiles nothing
-# that reaches it. Proven with a `#error` raylib.h ahead of the real one on
-# the include path, not by the build merely succeeding -- the system header
-# is in /usr/include, so dropping the flag alone proves nothing.
-#
-# check-survey-view-model and check-frame-advance still carry the flag: both
-# compile a .c that includes `view.h`, which is a GUI header and includes
-# raylib itself. Ticket 02 of that spec splits it.
 check-scope-view-model: $(TESTS)/scope_view_model_test.c $(TESTS)/check.h \
 		$(SRC)/runtime/scope_view_model.c $(SRC)/model/scope_view_model.h \
 		$(SRC)/runtime/scope_charts.c $(SRC)/model/scope_charts.h \
@@ -429,7 +294,7 @@ check-receiver-view-model: $(TESTS)/receiver_view_model_test.c $(TESTS)/check.h 
 
 # The survey's candidate view model, built from known inputs -- see the file
 # comment in survey_view_model.h for the two drawings' duplicated decision it
-# replaces. --cflags raylib alone for app.h's types; no raylib call in it.
+# replaces.
 check-survey-view-model: $(TESTS)/survey_view_model_test.c $(TESTS)/check.h \
 		$(SRC)/runtime/survey_view_model.c $(SRC)/model/survey_view_model.h \
 		$(SRC)/model/band_plan_view.h $(SRC)/runtime/survey_session.c $(SRC)/runtime/survey_session.h \
@@ -445,12 +310,11 @@ check-survey-view-model: $(TESTS)/survey_view_model_test.c $(TESTS)/check.h \
 
 # The FM view's model, built from known inputs -- most of it the funnel's
 # closing sentence, which is the one thing in that view a drawing used to
-# decide for itself (ADR-0012). --cflags raylib alone for app.h's types; no
-# raylib call in it.
+# decide for itself (ADR-0012).
 # What the GSM screen says -- four SCH sentences and three BCCH ones, chosen
 # inside `DrawText` calls until `web-visualization/07`. Two plain structs in,
 # so `-lm` alone; no `struct app`.
-#: [Checks] the Calibration overlay's source, gate clause and two references
+#: [Checks] Calibration's source, gate clause and two references
 check-calibration-view-model: $(TESTS)/calibration_view_model_test.c \
 		$(TESTS)/check.h $(SRC)/runtime/calibration_view_model.c \
 		$(SRC)/model/calibration_view_model.h $(SRC)/runtime/app.h \
@@ -593,10 +457,7 @@ check-websocket: $(TESTS)/websocket_test.c $(TESTS)/check.h \
 		$(TESTS)/websocket_test.c $(SRC)/server/websocket.c -lm
 	$(Q)./$(BUILD)/websocket_test
 
-# The Viewer link over real loopback sockets -- no window, no receiver, no
-# hardware. --cflags raylib for scope_view_model.h's app.h dependency
-# (types only); --libs raylib is deliberately absent, and check-viewer-link
-# is the proof: nothing here needs it to link.
+# The Viewer link over real loopback sockets -- no receiver, no hardware.
 check-viewer-link: $(TESTS)/viewer_link_test.c $(TESTS)/check.h \
 		$(SRC)/server/viewer_link.c $(SRC)/server/viewer_link.h $(BUILD)/viewer_page.h \
 		$(SRC)/server/websocket.c $(SRC)/server/websocket.h \
@@ -614,7 +475,7 @@ check-viewer-link: $(TESTS)/viewer_link_test.c $(TESTS)/check.h \
 	$(Q)./$(BUILD)/viewer_link_test
 
 # The percentage arithmetic behind the Health panel's server-CPU reading,
-# against synthetic (wall, cpu) samples -- no process, no socket, no window.
+# against synthetic (wall, cpu) samples -- no process, no socket.
 check-process-cpu: $(TESTS)/process_cpu_test.c $(TESTS)/check.h \
 		$(SRC)/server/process_cpu.c $(SRC)/server/process_cpu.h
 	@mkdir -p $(BUILD)
@@ -741,20 +602,6 @@ check-lte-scan: $(TESTS)/lte_scan_test.c $(TESTS)/check.h $(SRC)/tech/lte_scan.h
 		$(TESTS)/lte_scan_test.c $(SRC)/tech/lte_dsp.c -lm
 	$(Q)./$(BUILD)/lte_scan_test
 
-# Layout check: the GSM and ADS-B views' rectangles and the window chrome,
-# pinned at several window sizes. Needs raylib's headers for the Rectangle type but not
-# the library -- both layouts are pure functions of the window size, which is
-# what makes them testable without opening a window.
-check-layout: $(TESTS)/layout_test.c $(TESTS)/check.h $(SRC)/gui/gsm_layout.h \
-		$(SRC)/gui/adsb_layout.h $(SRC)/gui/chrome_layout.h $(SRC)/gui/lte_layout.h \
-		$(SRC)/runtime/survey_window.h $(SRC)/gui/survey_layout.h $(SRC)/gui/calibration_layout.h \
-		$(SRC)/gui/fm_layout.h $(SRC)/gui/tetra_layout.h $(SRC)/gui/srd_layout.h \
-		$(SRC)/gui/row_list.h
-	@mkdir -p $(BUILD)
-	$(Q)$(CC) $(CFLAGS) $(SRC_INC) $(shell pkg-config --cflags raylib) \
-		-o $(BUILD)/layout_test $(TESTS)/layout_test.c -lm
-	$(Q)./$(BUILD)/layout_test
-
 # Command-line parsing: every flag, every rejection. Pure text in, options
 # out, so it links nothing at all.
 # The antenna and site that persist between runs. Mostly text in, text out --
@@ -871,7 +718,7 @@ check-options: $(TESTS)/options_test.c $(TESTS)/check.h $(SRC)/runtime/options.c
 # decode, record, and the flags that reach them. Needs the binary and about ten
 # seconds; needs no receiver and nobody watching.
 #: [Gate] the built program over testfiles/, asserting on stdout
-check-pipelines: sdrprobe sdrprobe-gui $(TESTS)/pipelines.sh $(FORMAT16)
+check-pipelines: sdrprobe $(TESTS)/pipelines.sh $(FORMAT16)
 	@$(TESTS)/pipelines.sh
 
 # When a frequency correction may be trusted (ADR-0004). Pure arithmetic, so
@@ -882,53 +729,13 @@ check-calibration: $(TESTS)/calibration_gate_test.c $(TESTS)/check.h $(SRC)/runt
 		$(TESTS)/calibration_gate_test.c -lm
 	$(Q)./$(BUILD)/calibration_gate_test
 
-# Which control a key press reaches: the frame loop's precedence chain, as a
-# function of flags rather than a chain of IsKeyPressed calls.
-# The candidate list: how many rows fit, which one the pointer is over, and
-# how far the list is scrolled. Needs raylib's headers for Rectangle, not the
-# library.
-# Where a line of text breaks when a panel is narrower than it. Pure
-# arithmetic; how wide a line may be is the caller's font question.
-check-text-wrap: $(TESTS)/text_wrap_test.c $(TESTS)/check.h $(SRC)/gui/text_wrap.h
-	@mkdir -p $(BUILD)
-	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/text_wrap_test \
-		$(TESTS)/text_wrap_test.c -lm
-	$(Q)./$(BUILD)/text_wrap_test
-
-check-row-list: $(TESTS)/row_list_test.c $(TESTS)/check.h \
-		$(SRC)/gui/row_list.h
-	@mkdir -p $(BUILD)
-	$(Q)$(CC) $(CFLAGS) $(SRC_INC) $(shell pkg-config --cflags raylib) \
-		-o $(BUILD)/row_list_test $(TESTS)/row_list_test.c -lm
-	$(Q)./$(BUILD)/row_list_test
-
-# The debug log's decisions: what a key is called, what a screen is called,
-# and whether a screen changed. It is believed when nothing else can be, so a
-# mislabelled line is worse than no line.
+# The debug log: off unless asked for, and one flushed line per event.
 check-debug-log: $(TESTS)/debug_log_test.c $(TESTS)/check.h \
-		$(SRC)/runtime/debug_log.c $(SRC)/runtime/debug_log.h $(SRC)/runtime/input_route.h
+		$(SRC)/runtime/debug_log.c $(SRC)/runtime/debug_log.h $(SRC)/runtime/screen.h
 	@mkdir -p $(BUILD)
 	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/debug_log_test \
 		$(TESTS)/debug_log_test.c $(SRC)/runtime/debug_log.c -lm
 	$(Q)./$(BUILD)/debug_log_test
-
-check-input: $(TESTS)/input_route_test.c $(TESTS)/check.h $(SRC)/runtime/input_route.h \
-		$(SRC)/runtime/view_input.h $(SRC)/tech/srd_log.h \
-		$(SRC)/runtime/calibration_nav.h
-	@mkdir -p $(BUILD)
-	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/input_route_test \
-		$(TESTS)/input_route_test.c -lm
-	$(Q)./$(BUILD)/input_route_test
-
-# Chart geometry: where the plot sits inside a chart, and which bar the
-# pointer is over. Needs raylib's headers for Rectangle but not the library.
-check-geometry: $(TESTS)/sdrgui_geometry_test.c $(TESTS)/check.h \
-		$(SRC)/gui/sdrgui_geometry.h $(SRC)/gui/sdrgui.h $(SRC)/core/survey_suspect.h $(SRC)/core/reading_origin.h $(SRC)/core/clock_chain.h
-	@mkdir -p $(BUILD)
-	$(Q)$(CC) $(CFLAGS) $(SRC_INC) $(shell pkg-config --cflags raylib) \
-		-o $(BUILD)/sdrgui_geometry_test \
-		$(TESTS)/sdrgui_geometry_test.c -lm
-	$(Q)./$(BUILD)/sdrgui_geometry_test
 
 # The BCCH: four bursts to a System Information message. The Decoder context's
 # side of GSM -- interleaving, the Fire code, the convolutional code, and what
@@ -992,7 +799,7 @@ check-gsm-session: $(TESTS)/gsm_session_test.c $(TESTS)/check.h \
 	$(Q)./$(BUILD)/gsm_session_test
 
 check-gsm-continuity: $(TESTS)/gsm_continuity_test.c $(TESTS)/check.h \
-		$(SRC)/tech/gsm_continuity.h $(SRC)/runtime/input_route.h
+		$(SRC)/tech/gsm_continuity.h $(SRC)/runtime/screen.h
 	@mkdir -p $(BUILD)
 	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/gsm_continuity_test \
 		$(TESTS)/gsm_continuity_test.c -lm
@@ -1001,7 +808,7 @@ check-gsm-continuity: $(TESTS)/gsm_continuity_test.c $(TESTS)/check.h \
 # What the ADS-B view decides: whether Mode S could be there, which frame the
 # analysis charts describe, the message log, and the funnel counters.
 check-adsb-analysis: $(TESTS)/adsb_analysis_test.c $(TESTS)/check.h \
-		$(SRC)/tech/adsb_analysis.h $(SRC)/tech/gsm_continuity.h $(SRC)/runtime/input_route.h $(SRC)/tech/adsb_dsp.h
+		$(SRC)/tech/adsb_analysis.h $(SRC)/tech/gsm_continuity.h $(SRC)/runtime/screen.h $(SRC)/tech/adsb_dsp.h
 	@mkdir -p $(BUILD)
 	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/adsb_analysis_test \
 		$(TESTS)/adsb_analysis_test.c -lm
@@ -1068,7 +875,7 @@ check-signal-analysis: $(TESTS)/signal_analysis_test.c $(TESTS)/check.h \
 # same signal in the container a 12-bit device delivers, generated here and
 # never committed. The check asserts the two arrive as bit-identical floats,
 # which settles it for the whole program: there is exactly one byte-to-float
-# seam (sdr_dsp_convert_iq, called at sdrprobe.c:311) and everything past it
+# seam (sdr_dsp_convert_iq) and everything past it
 # takes floats.
 FORMAT_CAPTURES=gsm_arfcn_69 gsm_arfcn_113 adsb_cpr_pair lte_b20_pci28 \
 	tetra_cc17 fm_rds_tsf
@@ -1315,21 +1122,18 @@ check-survey-handoff: $(TESTS)/survey_handoff_test.c $(TESTS)/check.h \
 		$(SRC)/runtime/survey_runtime.c $(HANDOFF_SRC) -lm
 	$(Q)./$(BUILD)/survey_handoff_test
 
-# The band survey's window arithmetic: zoom, pan, and what Sweep would sweep.
-# No raylib, no receiver, no window -- which is the point. Every one of these
-# decisions previously had to be checked by building an instrumented binary and
-# running it against the dongle, and two of them shipped wrong.
-check-freq-window: $(TESTS)/freq_window_test.c $(TESTS)/check.h \
-		$(SRC)/runtime/chart_window.c \
-		$(SRC)/core/freq_window.h
-	@mkdir -p $(BUILD)
-	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/freq_window_test \
-		$(TESTS)/freq_window_test.c $(SRC)/runtime/chart_window.c -lm
-	$(Q)./$(BUILD)/freq_window_test
+# The arithmetic behind every chart's zoom and pan, out of the page and into
+# node alone: no browser, no server.
+#: [Checks] every chart's zoom, pan and clamp arithmetic (needs node)
+check-freq-window: $(TESTS)/freq_window_test.mjs web/lib/freqwindow.js
+	@if ! command -v node >/dev/null 2>&1; then \
+		printf '  %-56s %s\n' "every chart's zoom and pan" \
+			"SKIPPED: no node"; exit 0; fi; \
+	CHECK_TALLY=$(CHECK_TALLY) node $(TESTS)/freq_window_test.mjs
 
 # One command that says whether the tree is sound, for agents and for people.
-# ADR-0012: every decision must be reachable by a check that needs no window,
-# no receiver and nobody watching -- and reaching them has to be one step, or
+# ADR-0012: every decision must be reachable by a check that needs no
+# receiver and nobody watching -- and reaching them has to be one step, or
 # it will not be done.
 #
 # Each suite prints one line saying what it covers and how much it proved, and
@@ -1338,7 +1142,7 @@ check-freq-window: $(TESTS)/freq_window_test.c $(TESTS)/check.h \
 # Who borrowed the receiver's tuning, and in what order they give it back.
 # Nine views each restored their own frequency and no rule connected them, so
 # an out-of-order return was expressible and silent. Plain integers here, so
-# the ordering is reachable without a receiver or a window (ADR-0012).
+# the ordering is reachable without a receiver (ADR-0012).
 check-receiver-lease: $(TESTS)/receiver_lease_test.c $(TESTS)/check.h \
 		$(SRC)/runtime/receiver_lease.h
 	@mkdir -p $(BUILD)
@@ -1360,20 +1164,20 @@ check-receiver-lease: $(TESTS)/receiver_lease_test.c $(TESTS)/check.h \
 #
 #   for r in $(CHECK_UNITS); do /usr/bin/time -f "%e $$r" $(MAKE) $$r; done
 #
-CHECK_UNITS=check-signal-probe check-layers check-no-window-link check-no-raylib-headers check-signal-frame check-receiver-runtime check-frame-advance check-viewer-session check-scope-view-model check-receiver-view-model check-gsm-view-model check-adsb-view-model check-tetra-view-model check-srd-view-model check-lte-view-model check-settings-view-model check-settings-apply check-calibration-view-model check-survey-view-model check-fm-view-model check-web-layout check-websocket check-viewer-link check-process-cpu check-viewer-command check-tetra-session check-lte-dsp \
+CHECK_UNITS=check-signal-probe check-layers check-no-graphics check-signal-frame check-receiver-runtime check-frame-advance check-viewer-session check-scope-view-model check-receiver-view-model check-gsm-view-model check-adsb-view-model check-tetra-view-model check-srd-view-model check-lte-view-model check-settings-view-model check-settings-apply check-calibration-view-model check-survey-view-model check-fm-view-model check-web-layout check-websocket check-viewer-link check-process-cpu check-viewer-command check-tetra-session check-lte-dsp \
 	check-fm-dsp check-lte-mib check-gsm-session check-fm-session \
 	check-lte-session check-survey-session check-startup-session \
 	check-gsm-dsp check-rds \
-	check-lte-scan check-tetra-dsp check-srd-dsp check-srd-frame check-srd-record check-srd-session check-layout check-adsb-session \
+	check-lte-scan check-tetra-dsp check-srd-dsp check-srd-frame check-srd-record check-srd-session check-adsb-session \
 	check-sdr-dsp check-sample-format check-survey-store check-survey-record \
 	check-lte-transport check-lte-turbo check-options check-tetra-sync \
 	check-gsm-bcch check-adsb-dsp check-suspect check-acquisition check-iq-ring check-config \
 	check-signal-findings check-signal-analysis check-device-backend check-site-history \
-	check-installation check-survey-installation check-survey-handoff check-decode-controls check-calibration-reference check-signal-pick check-calibration check-freq-window check-device-profile \
+	check-installation check-survey-installation check-survey-handoff check-decode-controls check-calibration-reference check-signal-pick check-calibration check-device-profile \
 	check-survey-carrier check-scan check-survey-sweep check-survey-bands \
-	check-lte-confirm check-lte-findings check-text-wrap check-capture-sidecar \
-	check-band-plan check-debug-log check-adsb-analysis check-input \
-	check-geometry check-fm-scan check-row-list check-survey-confirm \
+	check-lte-confirm check-lte-findings check-capture-sidecar \
+	check-band-plan check-debug-log check-adsb-analysis \
+	check-fm-scan check-freq-window check-survey-confirm \
 	check-gsm-continuity check-receiver-lease check-lte-stats \
 	check-reading-origin check-clock-chain check-lte-chain-analysis \
 	check-add-argument check-make-help TALLY=$(BUILD)/check-tally
@@ -1432,7 +1236,7 @@ endif
 # was which, and with the pool interleaving them they would have been a
 # promise the order does not keep -- which is worse than not having them.
 # Every suite still says what it covers on its own line.
-#: [Gate] every suite below, no window and no receiver
+#: [Gate] every suite below, no receiver
 check: sdrprobe
 	@CHECK_JOBS=$(CHECK_JOBS) scripts/run_check.sh $(CHECK_UNITS)
 
@@ -1729,9 +1533,9 @@ probe-periodicity: scripts/signal_periodicity.c $(SRC)/core/signal_probe.c \
 	$(Q)./$(BUILD)/signal_periodicity $(FILE_PERIODICITY) $(RATE_PERIODICITY)
 
 # Every screen the program has, rendered to look at. A change that draws is not
-# finished until somebody has seen it: check-layout compares rectangles and
-# cannot see two panels drawing into the same one, a band button offering a
-# band the receiver cannot reach, or a field that says N/A. All three shipped.
+# finished until somebody has seen it: check-web-layout measures boxes and
+# cannot see a chart drawn wrong, a band button offering a band the receiver
+# cannot reach, or a field that says N/A. All three shipped.
 SCREEN_DIR?=$(BUILD)/screens
 SCREEN_W?=1400
 SCREEN_H?=900
@@ -1764,6 +1568,6 @@ hooks:
 
 #: [Tools] remove both binaries and build/
 clean:
-	rm -rf sdrprobe sdrprobe-gui $(BUILD)
+	rm -rf sdrprobe $(BUILD)
 
 .PHONY: help all check check-make-help $(CHECK_UNITS) hooks check-dsp probe-gsm-chain probe-adsb-chain probe-lte-chain probe-nbiot probe-two-cell probe-signal probe-ook probe-fcch probe-tone probe-artifacts probe-periodicity probe-survey-threshold bench-dsp screens rescale-capture add-argument clean

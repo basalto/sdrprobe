@@ -29,10 +29,10 @@ enum site_seen {
 };
 
 /*
- * The name a reader sees -- the window's candidate list and `survey_state`
- * both. It crosses the wire as this name and never as the enum's integer: a
- * second reader that re-declares an enum's order gets it wrong silently,
- * which is what `web-visualization/15` cost.
+ * The name a reader sees -- in the headless report and `survey_state` both. It
+ * crosses the wire as this name and never as the enum's integer: a second
+ * reader that re-declares an enum's order gets it wrong silently, which is
+ * what `web-visualization/15` cost.
  *
  * Inline here rather than in site_history.c, so a reader that only needs to
  * *spell* a verdict does not have to link the whole history -- the same

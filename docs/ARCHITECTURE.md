@@ -1,11 +1,10 @@
 # sdrprobe architecture
 
-A raylib front end over a receiver or capture: it acquires raw I/Q, surveys the
+One program over a receiver or capture, looked at from a browser: it acquires raw I/Q, surveys the
 radio environment, shows one tuning four ways, recovers transmitted information
 from several radio technologies, and calibrates the receiver's frequency error
-against cellular references. RTL-SDR is the live backend; capture playback is
-the second source, and the optional UHD backend remains a placeholder until it
-can be developed against hardware.
+against cellular references. RTL-SDR and SoapySDR are the live backends, and
+capture playback is the other source.
 
 For dump1090's internals — the acquisition conventions this program copies, and
 the Mode S physical layer — see `dump1090-reference.md`. That source is not in
@@ -26,11 +25,11 @@ and receiver relationships without one unreadable graph.
 flowchart LR
     rtl[RTL-SDR] --> br[backend_rtlsdr.c]
     file[Capture plus sidecar] --> bc[backend_capture.c]
-    uhd[UHD placeholder] -.-> bu[backend_uhd.c]
+    soapy[USRP and others] --> bs[backend_soapy.c]
 
     br --> backend[device_backend.h<br/>device_session]
     bc --> backend
-    bu -.-> backend
+    bs --> backend
     br --> profile[device_profile.h<br/>format, reach, gain, clock]
     bc --> profile
 
@@ -41,20 +40,23 @@ flowchart LR
     acq --> ring[iq_ring.c<br/>retrospective raw I/Q]
     acq --> record[raw recording<br/>plus capture sidecar]
 
-    slot -->|consume_latest| loop[sdrprobe.c<br/>GUI or headless loop]
+    slot -->|consume_latest| loop[viewer_session.c or headless_run.c<br/>serve or headless loop]
     profile --> frame[signal_frame.c<br/>one converted and measured block]
     loop --> frame
     frame --> probe[Probe measurements<br/>and survey]
     frame --> decoder[technology sessions<br/>and decoders]
-    frame --> views[Scope and Decode views]
+    frame --> scope[Scope charts]
 
-    probe --> adapters[window and text adapters]
-    decoder --> adapters
-    views --> gui[sdrgui components<br/>plain data and geometry]
+    probe --> models[view models<br/>plain data]
+    decoder --> models
+    scope --> models
+    models --> link[viewer_link.c<br/>to the browser]
+    probe --> text[text reports]
+    decoder --> text
 ```
 
 `acquisition` owns the worker, raw recording, retrospective IQ ring and the
-single block slot. A live worker never waits for the renderer: a slow GUI drops
+single block slot. A live worker never waits for its reader: a slow loop drops
 blocks rather than lagging (ADR-0002). Lossless publication is enabled only for
 headless file playback, where dropping a block would change a scripted answer.
 Recording and the IQ ring tee off before the lossy slot.
@@ -68,60 +70,45 @@ the module reports a geometry change instead of knowing what is on screen.
 
 ```mermaid
 flowchart TD
-    main[main and options.c] --> source[open source and build device profile]
-    source --> mode{run mode}
+    main[app_main.c and options.c] --> source[open source and build device profile]
+    source --> mode{command}
 
-    mode -->|window| guiLoop[GUI frame loop]
-    mode -->|headless| headless[run_headless and survey_report]
+    mode -->|web| serve[viewer_session.c<br/>serve loop]
+    mode -->|headless| headless[headless_run.c and survey_report.c]
 
-    guiLoop --> input[input_route.h<br/>one precedence decision]
-    guiLoop --> update[process block and advance active machines]
-    guiLoop --> draw[draw phase]
+    browser[web/ in a browser] -->|Viewer command| command[viewer_command.c]
+    command --> serve
+    serve --> runtimes[*_runtime.c<br/>one per area]
+    serve --> advance[frame_advance.c<br/>what each block advances]
+    advance --> runtimes
 
-    input --> startup[Startup overlay]
-    input --> global[Help, Settings, Calibration and Scan]
-    input --> tabs[Survey, Scope and Decode tabs]
+    runtimes --> surveySession[survey_session]
+    runtimes --> startupSession[startup_session<br/>Auto calibration]
+    runtimes --> sessions[GSM, ADS-B, LTE,<br/>TETRA, FM and SRD sessions]
 
-    tabs --> surveyView[view_survey.c]
-    tabs --> scopeView[view_scope.c]
-    tabs --> decodeViews[view_fm, view_adsb, view_gsm,<br/>view_lte, view_tetra, view_srd]
-    global --> overlays[overlay_*.c adapters]
-
-    update --> surveySession[survey_session]
-    update --> startupSession[startup_session]
-    update --> sessions[GSM, ADS-B, LTE,<br/>TETRA and FM sessions]
-    update --> srdGap[SRD machine in view_srd.c<br/>ticket 15]
-
-    surveyView --> components[sdrgui_*.c]
-    scopeView --> components
-    decodeViews --> components
-    overlays --> components
-    layouts[*_layout.h and geometry headers] --> surveyView
-    layouts --> scopeView
-    layouts --> decodeViews
-    layouts --> overlays
+    surveySession --> models[*_view_model.c]
+    sessions --> models
+    models --> link[viewer_link.c]
+    link -->|State update| browser
 
     headless --> surveySession
+    headless --> startupSession
     headless --> sessions
-    headless --> srdGap
     headless --> chain[lte_chain_analysis]
 ```
 
-Input is resolved before drawing. `input_route.h` gives startup, help,
-settings, calibration/scan, tab switching and per-screen input one checked
-precedence order. It is the coordination rule; the overlays do not need a
-generic overlay manager.
+The browser is the only live presentation (ADR-0029). The page is embedded in
+the binary; it is sent view models and sends commands back (ADR-0027). It lays
+itself out and draws, and concludes nothing: a sentence or a verdict is in the
+view model, where a check reaches it (ADR-0012).
 
-Views and overlays are application adapters. They may read `struct app`, turn
-input into intents and draw state. Reusable `sdrgui_` components may not see
-`struct app` (ADR-0007); they take plain data and geometry. Layout headers are
-pure functions of window size, so `make check-layout` reaches them without a
-window.
+Opening a tab is a command too. The server keeps `enum active_tab`
+(`runtime/screen.h`), because what somebody is looking at decides which decoder
+is worth running on a block.
 
 The headless paths are peer adapters, not a second application architecture.
 They consume the same survey, startup, technology-session and LTE-chain
-modules, then print rather than draw. SRD is the current exception: both the
-window and headless output pass through decode state owned by `view_srd.c`.
+modules, then print.
 
 ## Probe module relations
 
@@ -140,7 +127,7 @@ flowchart TD
     plan[band_plan<br/>allocation lookup only] --> survey
     history[site_history<br/>receiver, site, antenna] <--> survey
 
-    survey --> view[view_survey<br/>window adapter]
+    survey --> view[survey_runtime<br/>Viewer adapter]
     survey --> report[survey_report<br/>headless adapter]
     survey --> record[survey_record<br/>immutable finished meaning]
     record --> store[survey_store<br/>JSON adapter]
@@ -149,18 +136,18 @@ flowchart TD
     frame --> startup[startup_session<br/>find and measure references]
     scan[scan_plan] --> startup
     gate[calibration_gate<br/>source-homogeneous residuals] --> startup
-    gate --> cal[calibration overlay and drift check]
-    startup --> startupView[overlay_startup<br/>window adapter]
+    gate --> cal[calibration_runtime<br/>and drift check]
+    startup --> startupView[startup_runtime<br/>Auto button]
     startup --> auto[headless auto calibration]
     cal --> install[installation<br/>one commit of setup facts]
     startup --> install
     install <--> config[config]
     install --> history
 
-    ring[iq_ring] --> popup[overlay_signal_report<br/>analysis still inside adapter]
-    measure --> popup
-    findings -. ticket 16 .-> popup
-    snapshot[Owned IQ snapshot<br/>ticket 17] -.-> popup
+    ring[iq_ring] --> pick[signal_pick<br/>a stretch off the waterfall]
+    pick --> analysis[signal_analysis]
+    measure --> analysis
+    findings --> analysis
 ```
 
 The Probe context stops at measurements. `signal_probe` contains operations
@@ -170,16 +157,10 @@ never evidence that a carrier is the technology named by the allocation
 (ADR-0015).
 
 `survey_session` says where it wants the receiver tuned but never touches it;
-the window and headless adapters perform the retune and report the result.
+the Viewer and headless adapters perform the retune and report the result.
 `survey_record` fixes the meaning of a finished sweep before text or JSON sees
 it. `startup_session` similarly decides the GSM-first, LTE-fallback reference
 search while its adapters own acquisition and presentation (ADR-0024).
-
-The dashed retrospective-analysis path records the 2026-09-15 review rather
-than pretending it is complete. Today the waterfall popup makes its findings
-inside a raylib file, and `iq_ring_extract_slice()` asks that adapter to size a
-buffer and reconstruct the sample metadata. Tickets 16 and 17 move those two
-responsibilities behind checked, application-independent interfaces.
 
 ## Decoder module relations
 
@@ -190,7 +171,7 @@ flowchart TD
     frame --> lteS[lte_session]
     frame --> tetraS[tetra_session]
     frame --> fmS[fm_session]
-    frame --> srdV[SRD machine in view_srd<br/>ticket 15]
+    frame --> srdV[srd_session]
 
     core[sdr_dsp<br/>shared primitives] --> gsmD[gsm_dsp<br/>FCCH and SCH]
     core --> adsbD[adsb_dsp<br/>Mode S frames and CPR]
@@ -207,17 +188,17 @@ flowchart TD
     tetraD --> tetraS
     tetraSync[tetra_sync<br/>network information] --> tetraS
     fmD --> fmS
-    fmD --> fmAudio[view_fm audio adapter]
+    fmD --> fmAudio[fm_runtime<br/>sound stream]
     rds[rds<br/>station information] --> fmS
     srdD --> srdV
     srdFrame[srd_frame<br/>full and repeat frames] --> srdV
 
-    gsmS --> gsmA[view_gsm and headless decode]
-    adsbS --> adsbA[view_adsb and headless decode]
-    lteS --> lteA[view_lte and headless decode]
-    tetraS --> tetraA[view_tetra and headless decode]
-    fmS --> fmA[view_fm RDS and headless decode]
-    srdV --> srdA[SRD view log and headless output]
+    gsmS --> gsmA[gsm_view_model and headless decode]
+    adsbS --> adsbA[adsb_view_model and headless decode]
+    lteS --> lteA[lte_view_model and headless decode]
+    tetraS --> tetraA[tetra_view_model and headless decode]
+    fmS --> fmA[fm_view_model and headless decode]
+    srdV --> srdA[srd_view_model and headless decode]
 
     frame --> chain[lte_chain_analysis<br/>public multi-cell walk]
     lteD --> chain
@@ -229,10 +210,8 @@ flowchart TD
 
 Each technology exposes the operations its standard needs. There is no common
 technology interface: the modules share dependency and testability boundaries,
-not a function table (ADR-0023). GSM, ADS-B, LTE, TETRA and FM have stateful
-block sessions used by both window and headless adapters. SRD still performs
-its cross-block run assembly and frame deduplication in its view; ticket 15 is
-the missing sixth session.
+not a function table (ADR-0023). Each has a stateful block session, used
+by both the Viewer and headless adapters.
 
 `lte_chain_analysis` is not the normal LTE session. It walks every identity on
 a carrier and accumulates public evidence for live and capture diagnostics.
@@ -243,7 +222,7 @@ experiments outside that interface.
 
 ```mermaid
 flowchart LR
-    owners[Survey, decode views,<br/>startup and calibration] --> helpers[view.h borrow helpers]
+    owners[Survey, decode views,<br/>startup and calibration] --> helpers[runtime.h borrow helpers]
     helpers --> lease[receiver_lease<br/>LIFO snapshots and tokens]
     lease --> request[requested frequency and rate]
 
@@ -276,7 +255,7 @@ real UHD backend establishes which semantics transfer from RTL-SDR.
 put the receiver back. It is a strict LIFO stack of prior frequency/rate
 snapshots. Out-of-order return changes neither hardware nor stack; a failed
 restore leaves the token live and retryable. PPM is not leased, because a
-calibration deliberately survives the overlay that measured it. Commit means
+calibration deliberately outlives the measurement. Commit means
 "keep this tuning and release the claim"; the Survey tab's **Open waterfall**
 is its canonical caller.
 
@@ -285,7 +264,7 @@ is its canonical caller.
 **Source and receiver control** (`device_backend.h`, `backend_*.c`,
 `device_profile.h`, `receiver_runtime.c`, `receiver_lease.h`) knows device
 operations and applied settings, not charts or technology decodes. The backend
-is a vtable because live RTL-SDR and fixed capture sources already have
+is a vtable because live and fixed capture sources have
 different behavior. The profile is data because format, full scale, tuning
 reach, gain and reference clock are facts rather than operations.
 
@@ -301,16 +280,17 @@ information. Its state machines do not touch a receiver or a file directly.
 **Decoder domain** (technology DSP, message decoders and sessions) turns known
 modulation into synchronization identities, symbols, bits, messages and audio.
 It knows no application state. The FFT and estimators remain self-contained
-(ADR-0003), and DSP/session checks link without raylib or librtlsdr.
+(ADR-0003), and DSP/session checks link without librtlsdr.
 
-**Application adapters** (`sdrprobe.c`, `view_*.c`, `overlay_*.c`,
+**Application adapters** (`*_runtime.c`, `viewer_session.c`, `headless_run.c`,
 `survey_report.c`) connect receiver, modules, persistence, input and output.
-Views and overlays may read `struct app`; that is their role, not a reusable
-presentation interface.
+They may read `struct app`; that is their role.
 
-**Presentation** (`sdrgui_*.c`, `*_layout.h`, geometry headers) takes plain
-data and geometry. Components never see `struct app` (ADR-0007), and layout
-decisions remain reachable without a window (ADR-0012).
+**View models** (`src/model/`, filled by `*_view_model.c`) are plain data: what
+a view shows. They depend on nothing above `tech/`, so a reader can take the
+contract without the program (ADR-0028).
+
+**Presentation** (`web/`) draws view models and turns gestures into commands.
 
 **Persistence and diagnostics** (`config.c`, `installation.c`,
 `site_history.c`, `survey_store.c`, `capture_sidecar.h`, `debug_log.c`) store
@@ -320,9 +300,9 @@ not owners of measurement meaning.
 
 ## State ownership
 
-`struct app` is the application composition root. Views still share that one
+`struct app` is the application composition root. The runtimes share that one
 record, so splitting them into files organizes coupling rather than making each
-view an independent module. The important difference from the old design is
+an independent module. The important difference from the old design is
 that decisions and long-lived machines now sit in named, directly checked
 objects inside or beside it.
 
@@ -334,23 +314,20 @@ objects inside or beside it.
 | `acquisition` | `acquisition.h` | worker, latest block, recording and IQ ring |
 | `signal_frame` | `signal_frame.h` | one converted block and generic derived measurements |
 | `survey_view` | `app.h` | fields, menus, selection, lease and `survey_session` |
-| `startup_view` | `app.h` | form state, lease and `startup_session` |
-| `scope_view` | `app.h` | chart window, GPU resources and display history |
+| `scope_view` | `app.h` | transform size and what the charts are built from |
 | `gsm_view` | `app.h` | inspected channel, controls, log and `gsm_session` |
 | `adsb_view` | `app.h` | message presentation, trace selection and `adsb_session` |
 | `lte_view` | `app.h` | band scan, controls, lease, statistics and `lte_session` |
-| `tetra_view` | `app.h` | chart/log presentation and `tetra_session` |
+| `tetra_view` | `app.h` | log and `tetra_session` |
 | `fm_view` | `app.h` | scan, audio, controls, charts and `fm_session` |
-| `srd_view` | `app.h` | controls, charts, log and the decode machine pending ticket 15 |
+| `srd_view` | `app.h` | controls, log and `srd_session` |
 | `calibration`, `band_scan` | `app.h` | calibration/drift state and GSM reference scan |
-| `settings_panel`, `help_overlay` | `app.h` | transient overlay input and presentation state |
-| `waterfall_signal_context` | `app.h` | context menu and report presentation pending tickets 16–17 |
 | `installation`, `config`, `options` | their headers | setup identity, persisted choices and parsed command line |
 
 Handoffs that genuinely cross screens remain in `struct app`: applied receiver
-state, selected channels, calibration health, source labels, active tab/decode
-kind and process lifecycle. A field read only by its owner is not automatically
-misplaced; a decision duplicated across adapters or trapped inside drawing is
+state, selected channels, calibration health, source labels, active tab and
+process lifecycle. A field read only by its owner is not automatically
+misplaced; a decision duplicated across adapters or made in the page is
 the extraction signal.
 
 ## Two bounded contexts
@@ -368,7 +345,7 @@ is never a "packet".
 ```
 make check-touched     checks selected from the files changed
 make check-dsp         hardware-free DSP checks, -lm only
-make check-layout      screen geometry without opening a window
+make check-web-layout  the page in a real browser, at several sizes
 make check-pipelines   assembled program over recorded captures
 make check-signal-frame one converted and measured sample block
 make check-survey-session sweep, confirmation, watch and measurement
@@ -384,9 +361,6 @@ What caught it was checking the decode against something the code cannot
 influence — the burst's own position in the capture. A check that only compares
 the program against itself will agree with any consistent error.
 
-Layout has the same property. It was tuned by eye until `check-layout` pinned
-it; now a change that moves a rectangle says which one and by how much.
-
 ## Decisions
 
 `docs/adr/` records architectural decisions. The ones that constrain new work
@@ -396,12 +370,11 @@ most:
 - **0003** the DSP is self-contained; no external DSP library
 - **0004** calibration's stability gate needs a source-homogeneous residual buffer
 - **0005** the rendering seam carries raw centred I/Q, not a reduced frame
-- **0007** presentation components never see application state
 - **0011** *superseded* — a soft-decision receiver was specified to fix the SCH
   frame number; the real fault was the field layout, and the measurement that
   rejected the proposed fix is recorded with it
 - **0012** every decision the program makes is reachable by a check that needs
-  no window, no receiver and no person
+  no receiver and no person
 - **0014** LTE runs on LTE's own 1.92 MS/s grid and refuses anything else
 - **0015** the band plan is a lookup; a carrier inside an allocation has not
   thereby been identified
@@ -411,4 +384,6 @@ most:
 - **0021** Decoder owns transmitted information, not only messages
 - **0022** receiving setup history is keyed by receiver, site, and antenna
 - **0023** technology DSP modules share boundaries, not a uniform interface
-- **0024** a windowed receiver session begins at a known installation
+- **0027** the Viewer link carries derived state, not raw I/Q
+- **0028** folders are link boundaries, and a layer includes only what is beneath
+- **0029** the browser is the only live interface

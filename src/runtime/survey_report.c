@@ -16,8 +16,8 @@
 #include "runtime/site_history.h"
 
 /*
- * The band survey with no window and nobody watching: sweep, then print what
- * was found, one candidate to a line.
+ * The band survey with nobody watching: sweep, then print what was found, one
+ * candidate to a line.
  *
  * Everything else the survey knows how to do could only be reached by a person
  * clicking on it. That makes it the one part of the program an agent cannot
@@ -31,11 +31,11 @@
  *
  * **It decides nothing.** `survey_session.h` owns the sweep, the fold, the
  * confirmation pass and the watch, and this is the printing adapter over it --
- * the window in `view_survey.c` is the other one
+ * `survey_runtime.c`, which the browser drives, is the other one
  * (`.scratch/deepening/issues/04-survey-session.md`). Before that split this
  * file re-sequenced the same steps, and the two copies had already drifted:
- * this one held its own peak-held spectrum and its own step loop, and its
- * `# confirm` header promised five fields where its rows carried seven.
+ * this one held its own peak-held spectrum and its own step loop, and its `#
+ * confirm` header promised five fields where its rows carried seven.
  *
  * The output is meant to be read by a program. One record per line, a keyword
  * first so a grep is enough, integer hertz so comparisons are exact, and the
@@ -98,7 +98,7 @@ static struct survey_block survey_block_now(struct app *app) {
  * block consumed before a retune's settle is over was in the pipeline while
  * the tuner was still moving, so it holds the previous tuning's samples.
  * Folding it writes that tuning's signal into these bins, at a frequency
- * nothing is transmitting on -- survey_sweep.h says so, the window has always
+ * nothing is transmitting on -- survey_sweep.h says so, the screen has always
  * obeyed it, and this path did not until the two shared a machine: it folded
  * every block it consumed, which on a 0.10 s settle and a 0.10 s dwell was a
  * third of everything it measured. It is still consumed, because leaving it in
@@ -207,9 +207,10 @@ static int survey_drive(struct app *app, struct slot_snapshot *snapshot,
  * What this run is, as the record module's facts.
  *
  * One function because both headless paths -- the report and the save -- must
- * describe the same sweep the same way, and because the window builds the very
- * same input from its own copies of these fields. Where the two used to differ
- * is what `survey_session` was extracted to end; this is the last of it.
+ * describe the same sweep the same way, and because the browser's Save builds
+ * the very same input from its own copies of these fields. Where the two used
+ * to differ is what `survey_session` was extracted to end; this is the last of
+ * it.
  */
 static void survey_report_input(struct app *app,
                                 struct survey_record_input *in) {
@@ -309,7 +310,7 @@ static void report_candidates(struct app *app) {
 }
 
 /*
- * Asking again, with no window.
+ * Asking again, from a script.
  *
  * A sweep step is a tenth of a second, and a tenth of a second cannot tell a
  * transmitter from something that transmitted while it was listening. Above
@@ -320,7 +321,7 @@ static void report_candidates(struct app *app) {
  * sweep claimed a set of standing carriers that the next sweep contradicted.
  *
  * So every signal the sweep found is revisited: tune to it, look six times,
- * and say whether it is there. It is the same pass the window runs, through
+ * and say whether it is there. It is the same pass the browser runs, through
  * the same machine, so the two cannot answer differently -- and it is the only
  * way the answer is reachable from a script at all (ADR-0012).
  *
@@ -353,7 +354,7 @@ static int survey_confirm_sweep(struct app *app,
 }
 
 /*
- * Write the sweep down, as the window's Save button does.
+ * Write the sweep down, as the browser's Save button does.
  *
  * The same two things it does: the JSON under surveys/, which is the archive,
  * and the fold into what the site has heard, which is what makes the next
@@ -478,8 +479,8 @@ static int survey_capture(struct app *app) {
 }
 
 /* Sweep a receiver across the range asked for, folding whatever arrives in
-   each step's dwell. The same machine the window runs, without the frame loop
-   around it. */
+   each step's dwell. The same machine the browser drives, without the serve
+   loop around it. */
 static int survey_receiver(struct app *app) {
     const struct options *options = &app->options;
     struct survey_session *ss = &app->survey.session;
@@ -542,8 +543,8 @@ int survey_report_run(struct app *app) {
     /*
      * What this site has heard, so a scripted sweep's marks mean something and
      * a confirmation pass can teach it what it settled. Loaded here for the
-     * reason the window loads it on the way in: the session holds a history
-     * and never reaches a file (ADR-0022).
+     * reason the Survey tab loads it on the way in: the session holds a
+     * history and never reaches a file (ADR-0022).
      */
     if (app->config.site[0]) {
         struct site_history history;

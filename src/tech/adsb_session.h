@@ -8,7 +8,7 @@
 #include "tech/adsb_dsp.h"
 
 /*
- * A Mode S decode, block by block, with no window and no receiver.
+ * A Mode S decode, block by block, with no receiver.
  *
  * `.scratch/deepening/issues/02-decode-sessions.md`, fourth. Like GSM, ADS-B
  * was already shared -- `run_headless` calls `update_adsb()` -- so this is an

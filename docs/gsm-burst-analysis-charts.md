@@ -1,6 +1,9 @@
 # GSM Burst Analysis Visualizations
 
 Status: plan (not yet implemented)
+Written for the desktop window, which left in 0.70.0; the charts are in
+`web/views/gsm.js` now, and the paths below are in tag v0.69.0.
+
 Scope: `src/tech/gsm_dsp.h`, `src/tech/gsm_dsp.c`, `src/gui/sdrgui.h`, `src/sdrgui.c`, `src/app/sdrprobe.c`.
 Related: tracker `.scratch/gsm-burst-analysis/`
 

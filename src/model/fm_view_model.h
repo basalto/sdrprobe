@@ -13,7 +13,7 @@ struct fm_view;
  * What the FM view knows, as plain fields -- ticket 07's next view after the
  * survey, and ticket 14's Phase 4.
  *
- * The three panels `view_fm.c` draws (Signal, Station, "Where the decode
+ * The three panels the FM view draws (Signal, Station, "Where the decode
  * stopped") each read `app->fm` directly, which is fine for one reader and is
  * exactly the arrangement ticket 03 replaced on the Scope the moment there
  * were two: a browser reading the same screen has to arrive at the same
@@ -21,10 +21,9 @@ struct fm_view;
  * what a field means. `spec.md`'s own words for the goal are "alternative
  * readers of one object rather than two presentations kept in step".
  *
- * Reads only plain fields and the `fm_dsp`/`rds` accessors over them -- no
- * raylib call, no audio device, no I/O -- so `check-fm-view-model` links
- * `-lm` alone against it, the same as `scope_view_model.h` and
- * `survey_view_model.h`.
+ * Reads only plain fields and the `fm_dsp`/`rds` accessors over them -- no I/O
+ * -- so `check-fm-view-model` links `-lm` alone against it, the same as
+ * `scope_view_model.h` and `survey_view_model.h`.
  */
 
 /* `FM_MPX_SPECTRUM_BINS` (1024) under a name a reader sizing a wire buffer
@@ -34,25 +33,25 @@ struct fm_view;
 #define FM_VIEW_MODEL_MAX_BINS FM_MPX_SPECTRUM_BINS
 
 /* The audio waveform, decimated for the chart: a line over a few hundred
-   pixels does not need the window's full ~3277 samples, and a quarter of them
-   is the same shape at a quarter the wire cost. */
+   pixels does not need the full ~3277 samples, and a quarter of them is the
+   same shape at a quarter the wire cost. */
 #define FM_VIEW_MODEL_AUDIO_POINTS 1024
 
 /* The RDS constellation, capped: a symbol cloud reads the same at 256 points
-   as at the window's 512, and the chart is about shape, not count. */
+   as at 512, and the chart is about shape, not count. */
 #define FM_VIEW_MODEL_SCATTER_POINTS 256
 
 /*
  * How the funnel's closing sentence reads, decided once here rather than by
  * whoever draws it.
  *
- * The window paints that sentence green, amber or grey, and those three are a
- * verdict rather than a colour scheme: "a pilot but no blocks" is a station
- * working correctly and carrying no RDS, while "blocks but no groups" is
- * reception failing. A second reader deriving its own emphasis from the five
- * counts is the second presentation this whole seam exists to avoid -- the
- * same argument `survey_view_model.h` makes for carrying a candidate's mark
- * instead of its flag word.
+ * The sentence is painted green, amber or grey, and those three are a verdict
+ * rather than a colour scheme: "a pilot but no blocks" is a station working
+ * correctly and carrying no RDS, while "blocks but no groups" is reception
+ * failing. A second reader deriving its own emphasis from the five counts is
+ * the second presentation this whole seam exists to avoid -- the same argument
+ * `survey_view_model.h` makes for carrying a candidate's mark instead of its
+ * flag word.
  */
 enum fm_reading_tone {
     FM_READING_NEUTRAL = 0,  /* in progress; nothing is wrong yet */
@@ -81,7 +80,7 @@ struct fm_model_station {
  * `FM_VIEW_MODEL_MAX_BINS` mirrors the spectrum length: a wire writer sizes
  * its buffer from this header without reaching up into the runtime layer. The
  * builder has both in hand and asserts they are equal, so this cannot quietly
- * become a cap that drops carriers (the `input_route.h` idiom).
+ * become a cap that drops carriers.
  */
 #define FM_VIEW_MODEL_MAX_STATIONS 48
 
@@ -106,16 +105,8 @@ struct fm_view_model {
     double pilot_ppm;
     double pilot_coherence; /* always measured, lock or no lock */
     /* Whether the station transmits stereo -- a fact about it rather than
-       about the sound card, so it is carried whether or not anything is
-       playing. */
+       about what is listening. */
     int broadcast_stereo;
-
-    /* The sound on this machine's own speakers, not a Viewer's: a Viewer
-       plays the sound stream by itself and knows whether it does.
-       `audio_error` is empty when there is none. */
-    int playing;
-    double audio_rate_hz;
-    char audio_error[80];
 
     /* How the symbol clock and the subcarrier axis came out -- both valid
        only when pilot_locked, since neither is searched for without one. */
@@ -177,12 +168,11 @@ struct fm_view_model {
     float spectrum[FM_VIEW_MODEL_MAX_BINS];
 
     /* -- The analysis arrangement's other charts, the five beside the
-          multiplex the window draws behind "Show charts". Each carries what
-          the window's own chart reads; the browser draws the same picture.
-          Decimated where a chart does not need the window's full resolution
-          (a waveform and a symbol cloud are the same shape at a quarter the
-          points), which is also what keeps the wire cost of these to a few
-          tens of KB/s. All are zero/empty until a decode has produced them. -- */
+          multiplex, behind "Show charts". Decimated where a chart does not
+          need the full resolution (a waveform and a symbol cloud are the same
+          shape at a quarter the points), which is also what keeps the wire
+          cost of these to a few tens of KB/s. All are zero/empty until a
+          decode has produced them. -- */
 
     /* The sound, as a waveform -- `fm_view.audio_trace`, decimated to a count
        a line chart renders cleanly. */
@@ -196,9 +186,9 @@ struct fm_view_model {
     float audio_spectrum[FM_VIEW_MODEL_MAX_BINS];
 
     /* The RDS symbols as a constellation -- `fm_rds_symbols()` over the
-       session's baseband, which the window computes in the draw call and this
-       computes in the builder so a check can reach it. Interleaved would save
-       a field; two arrays match how the Scope's spectrum already travels. */
+       session's baseband, computed in the builder so a check can reach it.
+       Interleaved would save a field; two arrays match how the Scope's
+       spectrum already travels. */
     int scatter_points;
     float scatter_i[FM_VIEW_MODEL_SCATTER_POINTS];
     float scatter_q[FM_VIEW_MODEL_SCATTER_POINTS];
@@ -208,9 +198,8 @@ struct fm_view_model {
        clock nobody need think about. */
     float timing_energy[FM_RDS_SAMPLES_PER_SYMBOL];
 
-    /* How many of each RDS group type arrived -- type 0 carries the name,
-       type 2 the radio text. The window sums the A and B versions of each;
-       this carries the sixteen sums. */
+    /* How many of each RDS group type arrived -- type 0 carries the name, type
+       2 the radio text. The A and B versions of each are summed. */
     int groups_by_type[16];
 
     /* -- Band II: what a band walk found, one row per carrier. The window
@@ -237,19 +226,15 @@ struct fm_view_model {
  * (`.scratch/layer-boundaries/issues/03-*`). It takes what it reads. Not a snapshot to keep past this frame: every
  * field is read fresh, the same as the drawing it serves.
  *
- * The band scan's list of found stations **is** carried (the fields above).
- * It once was not, on the argument that "nothing reads a scan it cannot
- * start" -- but a Viewer in `web` mode is the only frontend, and now starts
- * the scan itself through the `scan` command (`viewer_command.h`), so the
- * list has a reader that can fill it. The window reads the same fields, so
- * the two cannot disagree about a carrier.
+ * The band scan's list of found stations **is** carried (the fields above). It
+ * once was not, on the argument that "nothing reads a scan it cannot start" --
+ * but a Viewer in `web` mode is the only frontend, and now starts the scan
+ * itself through the `scan` command (`viewer_command.h`), so the list has a
+ * reader that can fill it.
  *
  * What this deliberately does not carry, said here rather than left as a gap
  * for a reader to discover:
  *
- * - **The audio ring and the `AudioStream`.** A raylib handle and a ring
- *   between two rates on *this* machine; `playing` and `audio_error` above
- *   are what a second reader can truthfully say about them.
  * - **The analysis arrangement's other five charts** (constellation, timing,
  *   groups, audio wave, audio spectrum). The multiplex is the one that
  *   decides whether there is anything to read at all; the rest are detail

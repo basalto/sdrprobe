@@ -22,18 +22,10 @@
    nearest gain it supports rather than rejecting it. */
 #define DEFAULT_GAIN_TENTHS 300
 
-/* Which screen the application opens on. The four Scope views and the two
-   Decode views are one list here because a caller picking a starting screen
-   does not care which tab it lives under. */
+/* Which tab the browser opens on. */
 enum start_view {
-    START_VIEW_DEFAULT = 0,
-    START_VIEW_MAGNITUDE,
-    /* Also what "--view waterfall" parses to now -- the Scope's own
-       VIEW_SPECTRUM draws the spectrum and the waterfall together, so
-       there is no separate starting screen for the waterfall alone any
-       more, only this same one under its other name. */
-    START_VIEW_SPECTRUM,
-    START_VIEW_SCATTER,
+    START_VIEW_DEFAULT = 0,     /* the Scope */
+    START_VIEW_SCOPE,
     START_VIEW_SURVEY,
     START_VIEW_GSM,
     START_VIEW_ADSB,
@@ -41,64 +33,24 @@ enum start_view {
     START_VIEW_FM,
     START_VIEW_TETRA,
     START_VIEW_SRD,
-    /* The calibration overlay. Not a view in the tab sense -- it is reachable
-       only by clicking Calibration, which meant it could not be screenshotted
-       and I shipped a screen with three overlapping panels because I never saw
-       it. Every screen has to be reachable from the command line for the same
-       reason every decision has to be (ADR-0012). */
     START_VIEW_CALIBRATION,
-    START_VIEW_SETTINGS,
-    START_VIEW_HELP,
-    /* The startup form. Normally it opens by itself on a plain windowed
-       receiver launch and a scripted run never sees it; naming it here is how
-       it can be screenshotted and looked at, which is the whole reason
-       START_VIEW_CALIBRATION above exists. */
-    START_VIEW_STARTUP
+    START_VIEW_SETTINGS
 };
 
 /*
- * Which frontend the program opens on -- window, no window at all, the
- * Viewer link with no window, or the Viewer link plus a browser. A
- * command names this and nothing else; every other question this
- * program can be asked (a band, a capture, a technology) stays a flag,
- * because none of it changes who is looking.
+ * Who is looking: a browser, or a script reading stdout. A command names this
+ * and nothing else; every other question (a band, a capture, a technology)
+ * stays a flag, because none of it changes who is looking.
  *
- * COMMAND_WINDOW is 0, so a plain `struct options` memset to zero -- the
- * first thing `parse_options()` does -- already means "the window", which is
- * what running with no command at all has always meant.
+ * COMMAND_WEB is 0, so the memset `parse_options()` starts with already means
+ * it: running with no command serves the Viewer (ADR-0029).
  *
- * `--headless` and `--serve` were flags once, and are gone: `headless`
- * (no window, nothing further implied), `server` and `web` (both imply
- * `headless`, and additionally open the Viewer link) are now the only
- * way to ask for any of this, the same command-word shape `server`/`web`
- * already had. A flag combining freely with everything else was right
- * for `--decode`/`--survey`/`--record-seconds`/etc., which name a
- * question about *what* to do; it was never right for a question about
- * *who is looking*, which is what this enum is -- one answer per run,
- * never two at once, exactly what a command word (not a flag) means.
+ * `server` was a second word for this with `no_browser` set. One command and
+ * a flag, rather than two words where only one took the flag.
  */
 enum start_command {
-    COMMAND_WINDOW = 0,
-    COMMAND_HEADLESS,         /* no window; nothing further implied */
-    /*
-     * No window, the Viewer link, and a browser pointed at it unless
-     * `--no-browser` says otherwise.
-     *
-     * There were two of these -- `server` (the link alone) and `web` (the
-     * link plus a browser) -- and `browser_wanted()`'s own comment said
-     * what that really was: **`server` IS `web --no-browser`**. Two command
-     * words for one command and a flag is a reader having to learn which of
-     * them takes the flag, so there is one now, and the browser is the
-     * default because somebody typing `web` on a machine with a display is
-     * asking to look at something.
-     *
-     * `server` was a second word for this with `no_browser` set, and is
-     * gone: one command and a flag, rather than two words where only one
-     * of them took the flag. Removed rather than kept as a synonym
-     * because the binary rename in the same release breaks the spelling
-     * anyway, and one break is cheaper to learn than two.
-     */
-    COMMAND_WEB
+    COMMAND_WEB = 0,          /* the Viewer link, and a browser at it */
+    COMMAND_HEADLESS          /* no link; prints to stdout */
 };
 
 enum gain_request_kind {
@@ -110,7 +62,7 @@ enum gain_request_kind {
 
 /* ADR-0027's amendment: what `--serve-bind` asked for. LOOPBACK (0, the
    default -- a plain `struct options` memset to zero means this, same
-   reasoning as COMMAND_WINDOW above) needs no token; ANY and ADDRESS
+   reasoning as COMMAND_WEB above) needs no token; ANY and ADDRESS
    both require one, checked once in parse_options() rather than at
    every call site that might otherwise forget. */
 enum serve_bind_kind {
@@ -121,7 +73,7 @@ enum serve_bind_kind {
 
 /* Which backend a live receiver is opened through. AUTO is 0, so a plain
    `struct options` memset to zero means it -- the default, same reasoning as
-   COMMAND_WINDOW and SERVE_BIND_LOOPBACK above. AUTO prefers an RTL-SDR and
+   COMMAND_WEB and SERVE_BIND_LOOPBACK above. AUTO prefers an RTL-SDR and
    falls back to SoapySDR when none is plugged in, so a bare launch finds
    whatever is connected (a B210 with no RTL present, say). RTLSDR and SOAPY
    name a backend outright; `--driver soapy` on a build without HAVE_SOAPY is
@@ -142,49 +94,32 @@ struct options {
     int ppm;
     int ppm_seen;
 
-    /*
-     * `web` and `server` (argv[1], recognised nowhere else) set `headless`
-     * and `serve` below exactly as the equivalent flags would -- this is
-     * sugar, not a third code path, and every check and script that drives
-     * the flags directly keeps working unchanged.
-     */
     enum start_command command;
+    /* A flag that went with the window, when that is why the line was
+       refused; NULL otherwise. */
+    const char *gone_option;
     /*
-     * argv[1] itself, when it looked like an attempted command -- neither
-     * "web"/"server" nor a `--flag` -- and was refused for it. NULL for
-     * every other kind of refusal, including an ordinary unknown flag,
-     * which stays the plain usage dump it has always been: a mistyped
-     * command is the one case this parser can say what the reader meant.
+     * argv[1] itself, when it looked like an attempted command and was
+     * refused for it. NULL for every other kind of refusal, including an
+     * ordinary unknown flag, which stays the plain usage dump: a mistyped
+     * command is a case where this parser can say what the reader meant.
      */
     const char *unknown_command;
 
-    /* Scripted runs: acquire, record and quit without anyone at the window. */
+    /* Scripted runs: acquire, record and quit without anyone watching. */
     enum device_driver driver; /* which backend opens the receiver */
     int device_index;         /* receiver to open */
     int list_devices;         /* print the receivers and exit */
     int show_version;         /* print the version and exit */
-    int headless;             /* acquire with no window -- set from `command`
-                                  (HEADLESS/SERVER/WEB), never directly by a
-                                  flag of its own any more */
     double record_seconds;    /* 0 = do not record at startup */
     double duration_seconds;  /* 0 = run until quit */
     enum start_view view;
     /* What a recording is labelled in its sidecar. NULL means take it from
-       --view, which a windowed run usually gives; a headless run has no view,
-       so it says so here instead. */
+       --view, which `headless` refuses, so it says so here instead. */
     const char *technology;
-    /* Where to record what the window was told and what it showed.
+    /* Where to record what the program was told and what it did.
        NULL for nothing, "-" for stderr. */
     const char *debug_log;
-    /* Open the decode view on its charts rather than its data. One flag for
-       all of them: every decode view has the same two arrangements, and
-       three flags would be three things to forget. */
-    int analysis;
-    /* Start walking band II as soon as the view opens. A scan reachable only
-       by a button is a scan no script can start and no check can watch. */
-    int fm_scan;
-    int fm_play;   /* start the sound as soon as the view opens */
-
     /*
      * What describes the installation rather than this run. Both persist:
      * given here they are written to the configuration file and stand until
@@ -205,13 +140,10 @@ struct options {
     int earfcn;
     int decode;               /* headless: print decoded messages to stdout */
     /* headless: sweep and print the candidates found, so an agent can read a
-       survey without a window or a person to click one. */
+       survey without a person to click one. */
     int survey_report;
-    /* headless: serve the Scope's view model to a loopback Viewer link
-       (ADR-0027) instead of drawing it. 0 = off, set only by `command`
-       being COMMAND_WEB -- there is no `--serve` flag of its own any
-       more; `web` is the only way to ask for this, the same command-word
-       shape it already had.
+    /* Serving the Viewer link (ADR-0027). Set only by `command` being
+       COMMAND_WEB; there is no `--serve` flag.
        `serve_port` is the listening port, 0 meaning the link's own
        default. */
     int serve;
@@ -262,24 +194,19 @@ struct options {
     int survey_watch;
     /*
      * Record the sweep: write it to surveys/ and fold it into what the site
-     * has heard, exactly as the window's Save button does.
+     * has heard, exactly as the Survey tab's Save does.
      *
      * Save was the last decision in the survey view that needed a person, and
      * it is the one that makes a sweep worth anything later. It also means a
      * scripted sweep no longer has to be piped through the ingest script to be
-     * kept, so the C writer -- which only the window exercised -- is now on the
-     * path a check can reach.
+     * kept.
      */
     int survey_save;
     /*
-     * Run a calibration with no window and print what it measures.
+     * Run a calibration and print what it measures.
      *
-     * 0 none, 1 GSM, 2 LTE, 3 auto -- the startup machine's own GSM-then-LTE
-     * search (ADR-0024), which until it was named here could only be reached
-     * by launching a window. The lock gate is a decision -- it decides whether
-     * a correction may be applied -- and until this it was reachable only by
-     * somebody clicking Start and watching a status line, which is exactly
-     * what ADR-0012 says a decision must never be.
+     * 0 none, 1 GSM, 2 LTE, 3 auto -- GSM, then LTE where no broadcast
+     * carrier is found.
      */
     int calibrate;
     /* Scan this LTE band and calibrate against the strongest cell, instead of
@@ -303,10 +230,6 @@ struct options {
        the same reason -- the scan is otherwise a button. 0 = not asked for,
        otherwise the band number. */
     int lte_scan_band;
-    /* Where to write a picture of the last frame, so an agent working on a
-       view can see what it drew. A windowed run only: there is no frame
-       without a window. */
-    const char *screenshot_path;
     int play_once;            /* stop at the end of a capture, do not loop */
     /* ADR-0018: a correction from before calibrations named a receiver is
        held unassigned. This is the operator's explicit claim of one. */
@@ -314,40 +237,8 @@ struct options {
     /* A stable name for a receiver whose USB serial is missing or shared,
        which many of these dongles are. Beats the serial when set. */
     const char *receiver_label;
-    /*
-     * Do not open the startup form.
-     *
-     * It exists to find out the installation, so a run that already states it
-     * has nothing to be asked -- and every scripted shape of run skips it
-     * anyway (startup_form_wanted()). This is the explicit refusal, for the
-     * operator who would rather answer once in the config file.
-     *
-     * It outlived the default it was written against. The form is opt-in now
-     * (`--startup`, below), so this refuses something that is already not
-     * happening -- kept because a launcher or unit file carrying it must keep
-     * working, and because a refusal that stops meaning anything is better
-     * than one that starts meaning the opposite.
-     */
-    int no_startup;
-    /*
-     * And the request. The form asks where this is and calibrates against
-     * whatever the band offers, which is a cold launch's 12.8 s of GSM
-     * scanning at best and minutes of LTE band scan where GSM 900 is not on
-     * air -- so it is asked for rather than assumed (ADR-0024, amended
-     * 2026-09-15).
-     */
-    int startup;
-    /*
-     * Suppress `web`'s browser. `server` is `web --no-browser` by
-     * definition (ticket 02's own check asserts the two agree), so this is
-     * also the flag that makes them the same thing rather than two
-     * behaviours that happen to look alike today and can drift apart.
-     */
+    /* `web` without opening a browser. */
     int no_browser;
-    /* Whether --view was given at all, as opposed to the default landing on
-       Survey. `startup_form_wanted()` needs the difference: a run that names
-       its screen is a scripted one, and `--view survey` is naming it. */
-    int view_seen;
     int gsm_features;         /* GSM_OPT_* bitmask for the SCH decoder */
     int gsm_features_seen;
     int remove_dc;            /* the DC-spike filter, on unless told otherwise */
@@ -357,23 +248,10 @@ struct options {
     uint32_t survey_to_hz;
     int survey_seen;
     /* Pick the nth strongest candidate once a scripted sweep finishes, so the
-       detail panel and its Inspect button can be looked at -- otherwise that
-       screen exists only behind a mouse click and nothing can photograph it
-       (the rule in CLAUDE.md). 0 for none. */
+       detail panel can be photographed without a click. 0 for none. */
     int survey_select;
-    /* Open the band list on arrival. A dropdown exists only while a pointer
-       holds it open, so without this there is no way to photograph it. */
-    int survey_bands;
-    /* Choose the nth band from that list, 1-based, without sweeping it --
-       which is what clicking a row does, and had no scripted equivalent. */
-    int survey_band;
-    /* Open the Scope's frequency charts zoomed to this range, which a drag
-       would otherwise be the only way to reach -- and a drag cannot be
-       photographed. 0 for the whole span. */
     /* The Scope's transform size. 0 leaves the default. */
     int fft_size;
-    uint32_t zoom_from_hz;
-    uint32_t zoom_to_hz;
     double survey_dwell_seconds;  /* 0 = leave the view's own default */
 };
 
@@ -382,10 +260,8 @@ struct options {
    byte count a duration implies stays inside what the arithmetic can hold. */
 #define MAX_RUN_SECONDS 3600.0
 
-/* The option reference. `has_window` picks which command surface to
-   describe: the two builds have different ones, so one text would lie to
-   whichever binary it was not written for. */
-void usage(const char *program, int has_window);
+/* The option reference. */
+void usage(const char *program);
 
 /* Each returns 0 and writes *value on success, negative on malformed input. */
 int parse_int(const char *text, int *value);
@@ -396,8 +272,7 @@ int parse_frequency(const char *text, uint32_t *value);
 int parse_numeric_gain(const char *text, int *tenths);
 /* A positive count of seconds, at most MAX_RUN_SECONDS. */
 int parse_seconds(const char *text, double *value);
-/* A starting-screen name: magnitude, spectrum, scatter, waterfall, gsm, adsb,
-   lte. */
+/* The name of a tab of the browser Viewer. */
 int parse_view(const char *text, enum start_view *view);
 /* A comma-separated GSM feature list -- filter, finecfo, trellis -- or "none".
    Returns the GSM_OPT_* bitmask; the caller supplies the flag values so this
@@ -411,12 +286,8 @@ int parse_options(int argc, char **argv, struct options *options);
 
 /*
  * The environment's say in the same questions the command line answers, for
- * a launcher that cannot reach it: the four the startup form asks --
- * SDRPROBE_SITE, SDRPROBE_ANTENNA, SDRPROBE_RECEIVER_LABEL,
- * SDRPROBE_STARTUP and SDRPROBE_NO_STARTUP -- and SDRPROBE_NO_BROWSER
- * beside them, which is not one of the form's questions and is read here
- * anyway rather than starting a second function for one more variable of
- * the same shape.
+ * a launcher that cannot reach it: SDRPROBE_SITE, SDRPROBE_ANTENNA,
+ * SDRPROBE_RECEIVER_LABEL and SDRPROBE_NO_BROWSER.
  *
  * It exists because a launcher, a systemd unit or a field script cannot
  * always reach the command line -- and wrapping the binary in a shell script
@@ -438,25 +309,13 @@ int options_apply_environment(struct options *options,
                               const char *(*lookup)(const char *));
 
 /*
- * Whether this run should open the startup form at all.
- *
- * Pure, and a list rather than a condition scattered over main(): a scripted
- * run must never be stopped by a form, and `check-pipelines`, every
- * screenshot recipe and every --duration check depend on that being true by
- * rule rather than by luck.
- */
-int startup_form_wanted(const struct options *options);
-
-/*
  * Whether `web`'s browser should open.
  *
  * Pure over `options` and one environment lookup -- for `DISPLAY` and
  * `WAYLAND_DISPLAY`, which say whether there is anywhere to draw. Those are
- * not among the four questions `options_apply_environment()` answers and do
- * not belong folded into it; `--no-browser` and `SDRPROBE_NO_BROWSER` are
- * already resolved into `no_browser` by the time this runs, the same way
- * `SDRPROBE_NO_STARTUP` is resolved into `no_startup` before
- * `startup_form_wanted()` reads it.
+ * not among the questions `options_apply_environment()` answers;
+ * `SDRPROBE_NO_BROWSER` is already resolved into `no_browser` by the time this
+ * runs.
  *
  * `lookup` is the same shape as `options_apply_environment()`'s, for the
  * same reason: a check can hand it a table and reach every row without a

@@ -1,16 +1,14 @@
 ---
 name: web-view
-description: Build or change a view in the browser Viewer (web/). Use when adding one of ticket 07's remaining views, editing web/views/*.js, web/lib/*.js, viewer.js, wire.js or viewer.html, changing what a Viewer stream carries, or when a browser panel does not look or behave like the window's.
+description: Build or change a view in the browser Viewer (web/). Use when adding a view, editing web/views/*.js, web/lib/*.js, viewer.js, wire.js or viewer.html, changing what a Viewer stream carries, or when a browser panel does not look or behave as it should.
 ---
 
 # The browser Viewer
 
-`web/` is a second reader of the same measurements the raylib window draws.
-ADR-0027 keeps the window primary, which makes it the thing a web view is a
-view *of* — not a separate product with its own opinions.
-
-One view is still to come (LTE — ticket 07); GSM, ADS-B, TETRA and SRD
-landed 2026-09-27, so everything below has now been done five times past FM.
+`web/` is the only live presentation there is (ADR-0029). It draws view models
+the server sends and sends commands back (ADR-0027). "The window" below, and in
+`web/`'s comments, is the desktop window the program had until v0.69.0: the
+layouts, colours and lessons were taken from it, and that tag has the files.
 
 ## Ask before deciding
 
@@ -19,19 +17,15 @@ options spelled out — rather than picking and reporting.** Several of the
 decisions below were made once, wrongly, and redone:
 
 - The FM view was first built with its own arrangement (a chart, then
-  stacked panels) instead of mirroring the window's. It had to be redone.
-  The question "how closely should this match the window?" has at least
-  three real answers and the operator holds it, not you.
+  stacked panels) unlike every other screen's. It had to be redone. How a
+  screen is arranged has several real answers and the operator holds them,
+  not you.
 
 Ask with `AskUserQuestion`, one question per turn, concrete options, a
 preview where a layout is being chosen. Questions worth asking rather than
 answering yourself:
 
-- **Fidelity.** Mirror the window's arrangement, adapt it for a browser, or
-  reproduce it pixel-for-pixel? (Default, and what FM settled on: mirror
-  it.)
-- **What travels.** A measurement the window computes while drawing — does
-  it move into the view model, or stay window-only?
+- **Arrangement.** Follow the other decode views, or differ, and why?
 - **A new stream, or a field on an existing one.** Cheap either way; the
   answer decides whether `wire.js` changes.
 - **What a panel does when it does not fit.** Scroll inside itself, drop
@@ -127,7 +121,7 @@ files against the three; those others are their own thing.
 
 ## The C side is where a decision belongs
 
-**Look for what the window computes and throws away.** Three of the four
+**Look for what the server computes and throws away.** Three of the four
 migrated views turned one up. FM computed its multiplex spectrum only when
 a drawing toggle was on, so the stream published nothing under `server`.
 GSM decided four SCH sentences and three BCCH ones inside `DrawText`.
@@ -137,23 +131,23 @@ sample rate decoded nothing while the headless path printed it. A field a
 view model needs and cannot source is usually a fact the window already had
 and dropped.
 
-**A web view must not compute anything the window decides.** If a view
+**A web view decides nothing.** If a view
 needs a field the view model does not carry, add it to the view model,
 where `check-*` can reach it (ADR-0012) — never to the JavaScript.
 
 The pattern, as FM did it:
 
 - **The contract and the builder live in different layers** (ADR-0028):
-  `src/model/<tech>_view_model.h` is plain fields, no raylib type, no I/O;
+  `src/model/<tech>_view_model.h` is plain fields, no I/O;
   `src/runtime/<tech>_view_model.c` is the builder, where reading
   `struct app` is allowed and expected. `check-<tech>-view-model` links
-  `-lm` alone with no raylib flags -- all five do now, FM included.
+  `-lm` alone.
 - **Build it from the state it reads, not from `const struct app *`.** The
   builder takes the two or three structs it is about; the suite then sets
   those rather than filling nine megabytes.
 - **`check-layers` will refuse a model that reaches up.** GSM's header
   wanted `SCAN_ARFCN_LAST` from `runtime/scan_plan.h` and could not have
-  it. The idiom for that is `input_route.h`'s: mirror the constant in the
+  it. The idiom for that: mirror the constant in the
   model, and have the builder -- which sees both -- assert at compile time
   that they still agree, so a band that grew is a build error rather than a
   truncated chart.
@@ -177,20 +171,14 @@ The pattern, as FM did it:
   survey's Selected-candidate panel was ~150 lines of `DrawText` deciding which
   sentences to show, in what order, at what emphasis -- too much to carry as
   named fields. `survey_detail_view_build()` builds it as a
-  `struct survey_detail_line[]` (text, indent, a tone keyed by name), the window
-  renders the list and the browser renders the same list, and `draw_detail()`
-  decides nothing. When a panel's *structure* is the decision, model the list,
+  `struct survey_detail_line[]` (text, indent, a tone keyed by name) and the
+  browser renders the list. When a panel's *structure* is the decision, model the list,
   not the fields. (Keep the builder's name-mapping, e.g.
   `survey_detail_tone_name`, a `static inline` in the model header so the wire
   writer needs the header, not the builder's whole translation unit and its
   deps.)
-- The window's own drawing then reads the model too, so there is one
-  decision rather than two that agree today. **This is not optional and it
-  is not cosmetic.** All eight views do it as of `web-visualization/16`, and
-  converting the last four turned up **eleven** places where the two readers
-  had already come apart -- not one of them hypothetical. If you add a view
-  model and leave the window reading `struct app`, you have written the bug,
-  not avoided it.
+- The headless report reads the same session, so there is one decision rather
+  than two that agree today.
 
 **Six shapes a decision hides in.** Every one of these was found in this
 repository, by converting a view that looked finished:
@@ -215,36 +203,25 @@ repository, by converting a view that looked finished:
    *picker's* band under a caption promising the band the **tuning** is in.
 
 **A blocker quoted from another ticket's measurement is a number about
-something else until somebody checks what it measured.** Tickets 07 and 14
-deferred the two overlays for two months on "typed input is unsolved, 161
-raylib input call sites". That figure is about the seven **views** — panning
-a chart, hit-testing a marker — where immediate mode really does entangle
-input with layout. The overlays are a form with a commit button:
-`handle_settings_input()` only stages and `apply_settings()` applies the set
-at once. There was nothing to reproduce, and they took two commits. Before
-accepting a stated blocker, check that the measurement behind it is about
-the thing in front of you.
+something else until somebody checks what it measured.** Two views waited two
+months on a count of input call sites that was about other screens. Before
+accepting a stated blocker, check that the measurement behind it is about the
+thing in front of you.
 
-**Do not move data just because it is next to a decision.** ADS-B's message
-log is 48 rows in the model because that is what the wire can afford every
-block (ADR-0027) and 256 in the window. Reading the rows out of the model
-while converting the drawing would have cut the screen's scrollback to a
-fifth, silently. **A view model built to a wire's budget does not bound the
-window.** A loop that formats fields a session already wrote decides
-nothing; leave it, and say so in a comment so the next reader does not
-"finish" the job.
+**A view model is built to a wire's budget.** ADS-B's message log is 48 rows
+because that is what the link can afford every block. Do not take that for how
+many the session holds.
 
-**A clipped explanation is worse than none.** `sdrgui_text_fit()` truncates,
-so a refusal carrying its reason in parentheses came out as "(the channel
+**A clipped explanation is worse than none.** A label that truncated its text made
+a refusal that carried its reason in parentheses read "(the channel
 filter ne..." at 640 px -- a dangling fragment. Make the claim fit at every
 width and let the *why* live where it can wrap: the browser, and the
 headless report, which does not truncate at all.
 
-**Guard a `%s` the window does not have to.** `lte_phich_resource_name()`
+**Guard every `%s`.** `lte_phich_resource_name()`
 returns NULL outside the four values its two-bit field can encode, and
-`view_lte.c` passes the result straight to `snprintf`. That is unreachable
-from the window, because a MIB whose parity passed cannot be outside them —
-and reachable in a builder, which a check hands whatever it likes. Every
+a MIB whose parity passed cannot be outside them. A check hands a builder
+whatever it likes, so there it is reachable. Every
 `*_name()` a model calls needs a fallback for the value its enum does not
 cover; this libc prints "(null)" and the standard does not say so.
 
@@ -257,7 +234,7 @@ the clock. Two of those are there specifically to keep the check linking
 `lte_dsp.c`, and so is the EARFCN-to-hertz map, so resolving either inside
 the builder would drag the whole cell search into the check.
 
-Register the new header in `APP_HDR` and the new rule in `CHECK_UNITS`, and
+Register the new header in `CORE_HDR` and the new rule in `CHECK_UNITS`, and
 re-run both audits in `CLAUDE.md`. A suite that is green and never run is
 the failure these exist for.
 
@@ -322,13 +299,13 @@ the failure these exist for.
   - **The chart data is usually computed already, sometimes behind a gate.**
     TETRA's and SRD's and ADS-B's arrays are filled by the decode every block;
     FM's audio spectrum, FM's timing, and **LTE's whole trace** were gated on
-    the window's `analysis_mode`, which is always off in `web` mode — the same
+    a drawing switch that was always off in `web` mode — the same
     silent hole `fm_spectrum` had. Drop the gate (the cost is small and a
     computation should not answer to who is drawing); do not leave it and
     wonder why the browser chart is empty.
   - **A constellation is two arrays, `publish_binary(a, b)`** — i/x then q/y,
     the spectrum's average/peak layout. Everything else is one array. Carry
-    the points projected the way the window draws them (GSM onto the unit
+    the points already projected (GSM onto the unit
     circle; ADS-B's bit-decision y centred on the expected amplitude), so the
     browser only plots.
   - **The link_health buffer is sized by the stream count.** Twenty-four chart
@@ -336,9 +313,7 @@ the failure these exist for.
     `check-viewer-link` walks every name and caught it. It is 4096 now.
   - **One caveat that is faithful, not a bug:** LTE's PSS-correlation chart
     is empty on a latched capture, because the session skips the full PSS
-    search once it has a cell — and the window's PSS chart is empty there too,
-    for the same reason. It fills during acquisition. Match the window's data
-    source and the browser inherits the window's honesty.
+    search once it has a cell. It fills during acquisition.
 - **A decode view is not a tab.** `view <name>` for one is a `set_decode()`
   *then* a `set_tab()`, in that order — switching the tab first enters
   whichever decode kind is already recorded and leaves it again on the way
@@ -380,14 +355,14 @@ hover, aged down). FM is the odd one, a pill per band-II station across the
 span. The rule for which: a label on forty overlapping marks is unreadable,
 so a view whose marks pile up on one frequency draws dots; a view with one
 mark labels it. The mark's **frequency is a decision that belongs in the view
-model**, not re-derived in JS: LTE's window drew it at
+model**, not re-derived in JS: LTE's is
 `applied.frequency_hz + cell.frequency_offset_hz`, so the model carries
-`marker_hz` and the window reads it too -- one frequency, two readers. Clear
+`marker_hz`. Clear
 the overlay while the charts are up (the mark belongs to the waterfall) and
 re-place it from `renderAxis` so a span change moves it without waiting for
 the next state.
 
-**A marker's y is its age, and that is half the point.** The window places a
+**A marker's y is its age, and that is half the point.** Place a
 mark at `age_seconds / visible_seconds` down the waterfall so it scrolls with
 the signal; a web view that pins every mark at `top:0` piles same-frequency
 transmissions on top of each other, so they neither move nor can be clicked
@@ -403,14 +378,13 @@ age-to-pixel map needs no dpr term. **Split the build from the move**: rebuild
 the pill DOM only on a content or selection change (the click-survival gate),
 and reposition the existing pills (`style.top`) every waterfall row --
 touching the DOM every row would destroy a pill mid-click. Marks far apart in
-time separate cleanly; the window's pill-collision resolver for ones close in
-time is not ported.
+time separate cleanly; ones close in time overlap.
 
 **A selection travels as a command only when it changes receiver state.**
 GSM's `select arfcn`, LTE's `select cell` and the survey's `select candidate`
 retune or re-inspect the receiver, which is shared state, so they go to the
 server (`viewer_command.h`'s `select`). SRD's, ADS-B's and TETRA's selections
-are *reader's cursors* -- the window's `selected_log` only highlights a mark
+are *reader's cursors* -- they only highlight a mark
 and a row, touching nothing on the air -- so they stay in the browser: a
 `selectLog(i)` that flips a local index and re-renders. Do not send a command
 for a cursor, and do not keep receiver state in the browser; which side a
@@ -422,7 +396,7 @@ channel -- so it alone of the decode views goes to the server.)
 each start that band's walk; the Stop button sends a bare `scan stop`, which
 the session stops *both* walks on, because a view's Stop button should not
 have to know which scan is running. A scan refused (no receiver, no band) is
-reported the way the window reports it.
+reported with its reason.
 
 **`renderRows(tbody, rows, rowStyle)` takes an optional per-row style.** Pass
 a `(i) => '<style>'` to highlight the selected row (SRD's frame log), rather
@@ -456,8 +430,7 @@ one -- so it is the chart that needs the room there, the opposite of ADS-B.
 Look at what the view's table actually fills before choosing a weight.
 
 **Not every view is chart-led, and assuming they all were was wrong.**
-ADS-B is a decoded-message log with a waterfall for context -- the window
-gives its table the same prominence -- so the gate asserts the *main content
+ADS-B is a decoded-message log with a waterfall for context, so the gate asserts the *main content
 block*, chart or scrolling list, whichever the view is about. The chart
 alone only has to not be a sliver. That rule was written chart-only and
 failed on the first log-led view, which is how it got corrected.
@@ -509,10 +482,9 @@ Each of these cost real time in this repository.
   keep rows (`lib/waterfall.js`) and redraw only when `fitCanvas()` reports
   the geometry changed. Do **not** redraw the whole history per arriving
   row: that was measured at 95%+ of this page's JS busy time.
-- **Colours belong to the window.** Take them from the view's own `Color`
-  constants in `src/gui/view_*.c` — `panel_edge`, `panel_caption`, `row_label`,
-  `row_value`, `row_good`, `row_weak` — as the hex of the exact RGB. A panel
-  that is nearly the window's colour is one a reader looks at twice.
+- **Colours are shared.** Take them from the constants in `web/lib/`, not a new
+  hex. A panel that is nearly the colour of its neighbours is one a reader
+  looks at twice.
 - **The subscribe parser and the screen names are tables.** Ticket 07 found
   the hand-written version two names short: a client subscribed to
   `survey_spectrum` received nothing, silently, with no refusal.
@@ -544,7 +516,7 @@ Each of these cost real time in this repository.
   so a commit claimed a weighting the page did not have and the waterfall
   stayed small for another day. Read the markup back, or measure the box.
 - **Never index a table by an enum's integer.** The survey's mark crossed the
-  wire as `enum sdrgui_peak_mark`'s ordinal and `views/survey.js` re-declared
+  wire as its enum's ordinal and `views/survey.js` re-declared
   the order wrong, so the browser drew receiver-like and empty candidates
   swapped -- the pair `CLAUDE.md` says a reader acts on -- and every check
   stayed green, because nothing checks how the browser reads a number
@@ -574,7 +546,7 @@ make check-web-layout WEB_SIZES=1920x1080,1280x720,1024x600
 reach a state none of them has). The only thing that can answer *does it look
 right*: fixed scales on the LTE and GSM charts passed every check while one
 chart was empty and another was full from edge to edge, and one look found
-both. The faults were in the DSP, and had been in the window all along.
+both. The faults were in the DSP.
 
 **An assertion must bring its own state.** The page keeps receiving the real
 server's updates between two `evaluate` calls, so a check that leans on a

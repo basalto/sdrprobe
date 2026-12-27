@@ -2,22 +2,8 @@
  * FM's runtime: everything the per-block step does for this technology, with
  * nothing that draws and nothing that reads input.
  *
- * `.scratch/layer-boundaries/issues/02-*` is the "why". `frame_advance()` is
- * the one per-block step the window, `headless` and `server` all drive, and
- * sixteen of the eighteen functions it called were defined in files that
- * draw -- so `server` could not be built without every view, every overlay
- * and raylib. This is FM's share of that, moved out of `view_fm.c`: the
- * discriminator and the RDS chain (`update_fm_flush`), the band scan and its
- * steps, tuning, and entering the view.
- *
- * What stayed behind in `view_fm.c` is the drawing, the input handling, and
- * the three functions that work the sound card -- `fm_play()`,
- * `fm_audio_close()` and `update_fm_audio()` -- because an `AudioStream` is
- * a window resource and only the window has one.
- *
- * This file includes no raylib header and must not gain one. `view.h` still
- * does, which is why this includes `app.h` and the FM headers directly
- * rather than reaching for it; ticket 02 splits `view.h` in turn.
+ * The discriminator and the RDS chain (`update_fm_flush`), the band scan and
+ * its steps, tuning, and entering the view.
  */
 
 #include <math.h>
@@ -32,10 +18,6 @@
 void view_fm_defaults(struct app *app) {
     memset(&app->fm, 0, sizeof(app->fm));
     rds_station_init(&app->fm.session.station);
-    /* Empty until the scan says what is out there. Nothing here knows the
-       band's occupants and guessing one wires this site into the source. */
-    app->fm.frequency[0] = '\0';
-    app->fm.frequency_length = 0;
 }
 
 /*
@@ -65,14 +47,14 @@ void update_fm_flush(struct app *app, double now, int flush) {
      * windows of a 2048-point transform, which is far more work than a frame
      * needs and produces a picture that does not change at frame rate anyway.
      *
-     * It used to be gated on `analysis_mode` as well -- the window's "Show
-     * charts" toggle -- which made a *computation* answer to a question about
-     * what one reader happened to be drawing. That was harmless while the
-     * window was the only reader and became a silent hole the moment it was
-     * not: `fm_spectrum` (ticket 14's Phase 4) published nothing at all under
-     * `server`, where nothing draws and the toggle is therefore always off,
-     * so a browser's FM view would have had a permanently empty chart with no
-     * error to explain it. Found by running it, not by reading it.
+     * It used to be gated on a "Show charts" toggle as well, which made a
+     * *computation* answer to a question about what one reader happened to be
+     * drawing. That was harmless while there was one reader and became a
+     * silent hole the moment it was not: `fm_spectrum` (ticket 14's Phase 4)
+     * published nothing at all under `server`, where nothing draws and the
+     * toggle is therefore always off, so a browser's FM view would have had a
+     * permanently empty chart with no error to explain it. Found by running
+     * it, not by reading it.
      *
      * The gate is gone rather than widened, and the cost is why: measured at
      * **0.832 ms a call** on this machine, which is 1.27% of the 65.5 ms of
@@ -150,17 +132,6 @@ void update_fm_flush(struct app *app, double now, int flush) {
                                FM_AUDIO_RING);
         fm->block_audio_frames = made;
 
-        if (fm->playing) {
-            for (k = 0; k < made; k++) {
-                size_t next = (fm->audio_tail + 1) & (FM_AUDIO_RING - 1);
-                if (next == fm->audio_head)
-                    break;  /* the card is not keeping up; drop the newest */
-                fm->audio_ring[fm->audio_tail * 2] = frames[k * 2];
-                fm->audio_ring[fm->audio_tail * 2 + 1] = frames[k * 2 + 1];
-                fm->audio_tail = next;
-            }
-        }
-
         /* The tail of it, as floats, for the charts. */
         if (made > 0) {
             size_t keep = made > FM_AUDIO_TRACE ? FM_AUDIO_TRACE : made;
@@ -231,14 +202,6 @@ void enter_fm(struct app *app, double now) {
         (double)app->applied.frequency_hz <= FM_BAND_UPPER_HZ)
         return;
     fm_scan_begin(app, now);
-}
-
-int fm_scan_showing(const struct app *app) {
-    return app->fm.scan.running || app->fm.scan.found_count > 0;
-}
-
-int fm_editing(const struct app *app) {
-    return app->fm.typing;
 }
 
 /*
@@ -330,14 +293,13 @@ void fm_scan_begin(struct app *app, double now) {
         return;
     }
     /*
-     * The caller's clock, never `GetTime()`.
+     * The caller's clock, never one of our own.
      *
-     * raylib's clock is exactly 0.0 before `InitWindow()`, and this is
-     * reachable with no window: a Viewer's `view fm` runs `set_decode()` ->
-     * `enter_fm()` -> here, and with a live receiver outside band II that
-     * starts a scan. Stamped from a 0.0 origin while every later tick
-     * measures against the serve loop's own `now`, each step reads as long
-     * expired and the scan races its whole plan in one pass.
+     * A second clock has a second origin: a Viewer's `view fm` runs
+     * `set_decode()` -> `enter_fm()` -> here, and with a live receiver outside
+     * band II that starts a scan. Stamped from a 0.0 origin while every later
+     * tick measures against the serve loop's own `now`, each step reads as
+     * long expired and the scan races its whole plan in one pass.
      *
      * Exactly the fault ticket 07 found in the survey, mirrored: there the
      * command handler used a raw `monotonic_seconds()` where the loop used
@@ -475,9 +437,6 @@ static void fm_scan_finish(struct app *app, struct fm_scan *scan, double now) {
      * on a fresh start, which is not in the band at all.
      */
     fm_tune(app, scan->found[best].frequency_hz);
-    snprintf(app->fm.frequency, sizeof(app->fm.frequency), "%.1f",
-             scan->found[best].frequency_hz / 1e6);
-    app->fm.frequency_length = (int)strlen(app->fm.frequency);
     snprintf(scan->status, sizeof(scan->status),
              "%d carrier%s, %d in stereo, %d carrying RDS, %d named. "
              "Listening to the strongest.", scan->found_count,

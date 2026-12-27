@@ -1,10 +1,7 @@
 // Axes, gridlines (none drawn yet, but this is where they would live),
 // dBFS-to-y, plot geometry and colour -- plain data and geometry, taking
 // a canvas context, an array, a rect and a style, and never a message, a
-// socket or a view. This file's contract is `sdrgui.h`'s own, restated
-// for JavaScript: "Each takes a plain param struct (buffers + geometry +
-// style), never `struct app`" with `struct app` replaced by "the
-// application".
+// socket or a view. (ADR-0007)
 
 // SPECTRUM_TOP_DBFS and the floor this page assumes, shared by the
 // Scope's spectrum and the Survey's chart -- both read a dBFS array and

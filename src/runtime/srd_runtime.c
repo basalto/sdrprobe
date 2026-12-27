@@ -3,8 +3,6 @@
  * and leaving the view, one block of OOK/Manchester, and remembering what
  * the frames and the undecoded detections said.
  *
- * Out of `view_srd.c` by `.scratch/layer-boundaries/issues/02-*`. The
- * drawing and the input stayed behind. No raylib here.
  */
 
 #include <sys/stat.h>
@@ -29,10 +27,6 @@ void view_srd_defaults(struct app *app) {
         return;
     memset(&app->srd, 0, sizeof(app->srd));
     app->srd.polarity = SRD_MANCHESTER_THOMAS;
-    app->srd.selected_log = -1;
-    snprintf(app->srd.record_seconds, sizeof(app->srd.record_seconds), "%.0f",
-             SRD_RECORD_SECONDS_DEFAULT);
-    app->srd.record_seconds_length = (int)strlen(app->srd.record_seconds);
     srd_session_reset(&app->srd.session);
 }
 
@@ -176,46 +170,8 @@ void update_srd(struct app *app, double now) {
     }
 }
 
-void srd_freq_show(struct app *app) {
-    struct srd_view *s = &app->srd;
-
-    if (s->freq_typing)
-        return;
-    snprintf(s->freq_text, sizeof(s->freq_text), "%.4f",
-             (double)app->applied.frequency_hz / 1e6);
-}
-
 int srd_tune(struct app *app, uint32_t hz) {
-    int moved = retune_receiver(app, hz, app->applied.ppm);
-
-    srd_freq_show(app);
-    return moved;
-}
-
-/* Returns 1 when the receiver moved. */
-int srd_freq_commit(struct app *app) {
-    struct srd_view *s = &app->srd;
-    double mhz = atof(s->freq_text);
-    int moved = 0;
-
-    s->freq_typing = 0;
-    if (mhz > 0.0 && app->receiver_mode) {
-        double hz = mhz * 1e6;
-
-        /*
-         * Typed, so it is not clamped to the allocation the way an arrow
-         * press is -- a reader who types 868.2 has said something
-         * deliberate, and the view's own status line already says when the
-         * receiver is somewhere this decoder cannot help with. What it is
-         * clamped to is what the tuner can reach, which retune_receiver()
-         * reports on rather than guessing about.
-         */
-        if (hz > 0.0 && hz < 4e9 &&
-            srd_tune(app, (uint32_t)llround(hz)) == 0)
-            moved = 1;
-    }
-    srd_freq_show(app);
-    return moved;
+    return retune_receiver(app, hz, app->applied.ppm);
 }
 
 int srd_tune_arrow(struct app *app, int direction) {

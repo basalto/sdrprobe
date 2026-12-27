@@ -136,7 +136,6 @@ int calibration_scan_gsm(struct app *app) {
                  app->receiver_error);
         return -1;
     }
-    app->bandscan.open = 0;     /* shown beside the calibration, not over it */
     app->bandscan.autoselect = 0;
     snprintf(app->cal.status, sizeof(app->cal.status),
              "Scanning GSM 900; then pick a channel with a tone");

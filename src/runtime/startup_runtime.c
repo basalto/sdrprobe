@@ -1,14 +1,10 @@
 /*
- * The startup form's machine, one frame of it, out of the overlay that
- * draws the form.
+ * The search for a calibration reference, one block of it.
  *
- * `startup_session.{c,h}` is the machine itself and already knows nothing
- * about a screen; this is the adapter around it that `frame_advance()` calls
- * -- taking and giving back the receiver, obeying a retune it asked for.
- * ADR-0024's form is opt-in and a scripted run never sees it, but
- * `--calibrate auto` drives the same machine with no window at all.
- *
- * Out of `overlay_startup.c` by `.scratch/layer-boundaries/issues/02-*`.
+ * `startup_session.{c,h}` is the machine itself and already knows nothing about
+ * a screen; this is the adapter around it that `frame_advance()` calls --
+ * taking and giving back the receiver, obeying a retune it asked for. The
+ * browser's Auto button and `--calibrate auto` both drive it.
  */
 
 #include <stdio.h>
@@ -95,7 +91,7 @@ void update_startup(struct app *app, int have_block) {
     struct startup_session_event ev;
     double now = monotonic_seconds();
 
-    if (!s->open && !app->cal.searching)
+    if (!app->cal.searching)
         return;
 
     /*

@@ -13,8 +13,8 @@
  * rounds. It is what the broadcast channel above the Master Information Block
  * uses, so it is the gate to reading what an LTE cell actually says.
  *
- * Nothing here touches raylib, librtlsdr, a receiver or a sample. Soft bits
- * in, a block out (ADR-0012).
+ * Nothing here touches librtlsdr, a receiver or a sample. Soft bits in, a
+ * block out (ADR-0012).
  *
  * The interleaver is the part worth being careful about. The two constituent
  * encoders are ordinary; what makes this code work is the permutation between

@@ -17,62 +17,35 @@
    arguments. lte_dsp.h derives it from 128 subcarriers of 15 kHz. */
 #define LTE_SAMPLE_RATE_HZ_U32 1920000U
 
-void usage(const char *program, int has_window) {
-    /*
-     * The two builds have different command surfaces, so the usage text
-     * has to as well -- a `sdrprobe --help` that advertises a window this
-     * binary cannot open is worse than terse. `has_window` is the same
-     * fact `sdrprobe_main()` refuses on, passed rather than re-derived
-     * from argv[0], which a rename or a symlink would make a lie.
-     */
-    /*
-     * The description goes under its command rather than beside it. It
-     * used to be a column, aligned by counting the characters in
-     * "./sdrprobe" -- so `sdrprobe-gui` (four longer) pushed every
-     * continuation line out of true, and so would any rename, symlink or
-     * install path. A line nobody has to count is a line nobody breaks.
-     */
-    if (has_window)
-        fprintf(stderr,
-                "Commands:\n"
-                "  %s [flags]\n"
-                "      the window, and nothing else. `sdrprobe` is the\n"
-                "      build that does headless and web.\n"
-                "\n", program);
-    else
-        fprintf(stderr,
-                "Commands:\n"
-                "  %s headless [flags]\n"
-                "      no window and no link; prints to stdout -- pair\n"
-                "      with --decode, --survey, --record-seconds, etc.\n"
-                "  %s web [flags]\n"
-                "      serves the browser Viewer and opens one at it\n"
-                "      (--no-browser to not)\n"
-                "\n"
-                "  sdrprobe-gui [flags]\n"
-                "      the window, in the build that has one\n"
-                "\n", program, program);
+void usage(const char *program) {
+    /* The description goes under its command rather than beside it: a column
+       is aligned by counting the characters of a name an install can change. */
+    fprintf(stderr,
+            "Commands:\n"
+            "  %s [web] [flags]\n"
+            "      serves the browser Viewer and opens one at it\n"
+            "      (--no-browser to not)\n"
+            "  %s headless [flags]\n"
+            "      prints to stdout -- pair with --decode, --survey,\n"
+            "      --record-seconds, etc.\n"
+            "\n", program, program);
     fprintf(stderr,
             "Usage: %s [--frequency Hz|K|M|G] [--sample-rate samples_per_second]\n"
             "          [--gain max|auto|dB] [--ppm signed_integer]\n"
             "          [--file capture.bin] [--device index]\n"
-            "          [--view magnitude|spectrum|scatter|waterfall|survey|gsm|\n"
-            "          adsb|lte|fm|tetra|srd|\n"
-            "                  calibration|settings|help]\n"
+            "          [--view scope|survey|fm|gsm|adsb|tetra|srd|lte|\n"
+            "                  settings|calibration]\n"
             "          [--record-seconds n] [--technology gsm|adsb|lte|fm|tetra|srd|raw]\n"
-            "          [--debug-log FILE|-] [--analysis] [--fm-scan] [--fm-play]\n"
-            "          [--survey-select n] [--survey-bands] [--survey-band n]\n"
-            "          [--zoom from:to] [--fft points]\n"
-            "          [--antenna name] [--site name] [--startup]\n"
+            "          [--debug-log FILE|-] [--survey-select n] [--fft points]\n"
+            "          [--antenna name] [--site name]\n"
             "          [--arfcn 1-124] [--earfcn n] [--lte-scan band]\n"
             "          [--gsm-features list]\n"
             "          [--dc-filter on|off]\n"
             "          [--survey-range low:high] [--survey-dwell seconds]\n"
             "          [--duration n] [--once] [--decode]\n"
-            "          [--screenshot file.png]\n"
             "          [--list-devices]\n"
             "\n"
-            "  --view            screen to open on\n"
+            "  --view            web: the tab the browser opens on\n"
             "  --record-seconds  record raw I/Q to captures/ from startup,\n"
             "                    with a .json sidecar describing the tuning\n"
             "  --lte-chain       walk the LTE decode chain over a live cell,\n"
@@ -80,7 +53,7 @@ void usage(const char *program, int has_window) {
             "  --lte-chain-band  scan this band and walk its strongest cell\n"
             "  --lte-chain-seconds  how long to walk it for\n"
             "  --calibrate       gsm|lte|auto: measure the receiver's\n"
-            "                    frequency error with no window, printing\n"
+            "                    frequency error, printing\n"
             "                    every step. auto looks for a GSM broadcast\n"
             "                    carrier first and an LTE band only if there\n"
             "                    is none\n"
@@ -101,8 +74,6 @@ void usage(const char *program, int has_window) {
             "  --claim-calibration  store it: --ppm with this writes the\n"
             "                    correction down for this receiver at this\n"
             "                    site, and alone it claims a legacy one\n"
-            "  --startup         ask where this is at startup, and calibrate\n"
-            "  --no-startup      accepted and now the default; never asks\n"
             "  --technology      what that recording is labelled; defaults to\n"
             "                    --view, or raw when there is no view\n"
             "  --duration        quit after n seconds\n"
@@ -115,15 +86,12 @@ void usage(const char *program, int has_window) {
             "  --gsm-features    SCH decoder refinements to enable: any of\n"
             "                    filter,finecfo,trellis, or none (default all)\n"
             "  --dc-filter       spectrum/waterfall DC-spike removal\n"
-            "  --survey-range    open the band survey on this range and sweep\n"
-            "                    it, for example 88M:108M\n"
+            "  --survey-range    sweep this range, with --survey or on the\n"
+            "                    browser's Survey tab, for example 88M:108M\n"
             "  --survey-dwell    seconds to sit on each step; longer catches\n"
             "                    transmitters that are not always on\n"
             "  --once            play a capture through once instead of looping\n"
             "  --decode          headless: print decoded messages to stdout\n"
-            "  --screenshot      write the last frame to a PNG before quitting,\n"
-            "                    so a view can be looked at without a person;\n"
-            "                    pair with --duration\n"
             "  --serve-port      the `web` Viewer link's port;\n"
             "                    defaults to 8765 (ADR-0027)\n"
             "  --serve-bind      any|ADDRESS -- bind beyond loopback (every\n"
@@ -140,8 +108,7 @@ void usage(const char *program, int has_window) {
             "  --serve-retune-after  SECONDS:HZ -- a scripted one-shot retune\n"
             "                    during `web`, for testing the tuning\n"
             "                    generation; not a Viewer command\n"
-            "  --no-browser      web: serve the Viewer, open no browser at\n"
-            "                    it -- which is what `server` spells\n"
+            "  --no-browser      web: serve the Viewer, open no browser at it\n"
             "  --driver KIND     auto (default), rtl or soapy -- the backend\n"
             "                    the receiver is opened through; auto prefers an\n"
             "                    RTL-SDR and falls back to soapy (USRP/B210 and\n"
@@ -156,8 +123,6 @@ void usage(const char *program, int has_window) {
            "  SDRPROBE_SITE             as --site\n"
            "  SDRPROBE_ANTENNA          as --antenna\n"
            "  SDRPROBE_RECEIVER_LABEL   as --receiver-label\n"
-           "  SDRPROBE_STARTUP          as --startup\n"
-           "  SDRPROBE_NO_STARTUP       as --no-startup\n"
            "  SDRPROBE_NO_BROWSER       as --no-browser\n"
            "An empty value is no value: it is ignored, rather than taken as\n"
            "an answer.\n");
@@ -289,13 +254,10 @@ int parse_view(const char *text, enum start_view *view) {
         const char *name;
         enum start_view view;
     } names[] = {
-        { "magnitude", START_VIEW_MAGNITUDE },
-        { "spectrum", START_VIEW_SPECTRUM },
-        { "scatter", START_VIEW_SCATTER },
-        /* An alias: the Scope's spectrum view draws the waterfall
-           together with it now, so there is nothing left for this name
-           to mean but the same starting screen. */
-        { "waterfall", START_VIEW_SPECTRUM },
+        { "scope", START_VIEW_SCOPE },
+        /* What the Scope opens on, by the names it had in the window. */
+        { "spectrum", START_VIEW_SCOPE },
+        { "waterfall", START_VIEW_SCOPE },
         { "survey", START_VIEW_SURVEY },
         { "gsm", START_VIEW_GSM },
         { "adsb", START_VIEW_ADSB },
@@ -304,9 +266,7 @@ int parse_view(const char *text, enum start_view *view) {
         { "tetra", START_VIEW_TETRA },
         { "srd", START_VIEW_SRD },
         { "calibration", START_VIEW_CALIBRATION },
-        { "settings", START_VIEW_SETTINGS },
-        { "help", START_VIEW_HELP },
-        { "startup", START_VIEW_STARTUP }
+        { "settings", START_VIEW_SETTINGS }
     };
 
     if (!text)
@@ -360,7 +320,22 @@ int parse_switch(const char *text, int *value) {
     return -1;
 }
 
+/* The flags that went with the window, refused by name: "unknown" would leave
+   somebody's script looking for a typing mistake. */
+static int flag_gone_with_window(const char *option) {
+    static const char *const gone[] = {
+        "--screenshot", "--analysis", "--zoom", "--fm-play", "--fm-scan",
+        "--survey-band", "--survey-bands", "--startup", "--no-startup"
+    };
+
+    for (size_t i = 0; i < sizeof(gone) / sizeof(gone[0]); i++)
+        if (strcmp(option, gone[i]) == 0)
+            return 1;
+    return 0;
+}
+
 int parse_options(int argc, char **argv, struct options *options) {
+    int headless;
     int frequency_seen = 0;
     int sample_rate_seen = 0;
     int file_seen = 0;
@@ -381,10 +356,9 @@ int parse_options(int argc, char **argv, struct options *options) {
      * The command word, recognised only here: `argv[1]`, and only when it
      * does not begin with `-`. Nowhere else in the line is a bare word ever
      * legal -- the loop's own final `else` already refuses one -- so there
-     * is no positional argument this can collide with and no existing
-     * invocation whose meaning can change. `command` stays `COMMAND_WINDOW`
-     * (0, what the memset above already gave it) for everything else,
-     * `--frequency 100M` included.
+     * is no positional argument this can collide with. `command` stays
+     * `COMMAND_WEB` (0, what the memset above already gave it) for everything
+     * else, `--frequency 100M` included.
      */
     if (argc >= 2 && argv[1][0] != '-') {
         if (strcmp(argv[1], "headless") == 0) {
@@ -467,7 +441,6 @@ int parse_options(int argc, char **argv, struct options *options) {
                 parse_view(argv[++i], &options->view) < 0)
                 return -1;
             view_seen = 1;
-            options->view_seen = 1;
         } else if (strcmp(option, "--survey-range") == 0) {
             /* LOW:HIGH, each in the same spellings --frequency takes. */
             if (options->survey_seen || i + 1 >= argc)
@@ -488,12 +461,6 @@ int parse_options(int argc, char **argv, struct options *options) {
         } else if (strcmp(option, "--survey-dwell") == 0) {
             if (options->survey_dwell_seconds > 0.0 || i + 1 >= argc ||
                 parse_seconds(argv[++i], &options->survey_dwell_seconds) < 0)
-                return -1;
-        } else if (strcmp(option, "--screenshot") == 0) {
-            if (options->screenshot_path || i + 1 >= argc)
-                return -1;
-            options->screenshot_path = argv[++i];
-            if (!options->screenshot_path[0])
                 return -1;
         } else if (strcmp(option, "--lte-scan") == 0) {
             if (options->lte_scan_band || i + 1 >= argc ||
@@ -624,8 +591,8 @@ int parse_options(int argc, char **argv, struct options *options) {
                 return -1;
             options->serve_allow_no_token = 1;
         } else if (strcmp(option, "--serve-retune-after") == 0) {
-            /* SECONDS:HZ, the same "A:B" shape --zoom and --survey-range
-               already take. */
+            /* SECONDS:HZ, the same "A:B" shape --survey-range already
+               takes. */
             char text[64];
             char *colon;
 
@@ -644,49 +611,18 @@ int parse_options(int argc, char **argv, struct options *options) {
             if (options->play_once)
                 return -1;
             options->play_once = 1;
-        } else if (strcmp(option, "--fm-play") == 0) {
-            options->fm_play = 1;
-        } else if (strcmp(option, "--fm-scan") == 0) {
-            options->fm_scan = 1;
         } else if (strcmp(option, "--fft") == 0) {
             if (options->fft_size || i + 1 >= argc)
                 return -1;
             if (parse_int(argv[++i], &options->fft_size) < 0 ||
                 !sdr_dsp_fft_size_valid(options->fft_size))
                 return -1;
-        } else if (strcmp(option, "--zoom") == 0) {
-            /* "from:to", split into a buffer of our own -- argv belongs to
-               the caller and writing a terminator into it is not ours to do. */
-            char range[64];
-            char *colon;
-
-            if (options->zoom_to_hz || i + 1 >= argc)
-                return -1;
-            snprintf(range, sizeof(range), "%s", argv[++i]);
-            colon = strchr(range, ':');
-            if (!colon)
-                return -1;
-            *colon = '\0';
-            if (parse_frequency(range, &options->zoom_from_hz) < 0 ||
-                parse_frequency(colon + 1, &options->zoom_to_hz) < 0 ||
-                options->zoom_to_hz <= options->zoom_from_hz)
-                return -1;
-        } else if (strcmp(option, "--survey-band") == 0) {
-            if (options->survey_band || i + 1 >= argc)
-                return -1;
-            if (parse_int(argv[++i], &options->survey_band) < 0 ||
-                options->survey_band < 1)
-                return -1;
-        } else if (strcmp(option, "--survey-bands") == 0) {
-            options->survey_bands = 1;
         } else if (strcmp(option, "--survey-select") == 0) {
             if (options->survey_select || i + 1 >= argc)
                 return -1;
             if (parse_int(argv[++i], &options->survey_select) < 0 ||
                 options->survey_select < 1)
                 return -1;
-        } else if (strcmp(option, "--analysis") == 0) {
-            options->analysis = 1;
         } else if (strcmp(option, "--debug-log") == 0) {
             if (options->debug_log || i + 1 >= argc)
                 return -1;
@@ -733,7 +669,7 @@ int parse_options(int argc, char **argv, struct options *options) {
             else if (!strcmp(argv[i + 1], "lte"))
                 options->calibrate = 2;
             else if (!strcmp(argv[i + 1], "auto"))
-                /* The startup form's own search: GSM 900 for a broadcast
+                /* What the browser's Auto runs: GSM 900 for a broadcast
                    carrier, and an LTE band only if there is none. A new value
                    rather than a change to what the two existing ones mean. */
                 options->calibrate = 3;
@@ -781,14 +717,6 @@ int parse_options(int argc, char **argv, struct options *options) {
             if (options->no_browser)
                 return -1;
             options->no_browser = 1;
-        } else if (strcmp(option, "--no-startup") == 0) {
-            if (options->no_startup)
-                return -1;
-            options->no_startup = 1;
-        } else if (strcmp(option, "--startup") == 0) {
-            if (options->startup)
-                return -1;
-            options->startup = 1;
         } else if (strcmp(option, "--claim-calibration") == 0) {
             /* ADR-0018: claim a site-only correction for this receiver. The
                operator's explicit act, which is what the ADR requires instead
@@ -807,9 +735,6 @@ int parse_options(int argc, char **argv, struct options *options) {
                 return -1;
             duration_seen = 1;
         } else if (strcmp(option, "--version") == 0) {
-            /* Reachable without a window, like every other answer this
-               program gives (ADR-0012): a version only in a corner of a
-               screenshot is not something a script can report. */
             if (options->show_version)
                 return -1;
             options->show_version = 1;
@@ -824,36 +749,21 @@ int parse_options(int argc, char **argv, struct options *options) {
                 return -1;
             options->ppm_seen = 1;
         } else {
+            if (flag_gone_with_window(option))
+                options->gone_option = option;
             return -1;
         }
     }
 
-    /*
-     * The only place `headless` and `serve` are ever set: neither has
-     * its own flag any more, and `command` is the one surface that
-     * decides both. `headless` follows from any of the three non-window
-     * commands; `serve` follows from the two that also open the Viewer
-     * link. This used to be two flags implying each other in either
-     * order (`--serve` implying `--headless` however the two were
-     * written out) -- a command word removes the ordering question
-     * entirely, since there is exactly one of them and it is always
-     * `argv[1]`.
-     */
-    if (options->command == COMMAND_HEADLESS ||
-        options->command == COMMAND_WEB)
-        options->headless = 1;
-    if (options->command == COMMAND_WEB)
-        options->serve = 1;
+    headless = options->command == COMMAND_HEADLESS;
+    options->serve = options->command == COMMAND_WEB;
 
     /*
      * ADR-0027's amendment: binding beyond loopback owes a token before it
      * allows control, not after -- so this is refused here rather than
      * left to start an unauthenticated listener a firewall happens to be
-     * the only thing standing in front of. `--serve-bind`/`--serve-token`
-     * with neither `server` nor `web` at all is left alone rather than
-     * refused: the flag has nothing to do yet, and a future run that adds
-     * one of those commands should not have to remember to re-add these
-     * two as well.
+     * the only thing standing in front of. With `headless` the flag has
+     * nothing to do and is left alone.
      */
     if (options->serve && options->serve_bind_kind != SERVE_BIND_LOOPBACK &&
         !options->serve_token && !options->serve_allow_no_token) {
@@ -874,28 +784,14 @@ int parse_options(int argc, char **argv, struct options *options) {
 
     if (options->file_path && options->gain_seen)
         return -1;
-    /* A capture cannot come from a receiver that is not being opened, and a
-       window that is not being opened has no screen to start on. */
     if (options->file_path && device_seen)
         return -1;
-    /* A view named with no window and no Viewer link to draw it in either
-       -- `headless --view X` -- has nowhere to go, whichever screen X
-       names; unaffected by `server`/`web`, which have their own reason to
-       refuse a named --view (below) rather than none at all. */
-    if (options->headless && view_seen)
+    /* There is no browser to open on it. */
+    if (headless && view_seen)
         return -1;
-    /*
-     * --survey-range names a range to sweep; on its own it also opens the
-     * survey view, which needs a window -- **unless the receiver is being
-     * served**, which reaches the same view through `view survey`
-     * (ticket 07's own command) and seeds its sweep from exactly this
-     * option the moment that tab is entered (`view_survey_enter()`, which
-     * has read it since before this ticket and never knew whether it was
-     * drawing for a window). With --survey it is a range for the headless
-     * sweep instead, and no view is implied either way.
-     */
-    if (options->headless && !options->serve && options->survey_seen &&
-        !options->survey_report)
+    /* --survey-range is what the browser's Survey tab sweeps, or what
+       `headless --survey` does. */
+    if (headless && options->survey_seen && !options->survey_report)
         return -1;
     if (options->survey_seen && view_seen &&
         options->view != START_VIEW_SURVEY)
@@ -922,47 +818,21 @@ int parse_options(int argc, char **argv, struct options *options) {
      * (`survey_report`) is exactly that kind of one-shot run --
      * `survey_report_run()` sweeps, prints and exits -- and stays refused
      * here for the same reason.
-     *
-     * `--survey-range` and friends (`survey_seen`) are deliberately **not**
-     * in this list, and that is ticket 07, not an oversight: the Survey
-     * tab has its own view model and its own `view survey` Viewer command
-     * now, and `view_survey_enter()` already reads exactly these options to
-     * seed a sweep the moment that tab is entered -- windowed or not, since
-     * that function never knew which it was drawing for. A capture range
-     * combined with `server`/`web` was refused for as long as the tab it
-     * seeds was unreachable from a Viewer; it is not any more, and the
-     * check this repository asks for (ADR-0012, `does-it-help`) was: try
-     * it, live, and see whether the sweep it seeds actually runs.
-     *
-     * `--view` and `--screenshot` need no entry here: each already refuses
-     * alongside `headless`, which `server`/`web` also set. `--startup` is
-     * not in this list on purpose -- checked rather than assumed:
-     * `headless --startup` is a pre-existing, silent no-op
-     * (`startup_form_wanted()` declines it at runtime, not at parse time),
-     * unrelated to serving.
+     * `--survey-range` is not in this list: the Survey tab sweeps it
+     * (`view_survey_enter()`).
      */
     if (options->serve && (options->calibrate || options->survey_report ||
                            options->decode || options->lte_scan_band ||
                            options->lte_chain))
         return -1;
     /*
-     * `--analysis` stays refused: it names a decode view's charts-vs-log
-     * arrangement, and the Viewer link serves the Scope and the Survey, no
-     * decode view yet -- unlike the survey range above, nothing here reads
-     * this option at all, so there is no seam for it to reach through.
-     */
-    if (options->serve && options->analysis)
-        return -1;
-
-    /*
      * A calibration needs to know what to point at: an ARFCN for GSM, and for
      * LTE either an EARFCN or a band to find one in.
      */
-    if (options->calibrate == 1 && !options->arfcn &&
-        options->view != START_VIEW_CALIBRATION)
+    if (options->calibrate == 1 && !options->arfcn)
         return -1;
     if (options->calibrate == 2 && !options->earfcn &&
-        !options->calibrate_band && options->view != START_VIEW_CALIBRATION)
+        !options->calibrate_band)
         return -1;
     if (options->calibrate == 2 && options->earfcn && options->calibrate_band)
         return -1;   /* two answers to one question */
@@ -970,14 +840,10 @@ int parse_options(int argc, char **argv, struct options *options) {
         return -1;
     if (options->calibrate_seconds > 0.0 && !options->calibrate)
         return -1;
-    /* And it is a headless run of its own, not something to bolt onto a
-       sweep or a decode -- unless it is naming the technology for
-       `--view calibration`, which opens the overlay to be looked at. */
-    if (options->calibrate && options->view != START_VIEW_CALIBRATION &&
+    /* And it is a run of its own, not something to bolt onto a sweep or a
+       decode. */
+    if (options->calibrate &&
         (options->survey_seen || options->decode || options->lte_scan_band))
-        return -1;
-    if (options->calibrate && options->view == START_VIEW_CALIBRATION &&
-        options->headless)
         return -1;
 
     /* Saving is saving a sweep, so there has to be one. */
@@ -1002,24 +868,18 @@ int parse_options(int argc, char **argv, struct options *options) {
        decoder to run: --technology names it, and --arfcn implies GSM. */
     if (options->play_once && !options->file_path)
         return -1;
-    if (options->decode && !options->headless)
-        return -1;
-    /* A picture of a frame needs a frame. */
-    if (options->screenshot_path && options->headless)
-        return -1;
-    /* And a run that never ends never takes one, which reads as a hang. */
-    if (options->screenshot_path && options->duration_seconds <= 0.0)
+    if (options->decode && !headless)
         return -1;
     /* A headless survey prints candidates; a headless decode prints messages.
        Asking for both leaves two things interleaved on one stdout. */
-    if (options->survey_report && !options->headless)
+    if (options->survey_report && !headless)
         return -1;
     if (options->survey_report && options->decode)
         return -1;
     /* A scan walks the band and prints what it found; a decode prints
        messages from one tuning. Asking for both interleaves two things on one
        stdout, and the scan is retuning under the decode's feet besides. */
-    if (options->lte_scan_band && !options->headless)
+    if (options->lte_scan_band && !headless)
         return -1;
     if (options->lte_scan_band && (options->decode || options->survey_report))
         return -1;
@@ -1081,10 +941,10 @@ int options_apply_environment(struct options *options,
      * An empty variable is **not** a value.
      *
      * `SDRPROBE_SITE=` set by a unit file that forgot to fill it in must
-     * leave the config's site alone and must not suppress the form -- the
-     * alternative is a misconfigured launcher silently filing every sweep
+     * leave the config's site alone -- the alternative is a misconfigured
+     * launcher silently filing every sweep
      * under whatever site was last used, which is exactly the silent,
-     * permanent mistake the form exists to prevent.
+     * permanent mistake nobody notices.
      */
     value = lookup("SDRPROBE_SITE");
     if (value && *value && !options->site) {
@@ -1103,23 +963,7 @@ int options_apply_environment(struct options *options,
     }
     /* A flag is a presence rather than a value, so any non-empty setting is
        the request. "0" is deliberately not a way to turn it back on: the flag
-       has no negation either, and inventing one here would make the
-       environment and the command line disagree about what they mean. */
-    value = lookup("SDRPROBE_NO_STARTUP");
-    if (value && *value && !options->no_startup) {
-        options->no_startup = 1;
-        applied++;
-    }
-    /* And the request, for the launcher that wants the form and cannot reach
-       the command line -- the same shape, and the same rule about "0" not
-       being a negation. */
-    value = lookup("SDRPROBE_STARTUP");
-    if (value && *value && !options->startup) {
-        options->startup = 1;
-        applied++;
-    }
-    /* Same shape again: a presence rather than a value, no negation, for a
-       launcher that runs `web` and cannot reach the command line either. */
+       has no negation either. */
     value = lookup("SDRPROBE_NO_BROWSER");
     if (value && *value && !options->no_browser) {
         options->no_browser = 1;
@@ -1128,73 +972,13 @@ int options_apply_environment(struct options *options,
     return applied;
 }
 
-/*
- * Who sees the startup form.
- *
- * **Asked for, not assumed** (ADR-0024, amended 2026-09-15). It used to open
- * on any plain windowed receiver launch, and the rule was a list of seven
- * refusals whose job was to keep it away from every scripted run -- so the
- * default cost a cold launch 12.8 s of GSM scanning before a view appeared,
- * or minutes of LTE band scan where GSM 900 is not on air, and getting any
- * one of those refusals wrong broke `check-pipelines`, every screenshot
- * recipe and every `--duration` check at once.
- *
- * Opt-in inverts that: a scripted run is safe because nothing asked for the
- * form, rather than because seven conditions each remembered to refuse it.
- *
- * Three refusals survive, and they are not the inference ones.
- */
-int startup_form_wanted(const struct options *options) {
-    if (!options)
-        return 0;
-    /*
-     * An explicit refusal beats an explicit request. `--no-startup` no longer
-     * changes what happens by default, and a launcher still carrying it means
-     * what it always meant; giving `--startup` the last word would make the
-     * pair resolve by argument order, which is not something anybody should
-     * have to know.
-     */
-    if (options->no_startup)
-        return 0;
-    /* Nobody asked. */
-    if (!options->startup)
-        return 0;
-    /* No window to draw it in, and no person to answer it. */
-    if (options->headless)
-        return 0;
-    /*
-     * A capture. Its correction is already in its samples and a recording
-     * does not carry its recorder's crystal, so there is nothing to measure
-     * and nothing the answers would be keyed to.
-     */
-    if (options->file_path)
-        return 0;
-    /*
-     * The correction for this run has been stated. Measuring one anyway and
-     * offering to overwrite it is the --ppm / --claim-calibration confusion
-     * that `.scratch/device-model/issues/12-*` was written about, where
-     * `--ppm 0` wrote over a measured +32 twice in one afternoon.
-     *
-     * This one is a provenance guard rather than an inference, which is why
-     * it outranks the request where `--duration`, `--view` and `--site` no
-     * longer do: those three refused because nothing had asked, and now
-     * something has.
-     */
-    if (options->ppm_seen)
-        return 0;
-    return 1;
-}
-
 int browser_wanted(const struct options *options,
                    const char *(*lookup)(const char *)) {
     const char *display, *wayland;
 
     if (!options || !lookup)
         return 0;
-    /* Only the serving command opens one at all -- the window has itself
-       and `headless` has stdout. `server` reaches here as COMMAND_WEB with
-       `no_browser` already set, which is what that word has always meant
-       and is now the whole of its implementation. */
+    /* `headless` has stdout. */
     if (options->command != COMMAND_WEB)
         return 0;
     if (options->no_browser)

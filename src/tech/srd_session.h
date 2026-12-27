@@ -8,13 +8,13 @@
 #include "tech/srd_frame.h"
 
 /*
- * An SRD (Short Range Device) decode session, block by block, with no window
- * and no receiver.
+ * An SRD (Short Range Device) decode session, block by block, with no
+ * receiver.
  *
  * Owns cross-block run assembly, quiet/busy transitions, frame deduplication,
  * and decode counters.
  *
- * The window draws session state; the headless report prints it. Both are
+ * The Viewer is sent session state; the headless report prints it. Both are
  * adapters, and neither owns the decode machine.
  *
  * Links -lm only (ADR-0001, ADR-0012, ADR-0023).
@@ -79,12 +79,12 @@ struct srd_session_undecoded_event {
      * SRD_FRAME_UNDECODED is a burst that could not be read at all,
      * including every burst whose chip period srd_chip_period() refused.
      *
-     * It is here because the two adapters had reached different verdicts
-     * about the same event: the window applied the chip threshold and said
+     * It is here because the two adapters had reached different verdicts about
+     * the same event: the screen applied the chip threshold and said
      * UNDECODED, while the headless report called every 2-FSK burst a WAKEUP
-     * unconditionally and printed "preamble 0 chips" for a burst with no
-     * chip period at all. A verdict in two places is a verdict that can
-     * disagree with itself.
+     * unconditionally and printed "preamble 0 chips" for a burst with no chip
+     * period at all. A verdict in two places is a verdict that can disagree
+     * with itself.
      */
     enum srd_frame_kind kind;
     double carrier_hz;

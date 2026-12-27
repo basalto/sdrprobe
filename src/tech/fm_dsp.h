@@ -14,7 +14,7 @@
  * interprets standardized modulation and belongs to Decoder. Blocks, groups
  * and a station's identity follow in rds.c.
  *
- * It links libm and nothing else: no raylib, no librtlsdr (ADR-0012).
+ * It links libm and nothing else: no librtlsdr (ADR-0012).
  *
  * The arithmetic that makes this tractable, and it is worth stating before
  * any of the code: every rate in an FM multiplex is derived from the 19 kHz

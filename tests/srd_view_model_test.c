@@ -306,7 +306,6 @@ static void test_a_row_says_what_it_is(void) {
    The chips come across as floats. */
 static void test_the_analysis_charts_are_carried(void) {
     struct srd_view_model out;
-    int i;
 
     blank();
     srd.session.last_envelope_count = 3;

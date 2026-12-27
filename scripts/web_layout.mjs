@@ -2,8 +2,8 @@
 //
 // Ticket 11 (`.scratch/web-visualization/issues/11-*`) is the "why":
 // `CLAUDE.md` says a change that draws is not finished until somebody has
-// looked at it, `make screens` covers every raylib screen, and the browser
-// page -- a tab bar, panels, charts, tables -- had nothing.
+// looked at it, and the browser page -- a tab bar, panels, charts,
+// tables -- had no check at all.
 //
 // Two things were tried before this and neither closed it. A Node DOM shim
 // runs the real page against a real server and asserts what it *decided*,
@@ -399,7 +399,7 @@ async function run() {
          */
         const bandii = await evaluate(`(function(){
           const base={type:'fm_state',pilot_locked:false,pilot_coherence:0.5,
-            broadcast_stereo:false,playing:false,audio_error:'',pi_valid:false,
+            broadcast_stereo:false,pi_valid:false,
             ps_valid:false,ps_segments:0,pty_valid:false,rt_valid:false,bits:0,
             blocks_matched:0,groups:0,identified:0,named:0,reading:'',
             reading_tone:'neutral',scanning:false,scan_status:'x',

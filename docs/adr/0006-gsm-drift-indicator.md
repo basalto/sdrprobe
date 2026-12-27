@@ -2,7 +2,7 @@
 
 ## Status
 
-accepted
+accepted; amended 2026-12-27 by ADR-0029
 
 ## Context and decision
 
@@ -41,3 +41,9 @@ residual, then retune back** (`update_drift_check` in `src/app/sdrprobe.c`).
 - The check reuses the calibration primitives (`retune_receiver`,
   `gsm_fcch_detect`, `robust_center_spread`) and runs only in the base views
   while no calibration/scan/settings overlay owns the tuning.
+
+## Amendment, 2026-12-27 -- where it is shown
+
+The circle is the browser's receiver bar now, and "Auto GSM drift check" is a
+box in its Settings. What each colour means, and when the re-check runs, are
+unchanged. The code is `update_drift_check()` in `src/runtime/app_runtime.c`.

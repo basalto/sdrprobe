@@ -1,19 +1,8 @@
 #define _POSIX_C_SOURCE 200809L
 
 #include "runtime/frame_advance.h"
-/*
- * `runtime.h`, not `view.h`: everything this dispatches to is declared
- * there now, and `view.h` includes raylib for the rectangles half of its
- * declarations take. This is the step `headless` and `server` drive, so it
- * has no business compiling against a window (layer-boundaries ticket 02).
- */
 #include "runtime/runtime.h"
 
-/*
- * See frame_advance.h. This reproduces sdrprobe.c's former run_gui sequence
- * unchanged -- same order, same conditions -- so the acceptance criterion is
- * that nothing observable moved, not that anything here got smarter.
- */
 int frame_advance(struct app *app, struct slot_snapshot *snapshot, double now,
                   int fft_size) {
     int have_new, spectrum_updated;
@@ -22,7 +11,6 @@ int frame_advance(struct app *app, struct slot_snapshot *snapshot, double now,
     have_new = consume_latest(&app->acq, snapshot);
     spectrum_updated = have_new ? process_block(app, now, fft_size) : 0;
     if (spectrum_updated) {
-        advance_waterfall_row(app);
         update_scan(app);
         update_calibration_measurement(app);
     }
@@ -31,11 +19,10 @@ int frame_advance(struct app *app, struct slot_snapshot *snapshot, double now,
      * Every frame, and `spectrum_updated` says whether a block came with it.
      * The survey's machine has decisions on both clocks: a look is counted
      * only when a block arrives, while a step that has already heard
-     * something is over on time alone. See sdrprobe.c's original comment at
-     * this sequence for the reasoning; it is unchanged here.
+     * something is over on time alone.
      */
     update_startup(app, spectrum_updated);
-    if (app->tab == TAB_SURVEY && !app->cal.open && !app->startup.open)
+    if (app->tab == TAB_SURVEY && !app->cal.open)
         update_survey(app, now, spectrum_updated);
     if (have_new && app->tab == TAB_DECODE &&
         app->decode == DECODE_ADSB && !app->cal.open)
@@ -69,20 +56,8 @@ int frame_advance(struct app *app, struct slot_snapshot *snapshot, double now,
         update_fm_scan(app, now, have_new);
         if (have_new && !app->fm.scan.running)
             update_fm(app, now);
-        /*
-         * The sound is *not* pumped here, and that is the point of this
-         * comment surviving the move. `update_fm_audio()` feeds a raylib
-         * `AudioStream`, only a window has one, and this is the step
-         * `headless` and `server` drive too. It is in `run_gui()`'s own
-         * frame loop now, right after this call, beside the two GPU uploads
-         * that were already left to it (layer-boundaries ticket 02, item 1).
-         */
     }
     update_drift_check(app, spectrum_updated);
-    advance_scatter_history(app, now,
-                            have_new && app->tab == TAB_SCOPE &&
-                                !app->cal.open &&
-                                app->view == VIEW_SCATTER);
 
     return spectrum_updated;
 }

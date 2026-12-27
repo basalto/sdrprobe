@@ -55,12 +55,10 @@ Each of these compiled, read plausibly, and was false.
 - **A degenerate expression.** `f(13, 40, 7) - f(13, 40, 7)` is zero, not a
   comparison. When two calls differ only in an argument you meant to vary,
   read the arguments, not the shape.
-- **Two things that cannot coexist, asserted not to collide.** The channel
-  scan overlay's buttons sit exactly where the chrome's Settings button does.
-  That is not a bug -- the overlay is drawn *instead of* the chrome and owns
-  the input while it is up. The useful check asserts the overlap deliberately
-  and says which way to read it, so the day the overlay starts drawing the
-  chrome, it fails.
+- **Two things that cannot coexist, asserted not to collide.** In the old
+  desktop window the channel scan overlay's buttons sat exactly where the chrome's Settings button does.
+  That was not a bug -- the overlay was drawn *instead of* the chrome. The
+  useful check asserted the overlap deliberately and said which way to read it.
 - **True of the measurement, false of the bound.** "The name pass is the
   smaller half" held for the run and not for the cap.
 - **A property that holds for the wrong reason.** A dwell "narrower means
@@ -68,14 +66,12 @@ Each of these compiled, read plausibly, and was false.
 
 ## What makes a claim worth having
 
-- **Assert the property, not the value.** `check-layout` parses the version
-  into three numbers rather than comparing it to `"v0.9.0"`, so a bump is not
-  a check edit. It asserts the *last* help topic stays inside the panel rather
-  than a row height, so the next topic added is caught, not just the next
-  resize.
+- **Assert the property, not the value.** `check-freq-window` walks four
+  thousand random zooms and pans and asserts the view stayed inside the data,
+  rather than pinning where one of them landed.
 - **Assert the thing that would have caught the bug**, named in the comment.
-  `sdrgui_waterfall_span()` exists because a zoom was silently discarded and
-  nothing could ask what the chart would draw.
+  `fwPanOverflow()` is walked because movement was once lost between the chart
+  and the retune, which reads as a key that sometimes works.
 - **Assert the fact a design rests on.** `fm_scan_visit_fills_chunk()` states
   outright that a scan visit is shorter than one chunk. If the visit ever
   grows past one, whoever changed it finds out there rather than by deleting

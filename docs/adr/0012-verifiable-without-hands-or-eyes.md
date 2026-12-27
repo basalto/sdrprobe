@@ -2,7 +2,7 @@
 
 ## Status
 
-accepted
+accepted; amended 2026-12-27 by ADR-0029
 
 ## Context
 
@@ -108,3 +108,19 @@ recording because they will be proposed again:
 - The layers have a cost order — a unit check is milliseconds, a headless run
   is seconds, a screenshot is a minute and a person. Reaching for a lower layer
   when a higher one would do is the main way this decision gets eroded.
+
+## Amendment, 2026-12-27 -- the decision stands, the reasons are easier
+
+The window this was written about is gone (ADR-0029), and with it the
+`*_layout.h` headers and `survey_window.h` named above. The rule now reads "no
+receiver and no person": a check may start a browser, and `check-web-layout`
+does, because scrolling and overlap are properties of a layout engine.
+
+What moved rather than went: a chart's zoom and pan is `web/lib/freqwindow.js`,
+checked by `check-freq-window` in node with no browser; what a click means is a
+Viewer command, checked by `check-viewer-command`. What a reader can see is
+photographed by `make screens`.
+
+Anything the page decides for itself is where this rule is now easiest to
+break. A sentence, a verdict or a threshold belongs in a view model on the
+server, where a check reaches it, and the page prints it.

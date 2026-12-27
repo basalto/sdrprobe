@@ -2,11 +2,10 @@
 #define SIGNAL_REPORT_H
 
 /*
- * A signal picked off a waterfall, as both readers are told it.
+ * A signal picked off a waterfall, as a reader is told it.
  *
- * The report is a list of lines rather than a set of figures, so the window
- * and a Viewer show the same fields in the same words. Built by
- * `signal_pick.c`.
+ * The report is a list of lines rather than a set of figures, so every Viewer
+ * shows the same fields in the same words. Built by `signal_pick.c`.
  */
 
 enum signal_report_tone {

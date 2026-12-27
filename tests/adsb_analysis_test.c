@@ -49,12 +49,6 @@ static void test_receiver_ready(void) {
     check_int("exactly 2 MS/s is enough",
               adsb_receiver_ready(MODE_S_HZ, ADSB_MIN_SAMPLE_RATE, MODE_S_HZ),
               1);
-
-    /* The panels follow: analysis mode alone is not enough. */
-    check_int("analysis mode off", adsb_analysis_visible(0, 1), 0);
-    check_int("analysis mode on but off frequency",
-              adsb_analysis_visible(1, 0), 0);
-    check_int("both", adsb_analysis_visible(1, 1), 1);
 }
 
 /*

@@ -12,10 +12,10 @@
 /*
  * What follows a receiver taking a measured correction.
  *
- * This was inline in the window's Apply PPM button, so the browser's Apply
- * -- which reaches the receiver through `settings_apply()` -- did none of it:
- * the correction was lost at the next start, the health indicator stayed grey
- * and the drift re-check never ran (`web-visualization/18`). Apart from
+ * This was once inline in one button's handler, so the browser's Apply --
+ * which reaches the receiver through `settings_apply()` -- did none of it: the
+ * correction was lost at the next start, the health indicator stayed grey and
+ * the drift re-check never ran (`web-visualization/18`). Apart from
  * `calibration_runtime.c` so its check needs no cell search and no scan.
  */
 

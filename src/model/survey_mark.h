@@ -4,12 +4,10 @@
 /*
  * Which of four marks a survey candidate wears, decided once.
  *
- * This lived in `sdrgui.h`, the components header -- so the Viewer link
- * included a GUI header, and raylib with it, to spell a candidate's mark for
- * the wire. ADR-0007 says a component takes plain data and decides nothing,
- * and this is a decision: it is the precedence between "on the receiver's
- * own comb" and "a closer look found nothing", and `CLAUDE.md` records why
- * empty wins -- "there is nothing here" is what a reader acts on.
+ * A drawing takes plain data and decides nothing, and this is a decision: it
+ * is the precedence between "on the receiver's own comb" and "a closer look
+ * found nothing", and `CLAUDE.md` records why empty wins -- "there is nothing
+ * here" is what a reader acts on.
  *
  * So it is here, in the model layer, and both readers take it: the chart
  * draws the mark it is handed and `survey_state` sends its name.
@@ -56,13 +54,13 @@ static inline enum survey_peak_mark survey_mark_of(unsigned flags) {
 
 
 /*
- * The mark's name, for a reader that is not the raylib chart -- the Viewer
- * wire, today. It travels by name rather than as the enum's integer because
- * a second reader that re-declares the enum's order gets it wrong silently:
- * `web/views/survey.js` did exactly that and drew receiver-like and empty
- * candidates swapped, green throughout, until `web-visualization/15`. A name
- * cannot be mis-ordered, and one the browser does not know is visible rather
- * than becoming a different mark. Same shape as `survey_shape_name()`.
+ * The mark's name, for the Viewer wire. It travels by name rather than as the
+ * enum's integer because a second reader that re-declares the enum's order
+ * gets it wrong silently: `web/views/survey.js` did exactly that and drew
+ * receiver-like and empty candidates swapped, green throughout, until
+ * `web-visualization/15`. A name cannot be mis-ordered, and one the browser
+ * does not know is visible rather than becoming a different mark. Same shape
+ * as `survey_shape_name()`.
  */
 static inline const char *survey_mark_name(enum survey_peak_mark m) {
     switch (m) {

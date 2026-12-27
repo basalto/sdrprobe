@@ -5,6 +5,7 @@
 accepted; **amended 2026-09-15** -- the form is opt-in. See "Amendment" at the
 end, which replaces the first sentence of the Decision and the whole of
 "Saying what the form would ask is how it is bypassed".
+Withdrawn in part 2026-12-27 by ADR-0029: there is no form.
 
 ## Context
 
@@ -219,3 +220,18 @@ than refusing on the operator's behalf.
 `--view startup` still opens it whatever this rule says, for the reason
 `START_VIEW_CALIBRATION` exists -- so the form stays screenshottable with no
 flag at all, and `check-options` pins that the two routes are separate.
+
+## Amendment, 2026-12-27 -- the form is gone, the search is not
+
+The form was a modal in the desktop window and left with it. The machine
+behind it, `startup_session.{c,h}`, is what the browser's **Auto** button on
+Calibration and `headless --calibrate auto` run, and every reason above for its
+order and its refusals still holds.
+
+What replaces the question is that the answers are always on screen: the site
+and antenna are on the Survey tab and in Settings, and the receiver bar says
+which correction is in force. The receiver label is a flag only.
+`--startup` and `--no-startup` are refused by name; `SDRPROBE_STARTUP` and
+`SDRPROBE_NO_STARTUP` are ignored, so an old unit file still starts. A session
+can still begin at the wrong installation without being told. That was already
+true from 2026-09-15, when the form became opt-in.

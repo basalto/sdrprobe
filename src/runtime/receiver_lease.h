@@ -14,8 +14,8 @@
  * strands the operator at a frequency nobody chose.
  *
  * A strict LIFO stack of prior tuning snapshots is that rule, and this header
- * is the whole of it: plain integers, no receiver, no window, so the ordering
- * can be checked without either (ADR-0012).
+ * is the whole of it: plain integers, no receiver, so the ordering can be
+ * checked without either (ADR-0012).
  *
  * What it is not:
  *

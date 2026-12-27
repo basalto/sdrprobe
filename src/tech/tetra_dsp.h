@@ -31,7 +31,7 @@
  * two stages, coarse then fine, for the same reason lte_cell_search measures
  * its offset twice.
  *
- * No raylib, no librtlsdr, no receiver: samples in, symbols out (ADR-0012).
+ * No librtlsdr, no receiver: samples in, symbols out (ADR-0012).
  */
 
 /* ETSI EN 300 392-2. A carrier is 25 kHz; the symbol rate is 18 000 and the

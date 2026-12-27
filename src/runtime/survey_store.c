@@ -233,10 +233,10 @@ int survey_store_write(const struct survey_record *record, char *path_out,
             fprintf(file, "null");
         else
             fprintf(file, "\"%s\"", text);
-        /* And the kind here too, not only on the carrier. A target the window
+        /* And the kind here too, not only on the carrier. A target a pass
            revisits because the history remembers it may have no carrier in
-           this sweep at all, and its kind would otherwise have nowhere to
-           go. */
+           this sweep at all, and its kind would otherwise have nowhere to go.
+           */
         if (t->kind_measured)
             fprintf(file,
                     ", \"kind\": {\"carrier\": \"%s\", "

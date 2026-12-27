@@ -12,7 +12,7 @@
  * Composes signal_probe and signal_findings measurements to produce immutable
  * numeric evidence and evidence-backed findings.
  *
- * Links -lm only (ADR-0001, ADR-0012). No raylib, no struct app, no acquisition.
+ * Links -lm only (ADR-0001, ADR-0012). No struct app, no acquisition.
  */
 
 struct signal_analysis_result {

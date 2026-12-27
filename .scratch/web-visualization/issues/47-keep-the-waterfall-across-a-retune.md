@@ -10,3 +10,6 @@ of the part of the band both tunings cover. The window slides them
 clears them, so each press of the SRD arrows starts from black.
 
 ## Comments
+
+2026-12-27: the two functions left with the window. They and their checks are in
+tag v0.69.0.

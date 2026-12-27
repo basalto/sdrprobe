@@ -42,7 +42,7 @@
  * -- a "carrier" made of one peak and one made of eleven are different
  * claims.
  *
- * Pure arithmetic over an array. No receiver, no window, checked by
+ * Pure arithmetic over an array. No receiver, checked by
  * tests/survey_carrier_test.c (ADR-0012).
  */
 

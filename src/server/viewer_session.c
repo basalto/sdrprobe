@@ -18,6 +18,8 @@
 #include "model/tetra_view_model.h"
 #include "runtime/frame_advance.h"
 #include "server/process_cpu.h"
+#include "model/receiver_view_model.h"
+#include "runtime/debug_log.h"
 #include "model/scope_view_model.h"
 #include "model/survey_view_model.h"
 #include "runtime/runtime.h"
@@ -44,17 +46,15 @@
  * (`monotonic_seconds() - started`), rather than the raw, unrelated origin
  * `monotonic_seconds()` alone reads from.
  *
- * This is not the `GetTime()`-before-`InitWindow()` fault the rest of this
- * file's `now`-threading fixed -- `monotonic_seconds()` is always a real
- * clock -- but it is the same *shape* of fault: two callers of one function
- * disagreeing about what `now` means. Found live, not read: a scripted
- * `view survey` retuned once and the sweep never advanced past its first
- * step, because `s->step_started_at` was set from this handler's raw
+ * `monotonic_seconds()` is always a real clock; the fault is two callers of
+ * one function disagreeing about what `now` means. Found live, not read: a
+ * scripted `view survey` retuned once and the sweep never advanced past its
+ * first step, because `s->step_started_at` was set from this handler's raw
  * `monotonic_seconds()` (tens of thousands of seconds of host uptime) while
  * every later tick measured elapsed time against the loop's small,
- * relative-to-`started` `now` -- `now - step_started_at` was deeply
- * negative and stayed that way, which `survey_step_phase_at()` reads as
- * "still settling" forever.
+ * relative-to-`started` `now` -- `now - step_started_at` was deeply negative
+ * and stayed that way, which `survey_step_phase_at()` reads as "still
+ * settling" forever.
  */
 static double viewer_session_started_at;
 
@@ -133,7 +133,7 @@ static int viewer_session_handle_command(void *ctx, const struct viewer_command 
                                          char *error, size_t error_cap) {
     struct app *app = ctx;
 
-    /* A confirmation pass has the receiver, and the window waits on it.
+    /* A confirmation pass has the receiver, and everything else waits on it.
        Anything that starts the survey on something else would strand what the
        pass borrowed, and the next retune would be undone later. */
     if (survey_session_confirming(&app->survey.session) &&
@@ -157,11 +157,10 @@ static int viewer_session_handle_command(void *ctx, const struct viewer_command 
         return handle_action(app, cmd, error, error_cap);
     case VIEWER_COMMAND_FFT: {
         /*
-         * This run only, mirroring the Scope header's stepper (view_scope.c):
-         * set the size in use and let the Settings panel's working copy follow,
-         * but persist nothing -- persisting is `set fft` + `apply`. It is
-         * honoured while the Scope owns the spectrum
-         * (input_scope_owns_spectrum), exactly as in the window, so it needs no
+         * This run only, the Scope header's stepper: set the size in use and
+         * let the Settings panel's working copy follow, but persist nothing --
+         * persisting is `set fft` + `apply`. It is honoured while the Scope
+         * owns the spectrum (screen_scope_owns_spectrum), so it needs no
          * retune and restarts nothing.
          */
         int choice = sdr_dsp_fft_choice_of(cmd->value);
@@ -177,35 +176,26 @@ static int viewer_session_handle_command(void *ctx, const struct viewer_command 
     }
     case VIEWER_COMMAND_VIEW:
         /*
-         * `set_tab()` and `set_decode()` are the same two functions every
-         * tab-bar and option-row click in the window goes through, not a
-         * headless shortcut around them -- ticket 07's whole point is one
-         * seam, not a second one that happens to agree with the first
-         * today. `monotonic_seconds()` rather than a `now` threaded in
-         * from the caller: this handler runs from inside
-         * `viewer_link_poll()`, at a moment between blocks that
-         * frame_advance()'s own `now` does not reach, and unlike raylib's
-         * `GetTime()` -- which is what `set_tab()` used to call before
-         * ticket 07, and which is exactly `0.0` before `InitWindow()` --
-         * this is a real, always-valid clock read.
+         * `set_tab()` and `set_decode()` are the one way a screen is changed.
+         * `monotonic_seconds()` rather than a `now` threaded in from the
+         * caller: this handler runs from inside `viewer_link_poll()`, at a
+         * moment between blocks that frame_advance()'s own `now` does not
+         * reach.
          *
-         * The decode kind is set *before* the tab, which is the order
-         * run_gui()'s own startup sequence uses and for the same reason it
-         * gives: switching to the Decode tab first enters whichever kind is
-         * already recorded and then leaves it again on the way to the one
-         * asked for, retuning twice. `set_decode()` off the Decode tab only
-         * records the choice, which is exactly what is wanted here.
+         * The decode kind is set *before* the tab: switching to the Decode tab
+         * first enters whichever kind is already recorded and then leaves it
+         * again on the way to the one asked for, retuning twice.
+         * `set_decode()` off the Decode tab only records the choice, which is
+         * exactly what is wanted here.
          */
         {
             double now = monotonic_seconds() - viewer_session_started_at;
 
             /*
-             * Leaving for a tab puts the overlays away, which the window does
-             * with Exit and Escape and a browser has no other way to ask for.
-             * Left up, a visit to Calibration stopped every decode view and
-             * the drift re-check for the rest of the session. Before the
-             * switch, so a borrowed receiver is given back before the next
-             * view takes it.
+             * Leaving for a tab puts the overlays away. Left up, a visit to
+             * Calibration stopped every decode view and the drift re-check for
+             * the rest of the session. Before the switch, so a borrowed
+             * receiver is given back before the next view takes it.
              */
             if (cmd->screen != VIEWER_SCREEN_SETTINGS &&
                 cmd->screen != VIEWER_SCREEN_CALIBRATION &&
@@ -266,6 +256,13 @@ static int viewer_session_handle_command(void *ctx, const struct viewer_command 
                 set_tab(app, TAB_SCOPE, now);
                 break;
             }
+        }
+        {
+            char screen[16];
+
+            receiver_screen_name(screen, sizeof(screen), app->tab, app->decode,
+                                 app->set.open, app->cal.open);
+            debug_log_write("view", "%s", screen);
         }
         return 0;
     case VIEWER_COMMAND_SET:
@@ -346,8 +343,7 @@ static int viewer_session_handle_command(void *ctx, const struct viewer_command 
                  : calibration_measure_on(
                        app, cmd->reference == VIEWER_CALIBRATE_LTE,
                        cmd->value)) < 0) {
-            /* The overlay's own status line, quoted rather than reworded --
-               the same sentence a reader at the window would see. */
+            /* The overlay's own status line, quoted rather than reworded. */
             snprintf(error, error_cap, "%s",
                      app->cal.status[0] ? app->cal.status
                                         : "the calibration would not start");
@@ -356,12 +352,10 @@ static int viewer_session_handle_command(void *ctx, const struct viewer_command 
         return 0;
     case VIEWER_COMMAND_SCAN: {
         /*
-         * A band walk, the window's "Scan band" button -- FM's band II or the
-         * LTE band the picker has selected. The browser needs it because in
-         * `web` mode there is no window to press it, and the scan lists (and
-         * FM's waterfall marks) are empty until one has run. It applies
-         * nothing -- a scan only fills a list -- so unlike `calibrate` it
-         * needs no second deliberate act.
+         * A band walk, the "Scan band" button -- FM's band II or the LTE band
+         * the picker has selected. The scan lists (and FM's waterfall marks)
+         * are empty until one has run. It applies nothing -- a scan only fills
+         * a list -- so unlike `calibrate` it needs no second deliberate act.
          *
          * `now` is the serve loop's relative clock, for the reason the VIEW
          * case gives: the scans stamp each step from it, and a 0.0 origin
@@ -379,8 +373,8 @@ static int viewer_session_handle_command(void *ctx, const struct viewer_command 
             return decode_gsm_scan(app, error, error_cap);
         if (cmd->scan == VIEWER_SCAN_LTE) {
             /* scan_start() returns -1 without a receiver or without a band
-               picked; `app->lte.scan.status` is not a thing, so the message
-               is this layer's, matching the window's refusal. */
+               picked; `app->lte.scan.status` is not a thing, so the message is
+               this layer's. */
             if (scan_start(app, now) < 0) {
                 snprintf(error, error_cap, "%s",
                          "an LTE band scan needs a live receiver and a band");
@@ -391,9 +385,9 @@ static int viewer_session_handle_command(void *ctx, const struct viewer_command 
         fm_scan_begin(app, now);
         if (!app->fm.scan.running) {
             /* fm_scan_begin() is void and reports its refusal in the scan's
-               own status line -- "A band scan needs a live receiver.", or
-               the rate being too low -- so that sentence is what a reader
-               at the window would see too. */
+               own status line -- "A band scan needs a live receiver.", or the
+               rate being too low -- so that sentence is what a reader is told.
+               */
             snprintf(error, error_cap, "%s",
                      app->fm.scan.status[0] ? app->fm.scan.status
                                             : "the band scan would not start");
@@ -405,10 +399,9 @@ static int viewer_session_handle_command(void *ctx, const struct viewer_command 
         /*
          * A click on a view's own list or chart, the way `tune` is a click on
          * FM's Band II table: GSM inspects a channel, LTE parks on a scan row,
-         * the survey inspects a candidate. Each is the window's own click
-         * handler reached from the browser, and each runtime function bounds
-         * its own index -- an out-of-range value from a command changes
-         * nothing rather than being refused here.
+         * the survey inspects a candidate. Each runtime function bounds its
+         * own index -- an out-of-range value from a command changes nothing
+         * rather than being refused here.
          */
         double now = monotonic_seconds() - viewer_session_started_at;
 
@@ -425,12 +418,11 @@ static int viewer_session_handle_command(void *ctx, const struct viewer_command 
     }
     case VIEWER_COMMAND_SWEEP: {
         /*
-         * The window's Sweep button, reached from the browser. The command
-         * carries the range and dwell as text; this drops them into the survey
-         * view's own fields and calls `survey_start()`, exactly what the button
-         * does -- one path, which parses the spellings and borrows the receiver.
-         * A refusal (no receiver, a bad range) lands in the survey's status
-         * line, which is what a reader at the window would see too.
+         * The Sweep button. The command carries the range and dwell as text;
+         * this drops them into the survey view's own fields and calls
+         * `survey_start()`, exactly what the button does -- one path, which
+         * parses the spellings and borrows the receiver. A refusal (no
+         * receiver, a bad range) lands in the survey's status line.
          *
          * `now` is the serve loop's relative clock, for the reason the SCAN and
          * VIEW cases give: the sweep stamps each step from it.
@@ -445,12 +437,9 @@ static int viewer_session_handle_command(void *ctx, const struct viewer_command 
         }
         snprintf(app->survey.from, sizeof(app->survey.from), "%s",
                  cmd->sweep_from);
-        app->survey.from_length = (int)strlen(app->survey.from);
         snprintf(app->survey.to, sizeof(app->survey.to), "%s", cmd->sweep_to);
-        app->survey.to_length = (int)strlen(app->survey.to);
         snprintf(app->survey.dwell, sizeof(app->survey.dwell), "%s",
                  cmd->sweep_dwell);
-        app->survey.dwell_length = (int)strlen(app->survey.dwell);
         if (survey_start(app, now) < 0) {
             snprintf(error, error_cap, "%s", app->survey.session.status);
             return -1;
@@ -459,10 +448,9 @@ static int viewer_session_handle_command(void *ctx, const struct viewer_command 
     }
     case VIEWER_COMMAND_SURVEY: {
         /*
-         * The survey's "Ask again" and "Watch" buttons, reached from the
-         * browser -- each the window's own handler, refusing with the session's
-         * own words where the window would. `now` is the serve loop's relative
-         * clock, as the SWEEP/SCAN/VIEW cases use.
+         * The survey's "Ask again" and "Watch" buttons, refusing with the
+         * session's own words. `now` is the serve loop's relative clock, as
+         * the SWEEP/SCAN/VIEW cases use.
          */
         double now = monotonic_seconds() - viewer_session_started_at;
         struct survey_session *ss = &app->survey.session;
@@ -500,22 +488,20 @@ static int viewer_session_handle_command(void *ctx, const struct viewer_command 
             survey_session_watch_stop(ss);
             return 0;
         case VIEWER_SURVEY_SAVE:
-            /* The window's Save button: commit the fields first (a site typed
-               but not yet committed would otherwise be lost), then write. The
-               refusal (no site, nothing swept) lands in the status line. */
+            /* The Save button: commit the fields first (a site typed but not
+               yet committed would otherwise be lost), then write. The refusal
+               (no site, nothing swept) lands in the status line. */
             survey_commit_installation(app);
             survey_save_sweep(app);
             return 0;
         case VIEWER_SURVEY_SITE:
             snprintf(app->survey.site, sizeof(app->survey.site), "%s",
                      cmd->survey_text);
-            app->survey.site_length = (int)strlen(app->survey.site);
             survey_commit_installation(app);
             return 0;
         case VIEWER_SURVEY_ANTENNA:
             snprintf(app->survey.antenna, sizeof(app->survey.antenna), "%s",
                      cmd->survey_text);
-            app->survey.antenna_length = (int)strlen(app->survey.antenna);
             survey_commit_installation(app);
             return 0;
         case VIEWER_SURVEY_AROUND:
@@ -536,7 +522,6 @@ static int viewer_session_handle_command(void *ctx, const struct viewer_command 
                 if (cmd->sweep_dwell[0]) {
                     snprintf(app->survey.dwell, sizeof(app->survey.dwell),
                              "%s", cmd->sweep_dwell);
-                    app->survey.dwell_length = (int)strlen(app->survey.dwell);
                 }
                 done = survey_sweep_around(app, now);
                 break;
@@ -560,19 +545,7 @@ static int viewer_session_handle_command(void *ctx, const struct viewer_command 
         return 0;
     }
     case VIEWER_COMMAND_APPLY: {
-        int clear_waterfall = 0;
-
-        /*
-         * The same transaction the panel's Apply button runs, and the same
-         * sentence when it refuses -- `settings_apply()` writes
-         * `app->set.error` and this quotes it, so a command's failure and
-         * the window's notice cannot come to different wordings.
-         *
-         * The waterfall flag is discarded here on purpose: there is no
-         * texture to recreate without a window, and a Viewer's waterfall is
-         * rows it has already been sent.
-         */
-        if (settings_apply(app, &clear_waterfall) < 0) {
+        if (settings_apply(app) < 0) {
             snprintf(error, error_cap, "%s",
                      app->set.error[0] ? app->set.error
                                        : "the settings were refused");
@@ -588,11 +561,28 @@ static int viewer_session_handle_command(void *ctx, const struct viewer_command 
 
 /* getenv() with the const browser_wanted() wants: it returns `char *`, and a
    lookup handing out a mutable pointer into the environment invites a
-   caller to write through it. sdrprobe.c keeps its own copy of this for the
+   caller to write through it. app_main.c keeps its own copy of this for the
    same reason -- both are one line, and a shared header for one line each
    is not worth the seam. */
 static const char *environment(const char *name) {
     return getenv(name);
+}
+
+static enum viewer_screen screen_of_view(enum start_view view) {
+    switch (view) {
+    case START_VIEW_SURVEY:      return VIEWER_SCREEN_SURVEY;
+    case START_VIEW_FM:          return VIEWER_SCREEN_FM;
+    case START_VIEW_GSM:         return VIEWER_SCREEN_GSM;
+    case START_VIEW_ADSB:        return VIEWER_SCREEN_ADSB;
+    case START_VIEW_TETRA:       return VIEWER_SCREEN_TETRA;
+    case START_VIEW_SRD:         return VIEWER_SCREEN_SRD;
+    case START_VIEW_LTE:         return VIEWER_SCREEN_LTE;
+    case START_VIEW_SETTINGS:    return VIEWER_SCREEN_SETTINGS;
+    case START_VIEW_CALIBRATION: return VIEWER_SCREEN_CALIBRATION;
+    case START_VIEW_SCOPE:
+    case START_VIEW_DEFAULT:     break;
+    }
+    return VIEWER_SCREEN_SCOPE;
 }
 
 int viewer_session_run(struct app *app) {
@@ -651,39 +641,11 @@ int viewer_session_run(struct app *app) {
     process_cpu_sample_now(&cpu_previous);
 
     sdr_dsp_init(&app->frame.dsp);
-    /* Headless has no tabs to choose from; the Scope is the only screen
-       this ticket serves (ticket 05's own "Not in scope: any decode
-       view"), so frame_advance()'s dispatch is told exactly that rather
-       than left to whatever app->tab happened to default to. */
     app->tab = TAB_SCOPE;
-    app->view = VIEW_SPECTRUM;
-    /*
-     * run_gui() reads --fft (and a saved config) into app->sv.fft_size
-     * itself, in the windowed startup sequence this session never runs --
-     * so headless serving silently stayed at the SDR_DSP_FFT_SIZE default
-     * (2048) whatever --fft asked for, found while measuring bytes/sec at
-     * 2048 and at 16384 bins for this ticket and getting the same number
-     * twice. Same two lines run_gui() has, so the two paths agree on the
-     * one place this value comes from.
-     */
     if (app->config.fft_size > 0)
         app->sv.fft_size = app->config.fft_size;
     if (app->options.fft_size)
         app->sv.fft_size = app->options.fft_size;
-    /*
-     * The waterfall ring, allocated the raylib-free way: there is no plot
-     * rectangle and no texture here, only the float history
-     * advance_waterfall_row() writes into and this session reads the
-     * front row of. A handful of rows is plenty -- nothing server-side
-     * ever reads past row 0, since the Viewer builds its own history from
-     * the rows it is sent (ADR-0027) and never asks for this program's.
-     */
-    if (allocate_waterfall_history(app, 8) < 0) {
-        fprintf(stderr, "Cannot allocate the waterfall history.\n");
-        return -1;
-    }
-    app->sv.waterfall_ready = 1;
-
     /*
      * ADR-0027's amendment: the bind address is loopback unless
      * `--serve-bind` said otherwise, and parse_options() has already
@@ -806,6 +768,20 @@ int viewer_session_run(struct app *app) {
         }
     }
 
+    /* The tab asked for, by the command a click on it sends. The page follows
+       the screen it is told is up. */
+    if (app->options.view != START_VIEW_DEFAULT) {
+        struct viewer_command open;
+        char error[160] = "";
+
+        memset(&open, 0, sizeof(open));
+        open.type = VIEWER_COMMAND_VIEW;
+        open.screen = screen_of_view(app->options.view);
+        if (viewer_session_handle_command(app, &open, error,
+                                          sizeof(error)) < 0)
+            fprintf(stderr, "Cannot open that view: %s\n", error);
+    }
+
     while (!stop_requested()) {
         struct slot_snapshot snapshot;
         double now = monotonic_seconds() - started;
@@ -830,15 +806,8 @@ int viewer_session_run(struct app *app) {
             retuned = 1;
         }
 
-        /*
-         * This session sets `app->tab` and `app->view` itself, above -- the
-         * Scope with its spectrum view, the only screen ADR-0027 serves --
-         * so the Scope does own the spectrum here and the size is whatever
-         * `--fft` or the saved config asked for. Said outright rather than
-         * routed through a screen query, because there is no screen.
-         */
         spectrum_updated = frame_advance(app, &snapshot, now,
-                                         app->sv.fft_size);
+                                         scope_requested_fft_size(app));
         {
             struct scope_view_model_input in;
             struct acquisition_recording recording;

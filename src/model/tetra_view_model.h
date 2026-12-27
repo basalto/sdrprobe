@@ -4,8 +4,7 @@
 #include "tech/tetra_session.h"
 
 /*
- * What the TETRA screen says, as plain data -- no raylib type anywhere
- * (`web-visualization/07`).
+ * What the TETRA screen says, as plain data (`web-visualization/07`).
  *
  * The screen is an identity, a funnel and a log of the identities seen, and
  * the funnel's middle term is the one that earns it: `blocks_failed` is a
@@ -18,7 +17,7 @@
  */
 
 /*
- * One identity, as the window's table draws a row of it.
+ * One identity, as the table draws a row of it.
  *
  * It was in `runtime/app.h` beside the view that keeps them. It is a
  * contract -- the browser renders these rows -- and a contract may not live
@@ -33,13 +32,13 @@ struct tetra_log_entry {
     int bursts, blocks, broadcast;
 };
 
-/* The whole log travels. 64 entries of seven numbers is about 5 KB, which
-   is nothing beside ADS-B's 48 message rows -- so there is no newest-N
-   question here, and a reader gets the same scrollback the window has. */
+/* The whole log travels. 64 entries of seven numbers is about 5 KB, which is
+   nothing beside ADS-B's 48 message rows -- so there is no newest-N question
+   here, and a reader gets the whole scrollback. */
 #define TETRA_VIEW_MODEL_LOG TETRA_LOG_CAPACITY
 
 /* The phase-steps constellation, capped: a symbol cloud reads the same at 512
-   points as at the window's up-to-3000, and the wire cost is a tenth. */
+   points as at 3000, and the wire cost is a tenth. */
 #define TETRA_VIEW_MODEL_SCATTER 512
 
 struct tetra_view_model {
@@ -47,10 +46,10 @@ struct tetra_view_model {
      * Whether this rate can decode TETRA at all.
      *
      * The channel filter needs a sample rate that is a whole multiple of
-     * `TETRA_WORK_RATE_HZ`, and a run at the wrong one decodes nothing for
-     * a reason that has nothing to do with what is on air. The window says
-     * so rather than drawing an empty chart; this carries the fact so a
-     * browser does not have to re-derive the arithmetic.
+     * `TETRA_WORK_RATE_HZ`, and a run at the wrong one decodes nothing for a
+     * reason that has nothing to do with what is on air. The view says so
+     * rather than drawing an empty chart; this carries the fact so a browser
+     * does not have to re-derive the arithmetic.
      */
     int rate_supported;
 
@@ -69,12 +68,12 @@ struct tetra_view_model {
      *
      * It comes from the **broadcast** block, which is scrambled with the
      * network's own colour code and so cannot be read until the
-     * synchronization block has given that up -- so there is a window in
-     * which the colour code is known and the location area is not, and
-     * `la` is 0 rather than unknown. The window asked
-     * `broadcast_total > 0` in two places and worded the answer two
-     * different ways ("LA un4375" in the header, "location area unread" in
-     * the panel); the wire did not carry it at all.
+     * synchronization block has given that up -- so there is a window in which
+     * the colour code is known and the location area is not, and `la` is 0
+     * rather than unknown. The view once asked `broadcast_total > 0` in two
+     * places and worded the answer two different ways ("LA un4375" in the
+     * header, "location area unread" in the panel); the wire did not carry it
+     * at all.
      */
     int la_read;
 
@@ -96,9 +95,8 @@ struct tetra_view_model {
     struct tetra_log_entry log[TETRA_VIEW_MODEL_LOG];
 
     /* -- The analysis charts behind "Show charts". Both are computed in
-          tetra_runtime.c (so the server has them without the window drawing),
-          and carried here so the browser draws what the window's charts read.
-          Empty until a block has demodulated. -- */
+          tetra_runtime.c and carried here. Empty until a block has
+          demodulated. -- */
 
     /* The phase steps as points on a circle: four clusters is a clean QPSK
        lock. Decimated to a count a scatter renders cleanly -- the shape, not
@@ -118,7 +116,7 @@ struct tetra_view_model {
 
 struct tetra_view;
 
-/* Fills `out`. Reads plain fields only -- no I/O, no raylib call. */
+/* Fills `out`. Reads plain fields only -- no I/O. */
 void tetra_view_model_build(const struct tetra_view *tetra,
                             struct tetra_view_model *out);
 

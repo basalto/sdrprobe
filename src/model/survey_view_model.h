@@ -32,9 +32,8 @@ struct survey_session;
  * `candidates[i].flags` where it used to compute `flags[i]`, and
  * `draw_peak_list()` reads a candidate by the same index a visible row names.
  *
- * Reads only plain fields -- no GL or raylib call, no I/O -- so
- * `check-survey-view-model` links `-lm` alone against it, the same as
- * `scope_view_model.h`.
+ * Reads only plain fields -- no I/O -- so `check-survey-view-model` links
+ * `-lm` alone against it, the same as `scope_view_model.h`.
  */
 struct survey_candidate_view {
     double hz;             /* the peak's own frequency */
@@ -71,10 +70,7 @@ struct survey_candidate_view {
  * `survey_candidate_view`'s day: `ss->power`, `bins`, the sweep's step and
  * status. **Not the drag/zoom window** -- that is an input-mapping concern
  * (the chart's own frequency-to-pixel arithmetic under a narrowed view), and
- * this ticket's browser reader has no drag to map yet; a faithful copy of
- * the window's zoom state with nothing on the far end to use it would be
- * exactly the "half a screen modelled" fault `CLAUDE.md` names about layout
- * headers, moved to a view model instead.
+ * it belongs to the browser drawing it.
  *
  * `power` is capped at `SURVEY_VIEW_MODEL_MAX_BINS` -- `SURVEY_BINS` itself,
  * so nothing is ever truncated; the cap exists so a reader sizing a buffer
@@ -86,12 +82,12 @@ struct survey_candidate_view {
  * The Selected-candidate detail panel, as a list of ready-to-draw lines rather
  * than a struct of fields each reader re-decides how to lay out.
  *
- * `draw_detail()` was ~150 lines of decisions -- which sentences, in what order,
- * at what emphasis -- and a browser reproducing them field by field would be the
- * eleventh place this repository's two readers quietly came apart (the web-view
- * skill lists the other ten). So the decision is the *list*: the builder decides
- * every line and its tone once, the window draws it and the browser renders it,
- * and neither chooses what to show. The same goes for the button that opens a
+ * `draw_detail()` was ~150 lines of decisions -- which sentences, in what
+ * order, at what emphasis -- and a browser reproducing them field by field
+ * would be the eleventh place this repository's two readers quietly came apart
+ * (the web-view skill lists the other ten). So the decision is the *list*: the
+ * builder decides every line and its tone once, and the browser renders it
+ * without choosing what to show. The same goes for the button that opens a
  * decoder: whether there is one, and what it says, is `inspect_label`.
  */
 enum survey_detail_tone {
@@ -141,11 +137,11 @@ static inline const char *survey_detail_tone_name(enum survey_detail_tone tone) 
 }
 
 /*
- * One allocation the band picker offers -- the window's "Band..." menu, as data
- * the browser can fill its range fields from. Reachability is the tuner's, so
- * the list is the receiver's and not a constant (survey_bands.h): an R820T and a
- * B210 get different lists. Constant for a session, but small, so it rides
- * survey_state rather than earning a stream of its own.
+ * One allocation the band picker offers, which the browser fills its range
+ * fields from. Reachability is the tuner's, so the list is the receiver's and
+ * not a constant (survey_bands.h): an R820T and a B210 get different lists.
+ * Constant for a session, but small, so it rides survey_state rather than
+ * earning a stream of its own.
  */
 #define SURVEY_VIEW_MODEL_MAX_BANDS 96
 
@@ -170,10 +166,9 @@ struct survey_view_model {
     int band_count;
 
     /* Whether a sweep is currently walking the range below, and what the
-       window's own status line would say -- "sweeping...", "nothing found",
-       a count of candidates, a refusal. One string rather than the several
-       booleans a reader would otherwise have to recombine into the same
-       sentence the window already wrote. */
+       status line says -- "sweeping...", "nothing found", a count of
+       candidates, a refusal. One string rather than the several booleans a
+       reader would otherwise have to recombine into one sentence. */
     int sweeping;
     /* Whether a watch is folding each sweep into the site's history and going
        round again -- so the browser's Watch button can read "Stop", the way the
@@ -231,12 +226,11 @@ void survey_view_model_build(const struct survey_session *ss,
 
 /*
  * The detail for the candidate `draw_detail()` would show -- `selected` is the
- * survey view's selected index (negative for none), `selected_hz` the frequency
- * that index sits at (the window's `survey_bin_hz`), used only when no
- * measurement has refined it. Reads the session's measurement and the same
- * shared decision functions the window does (`signal_findings_from`,
- * `survey_suspect_*`, the band plan), so the window and the browser draw one
- * decided list rather than two that agree today.
+ * survey view's selected index (negative for none), `selected_hz` the
+ * frequency that index sits at (`survey_bin_hz`), used only when no
+ * measurement has refined it. Reads the session's measurement and the shared
+ * decision functions (`signal_findings_from`, `survey_suspect_*`, the band
+ * plan), so there is one decided list.
  */
 void survey_detail_view_build(const struct survey_session *ss,
                               const struct survey_record_tuning *tuning,

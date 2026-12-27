@@ -470,12 +470,12 @@ static int starts_with_word(const char *data, size_t len, const char *word) {
 
 /*
  * A small JSON string escaper, scoped to this file rather than reusing
- * `survey_json_escape()` (src/runtime/survey_store.c) -- that would pull in the
- * whole survey/installation header graph for one function, exactly the
- * coupling this module goes out of its way to avoid (no app.h, no
- * raylib). Truncates on overflow rather than refusing outright: a
- * command result is diagnostic text for a person, not data anything
- * parses back, so a clipped echo is a smaller loss than no result.
+ * `survey_json_escape()` (src/runtime/survey_store.c) -- that would pull in
+ * the whole survey/installation header graph for one function, exactly the
+ * coupling this module goes out of its way to avoid (no app.h). Truncates on
+ * overflow rather than refusing outright: a command result is diagnostic text
+ * for a person, not data anything parses back, so a clipped echo is a smaller
+ * loss than no result.
  */
 static void json_escape_into(char *out, size_t out_cap, const char *in, size_t in_len) {
     size_t used = 0;
@@ -1102,13 +1102,13 @@ void viewer_link_publish_spectrum(struct viewer_link *link,
 void viewer_link_publish_waterfall_row(struct viewer_link *link,
                                        const struct scope_view_model *svm,
                                        uint64_t now_ms) {
-    if (!svm->waterfall_ready || !svm->spectrum_ready)
+    if (!svm->spectrum_ready)
         return;
     if (svm->spectrum_bins < 0 || svm->spectrum_bins > SDR_DSP_FFT_MAX)
         return;
     publish_binary(link, VIEWER_STREAM_WATERFALL, VIEWER_MESSAGE_WATERFALL_ROW,
                    svm->receiver.tuning_generation, now_ms,
-                   (uint32_t)svm->spectrum_bins, svm->waterfall_row, NULL);
+                   (uint32_t)svm->spectrum_bins, svm->spectrum_average, NULL);
 }
 
 /*
@@ -1311,9 +1311,9 @@ void viewer_link_publish_srd_chips(struct viewer_link *link,
 }
 
 /*
- * The ADS-B analysis charts behind "Show charts" -- the four the window draws
- * from the shown frame trace. Each guards on the trace being valid (and on its
- * own count), so nothing is sent before a frame has been traced.
+ * The ADS-B analysis charts behind "Show charts" -- four, from the shown frame
+ * trace. Each guards on the trace being valid (and on its own count), so
+ * nothing is sent before a frame has been traced.
  */
 void viewer_link_publish_adsb_landscape(struct viewer_link *link,
                                         const struct adsb_view_model *avm,
@@ -1425,9 +1425,8 @@ void viewer_link_publish_gsm_scatter(struct viewer_link *link,
 }
 
 /*
- * The LTE analysis charts behind "Show charts" -- the five the window draws
- * from the cell-search trace and the port coherence. Each guards on its own
- * validity and count.
+ * The LTE analysis charts behind "Show charts" -- five, from the cell-search
+ * trace and the port coherence. Each guards on its own validity and count.
  */
 void viewer_link_publish_lte_pss(struct viewer_link *link,
                                  const struct lte_view_model *lvm,
@@ -1507,12 +1506,10 @@ static size_t add_places(char *json, size_t cap, size_t len, const char *key,
 }
 
 /*
- * Ticket 07's sweep status, alongside the chart above: what the window's
- * own status line would say, whether a sweep is walking the range, and the
- * candidate list -- each candidate's mark named the way `sdrgui.h` already
- * names the four the chart draws (`survey_mark_of()`), so a
- * browser reads the same verdict the window's marks encode rather than
- * reinterpreting the flag word itself.
+ * Ticket 07's sweep status, alongside the chart above: what the status line
+ * says, whether a sweep is walking the range, and the candidate list -- each
+ * candidate's mark named by `survey_mark_of()`, so a browser reads the verdict
+ * rather than reinterpreting the flag word itself.
  *
  * Built once and fanned out, like `receiver_state`: nothing here is
  * per-connection.
@@ -1615,10 +1612,10 @@ void viewer_link_publish_survey_state(struct viewer_link *link,
                      (const char *const[]){ svm->site, svm->antenna });
 
     /*
-     * The Selected-candidate detail panel, as the decided list the window draws
-     * (survey_detail_view): the browser renders it the same, keying the tone by
-     * name rather than by this enum's ordinal. A wider margin than the
-     * candidates' because one escaped line can reach ~300 bytes.
+     * The Selected-candidate detail panel, as the decided list
+     * (survey_detail_view): the browser renders it, keying the tone by name
+     * rather than by this enum's ordinal. A wider margin than the candidates'
+     * because one escaped line can reach ~300 bytes.
      */
     len += (size_t)snprintf(json + len, sizeof(json) - len,
                             ",\"detail\":{\"selected\":%s,"
@@ -1690,7 +1687,6 @@ void viewer_link_publish_fm_state(struct viewer_link *link,
     char reading[sizeof(fvm->reading) * 6 + 1];
     char pty_name[sizeof(fvm->pty_name) * 6 + 1];
     char traffic[sizeof(fvm->traffic) * 6 + 1];
-    char audio_error[sizeof(fvm->audio_error) * 6 + 1];
     char scan_status[sizeof(fvm->scan_status) * 6 + 1];
     char timing[16 * 12 + 2];
     char groups[16 * 8 + 2];
@@ -1717,8 +1713,6 @@ void viewer_link_publish_fm_state(struct viewer_link *link,
                      strlen(fvm->pty_name));
     json_escape_into(traffic, sizeof(traffic), fvm->traffic,
                      strlen(fvm->traffic));
-    json_escape_into(audio_error, sizeof(audio_error), fvm->audio_error,
-                     strlen(fvm->audio_error));
     json_escape_into(scan_status, sizeof(scan_status), fvm->scan_status,
                      strlen(fvm->scan_status));
 
@@ -1727,8 +1721,6 @@ void viewer_link_publish_fm_state(struct viewer_link *link,
                         "\"pilot_locked\":%s,\"pilot_hz\":%.2f,"
                         "\"pilot_ppm\":%.1f,\"pilot_coherence\":%.3f,"
                         "\"broadcast_stereo\":%s,"
-                        "\"playing\":%s,\"audio_rate_hz\":%.0f,"
-                        "\"audio_error\":\"%s\","
                         "\"timing_offset\":%d,"
                         "\"timing_samples_per_symbol\":%d,"
                         "\"axis_radians\":%.2f,"
@@ -1747,8 +1739,7 @@ void viewer_link_publish_fm_state(struct viewer_link *link,
                         fvm->pilot_locked ? "true" : "false", fvm->pilot_hz,
                         fvm->pilot_ppm, fvm->pilot_coherence,
                         fvm->broadcast_stereo ? "true" : "false",
-                        fvm->playing ? "true" : "false", fvm->audio_rate_hz,
-                        audio_error, fvm->timing_offset,
+                        fvm->timing_offset,
                         fvm->timing_samples_per_symbol, fvm->axis_radians,
                         fvm->pi_valid ? "true" : "false", fvm->pi,
                         fvm->pi_repeats,
@@ -2474,7 +2465,7 @@ void viewer_link_publish_srd_state(struct viewer_link *link,
                          e->error_count, svm->log[i].device,
                          svm->log[i].detail, svm->log[i].marker_label);
         /* Hex, not raw bytes: these are arbitrary octets and JSON is text.
-           Sixteen of them, which is what the window's RAW column shows. */
+           Sixteen of them, which is what the RAW column shows. */
         for (b = 0; b < e->byte_count && b < 16 &&
                     used < (int)sizeof(json) - 8; b++)
             used += snprintf(json + used, sizeof(json) - (size_t)used,
@@ -2700,13 +2691,12 @@ void viewer_link_publish_receiver_state(struct viewer_link *link,
 }
 
 /*
- * Unlike the three streams above, this is not one payload fanned out to
- * every subscriber: each client's own sent/dropped/high-water counts are
- * its own, so the JSON is built once per subscribed client rather than
- * once per publish. `server_cpu_percent` is the one field every client
- * shares, computed by the caller (viewer_session.c, via process_cpu.h) --
- * this module reads no clock and touches no process accounting of its
- * own, the same way it touches no raylib.
+ * Unlike the three streams above, this is not one payload fanned out to every
+ * subscriber: each client's own sent/dropped/high-water counts are its own, so
+ * the JSON is built once per subscribed client rather than once per publish.
+ * `server_cpu_percent` is the one field every client shares, computed by the
+ * caller (viewer_session.c, via process_cpu.h) -- this module reads no clock
+ * and touches no process accounting of its own.
  */
 void viewer_link_publish_link_health(struct viewer_link *link,
                                      double server_cpu_percent,

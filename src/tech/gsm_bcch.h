@@ -16,9 +16,9 @@
  * which location area, which cell, and on which frequencies its neighbours
  * are. Those are messages, and the words for them are the Decoder context's.
  *
- * Nothing here touches raylib, librtlsdr or a receiver, and none of it needs
- * samples: it takes soft bits and returns a message, which is what lets the
- * whole chain be checked against a fixed vector (ADR-0012).
+ * Nothing here touches librtlsdr or a receiver, and none of it needs samples:
+ * it takes soft bits and returns a message, which is what lets the whole chain
+ * be checked against a fixed vector (ADR-0012).
  *
  * gsm_normal_bursts() in gsm_dsp.c is what feeds it: coherent detection with
  * a channel estimate and an equaliser, which is what recovering data bits from

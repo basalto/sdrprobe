@@ -14,14 +14,13 @@
  * made: the ring moves on while a reader decides, and a retune empties it.
  * So what is saved is what was clicked, at the tuning it was heard at.
  *
- * No `struct app` and no raylib, so `check-signal-pick` drives it over a ring.
+ * No `struct app`, so `check-signal-pick` drives it over a ring.
  */
 
 #define SIGNAL_PICK_SECONDS 2.0
 #define SIGNAL_NOTICE_SECONDS 8.0
 
 struct signal_pick {
-    int menu_open;
     int report_open;
 
     double hz;
@@ -34,13 +33,13 @@ struct signal_pick {
     double notice_at;
 };
 
-/* Take the samples around `age_seconds` ago and open the menu on them.
+/* Take the samples around `age_seconds` ago and hold them.
    Returns -1 with `error` saying why there are none. */
 int signal_pick_open(struct signal_pick *pick, struct iq_ring *ring,
                      double hz, double age_seconds, const char *technology,
                      char *error, size_t cap);
 
-/* Write what is held to `captures/`. The menu closes; a report stays. */
+/* Write what is held to `captures/`. A report stays up. */
 int signal_pick_save(struct signal_pick *pick, double now, char *error,
                      size_t cap);
 

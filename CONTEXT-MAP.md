@@ -27,5 +27,5 @@ context owns that interpretation whether or not its result is a message.
 - **Shared tuning**: Decoder workflows borrow the receiver tuning and, where
   required, its sample rate; leaving them restores the Probe's previous
   acquisition settings.
-- **UI composition only**: both contexts surface as peer tabs in one window.
+- **UI composition only**: both contexts surface as peer tabs in one Viewer.
   Tabs are a presentation concern, not a domain boundary.

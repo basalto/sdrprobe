@@ -1,21 +1,17 @@
 # AGENTS.md
 
-`sdrprobe` is a raylib SDR visualizer and GSM 900 frequency-calibration probe
-for RTL-SDR receivers, modeled after dump1090's `modesInitRTLSDR()` acquisition.
-Its DSP is split into a generic core (`src/core/sdr_dsp.c`/`.h`) and per-technology
-modules (`src/tech/gsm_dsp.c`/`.h` for GSM calibration, `src/tech/lte_dsp.c`/`.h` for
-LTE cell search, `src/tech/adsb_dsp.c`/`.h` for
-Mode S / ADS-B message decoding), and its UI into an SDR component layer
-(`src/gui/sdrgui.h` with `sdrgui_plot.c`, `sdrgui_scope.c`,
-`sdrgui_decode.c` and `sdrgui_widgets.c`) over vendored raygui widgets (see "Files" below). The
-window is organised into three top-level tabs — Survey, Scope (the four signal
-views, keys 1-4), and Decode (1 FM, 2 ADS-B, 3 GSM, 4 LTE, 5 TETRA, 6 SRD) —
-recorded
-in `docs/adr/0008-top-level-tab-navigation.md` and
-`docs/adr/0020-survey-is-a-top-level-tab.md`. Calibration remains a
-button-driven, global full-screen overlay orthogonal to the tabs. Interpreting
-transmitted information lives in a second bounded context (see
-`CONTEXT-MAP.md`). No CI.
+`sdrprobe` is an SDR survey, calibration and decoding program for RTL-SDR
+receivers, modeled after dump1090's `modesInitRTLSDR()` acquisition. It is one
+binary: `./sdrprobe` serves the browser Viewer (`web/`, ADR-0027) and opens a
+browser at it, `./sdrprobe headless` prints to stdout. There was a desktop
+window until 0.70.0 (ADR-0029); tag `v0.69.0` has it.
+
+Its DSP is split into a generic core (`src/core/sdr_dsp.c`/`.h`) and
+per-technology modules (`src/tech/gsm_dsp.c`/`.h` for GSM calibration,
+`src/tech/lte_dsp.c`/`.h` for LTE cell search, `src/tech/adsb_dsp.c`/`.h` for
+Mode S / ADS-B message decoding). The Viewer has a tab for Survey, Scope, each
+decoder, Calibration and Settings. Interpreting transmitted information lives
+in a second bounded context (see `CONTEXT-MAP.md`). No CI.
 
 ## Build & run
 
@@ -24,23 +20,23 @@ transmitted information lives in a second bounded context (see
   and a `check-*` rule with no such line is described by its own suite's
   `check_report()` sentence, so the two cannot drift apart.
   `check-make-help` fails a target added without either.
-- `make all` — builds `sdrprobe` via pkg-config; requires librtlsdr and
-  raylib development headers installed.
+- `make sdrprobe` — builds the program; needs librtlsdr headers and Python 3,
+  which embeds `web/` in it.
 - `make hooks` — point git's `core.hooksPath` at `scripts/hooks/`, so
   `git push` runs `make check` first and refuses a tree that does not pass.
   Once per clone; the hook is version-controlled rather than hidden in
   `.git/hooks`, and `git push --no-verify` skips it. A push that only deletes
   remote branches skips it too: no commit is arriving, so there is no tree to
   have broken.
-- `make check` — every check below, in about 18 seconds. Nothing it runs needs
-  a window, a receiver, or a person. It prints one line per suite saying what
+- `make check` — every check below, in a few minutes. Nothing it runs needs
+  a receiver or a person. It prints one line per suite saying what
   the suite covers and how many checks it ran, and a total at the end; the
   compiler commands are hidden, and `make V=1 check` brings them back. This is the command to run before claiming
   a change is sound, and the one to extend when adding a decision: ADR-0012
   says every decision the program makes must be reachable from here, and
   `.scratch/testability/` is the register of what is not yet.
 - `make check-dsp` — builds and runs deterministic, hardware-free DSP
-  checks; it does not require raylib. It runs the per-technology checks
+  checks. It runs the per-technology checks
   `check-sdr-dsp` (generic core),
   `check-gsm-dsp` (GSM module), `check-adsb-dsp` (Mode S / ADS-B module),
   `check-lte-dsp` (LTE cell search), `check-lte-mib` (the LTE broadcast
@@ -63,10 +59,10 @@ transmitted information lives in a second bounded context (see
   the hyperframe wrap included), `check-gsm-bcch` (four bursts to a System
   Information message: interleaving, the Fire code, and what the message
   says), `check-acquisition` (the block slot, both its
-  modes, and the shutdown of a lossless publisher), `check-geometry` (where a
-  chart's plot sits inside it and which bar the pointer is over) and
-  `check-input` (which control a key press reaches). Each exists because
-  something in that area decided things from inside a file that links raylib;
+  modes, and the shutdown of a lossless publisher), `check-freq-window` (a
+  chart's zoom, pan and clamp, in node with no browser) and
+  `check-viewer-command` (what a command from the page means). Each exists
+  because something in that area decided things from inside a drawing;
   `.scratch/testability/` records what each one moved and what a mutation of
   it breaks.
 - `make check-options` — the whole command line: every flag, every value
@@ -94,35 +90,24 @@ transmitted information lives in a second bounded context (see
   Recording must produce a capture and a complete sidecar, and the flags that
   reach those paths must act. Unit checks prove the pieces; this proves they
   are wired together, which by construction they cannot.
-- `make check-survey` — the band survey's window arithmetic: zoom, pan, clamp,
-  and what pressing Sweep would sweep. Pure doubles in `src/runtime/survey_window.h`,
-  so it links nothing and opens no window. It exists because those decisions
-  could previously only be checked by building an instrumented binary and
-  running it against a receiver -- synthetic clicks and keys do not reach the
-  raylib window on every desktop -- and two of them shipped wrong: a zoom that
-  did nothing before the first sweep, and a Sweep that ignored the region just
-  selected. Both are now cases in `tests/survey_window_test.c`. Anything in a
-  view that is arithmetic rather than drawing belongs here for the same reason.
 - `make bench-dsp` — times each DSP stage against the 65.5 ms of signal a
   256 KiB block covers, which is the interval the receiver delivers them at.
   Hardware-free, `-lm` only. `BENCH_ARCH=-march=native` answers "would SIMD
   help" by measuring it rather than arguing about it; as of this writing it
   does not, and `docs/liquid-dsp-sdrprobe-assessment.md` records why and where
   the time would come from instead.
-- `make check-layout` — pins the GSM decode view's rectangles and the window chrome at
-  several window sizes. Needs raylib's headers for the `Rectangle` type but not the
-  library, and opens no window. A failure means geometry moved; if that was
-  intended, re-bless the numbers in `tests/layout_test.c` in the same
-  commit, so the diff shows what shifted.
-- `./sdrprobe-gui [--frequency Hz|K|M|G] [--sample-rate S/s] [--gain max|auto|dB] [--ppm N]`
+- `make check-web-layout` — the page in a real headless Chromium at several
+  sizes: nothing overlaps, runs off or scrolls sideways, and every control has
+  a help entry. Needs node and chromium, and says SKIPPED without them.
+- `./sdrprobe [web|headless] [--frequency Hz|K|M|G] [--sample-rate S/s] [--gain max|auto|dB] [--ppm N]`
   plus the scripted flags: `--list-devices` (what is attached and whether it can
   be opened, which is how a busy dongle announces itself), `--device N`,
-  `--view NAME` to open on a screen, `--record-seconds N` with `--technology`
+  `--view NAME` for the tab the browser opens on, `--record-seconds N` with `--technology`
   to capture from startup, `--duration N` to quit by itself, and the `headless`
-  command to acquire with no window at all. `headless --record-seconds N` is the
-  way to make a capture without a display; it prints the path on stdout. Recording
+  command to acquire with nobody looking. `headless --record-seconds N` is the
+  way to make a capture from a script; it prints the path on stdout. Recording
   tees off inside the acquisition thread, so a headless capture is the same
-  bytes a windowed one would be -- re-recording a capture through it decodes
+  bytes the Record button writes -- re-recording a capture through it decodes
   identically. `--arfcn N` tunes a GSM 900 downlink channel the way clicking it
   in the scan chart does (centre 400 kHz below the carrier) and labels a
   recording with the channel and offset; `--gsm-features filter,finecfo,trellis`
@@ -140,11 +125,11 @@ transmitted information lives in a second bounded context (see
   suspicion flags, and the band-plan allocation last, being the only field
   that can hold a space. A capture surveyed this way gives the same bytes
   every run, which is what lets an agent diff one survey against another.
-  opens magnitude, spectrum, I/Q scatter, waterfall and band-survey views. It needs a real
+  It needs a real
   RTL-SDR dongle by default; `--file capture.bin` (e.g.
-  `testfiles/adsb_modes1.bin`) enables paced, looping hardware-free playback. A
-  top-of-window tab bar switches among Survey, Scope and Decode. Survey is the
-  opening tab: it sweeps an operator-set range (default 24-1766 MHz, the
+  `testfiles/adsb_modes1.bin`) enables paced, looping hardware-free playback.
+- **What the Viewer shows.** It opens on Scope, or
+  where `--view` says. Survey sweeps an operator-set range (default 24-1766 MHz, the
   R820T's span) in 1.6 MHz steps,
   charts the power across it, and marks the peaks standing 8 dB above their
   local floor by topographic prominence -- not height above a floor, which
@@ -156,38 +141,22 @@ transmitted information lives in a second bounded context (see
   actually binds is neither: a candidate with no -20 dB point of its own has no
   measurable extent and is dropped, which is what stops every ripple on a DVB-T
   multiplex becoming a carrier, and what also loses weak isolated carriers.
-  ADR-0017 has the measurements and `.scratch/survey-extent/` is the way out. Selecting a candidate, by
-  click or with Up/Down, retunes 300 kHz off it (never onto the DC spike) and
+  ADR-0017 has the measurements and `.scratch/survey-extent/` is the way out. Selecting a candidate
+  retunes 300 kHz off it (never onto the DC spike) and
   measures occupied bandwidth, duty and frequency stability over two seconds,
   then names the allocation from `src/core/band_plan.c` and offers to point a
   decoder at it. The band plan is a lookup and the UI says so: see
   `docs/adr/0015-band-plan-is-a-lookup.md`, which is the boundary this view
-  exists next to. The band plan is also
-  drawn behind the trace as shaded regions, named where there is room, so a
-  peak reads against what the region is allocated to; dragging a rectangle across the
-  chart zooms to that span, `+`/`-` zoom, `Left`/`Right` walk the zoomed
-  window, `0` returns to the whole sweep, and the wheel zooms over the chart.
-  Zoom is read from `GetCharPressed`, not `KEY_EQUAL`/`KEY_MINUS`: raylib names
-  keys after US physical positions, and on a Portuguese layout those are
-  different keys entirely. The candidate list narrows to the visible window. Zooming re-draws the same measurements rather
+  exists next to. Scrolling zooms the chart, dragging pans it, and Reset zoom goes back.
+  The candidate list narrows to the visible window. Zooming re-draws the same measurements rather
   than re-sweeping, and the level axis follows what is on screen.
   A dwell field sets how long each step listens: at the default 0.10 s a step
   sees only what is transmitting at that instant, and raising it lets the
   peak-holding fold catch bursty transmitters, at a cost linear in the sweep
-  time. Sweep sweeps whatever the chart is showing: the range in the fields when
-  zoomed out, the window when zoomed in -- one button, because the two differ
-  only when the view has been narrowed, and typing a range re-anchors the
-  window on it so the two can never disagree. Sweeping a zoomed window narrows
-  the swept range to it, throwing away what lay outside.
-  "Reset zoom" backs out one level for that reason: the zoom first, then the
-  whole survey the narrowed sweep replaced (a 44 KB snapshot restores the
-  measurements and candidates instantly, rather than re-sweeping for minutes),
-  then the tuner's full span in the fields. It never starts a sweep by itself.
-  Before the first sweep the view takes its extent from the range fields, so
-  zoom, pan and drag work on a freshly opened survey rather than dividing by a
-  span of zero. The candidate panel carries "Scan this frequency", which sweeps
+  time. The candidate panel carries "Scan this frequency", which sweeps
   +/-2 MHz around the selection at the current dwell -- the drill-down the
-  survey exists for -- and snapshots the survey first so Reset zoom returns.
+  survey exists for -- and keeps the survey it replaced, so "Back to the wider sweep"
+  restores it without re-sweeping.
   Selecting a candidate also **measures what kind of thing it is**, not only
   that it is there: `signal_find_carrier()` over the raw samples says whether
   a standing carrier is present and how much of the channel stands still, and
@@ -196,18 +165,16 @@ transmitted information lives in a second bounded context (see
   the number it rests on and each refusal kept. Measuring waits
   SURVEY_SETTLE_SECONDS after the retune, the same as a sweep step, because a
   block already in the pipeline holds the previous tuning's samples.
-  "Open waterfall" tunes 300 kHz off the candidate, clears the waterfall
-  history and switches to view 4; that tuning is kept rather than restored on
-  leaving, which is the one case where the survey does not put back what it
-  changed.
+  "Open waterfall" tunes 300 kHz off the candidate and opens the Scope; that
+  tuning is kept rather than restored on leaving, which is the one case where
+  the survey does not put back what it changed.
   Bin width is the span over 8192, floored at the FFT's own resolution, so a
   narrow sweep is detailed rather than fixed at the old 50 kHz.
   `--survey-range low:high` opens the view and sweeps that
-  range without waiting to be asked, and `--survey-dwell` sets the dwell; in the Decode tab, keys 1/2 switch between GSM band
-  analysis and ADS-B. The Settings button (or `s`) changes center frequency and, for a live receiver, gain while running; it also toggles the
+  range without waiting to be asked, and `--survey-dwell` sets the dwell. Settings changes center frequency and,
+  for a live receiver, gain while running; it also toggles the
   default-on spectrum/waterfall DC-spike filter. The HUD reports noise,
-  estimated SNR, clipping, and full-scale headroom for gain selection. Up/Down
-  manually narrow/widen the active chart's scale. The Decode tab's GSM view
+  estimated SNR, clipping, and full-scale headroom for gain selection. The GSM view
   surveys GSM 900: a channel-power scan (with BCCH/FCCH highlighting) and an
   ARFCN-axis waterfall; it opens on the calibrated channel (or the last selected
   one, otherwise it scans and picks the strongest BCCH), and clicking a channel
@@ -227,8 +194,8 @@ transmitted information lives in a second bounded context (see
   The ADS-B view has the same button; recording is shared
   (`start_capture_record()`), because it is not a property of either decode
   view. The
-  Calibration button (or `c`), below Settings, opens button-driven GSM 900
-  cellular calibration for ARFCN 1-124 as a full-screen overlay over any tab,
+  Calibration tab is GSM 900 (ARFCN 1-124) and LTE
+  cellular calibration, with **Auto** to find its own reference,
   including expected/measured carrier markers and a stability-gated PPM
   suggestion. The ADS-B view decodes 1090 MHz Mode S extended squitters
   (DF17/18) and shows a newest-first log of decoded messages (time, ICAO, decoded
@@ -241,11 +208,11 @@ transmitted information lives in a second bounded context (see
   bit-decision scatter beside the log. The trace latches the most recent
   attempt, pass or fail -- a frame that failed its CRC is the one worth seeing,
   and it prints no ICAO because those bits are not an address. "Hold last good"
-  pins the last CRC-valid frame instead. A top-right
-  circle shows calibration health (grey uncalibrated, green FCCH-backed lock,
+  pins the last CRC-valid frame instead. A circle in the
+  receiver bar shows calibration health (grey uncalibrated, green FCCH-backed lock,
   amber checking, red drift); the optional Settings "Auto GSM drift check"
   periodically retunes to the calibrated ARFCN to re-verify and warns on drift
-  (see `docs/adr/0006-gsm-drift-indicator.md`). The Decode tab's SRD view (key 6)
+  (see `docs/adr/0006-gsm-drift-indicator.md`). The SRD view
   surveys the 433-435 MHz short range device band: a waterfall of the tuned
   span above a newest-first log of decoded frames (a `FULL` 80-bit frame --
   header, 64-bit rolling payload, trailer -- or a 24-bit `REPEAT` keepalive),
@@ -277,11 +244,8 @@ transmitted information lives in a second bounded context (see
   the decoded bit stream carries a bit error rate the sync word search
   cannot get past, and `.scratch/srd-434-decode/issues/07-*.md` has what was
   tried. The log reports it as KIND `2FSK`, seen and not decoded, rather
-  than silence or a wrong answer. `h` opens the help overlay from
-  any view and over the calibration and scan overlays (not over Settings, whose
-  fields are taking typed input): eighteen topics on what each chart plots and how
-  to read it, opening on the topic for the screen underneath, with Left/Right to
-  change topic and Up/Down or the wheel to scroll. Quit with `q`, Esc, or Ctrl-C.
+  than silence or a wrong answer. Help says what each chart plots and how to read it, and
+  opens on the topic for the tab underneath.
 - Built binaries and the DSP check executables are gitignored (not tracked);
   `make` writes them to the repo root and `make clean` removes them.
 
@@ -323,8 +287,8 @@ C sources and headers live in `src/`; hardware-free DSP test sources live in
 
 - `src/runtime/calibration_gate.h` — when a frequency correction may be trusted:
   median/MAD statistics, the standard error the gate reads, and every clause of
-  the lock condition. Header-only plain doubles, deliberately outside
-  `overlay_calibration.c` so it can be checked without raylib. Read ADR-0004
+  the lock condition. Header-only plain doubles, plain enough to be
+  checked alone. Read ADR-0004
   before making any clause easier to pass.
 - `src/core/sdr_dsp.h` / `src/core/sdr_dsp.c` — generic, technology-independent SDR DSP
   core: byte→float I/Q conversion, DC removal, magnitude peak binning, signal
@@ -394,7 +358,7 @@ C sources and headers live in `src/`; hardware-free DSP test sources live in
   and a CRC-16 whose mask names the antenna-port count. `src/tech/lte_gold.h` holds
   the length-31 Gold sequence both sides of the split need, as a header so
   neither has to depend on the other.
-- `src/lte_turbo.{c,h}` / `src/lte_transport.{c,h}` — the chain above the MIB,
+- `src/tech/lte_turbo.{c,h}` / `src/tech/lte_transport.{c,h}` — the chain above the MIB,
   under construction for System Information Block 1 (`.scratch/lte-sib1/`).
   Turbo is rate 1/3 with a quadratic permutation polynomial between two
   eight-state recursive encoders, decoded max-log-MAP; `lte_transport` is what
@@ -407,111 +371,87 @@ C sources and headers live in `src/`; hardware-free DSP test sources live in
   circular buffer's selection for both directions, since a dematcher that
   disagreed with the matcher by one position reads noise with nothing to say
   why.
-- `src/srd_dsp.{c,h}` — Short Range Device (SRD) 433-435 MHz technology DSP module:
+- `src/tech/srd_dsp.{c,h}` — Short Range Device (SRD) 433-435 MHz technology DSP module:
   FFT-based whole-buffer transmission discovery, carrier refinement, envelope
   demodulation to work rate, run-length extraction, chip-period recovery from
   run lengths, and Manchester decoding (G.E. Thomas and IEEE 802.3). Prefix `srd_`.
-- `src/srd_frame.{c,h}` — the Decoder-context side of the SRD module: delimiter
+- `src/tech/srd_frame.{c,h}` — the Decoder-context side of the SRD module: delimiter
   detection (6 runs of 1.5 chips), 80-bit full-frame extraction (0x3F header, 64-bit
   opaque payload, 0xD4 trailer), and 24-bit keepalive repeat frame extraction.
-- `src/acquisition.{c,h}` — the worker thread, the single overwriteable block
+- `src/runtime/acquisition.{c,h}` — the worker thread, the single overwriteable block
   slot it hands samples through (ADR-0002), and raw-I/Q recording. Owns its
   own state and knows nothing of `struct app`: the device handle, playback
   file and sample rate are handed to it by `acquisition_attach_source()`
   before a worker starts.
 - `src/runtime/app.h` — the shared application state (`struct app`) plus the constants
-  and enums that go with it. Naming it here is what lets the views live in
-  their own files; it is a shared record, not an interface (see its header
+  and enums that go with it. It is a shared record, not an interface (see its header
   comment).
-- `src/options.{c,h}` — command-line parsing and the text parsers behind it.
-  Touches no application state, and the settings and calibration panels reuse
+- `src/runtime/options.{c,h}` — command-line parsing and the text parsers behind it.
+  Touches no application state, and the Viewer's commands reuse
   `parse_int` / `parse_frequency` so typed input is parsed the same way
   everywhere.
-- `src/gui/view.h` — what the screens share with each other and with
-  `sdrprobe.c`: a few widgets, the acquisition lifecycle, and each screen's
-  entry points.
-- `src/gui/view_scope.c` — the Scope tab's four signal views, plus the waterfall
-  texture and scatter history they keep between frames.
-- `src/gui/view_gsm.c`, `src/gui/view_adsb.c`, `src/gui/view_lte.c` — the Decode tab's
-  three screens. The LTE one also owns the band scan, and is the only view
-  that changes the sample rate — it borrows the receiver at 1.92 MS/s and
-  gives the rate and the tuning back on the way out, the way the GSM view
-  borrows the tuning alone. Its signal mode is two panels read together: what the
-  synchronisation signals found, and what the broadcast said. A cell identity
-  with an empty panel beside it is a carrier that is present and too weak to
-  read, which one panel alone could not tell from an empty band.
+- `src/runtime/*_runtime.c` — one per area (`fm`, `gsm`, `lte`, `adsb`, `tetra`,
+  `srd`, `scope`, `survey`, `calibration`, `settings`, `scan`, `app`): what the
+  server does for that view each block, on `struct app`. The LTE one changes
+  the sample rate -- it borrows the receiver at 1.92 MS/s and gives the rate
+  and the tuning back on leaving, the way the GSM one borrows the tuning alone.
+- `src/model/*_view_model.h` and `src/runtime/*_view_model.c` — what each view
+  shows, as plain data, sentences included. The Viewer link serialises them.
+- `src/server/` — the Viewer link: HTTP, WebSocket, the commands a page may
+  send, and the loop that serves.
+- `web/` — the page. `lib/` holds the shared charts, `views/` one file per tab.
 - `src/runtime/calibration_apply.c` — what follows a receiver taking a locked
   calibration's correction: which reference is valid, the health indicator, the
   residuals started over, and the correction recorded for this receiver and
-  site. The window's Apply PPM and the browser's Apply (`settings_apply()`)
-  both end here. A typed correction never does, so it lasts one run.
+  site. Apply (`settings_apply()`) ends here. A typed correction never does, so it lasts one run.
 - `src/runtime/survey_installation.c` — which site and antenna the survey is at.
   Naming another moves the configuration and the installation together, reloads
   the history that setup has, and restores this receiver's correction for that
   site when it has one (ADR-0018, ADR-0022).
 - `src/runtime/survey_handoff.c` — where a selected candidate goes next: a sweep
   around it and back, the waterfall, or the decoder its allocation has. The
-  window's buttons and the browser's `survey` commands both call it.
-- `src/gui/overlay_calibration.c` — GSM 900 calibration and the periodic drift
-  re-check, which is a calibration re-run.
-- `src/gui/overlay_scan.c` — the band scan that picks a calibration reference. It
-  shares no state with calibration; choosing a channel goes through
-  `calibration_select_channel()`.
-- `src/gui/overlay_settings.c` — the Settings panel and the two buttons that open
-  it and the calibration overlay.
-- `src/gui/overlay_help.c` — the help overlay and the text in it. The prose lives
-  in one table here rather than beside each view, because a reader arrives with
-  a question about a chart and wants the neighbouring answers next to it. Every
-  figure quoted in that text (window sizes, thresholds, decay rates) comes from
-  a constant in `acquisition.h`, `sdr_dsp.h` or `gsm_dsp.h`; change one of those
-  and the help is what goes stale.
-- `src/band_plan.{c,h}` — the frequency-to-allocation table and its lookup. No
-  DSP, no GUI, no receiver, and its own `make check-band-plan`, which walks the
+  browser's `survey` commands call it.
+- `src/core/band_plan.{c,h}` — the frequency-to-allocation table and its lookup. No
+  DSP, no receiver, and its own `make check-band-plan`, which walks the
   whole table for overlaps and unreachable entries because most of what goes
   wrong with a table is typing.
-- `src/survey_session.{c,h}` — the band survey's state machine: idle to
+- `src/runtime/survey_session.{c,h}` — the band survey's state machine: idle to
   sweeping to confirming, with watching as a sweep that goes round again and
   measuring as a look at one candidate. It owns the plan, the fold, the
   candidates and carriers, the confirmation targets and verdicts, the history
   marks and the watch summary. It **says** where it wants the tuning
   (`event.retune_hz`) and never touches the receiver, and it holds a
   `struct site_history` and never reads a file -- both refusals are what let
-  the window's copy of this sequence and the headless one drift apart before
+  two copies of this sequence drift apart before
   it existed (`.scratch/deepening/issues/04-survey-session.md`). `struct
   survey_block` is its input seam: samples, a spectrum, a scratch array and
   the facts about the container, so nothing in the machine sees `struct app`.
   It also holds the sweep a narrowing one replaces (`survey_session_keep()` /
-  `_restore()`), because that is measurements and not window state -- kept in
-  the view the restore was written twice and broken twice. Links `-lm`;
+  `_restore()`), because that is measurements and not presentation. Links `-lm`;
   `check-survey-session` drives it.
-- `src/gui/view_survey.c`, `src/gui/survey_layout.h` — the band survey and its layout.
-  One of two adapters over `survey_session.h`: it draws the machine's state
-  and turns input into intents, and it is where the receiver is borrowed
-  through a lease and where the site's history reaches a file.
+- `src/runtime/survey_runtime.c` — one of two adapters over `survey_session.h`:
+  where the receiver is borrowed through a lease and where the site's history
+  reaches a file.
 - `src/runtime/survey_report.c` — the other adapter, printing the same machine for
   `--survey`, `--survey-confirm`, `--survey-watch` and `--survey-save`. One
   `while` loop for the sweep, the pass and the measurement, because the
   session makes them one machine; the two shapes it replaced were the same
   loop written twice with different bugs.
-- `src/receiver_runtime.{c,h}` — changing what the receiver is doing, as a
+- `src/runtime/receiver_runtime.{c,h}` — changing what the receiver is doing, as a
   transaction that either takes or leaves it where it was found: stop, apply,
-  flush, read back, restart, with a rollback at every step. It was
-  `retune_receiver*()` in `sdrprobe.c`, where no check could reach a single
-  rollback branch. It **borrows** rather than owns -- the applied state stays
+  flush, read back, restart, with a rollback at every step. It **borrows** rather than owns -- the applied state stays
   the application's and the worker's lifecycle stays with the thread -- because
   which fields a receiver's applied state should hold is a question for the
   second receiver (`.scratch/deepening/issues/10-*`).
-- `src/signal_frame.{c,h}` — one sample block, converted and measured:
+- `src/core/signal_frame.{c,h}` — one sample block, converted and measured:
   centred I/Q, magnitudes and their summary, the signal statistics, the
   DC-filtered copy the spectrum is taken from, the transform, its peak hold
-  and its readiness. It was `process_block()` in `sdrprobe.c` writing twenty
-  loose fields of `struct app`; the primitives were each checked and their
-  composition was not. It knows nothing about what is on screen -- the
+  and its readiness. It knows nothing about what is on screen -- the
   transform size is an argument and a change of geometry is something it
   *reports*, so the Scope decides what that means for a waterfall's rows.
   `signal_frame_invalidate()` and `signal_frame_decay_peak()` are the two
   things callers used to do by hand.
-- `src/survey_record.{c,h}` — what a finished survey *is*, before anybody
+- `src/runtime/survey_record.{c,h}` — what a finished survey *is*, before anybody
   draws it or writes it down: the plan and the dwell, the receiving setup, the
   candidates and carriers, what a confirmation pass concluded about each, and
   the totals. Built from plain facts by both adapters, so a candidate's
@@ -520,27 +460,6 @@ C sources and headers live in `src/`; hardware-free DSP test sources live in
   adapter over it and no longer sees `struct app` -- its check used to
   allocate one to write a single file, which was the measurement that the
   interface asked its callers to know nearly everything.
-- `src/gui/adsb_layout.h` — where the ADS-B decode view puts things, in the shape
-  of `gsm_layout.h` and for the same reason: the analysis mode packs three
-  charts over a log and a square scatter, and both modes' log rectangles are
-  derived here so the view only picks one. Covered by `tests/layout_test.c`.
-- `src/gui/gsm_layout.h` — where the GSM decode view puts things: one struct of
-  rectangles derived from the window size by a pure function, so the panels
-  that share a row cannot drift apart and the whole layout is testable without
-  a window. Covered by `tests/layout_test.c`.
-- `src/gui/sdrgui.h` and `sdrgui_plot.c` / `sdrgui_scope.c` / `sdrgui_decode.c` /
-  `sdrgui_widgets.c` — reusable SDR visual components (plots,
-  waterfall, scan chart, health circle, decoded-message log, cursor readouts)
-  taking plain data/geometry, not `struct app`. Prefix `sdrgui_`. Split by what
-  consumes them: `sdrgui_plot.c` holds the primitives the charts share,
-  `sdrgui_scope.c` the four Scope views, `sdrgui_decode.c` the Decode tab's
-  charts, `sdrgui_widgets.c` the two non-chart pieces. Every chart draws
-  entirely inside the rectangle it is given. The presentation split is recorded
-  in `docs/adr/0007-gui-presentation-layer.md`.
-- `vendor/raygui.h` + `src/gui/raygui_impl.c` — the vendored raygui immediate-mode
-  widget toolkit (pinned; compiled once in isolation, `-Ivendor`), GUI build
-  only. The DSP checks never link the GUI, so their `-lm`-only contract is
-  unaffected.
 - `tests/sdr_dsp_test.c` / `tests/gsm_dsp_test.c` / `tests/adsb_dsp_test.c` —
   the deterministic, hardware-free DSP checks (`make check-sdr-dsp` /
   `check-gsm-dsp` / `check-adsb-dsp`).
@@ -557,7 +476,6 @@ C sources and headers live in `src/`; hardware-free DSP test sources live in
   BCCH line is what the cell says, and the two should not be read as the same
   kind of claim.
 - `tests/options_test.c`, `tests/calibration_gate_test.c`,
-  `tests/survey_window_test.c`, `tests/layout_test.c`,
   `tests/band_plan_test.c` — the rest of the unit layer, one file per module.
   Each is a `main()` calling `test_*()` functions; there is no filter flag, so
   running one test alone means commenting out the others.
@@ -569,7 +487,7 @@ C sources and headers live in `src/`; hardware-free DSP test sources live in
   what must be *true*; the message says what went wrong.
 - `tests/pipelines.sh` — the end-to-end layer: the built program driven through
   its command line over `testfiles/`, asserting on stdout. POSIX sh, no
-  hardware, no window.
+  hardware.
 - Each capture has a `.json` sidecar recording the tuning it was taken at.
   Read it before using a capture: the GSM ones are tuned 400 kHz below their
   channel, and nothing in the samples says so. Sidecars written after the fact
@@ -616,41 +534,12 @@ C sources and headers live in `src/`; hardware-free DSP test sources live in
 
 ## Adding a view
 
-Each screen has a view file, and they are built the same way; `view_lte.c`
-with `lte_layout.h` is the most recent and the closest thing to a template.
-The order that avoids rework:
+`.claude/skills/web-view/SKILL.md` has the steps. The rule that outranks them:
+anything the view *decides* -- a threshold, a sentence, a verdict, a state
+machine advanced -- is decided on the server, in a session or a view model a
+check can reach (ADR-0012), and the page draws what it was sent.
 
-1. **`src/<tech>_layout.h`** — header-only, one pure
-   `<tech>_layout_for(float width, float height)` returning a struct of
-   `Rectangle`s. It reads nothing from the window and calls no raylib
-   function; that is what lets a check pin the geometry without opening one.
-2. **`src/view_<tech>.c`** — draws from that struct and decides nothing.
-   Declare its entry points in `src/gui/view.h` beside the LTE set: `draw_`,
-   `handle_<tech>_input`, `update_`, `view_<tech>_defaults`, and
-   `enter_`/`leave_` if it borrows the receiver.
-3. **`struct <tech>_view` in `src/runtime/app.h`**, reached as `app-><tech>.*`. State
-   belonging to one view lives with it rather than loose in `struct app`.
-4. **`enum decode_kind` in `src/runtime/app.h`** — extend it. An ad-hoc mode flag is
-   the thing those enums replaced (ADR-0008).
-5. **`tests/layout_test.c`** — include the header and pin the geometry.
-6. **The Makefile** — add the header to `check-layout`'s prerequisites. This
-   step has been missed once: the test binary is prebuilt, so a change to a
-   header the rule does not name leaves the old checks in place, and they
-   pass.
-7. **Input** — add the dispatch at the end of the frame loop's precedence
-   chain (CLAUDE.md sets out the order) rather than reading keys while
-   drawing.
-
-Then the rule that outranks the list: anything the view *decides* — a
-threshold, a range, a pointer mapped to an index, a state machine advanced —
-comes out into a named unit a check can reach (ADR-0012).
-`src/gui/sdrgui_geometry.h` is where that lands for anything positional, and
-`sdrgui_bar_index_at()` is the worked example. It exists because a hit test
-written inside a draw function selected the bar one or two to the right of the
-pointer, the bars having been drawn inside a label gutter the hit test did not
-know about, and there is no way to see that broken except by clicking.
-
-## Seeing the window
+## Seeing a screen
 
 `make screens` photographs every tab of the browser Viewer into `build/screens/`
 over captures, which is the cheap way to do what the rule in `CLAUDE.md` asks: a
@@ -660,10 +549,6 @@ tool displays them. `check-web-layout` measures boxes and reads text, and cannot
 see a chart that is empty or a scale that is wrong -- both have shipped here.
 `.claude/skills/screenshot/SKILL.md` has the recipes and how to reach a state
 none of them has.
-
-`./sdrprobe-gui --screenshot <file>` writes the last frame of a windowed run to
-a PNG. It needs `--duration`, since the frame captured is the one before the run
-ends.
 
 ## Agent skills
 
@@ -796,21 +681,20 @@ checks, and which diagnostic tool answers which question.
 
 `--lte-chain` walks the decode chain over a live cell and prints what every
 stage produced per block, which is what `probe-lte-chain` does for a capture.
-`--calibrate gsm|lte` runs one with no window and prints every residual, and
+`--calibrate gsm|lte|auto` runs one from a script and prints every residual, and
 `--calibrate-band N` scans an LTE band and takes its strongest cell rather than
 being told an EARFCN. The lock gate decides whether a correction may be
 applied, so it has to be reachable without somebody clicking Start.
 
-The calibration overlay takes 2G or 4G. GSM measures an FCCH tone; LTE takes
+The Calibration tab takes 2G or 4G. GSM measures an FCCH tone; LTE takes
 the offset the cell search already measures, and borrows 1.92 MS/s to do it.
-Two circles at the top right, one per reference, because two independent
+Two circles in the receiver bar, one per reference, because two independent
 measurements of one crystal are worth more than either alone -- and the moment
 they stop agreeing is the moment to distrust the correction.
 
 ### The RF environment
 
-The survey is the default view and is reached by the Survey button at the left
-of the Scope tab, not by a number. **Watch** repeats it, folding each sweep into
+**Watch** repeats a sweep, folding each sweep into
 the site's history and saying what changed; `--survey-watch <n>` is the scripted
 form. The history counts presence per hour of the day, which is what lets a
 signal that follows the clock be told from one that merely comes and goes. A sweep's maxima are grouped into signals
@@ -830,7 +714,7 @@ the history permanently, since a refuted "new" is never recorded. A peak-held
 spectrum was tried first and understates a burst, because holding raises the
 noise floor along with the signal. The verdict goes into the saved file per candidate and per
 carrier, so a reader can tell a signal that held up from one nobody checked.
-The window asks only about what the site history calls new or missing; a
+The Viewer asks only about what the site history calls new or missing; a
 headless sweep asks about every signal it found, strongest first. Each site also keeps its own tuning
 correction, since one measured elsewhere is not the one that applies here. It saves a finished sweep with a button, and the headless
 `--survey` path prints one to be piped through `scripts/survey_tool.py ingest`;

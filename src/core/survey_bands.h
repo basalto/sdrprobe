@@ -21,7 +21,7 @@
  * cannot work -- the same objection as an Inspect that names a decoder the
  * program does not have.
  *
- * Pure: a lookup and some arithmetic, no raylib and no receiver (ADR-0012).
+ * Pure: a lookup and some arithmetic, no receiver (ADR-0012).
  */
 
 /* A little air either side, so a carrier at the very edge of an allocation is

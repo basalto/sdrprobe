@@ -2,7 +2,7 @@
 
 ## Status
 
-accepted
+accepted; amended 2026-12-27 by ADR-0029
 
 ## Context and decision
 
@@ -27,3 +27,7 @@ decode" language, we **split** into two bounded contexts, recorded in
   (Probe) and "decoded message" (Decoder) stay distinct rather than blurring.
 - The split is a domain-language boundary only. The UI still composes both
   contexts as peer tabs in one window (see ADR-0008); tabs are not contexts.
+
+## Amendment, 2026-12-27 -- one Viewer, not one window
+
+Both contexts are peer tabs in the browser Viewer. The split is unchanged.

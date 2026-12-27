@@ -128,10 +128,10 @@ static void test_a_tuning_that_takes(void) {
  *
  * ADR-0027 publishes this counter beside every Viewer State update so a client
  * can discard a measurement belonging to the previous tuning. It used to be
- * advanced by `retune_receiver()` in `sdrprobe.c`, *after* this transaction
- * returned -- which left the Settings panel, a second copy of this sequence,
- * moving the receiver while the counter said nothing had moved. Two writers,
- * one externally published value, different meanings.
+ * advanced by `retune_receiver()`, *after* this transaction returned -- which
+ * left the Settings panel, a second copy of this sequence, moving the receiver
+ * while the counter said nothing had moved. Two writers, one externally
+ * published value, different meanings.
  *
  * So the rule is one line and it is checked from both ends: exactly one
  * advance per success, and not one on any refusal. Once per success also

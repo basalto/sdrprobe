@@ -396,7 +396,7 @@ setter walks:
 One tuner, one frequency, one input level, in 2013. The setter then walks LNA
 and mixer steps alternately until the running total reaches the request, so an
 arbitrary request is rounded to whatever combination the walk lands on -- which
-is why `overlay_settings.c` already compares a requested gain against a
+is why `settings_runtime.c` already compares a requested gain against a
 reported one.
 
 And the readback is not a readback:

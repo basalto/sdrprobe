@@ -140,11 +140,9 @@ static void detail_add(struct survey_detail_view *out, int indent,
 }
 
 /*
- * The Selected-candidate panel's lines, decided once. This mirrors
- * `draw_detail()` in `view_survey.c` -- the same order, the same sentences,
- * through the same shared functions (`signal_findings_from`, `survey_suspect_*`,
- * the band plan) -- but as a list a drawing only renders. The window draws it
- * and the browser renders it, so the panel is one decision and not two.
+ * The Selected-candidate panel's lines, decided once. The order and the
+ * sentences come through the shared functions (`signal_findings_from`,
+ * `survey_suspect_*`, the band plan) as a list the browser only renders.
  */
 void survey_detail_view_build(const struct survey_session *ss,
                               const struct survey_record_tuning *tuning,

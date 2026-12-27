@@ -6,17 +6,16 @@
 #include "tech/gsm_session.h"
 
 /*
- * What the GSM screen says, as plain data -- no `Rectangle`, no `Color`, no
- * raylib type anywhere (`web-visualization/07`).
+ * What the GSM screen says, as plain data -- no `Rectangle`, no `Color`
+ * (`web-visualization/07`).
  *
  * The two readouts at the centre of that screen are **sentences the drawing
  * chose**, not fields it printed: which of four things the SCH line says, and
  * which of three the BCCH line says, each with a different set of fields
- * attached. `view_gsm.c` decided that inside `DrawText` calls, so a second
- * reader would have had to decide it again -- and this repository has paid
- * for two readers deciding one thing twice often enough to make it a rule
- * (ADR-0012). The verdict is a value here; the drawing picks a colour for a
- * verdict it was handed.
+ * attached. Deciding that in a drawing would make every reader decide it again
+ * -- and this repository has paid for two readers deciding one thing twice
+ * often enough to make it a rule (ADR-0012). The verdict is a value here; the
+ * drawing picks a colour for a verdict it was handed.
  *
  * It takes the two structs it reads rather than a `const struct app *`, so
  * `check-gsm-view-model` links `-lm` alone and sets two plain objects where
@@ -40,10 +39,10 @@ enum gsm_sch_reading {
 /*
  * And the BCCH line, which is the cell talking rather than a measurement.
  *
- * `MISSED` and `WAITING` are different facts and the window says so: the
- * broadcast channel occupies frames 2 to 5 of the 51-multiframe, so only the
- * SCH at frame 1 is followed by one. Four times in five there is nothing due
- * and nothing is wrong; the fifth is a block that should have survived.
+ * `MISSED` and `WAITING` are different facts: the broadcast channel occupies
+ * frames 2 to 5 of the 51-multiframe, so only the SCH at frame 1 is followed
+ * by one. Four times in five there is nothing due and nothing is wrong; the
+ * fifth is a block that should have survived.
  */
 enum gsm_bcch_reading {
     GSM_BCCH_NONE = 0,      /* no SCH, so the question does not arise */
@@ -79,10 +78,10 @@ static inline const char *gsm_bcch_reading_name(enum gsm_bcch_reading r) {
  *
  * GSM 900 downlink is ARFCN 1 to 124, and the bound is **mirrored** from
  * `scan_plan.h` rather than included: that header is `runtime/` and a model
- * may not reach up into it (ADR-0028). This is `input_route.h`'s own device
- * for staying standalone, and `gsm_view_model.c` -- which is in `runtime/`
- * and can see both -- asserts at compile time that the two still agree, so a
- * band that grew would stop the build rather than truncate a chart.
+ * may not reach up into it (ADR-0028). `gsm_view_model.c` -- which is in
+ * `runtime/` and can see both -- asserts at compile time that the two still
+ * agree, so a band that grew would stop the build rather than truncate a
+ * chart.
  */
 #define GSM_VIEW_MODEL_LAST_ARFCN 124
 #define GSM_VIEW_MODEL_CHANNELS (GSM_VIEW_MODEL_LAST_ARFCN + 1)
@@ -100,7 +99,7 @@ struct gsm_view_model {
     int frame_number, t1, t2, t3;
     float confidence;
     /* T1 advances once per 1326 frames, so a jump is a decode that cannot be
-       right. The window appends "[T1 JUMPED]"; this is the fact behind it. */
+       right. Shown as "[T1 JUMPED]". */
     int implausible;
 
     /* The BCCH line. Each `have_*` gates its own group, exactly as the
@@ -127,10 +126,10 @@ struct gsm_view_model {
     float bcch_confidence[GSM_VIEW_MODEL_CHANNELS];
     float bcch_min_confidence;  /* from here up a channel is a broadcast one */
 
-    /* -- The analysis charts behind "View: Burst": the SCH burst the window's
-          charts read -- the timing-correlation landscape, the soft symbol
-          magnitudes and the differential phase trajectory (one array each) --
-          and the SCH constellation in both of its representations. All from
+    /* -- The analysis charts behind "View: Burst": the SCH burst -- the
+          timing-correlation landscape, the soft symbol magnitudes and the
+          differential phase trajectory (one array each) -- and the SCH
+          constellation in both of its representations. All from
           `session.sch_symbols`, computed by the decode. Empty until a
           synchronisation burst. -- */
     int sch_valid;
@@ -161,7 +160,7 @@ struct gsm_view;
 struct band_scan;
 
 /*
- * Fills `out`. Reads plain fields only -- no I/O, no raylib call.
+ * Fills `out`. Reads plain fields only -- no I/O.
  *
  * `recording` is passed rather than read: whether raw I/Q is being written is
  * the acquisition layer's fact, and the GSM view only reports it. Passing it

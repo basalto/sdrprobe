@@ -12,10 +12,10 @@
 
 /*
  * Finding a reference and measuring the crystal against it, block by block,
- * with no window and no receiver.
+ * with no receiver.
  *
  * `.scratch/startup-installation/issues/01-startup-session-machine.md`. The
- * startup overlay draws this and the command line prints it; neither owns it.
+ * browser's Auto button and `--calibrate` both drive this; neither owns it.
  * ADR-0012 and ADR-0024: a function that draws or reads input may not also
  * decide, and this is the deciding half.
  *
@@ -47,7 +47,7 @@
 
 /*
  * What one block of samples looks like here: no `struct app`, no receiver
- * handle, no window.
+ * handle.
  *
  * The spectrum is the DC-filtered average the frame already holds, in dBFS,
  * and is what the GSM scan reads channel powers out of. The samples are the
@@ -142,8 +142,8 @@ enum startup_phase {
  *
  * The same five words, deliberately: `locked`, `no-cell`,
  * `too-few-measurements`, `sem-too-wide`, `timeout`. A new word here would be
- * a second vocabulary for one outcome, and a grep across the window's log and
- * the headless report would stop working at the seam.
+ * a second vocabulary for one outcome, and a grep across the debug log and the
+ * headless report would stop working at the seam.
  */
 enum startup_reason {
     STARTUP_REASON_NONE = 0,
@@ -293,10 +293,10 @@ struct startup_session {
      * The cross-check: measure a second verified channel and require the two
      * to agree about this one crystal.
      *
-     * `cross_check` is on for the search (the startup form, `--calibrate
-     * auto`) and off when the caller named the channel -- `--calibrate gsm
-     * --arfcn N` is an instruction to measure *that*, and going off to find a
-     * second opinion would answer a question nobody asked.
+     * `cross_check` is on for the search (the browser's Auto button) and off
+     * when the caller named the channel -- `--calibrate gsm --arfcn N` is an
+     * instruction to measure *that*, and going off to find a second opinion
+     * would answer a question nobody asked.
      */
     /*
      * The tone-repeat check: the carrier each of the two looks estimated, how
@@ -364,13 +364,13 @@ struct startup_session {
      *
      * A real difference between two callers rather than a convenience, which
      * is the test a mode flag has to pass before it earns its place. The
-     * startup form files a correction unattended and says no: a centroid
-     * residual is a different measurement of a different thing, and a buffer
-     * holding both has a centre belonging to neither (ADR-0004). `--calibrate`
-     * serves an operator reading every residual as it arrives, where a
-     * reading that keeps moving between bursts is worth having and the gate
-     * already treats the centroid as the weakest source -- it wants a carrier
-     * 8 dB clear of its guard band before the residual counts at all.
+     * search chooses its own reference and says no: a centroid residual is a
+     * different measurement of a different thing, and a buffer holding both
+     * has a centre belonging to neither (ADR-0004). `--calibrate` serves an
+     * operator reading every residual as it arrives, where a reading that
+     * keeps moving between bursts is worth having and the gate already treats
+     * the centroid as the weakest source -- it wants a carrier 8 dB clear of
+     * its guard band before the residual counts at all.
      *
      * `calibration_track()` is the same state machine either way; this only
      * decides whether it is ever told a centroid is available.
@@ -485,9 +485,6 @@ void startup_session_retune_failed(struct startup_session *s, uint32_t hz,
 void startup_session_skip(struct startup_session *s,
                           struct startup_session_event *out);
 
-/* Whether the form may be committed: the three ways it is over. The overlay
-   reads this rather than deciding it. */
-int startup_session_may_commit(const struct startup_session *s);
 
 /* Whether a search or a measurement is under way. */
 int startup_session_running(const struct startup_session *s);

@@ -7,7 +7,7 @@ formula, every adjustable parameter, and a worked example of each.
 Source: `src/core/survey_suspect.h` (the frequency and width tests),
 `src/core/survey_confirm.h` (the emptiness test), `src/core/signal_probe.h` (the
 measurements behind it). Checked by `check-suspect`, `check-survey-confirm`
-and `check-signal-probe`, none of which needs a window or a receiver
+and `check-signal-probe`, none of which needs a receiver
 (ADR-0012).
 
 **Two words, both from `CONTEXT.md`.** A **receiver artifact** is a candidate
@@ -58,7 +58,7 @@ acts differently on each:
 - `survey_suspect_empty()` — NO_CARRIER. *The frequency is empty however often
   it was seen.* Marked `~` and drawn as a **hollow dot**.
 
-`sdrgui_survey_peak_mark()` resolves a candidate carrying both: **empty wins**,
+`survey_mark_of()` resolves a candidate carrying both: **empty wins**,
 because "there is nothing here" is what a reader acts on.
 
 ## 1. The reference comb

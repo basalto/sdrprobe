@@ -164,18 +164,12 @@ static void fill_power_only(struct startup_block *b, double centre,
 
 /* ------------------------------------------------------------------ */
 
-static void test_a_fresh_session_is_idle_and_committable(void) {
+static void test_a_fresh_session_is_idle(void) {
     struct startup_session s;
 
     startup_session_reset(&s);
     check_int("a fresh session is idle", s.phase, STARTUP_IDLE);
     check_int("and not running", startup_session_running(&s), 0);
-    /*
-     * Committable, and that is deliberate rather than incidental: a form with
-     * no calibration behind it must not be held shut waiting for one. Every
-     * skip condition in ticket 04 leaves the machine exactly here.
-     */
-    check_int("and may be committed", startup_session_may_commit(&s), 1);
 }
 
 static void test_it_begins_by_scanning_gsm(void) {
@@ -192,8 +186,6 @@ static void test_it_begins_by_scanning_gsm(void) {
     check_int("at whatever rate it is already using", (int)ev.retune_rate_hz,
               0);
     check_int("running", startup_session_running(&s), 1);
-    check_int("and not committable while it runs",
-              startup_session_may_commit(&s), 0);
 }
 
 static void test_an_unreachable_gsm_band_goes_straight_to_lte(void) {
@@ -237,7 +229,7 @@ static void test_nothing_to_measure_at_all_is_a_refusal(void) {
     check_int("failed", s.phase, STARTUP_FAILED);
     check_int("with nothing to calibrate against", s.reason,
               STARTUP_REASON_NO_CELL);
-    check_int("and the form is released", startup_session_may_commit(&s), 1);
+    check_int("and has stopped", startup_session_running(&s), 0);
     check_true("saying so", s.status[0] != '\0');
 }
 
@@ -523,7 +515,7 @@ static void test_skip_from_each_running_phase(void) {
         startup_session_skip(&s, &ev);
         check_int("skipping stops it", s.phase, STARTUP_SKIPPED);
         check_int("saying why", s.reason, STARTUP_REASON_SKIPPED);
-        check_int("releasing the form", startup_session_may_commit(&s), 1);
+        check_int("and has stopped", startup_session_running(&s), 0);
         check_int("and the receiver", ev.release_receiver, 1);
     }
 
@@ -1102,7 +1094,7 @@ int main(void) {
     /* No sdr_dsp state is needed here: the scan reads a spectrum it is handed
        and the two detectors take raw I/Q, so nothing in this file transforms
        anything. */
-    test_a_fresh_session_is_idle_and_committable();
+    test_a_fresh_session_is_idle();
     test_it_begins_by_scanning_gsm();
     test_an_unreachable_gsm_band_goes_straight_to_lte();
     test_a_rate_too_narrow_for_a_step_goes_to_lte();

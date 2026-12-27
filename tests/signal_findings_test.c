@@ -214,8 +214,8 @@ static void test_it_never_overruns(void) {
     check_true("the line count stays inside the array",
                f.count <= SIGNAL_FINDING_LINES);
     /*
-     * And every line fits the panel. sdrgui_text_fit() truncates rather than
-     * wraps, and the first draft of these lost "...only 1% of the ch" and
+     * And every line fits the panel. A panel that truncated rather than
+     * wrapped lost, from the first draft of these, "...only 1% of the ch" and
      * "...that needs the chann" -- in both cases the half that carried the
      * qualification. A caveat cut off before its qualifier is worse than none.
      */

@@ -14,9 +14,9 @@
  * This reads what the cell is *saying*: how wide it is, how it has arranged
  * its acknowledgement channel, and what time it thinks it is.
  *
- * Nothing here touches raylib, librtlsdr, a receiver or a sample. It takes
- * soft bits and returns a message, which is what lets the whole chain be
- * checked against a fixed vector (ADR-0012).
+ * Nothing here touches librtlsdr, a receiver or a sample. It takes soft bits
+ * and returns a message, which is what lets the whole chain be checked against
+ * a fixed vector (ADR-0012).
  *
  * The layers, from the air inwards (36.212 section 5.3.1):
  *

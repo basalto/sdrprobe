@@ -39,7 +39,7 @@ ORDER = ["Build", "Gate", "Checks", "Diagnostics", "Tools", "Other"]
 HEADINGS = {
     "Build": "Build and run",
     "Gate": "The gate -- run the suite that covers the change, not all of them",
-    "Checks": "Checks -- one suite each, no window and no receiver",
+    "Checks": "Checks -- one suite each, no receiver",
     "Diagnostics": "Diagnostics -- a walk through a decode, not a pass or fail",
     "Tools": "Tools",
     "Other": "Other",

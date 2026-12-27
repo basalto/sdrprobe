@@ -31,7 +31,7 @@
  *   (76,60)    CRC-CCITT over the first 60, clause 8.2.3.3
  *   60 bits    the SYNC PDU
  *
- * No raylib, no librtlsdr, no receiver (ADR-0012).
+ * No librtlsdr, no receiver (ADR-0012).
  */
 
 #define TETRA_SB_SCRAMBLED_BITS 120

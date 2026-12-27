@@ -76,8 +76,7 @@ void lte_view_model_build(const struct lte_view *lte,
         out->cell_age_seconds = ctx->now - s->cell_time;
         snprintf(out->marker_label, sizeof(out->marker_label), "PCI %d",
                  c->pci);
-        /* Where the mark sits: the tuning plus the cell's own offset, the
-           same frequency `view_lte.c` drew it at before it read this. */
+        /* Where the mark sits: the tuning plus the cell's own offset. */
         out->marker_hz = (double)centre_hz + c->frequency_offset_hz;
     }
 
@@ -92,9 +91,9 @@ void lte_view_model_build(const struct lte_view *lte,
         out->bandwidth_rb = m->bandwidth_prb;
         out->bandwidth_mhz = lte_mib_occupied_hz(m->bandwidth_prb)
                              / 1e6;
-        /* One wording, chosen here: the window spells the duration and the
-           resource allocation as one sentence and a browser that assembled
-           its own would be a second decider about the same two fields. */
+        /* One wording, chosen here: the duration and the resource allocation
+           are one sentence, and a browser that assembled its own would be a
+           second decider about the same two fields. */
         {
             /* Guarded: `lte_phich_resource_name()` returns NULL outside the
                four the two-bit field can encode, and `%s` on a NULL is
@@ -114,10 +113,10 @@ void lte_view_model_build(const struct lte_view *lte,
     }
 
     /*
-     * The sentences, already chosen. `lte_findings_from()` is the one
-     * decider, so the window and a browser cannot word the same numbers
-     * differently -- and one of its lines is a refusal, which is exactly
-     * the kind of thing a second implementation would quietly drop.
+     * The sentences, already chosen. `lte_findings_from()` is the one decider,
+     * so the headless report and a browser cannot word the same numbers
+     * differently -- and one of its lines is a refusal, which is exactly the
+     * kind of thing a second implementation would quietly drop.
      */
     lte_findings_from(&s->stats, (double)centre_hz, &out->findings);
 

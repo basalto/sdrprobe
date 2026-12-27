@@ -8,16 +8,16 @@
 #include "tech/rds.h"
 
 /*
- * An RDS decode, block by block, with no window and no receiver.
+ * An RDS decode, block by block, with no receiver.
  *
  * `.scratch/deepening/issues/02-decode-sessions.md`, last of five, and the one
  * whose boundary needed deciding rather than following.
  *
  * `update_fm_flush()` did three things in one pass over the multiplex: decoded
  * RDS, produced **sound**, and built two chart spectra. Only the first is a
- * decode. The sound writes into a raylib `AudioStream` and the spectra exist
- * to be drawn, so both stay in the view -- a session that owned them could not
- * link `-lm` alone, which is the whole point of the split (ADR-0012).
+ * decode. The sound and the spectra exist to be heard and drawn, so both stay
+ * outside -- a session that owned them could not link `-lm` alone, which is
+ * the whole point of the split (ADR-0012).
  *
  * What is here is the RDS chain: the front end, the baseband accumulator, the
  * chunking, the soft bits, the bit memory and the station.
