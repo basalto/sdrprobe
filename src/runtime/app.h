@@ -442,6 +442,8 @@ struct calibration {
     int lte_ppm;                   /* what the LTE reference suggested */
     int lte_band;                  /* which band the 4G scan will walk */
     int lte_scanning;              /* a calibration-driven band scan is up */
+    int searching;                 /* Auto: `startup.session` is looking for a
+                                      reference and measuring it */
 
     /* The health indicator and the background re-check that feeds it. */
     int auto_drift;                /* Settings toggle: enable periodic re-check */

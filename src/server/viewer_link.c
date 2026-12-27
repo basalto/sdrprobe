@@ -1544,6 +1544,9 @@ void viewer_link_publish_survey_state(struct viewer_link *link,
                             "\"timestamp_ms\":%llu,"
                             "\"sweeping\":%s,\"watching\":%s,"
                             "\"can_go_back\":%s,"
+                            "\"step\":%d,\"step_count\":%d,"
+                            "\"asking\":%d,\"ask_count\":%d,"
+                            "\"changes\":%d,\"watch_sweeps\":%d,"
                             "\"status\":\"%s\","
                             "\"lower_hz\":%.0f,\"upper_hz\":%.0f,"
                             "\"candidate_count\":%d,\"candidates\":[",
@@ -1551,6 +1554,9 @@ void viewer_link_publish_survey_state(struct viewer_link *link,
                             svm->sweeping ? "true" : "false",
                             svm->watching ? "true" : "false",
                             svm->can_go_back ? "true" : "false",
+                            svm->step, svm->step_count, svm->asking,
+                            svm->ask_count, svm->change_count,
+                            svm->watch_sweeps,
                             status_escaped, svm->lower_hz, svm->upper_hz, n);
     for (i = 0; i < n && len < sizeof(json) - 200; i++) {
         const struct survey_candidate_view *cnd = &svm->candidates[i];
@@ -1571,6 +1577,15 @@ void viewer_link_publish_survey_state(struct viewer_link *link,
     }
     if (len < sizeof(json) - 2)
         json[len++] = ']';      /* close candidates */
+
+    len += (size_t)snprintf(json + len, sizeof(json) - len, ",\"missing\":[");
+    for (i = 0; i < svm->missing_count && len < sizeof(json) - 400; i++)
+        len += (size_t)snprintf(json + len, sizeof(json) - len,
+                                "%s{\"hz\":%.0f,\"heard\":\"%s\"}",
+                                i == 0 ? "" : ",", svm->missing[i].hz,
+                                svm->missing[i].heard);
+    if (len < sizeof(json) - 2)
+        json[len++] = ']';      /* close missing */
 
     /*
      * The allocations this receiver can reach, for the Band picker -- the
@@ -2341,6 +2356,10 @@ void viewer_link_publish_cal_state(struct viewer_link *link,
                         "\"open\":%s,\"running\":%s,\"scanning\":%s,"
                         "\"technology\":%d,\"channel\":\"%s\","
                         "\"band\":%d,\"expected_hz\":%u,"
+                        "\"searching\":%s,"
+                        "\"measured_hz\":%.1f,\"offset_hz\":%.1f,"
+                        "\"have_level\":%s,\"peak_dbfs\":%.1f,"
+                        "\"floor_dbfs\":%.1f,\"prominence_db\":%.1f,"
                         "\"status\":\"%s\","
                         "\"source\":\"%s\",\"observed_ppm\":%.2f,"
                         "\"centre_ppm\":%.2f,\"sem_ppm\":%.2f,"
@@ -2360,7 +2379,12 @@ void viewer_link_publish_cal_state(struct viewer_link *link,
                         cvm->running ? "true" : "false",
                         cvm->scanning ? "true" : "false",
                         cvm->technology, cvm->channel, cvm->band,
-                        cvm->expected_hz, status,
+                        cvm->expected_hz,
+                        cvm->searching ? "true" : "false",
+                        cvm->measured_hz, cvm->offset_hz,
+                        cvm->have_level ? "true" : "false",
+                        (double)cvm->peak_dbfs, (double)cvm->floor_dbfs,
+                        (double)cvm->prominence_db, status,
                         cvm->source, cvm->observed_ppm, cvm->centre_ppm,
                         cvm->sem_ppm, cvm->spread_ppm, cvm->measurements,
                         cvm->residuals, cvm->quality,
@@ -2601,8 +2625,9 @@ void viewer_link_publish_scatter(struct viewer_link *link,
 void viewer_link_publish_receiver_state(struct viewer_link *link,
                                         const struct receiver_view_model *rvm,
                                         uint64_t now_ms) {
-    char json[4608];
+    char json[5632];
     char path[512], error[192], notice[400];
+    char correction[sizeof(rvm->correction) * 2];
     /* Every line at its longest: a label, a text and the names around. */
     char signal[SIGNAL_REPORT_LINES * 300 + 64];
     int json_len;
@@ -2614,6 +2639,8 @@ void viewer_link_publish_receiver_state(struct viewer_link *link,
                      strlen(rvm->recording_error));
     json_escape_into(notice, sizeof(notice), rvm->signal.notice,
                      strlen(rvm->signal.notice));
+    json_escape_into(correction, sizeof(correction), rvm->correction,
+                     strlen(rvm->correction));
     signal_json(&rvm->signal, signal, sizeof(signal));
     json_len = snprintf(json, sizeof(json),
                         "{\"type\":\"receiver_state\",\"screen\":\"%s\","
@@ -2625,6 +2652,9 @@ void viewer_link_publish_receiver_state(struct viewer_link *link,
                         "\"sample_rate_hz\":%u,\"ppm\":%d,"
                         "\"tuning_generation\":%u,\"full_scale\":%g,"
                         "\"fft_size\":%d,\"version\":\"%s\","
+                        "\"correction\":{\"health\":\"%s\","
+                        "\"text\":\"%s\"},"
+                        "\"levels\":{\"text\":\"%s\",\"verdict\":\"%s\"},"
                         "\"waterfall_floor_dbfs\":%.1f,"
                         "\"waterfall_top_dbfs\":%.1f,"
                         "\"timestamp_ms\":%llu}",
@@ -2637,6 +2667,8 @@ void viewer_link_publish_receiver_state(struct viewer_link *link,
                         rvm->ppm, rvm->tuning_generation,
                         (double)rvm->full_scale,
                         rvm->fft_size, rvm->version,
+                        rvm->correction_health, correction,
+                        rvm->levels, rvm->level_verdict,
                         (double)rvm->waterfall_floor_dbfs,
                         (double)rvm->waterfall_top_dbfs,
                         (unsigned long long)now_ms);

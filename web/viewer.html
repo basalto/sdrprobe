@@ -18,7 +18,17 @@
   body { background:#0c131c; color:#c7d3dc; font:12px monospace; margin:0;
          padding:10px 12px; box-sizing:border-box; overflow:hidden;
          display:flex; flex-direction:column; }
-  h1 { font-size:13px; color:#e8edf0; margin:0 0 6px; flex:0 0 auto; }
+  h1 { font-size:13px; color:#e8edf0; margin:0 0 6px; flex:0 0 auto;
+       display:flex; justify-content:space-between; gap:20px; }
+  /* One line whatever it says: a second would move every chart below it. */
+  #correction { font:12px monospace; color:#8291a0; white-space:nowrap;
+                overflow:hidden; text-overflow:ellipsis; min-width:0; }
+  #correction.good { color:#63e4aa; }
+  #correction.checking { color:#fabe4a; }
+  #correction.drifting { color:#ff6964; }
+  #readout { position:fixed; z-index:8; pointer-events:none; white-space:pre;
+    background:rgba(18,28,38,.94); border:1px solid #5a82a0; color:#d2e6f5;
+    padding:3px 7px; }
   #hud { margin-bottom:6px; color:#5adca4; flex:0 0 auto; }
   #hud .stale { color:#ff6864; }
   #recording { color:#ffca69; flex:0 0 auto; }
@@ -91,7 +101,8 @@
   .mark-receiver { color:#ff9b64; }
   .mark-contested { color:#ff6864; }
 </style>
-<h1>sdrprobe -- live Viewer</h1>
+<h1><span style="flex:none">sdrprobe -- live Viewer</span>
+<span id="correction"></span></h1>
 <!-- Ticket 14, Phase 3: the tab bar and every panel are built from
      web/views/*.js's own registry (`VIEWS` in viewer.js), not written
      out here -- adding a view touches views/ and the registry line, not
@@ -104,6 +115,7 @@
 <div class="label">link health</div>
 <div id="health">awaiting link_health...</div>
 <div id="version"></div>
+<div id="readout" hidden></div>
 <div id="signal-menu" hidden></div>
 <div id="signal-report" hidden></div>
 <div id="help" hidden></div>

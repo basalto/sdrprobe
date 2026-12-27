@@ -459,6 +459,12 @@ static void test_survey_state_wire_format(void) {
     svm.sites[1] = "desk";
     svm.antenna_count = 1;
     svm.antennas[0] = "whip";
+    svm.step = 3;
+    svm.step_count = 13;
+    svm.change_count = 2;
+    svm.missing_count = 1;
+    svm.missing[0].hz = 101e6;
+    snprintf(svm.missing[0].heard, sizeof(svm.missing[0].heard), "heard once");
     viewer_link_publish_survey_state(&vlink, &svm, &detail, 500);
     client_pump(&tc, 10);
 
@@ -471,6 +477,12 @@ static void test_survey_state_wire_format(void) {
               "\"sweeping\":true"));
     check_true("carries whether there is a sweep to go back to",
               contains(payload, len, "\"can_go_back\":true"));
+    check_true("carries how far the sweep has got",
+              contains(payload, len, "\"step\":3,\"step_count\":13,"
+              "\"asking\":0,\"ask_count\":0,\"changes\":2,"));
+    check_true("carries what has gone quiet",
+              contains(payload, len, "],\"missing\":[{\"hz\":101000000,"
+              "\"heard\":\"heard once\"}],\"bands\":["));
     check_true("carries what the decoder button reads",
               contains(payload, len,
               "\"inspect_label\":\"Listen in Decode > FM\""));
@@ -864,6 +876,9 @@ static void test_cal_state_says_what_is_staged(void) {
 
     memset(&cvm, 0, sizeof(cvm));
     cvm.suggested_ppm = 32;
+    cvm.searching = 1;
+    cvm.measured_hz = 957569000.0;
+    cvm.offset_hz = -31000.0;
     snprintf(cvm.staged_note, sizeof(cvm.staged_note), "+32 PPM staged");
 
     client_connect(&tc, port);
@@ -876,6 +891,10 @@ static void test_cal_state_says_what_is_staged(void) {
 
     check_true("a cal_state message arrived",
                client_next_frame(&tc, &opcode, &payload, &len));
+    check_true("and it carries the search and what it measured",
+               contains(payload, len,
+                        "\"searching\":true,\"measured_hz\":957569000.0,"
+                        "\"offset_hz\":-31000.0,\"have_level\":false"));
     check_true("and it carries the staged sentence",
                contains(payload, len,
                         "\"suggested_ppm\":32,\"applied_ppm\":0,"

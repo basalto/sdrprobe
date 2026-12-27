@@ -327,6 +327,7 @@ int viewer_command_parse(const char *line, size_t len, struct viewer_command *ou
             { "lte",      VIEWER_CALIBRATE_LTE,      0 },
             { "arfcn",    VIEWER_CALIBRATE_GSM,      1 },
             { "earfcn",   VIEWER_CALIBRATE_LTE,      1 },
+            { "auto",     VIEWER_CALIBRATE_AUTO,     0 },
             { "scan-gsm", VIEWER_CALIBRATE_SCAN_GSM, 0 },
             { "scan-lte", VIEWER_CALIBRATE_SCAN_LTE, 1 },
             { "stop",     VIEWER_CALIBRATE_STOP,     0 },
@@ -341,8 +342,8 @@ int viewer_command_parse(const char *line, size_t len, struct viewer_command *ou
             value_start++;
         if (sscanf(value_start, "%31s%n", which, &which_consumed) != 1) {
             set_error(error, error_cap,
-                      "calibrate requires gsm, lte, a channel, a scan, stop "
-                      "or stage");
+                      "calibrate requires auto, gsm, lte, a channel, a scan, "
+                      "stop or stage");
             return -1;
         }
         value_start += which_consumed;
@@ -561,7 +562,6 @@ int viewer_command_parse(const char *line, size_t len, struct viewer_command *ou
             const char *name;
             enum viewer_survey_action action;
         } plain[] = {
-            { "ask",       VIEWER_SURVEY_ASK },
             { "save",      VIEWER_SURVEY_SAVE },
             { "back",      VIEWER_SURVEY_BACK },
             { "waterfall", VIEWER_SURVEY_WATERFALL },
@@ -606,7 +606,9 @@ int viewer_command_parse(const char *line, size_t len, struct viewer_command *ou
             out->survey_action = VIEWER_SURVEY_AROUND;
             return 0;
         }
-        if (strcmp(action, "watch") == 0) {
+        /* The two that go on until they are told to stop. */
+        if (strcmp(action, "watch") == 0 || strcmp(action, "ask") == 0) {
+            int watch = action[0] == 'w';
             char *after = value_start + ac;
             char sub[16];
             int sc = 0;
@@ -615,7 +617,8 @@ int viewer_command_parse(const char *line, size_t len, struct viewer_command *ou
                 after++;
             if (*after == '\0') {
                 out->type = VIEWER_COMMAND_SURVEY;
-                out->survey_action = VIEWER_SURVEY_WATCH;
+                out->survey_action = watch ? VIEWER_SURVEY_WATCH
+                                           : VIEWER_SURVEY_ASK;
                 return 0;
             }
             if (sscanf(after, "%15s%n", sub, &sc) == 1 &&
@@ -626,10 +629,13 @@ int viewer_command_parse(const char *line, size_t len, struct viewer_command *ou
                         return -1;
                     }
                 out->type = VIEWER_COMMAND_SURVEY;
-                out->survey_action = VIEWER_SURVEY_WATCH_STOP;
+                out->survey_action = watch ? VIEWER_SURVEY_WATCH_STOP
+                                           : VIEWER_SURVEY_ASK_STOP;
                 return 0;
             }
-            set_error(error, error_cap, "survey watch takes nothing or 'stop'");
+            set_error(error, error_cap,
+                      watch ? "survey watch takes nothing or 'stop'"
+                            : "survey ask takes nothing or 'stop'");
             return -1;
         }
         if (strcmp(action, "site") == 0 || strcmp(action, "antenna") == 0) {

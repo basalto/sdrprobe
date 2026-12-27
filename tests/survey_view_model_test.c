@@ -509,7 +509,61 @@ static void test_the_places_named_before(void) {
     check_str("by name", svm.antennas[0], "whip");
 }
 
+/* How far along, counted from one the way a reader counts, and nothing at all
+   when nothing is running. */
+static void test_progress_is_counted_from_one(void) {
+    static struct survey_session ss;
+    static struct survey_view_model svm;
+    struct survey_record_tuning tuning;
+
+    zero_sweep(&ss, &tuning);
+    set_minimal_sweep(&ss, &tuning);
+    ss.step = 2;
+    ss.step_count = 13;
+    ss.confirm.index = 4;
+    ss.confirm.count = 9;
+    survey_view_model_build(&ss, &tuning, &svm);
+    check_int("idle has no step", svm.step_count, 0);
+    check_int("and asks about nothing", svm.ask_count, 0);
+
+    ss.state = SURVEY_SESSION_SWEEPING;
+    survey_view_model_build(&ss, &tuning, &svm);
+    check_int("the third step", svm.step, 3);
+    check_int("of thirteen", svm.step_count, 13);
+
+    ss.state = SURVEY_SESSION_CONFIRMING;
+    survey_view_model_build(&ss, &tuning, &svm);
+    check_int("the fifth candidate", svm.asking, 5);
+    check_int("of nine", svm.ask_count, 9);
+}
+
+static void test_what_has_gone_quiet_is_listed(void) {
+    static struct survey_session ss;
+    static struct survey_view_model svm;
+    struct survey_record_tuning tuning;
+
+    zero_sweep(&ss, &tuning);
+    set_minimal_sweep(&ss, &tuning);
+    ss.history_loaded = 1;
+    ss.history.sweeps = 5;
+    ss.history.count = 1;
+    ss.history.entries[0].hz = 101e6;
+    ss.history.entries[0].sweeps = 3;
+    ss.history.entries[0].last_sweep = 4;
+    ss.history.entries[0].dbfs = -50.0f;
+    ss.missing[0] = &ss.history.entries[0];
+    ss.missing_count = 1;
+    survey_view_model_build(&ss, &tuning, &svm);
+    check_int("one", svm.missing_count, 1);
+    check_close("where", svm.missing[0].hz, 101e6, 1.0);
+    check_str("and when it was last heard", svm.missing[0].heard,
+              "heard in 3 of 5 sweeps, last 1 sweep ago at -50.0 dBFS");
+    check_int("which is worth asking about", svm.change_count, 1);
+}
+
 int main(void) {
+    test_progress_is_counted_from_one();
+    test_what_has_gone_quiet_is_listed();
     test_the_places_named_before();
     test_the_decoder_a_candidate_offers();
     test_when_there_is_a_sweep_to_go_back_to();

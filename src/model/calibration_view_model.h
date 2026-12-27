@@ -61,7 +61,18 @@ struct calibration_view_model {
     char channel[16];
     int band;
     int scanning;               /* a calibration-driven band scan is up */
+    int searching;              /* Auto: finding a reference and checking it */
     uint32_t expected_hz;       /* the carrier being measured against */
+    /* Where that carrier read, and how far from where it belongs. Zero until
+       something was measured. */
+    double measured_hz;
+    double offset_hz;
+    /* The carrier's own level against its guard band, which only a GSM
+       measurement takes: an LTE cell is found by correlation. */
+    int have_level;
+    float peak_dbfs;
+    float floor_dbfs;
+    float prominence_db;
     char status[160];
 
     /* What the gate holds. `observed_ppm` is this block's residual and

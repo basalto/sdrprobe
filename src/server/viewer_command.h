@@ -148,6 +148,7 @@ enum viewer_action {
    value in `survey_text`; the rest carry nothing. */
 enum viewer_survey_action {
     VIEWER_SURVEY_ASK = 0,
+    VIEWER_SURVEY_ASK_STOP,
     VIEWER_SURVEY_WATCH,
     VIEWER_SURVEY_WATCH_STOP,
     VIEWER_SURVEY_SAVE,
@@ -176,6 +177,8 @@ enum viewer_select {
 enum viewer_calibrate {
     VIEWER_CALIBRATE_GSM = 0,
     VIEWER_CALIBRATE_LTE,
+    /* Find a reference, measure it, and check it against a second. */
+    VIEWER_CALIBRATE_AUTO,
     VIEWER_CALIBRATE_SCAN_GSM,
     VIEWER_CALIBRATE_SCAN_LTE,
     VIEWER_CALIBRATE_STOP,

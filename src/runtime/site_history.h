@@ -147,6 +147,10 @@ enum site_seen site_history_seen(const struct site_history *history,
  */
 int site_history_lost_now(const struct site_history *history);
 
+/* What a reader is told about one remembered signal; `entry` may be NULL. */
+void site_history_line(const struct site_history *history,
+                       const struct site_entry *entry, char *out, size_t size);
+
 int site_history_daily_spread(const struct site_history *history,
                               const struct site_entry *entry, int *busiest,
                               int *quietest);

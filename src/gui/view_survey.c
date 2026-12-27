@@ -161,28 +161,6 @@ static struct survey_field survey_field_at(struct survey_view *s, int focus) {
  */
 
 
-/* What the popup says about one remembered signal. */
-static void survey_history_line(const struct site_history *history,
-                                const struct site_entry *entry, char *out,
-                                size_t size) {
-    if (!entry) {
-        snprintf(out, size, "new here -- this site has not heard it before");
-        return;
-    }
-    if (entry->last_sweep >= history->sweeps)
-        snprintf(out, size, "heard in %d of %d sweeps here", entry->sweeps,
-                 history->sweeps);
-    else
-        snprintf(out, size,
-                 "heard in %d of %d sweeps, last %d sweep%s ago at %.1f dBFS",
-                 entry->sweeps, history->sweeps,
-                 history->sweeps - entry->last_sweep,
-                 history->sweeps - entry->last_sweep == 1 ? "" : "s",
-                 (double)entry->dbfs);
-}
-
-
-
 /* Zoom about the selected candidate when there is one, so zooming in keeps
    what you picked in sight; otherwise about the middle. */
 static void survey_zoom(struct survey_view *s, double factor) {
@@ -1298,7 +1276,7 @@ static void survey_draw_popup(const struct app *app,
                      "no history for this site yet -- save this sweep to start"
                      " one");
         else
-            survey_history_line(&ss->history, entry, detail, sizeof(detail));
+            site_history_line(&ss->history, entry, detail, sizeof(detail));
     } else {
         /* Not over a candidate. It may still be over the mark left where
            something this site knows about has gone quiet. */
@@ -1321,7 +1299,7 @@ static void survey_draw_popup(const struct app *app,
         entry = ss->missing[nearest];
         snprintf(title, sizeof(title), "%.3f MHz   not heard this sweep",
                  entry->hz / 1e6);
-        survey_history_line(&ss->history, entry, detail, sizeof(detail));
+        site_history_line(&ss->history, entry, detail, sizeof(detail));
     }
 
     width = (float)MeasureText(strlen(title) > strlen(detail) ? title : detail,

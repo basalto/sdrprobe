@@ -296,6 +296,13 @@ int start_calibration(struct app *app);
 /* Ends a measurement or either reference scan, and returns the tuning and the
    rate that were borrowed for it. */
 int calibration_stop_measuring(struct app *app);
+/* Find a reference, measure it, and check it against a second one. */
+int calibration_search(struct app *app);
+/* Show where that search is, as any other measurement is shown. Its answer is
+   stable only once the search is over: before that a second reference may
+   still refuse it. */
+void calibration_follow_search(struct app *app,
+                               const struct startup_session *s);
 /* Choosing the reference (calibration_reference.c). Each drops what was being
    measured, opens calibration if it is not open, and returns -1 with the
    reason in `cal.status`. `technology` is 0 for GSM and 1 for LTE; a channel
@@ -399,6 +406,10 @@ const struct lte_band *cal_selected_band(const struct app *app);
 
 /* --- The startup machine's frame step (ADR-0024) --- */
 
+/* Take the receiver and look for a reference. `cross_check` asks a second
+   GSM carrier to agree before it locks. Returns -1 with the session's status
+   saying why nothing began. */
+int startup_begin(struct app *app, int cross_check);
 void update_startup(struct app *app, int have_block);
 /* Give the receiver back, whatever happened to the measurement. The form's
    own Cancel and Apply call it too, which is why it is exported. */

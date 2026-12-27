@@ -652,18 +652,18 @@ know about, and there is no way to see that broken except by clicking.
 
 ## Seeing the window
 
-`make screens` renders every screen to `build/screens/` from captures, which is
-the cheap way to do what the rule in `CLAUDE.md` asks: a change that draws is
-not finished until somebody has looked at it. `check-layout` compares
-rectangles and cannot see two panels sharing one, a picker offering unusable
-values, or a frame that came out blank -- all of which have shipped here.
+`make screens` photographs every tab of the browser Viewer into `build/screens/`
+over captures, which is the cheap way to do what the rule in `CLAUDE.md` asks: a
+change that draws is not finished until somebody has looked at it.
+`make screens NAMES="gsm lte"` takes the ones a change touched, and the Read
+tool displays them. `check-web-layout` measures boxes and reads text, and cannot
+see a chart that is empty or a scale that is wrong -- both have shipped here.
+`.claude/skills/screenshot/SKILL.md` has the recipes and how to reach a state
+none of them has.
 
-`--screenshot <file>` writes the last frame of a windowed run to a PNG, which
-the Read tool displays, so a change to a view can be looked at without a
-person. It needs `--duration`, since the frame captured is the one before the
-run ends. `.claude/skills/screenshot/SKILL.md` has the per-view recipes, how
-long each needs to settle, and how to photograph a window that is already
-open.
+`./sdrprobe-gui --screenshot <file>` writes the last frame of a windowed run to
+a PNG. It needs `--duration`, since the frame captured is the one before the run
+ends.
 
 ## Agent skills
 

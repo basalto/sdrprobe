@@ -164,7 +164,7 @@ struct gsm_sch_symbols {
     float diff_im[GSM_SCH_BURST_BITS];
     float rot_i[GSM_SCH_BURST_BITS];
     float rot_q[GSM_SCH_BURST_BITS];
-    float corr[GSM_SCH_BURST_BITS];     /* correlation landscape around peak */
+    float corr[GSM_SCH_BURST_BITS];     /* training-sequence fit, -1..1 */
     float soft_mag[GSM_SCH_BURST_BITS]; /* soft symbol magnitude (|Im|) */
     float phase[GSM_SCH_BURST_BITS];    /* accumulated unwrapped phase */
     uint8_t bit[GSM_SCH_BURST_BITS];

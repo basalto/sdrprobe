@@ -264,7 +264,41 @@ static void test_either_scan_counts(void) {
     gsm_scanning = 0;
 }
 
+static void test_what_was_measured_is_shown(void) {
+    struct calibration_view_model m;
+
+    blank();
+    cal.track.source = CALIBRATION_SOURCE_FCCH;
+    cal.started_at = now - 20.0;
+    cal.fcch_confidence = 0.99f;
+    residuals(64, 0.2);
+    cal.expected_hz = 957600000U;
+    cal.measured_hz = 957569000.0;
+    cal.offset_hz = -31000.0;
+    cal.peak_dbfs = -40.0f;
+    cal.floor_dbfs = -80.0f;
+    cal.prominence_db = 40.0f;
+    m = build();
+    check_int("it locks", m.locked, 1);
+    check_close("where it read", m.measured_hz, 957569000.0, 0.5);
+    check_close("and how far off", m.offset_hz, -31000.0, 0.5);
+    check_int("with its level", m.have_level, 1);
+    check_close("over the floor", m.prominence_db, 40.0, 1e-3);
+
+    /* The LTE path keeps its correlation in the same field. */
+    cal.technology = 1;
+    m = build();
+    check_int("an LTE cell has no such level", m.have_level, 0);
+
+    cal.technology = 0;
+    cal.searching = 1;
+    m = build();
+    check_int("a search is not a lock", m.locked, 0);
+    check_int("and says it is one", m.searching, 1);
+}
+
 int main(void) {
+    test_what_was_measured_is_shown();
     test_either_scan_counts();
     test_the_source_is_named();
     test_a_staged_lock_says_what_is_left_to_do();

@@ -27,6 +27,60 @@ void startup_release(struct app *app) {
     s->retune_pending = 0;
 }
 
+/* Whether this receiver can be asked about GSM 900 at all. A tuner with a
+   reach hole over the band would otherwise be sent to scan where it cannot
+   hear and report an absence it never tested. */
+static int gsm_reachable(const struct app *app) {
+    double lower = app->device.tune_lower_hz;
+    double upper = app->device.tune_upper_hz;
+
+    if (lower <= 0.0 || upper <= 0.0)
+        return 0;
+    return lower <= SCAN_BAND_LOWER_HZ && upper >= SCAN_BAND_UPPER_HZ;
+}
+
+static const struct lte_band *fallback_band(const struct app *app) {
+    int bands[LTE_BANDS_MAX];
+    int count = view_lte_bands(app, bands);
+    int at = app->startup.band;
+
+    if (count <= 0)
+        return NULL;
+    if (at < 0 || at >= count)
+        at = 0;
+    return lte_band_for_number(bands[at]);
+}
+
+int startup_begin(struct app *app, int cross_check) {
+    struct startup_view *s = &app->startup;
+    struct startup_session_event ev;
+
+    if (receiver_borrow(app, &s->lease_token) < 0) {
+        snprintf(s->session.status, sizeof(s->session.status),
+                 "Could not take the receiver: %.100s", app->receiver_error);
+        return -1;
+    }
+    if (startup_session_begin(&s->session,
+                              (double)app->applied.sample_rate_hz,
+                              app->applied.ppm, gsm_reachable(app),
+                              fallback_band(app), monotonic_seconds(),
+                              &ev) < 0) {
+        /* Nothing to measure at all: the machine says so in words, and the
+           receiver is released at once rather than waiting for a budget. */
+        receiver_lease_cancel(&app->lease, &s->lease_token);
+        debug_log_write("startup", "no reference available: %.140s",
+                        s->session.status);
+        return -1;
+    }
+    s->session.cross_check = cross_check;
+    debug_log_write("startup", "begin, %s",
+                    startup_phase_name(s->session.phase));
+    s->pending_hz = ev.retune_hz;
+    s->pending_rate_hz = ev.retune_rate_hz;
+    s->retune_pending = ev.retune_hz != 0;
+    return 0;
+}
+
 /*
  * One frame of the machine, and the adapter work around it.
  *
@@ -41,7 +95,7 @@ void update_startup(struct app *app, int have_block) {
     struct startup_session_event ev;
     double now = monotonic_seconds();
 
-    if (!s->open)
+    if (!s->open && !app->cal.searching)
         return;
 
     /*
@@ -115,4 +169,6 @@ void update_startup(struct app *app, int have_block) {
     }
     if (ev.release_receiver)
         startup_release(app);
+    if (app->cal.searching)
+        calibration_follow_search(app, &s->session);
 }

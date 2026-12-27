@@ -91,6 +91,22 @@ struct sdr_signal_stats {
     float headroom_db;
 };
 
+/*
+ * Whether the converter is being driven too hard, in the words a reader sees:
+ * "healthy", "low headroom" or "clipping".
+ *
+ * Any clipping at all is a warning; a tenth of a percent of the samples, or
+ * less than a decibel to the rail, is the fault itself.
+ */
+static inline const char *sdr_dsp_level_verdict(
+    const struct sdr_signal_stats *stats) {
+    if (stats->clipping_percent >= 0.1f || stats->headroom_db < 1.0f)
+        return "clipping";
+    if (stats->clipping_percent > 0.0f || stats->headroom_db < 3.0f)
+        return "low headroom";
+    return "healthy";
+}
+
 struct sdr_channel_estimate {
     double measured_frequency_hz;
     double peak_frequency_hz;

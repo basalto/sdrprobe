@@ -69,6 +69,7 @@ const SurveyView = (function () {
     contested: '#ff6864',
   };
   let lastCandidates = [];
+  let lastMissing = [];      // heard here before, and not by this sweep
 
   // view_survey.c's own button colours, as the hex of their exact RGB, plus the
   // orange a running sweep's button takes.
@@ -92,6 +93,7 @@ const SurveyView = (function () {
   // command. The server owns the truth; this only mirrors it.
   let lastSweeping = false;
   let lastWatching = false;
+  let lastAsking = false;
   // The reachable allocations from the last state, and whether the dropdown has
   // been filled from them. The list is constant for a session, so it is built
   // once -- rebuilding it every state would reset a half-open menu.
@@ -231,7 +233,10 @@ const SurveyView = (function () {
 
   function renderSurveyState(state) {
     const { surveyStatus, surveyCount, surveyRows, sweep, watch } = elements();
-    surveyStatus.textContent = state.status;
+    lastAsking = state.ask_count > 0;
+    surveyStatus.textContent = (state.step_count
+      ? 'step ' + state.step + ' of ' + state.step_count + '   ' : '')
+      + state.status;
     surveyCount.textContent = state.candidate_count;
     renderDetail(state.detail);
     followSweptRange(state.lower_hz, state.upper_hz);
@@ -243,10 +248,18 @@ const SurveyView = (function () {
       sweep.style.background = lastSweeping ? ACTIVE : '#1b2836';
       sweep.style.color = lastSweeping ? '#0a0f16' : CAPTION;
     }
+    // Asking again goes on for a while, so the same button ends it.
+    const ask = elements().ask;
+    ask.textContent = lastAsking
+      ? 'Stop asking ' + state.asking + '/' + state.ask_count
+      : 'Ask again' + (state.changes ? ' (' + state.changes + ')' : '');
+    ask.style.background = lastAsking ? ACTIVE : '#1b2836';
+    ask.style.color = lastAsking ? '#0a0f16' : CAPTION;
     // Watch reads "Stop watching" while a watch is folding each sweep into the
     // site's history, the way the window's button does.
     if (watch) {
-      watch.textContent = lastWatching ? 'Stop watching' : 'Watch';
+      watch.textContent = lastWatching
+        ? 'Stop watching (' + (state.watch_sweeps || 0) + ')' : 'Watch';
       watch.style.background = lastWatching ? ACTIVE : '#1b2836';
       watch.style.color = lastWatching ? '#0a0f16' : CAPTION;
     }
@@ -261,10 +274,11 @@ const SurveyView = (function () {
       bandsPopulated = true;
     }
     lastCandidates = state.candidates || [];
+    lastMissing = state.missing || [];
     // Rebuilt only when the candidates change, so a click lands on a row that
     // is still there (the FM Band II lesson).
     const sig = lastCandidates.map((c) => Math.round(c.hz) + ':' + c.mark + ':'
-      + c.power_dbfs.toFixed(1)).join('|');
+      + c.power_dbfs.toFixed(1) + ':' + c.seen).join('|');
     if (sig !== candidateSig) {
       candidateSig = sig;
       renderRows(surveyRows, lastCandidates.map((c) => {
@@ -276,6 +290,8 @@ const SurveyView = (function () {
           '<td>' + c.power_dbfs.toFixed(1) + ' dBFS</td>',
           '<td>' + (c.has_carrier ? Math.round(c.width_hz / 1e3) + ' kHz' : '-') + '</td>',
           '<td>' + (c.has_carrier ? c.shape : '-') + '</td>',
+          '<td' + (c.seen === 'new' ? ' style="color:' + NEW_HERE + '"' : '')
+            + '>' + c.seen + '</td>',
         ];
       }));
     }
@@ -289,8 +305,38 @@ const SurveyView = (function () {
   // off when a candidate is panned out of view.
   const sweepChart = createFreqChart({ hasSpectrum: true, retune: false });
 
+  // The window's two history marks, along the foot of the plot: what this site
+  // has not heard before, and what it has and this sweep did not.
+  const NEW_HERE = '#78d68c', GONE_QUIET = '#be8c78';
+
+  function drawHistoryMarks(ctx) {
+    const plot = sweepChart.specPlot(), foot = plot.y + plot.height;
+    ctx.fillStyle = NEW_HERE;
+    for (const c of lastCandidates) {
+      const x = c.seen === 'new' ? sweepChart.specX(c.hz) : null;
+      if (x === null) continue;
+      ctx.beginPath();
+      ctx.moveTo(x, foot - 9);
+      ctx.lineTo(x - 5, foot);
+      ctx.lineTo(x + 5, foot);
+      ctx.fill();
+    }
+    ctx.strokeStyle = GONE_QUIET;
+    ctx.beginPath();
+    for (const m of lastMissing) {
+      const x = sweepChart.specX(m.hz);
+      if (x === null) continue;
+      ctx.moveTo(x, foot - 9); ctx.lineTo(x, foot - 1);
+      ctx.moveTo(x - 5, foot - 1); ctx.lineTo(x + 5, foot - 1);
+    }
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.lineWidth = 1;
+  }
+
   function drawCandidateMarks() {
     const { surveyCtx } = elements();
+    drawHistoryMarks(surveyCtx);
     for (const c of lastCandidates) {
       const x = sweepChart.specX(c.hz);
       if (x === null) continue;
@@ -305,9 +351,9 @@ const SurveyView = (function () {
   // under it -- a carrier can be a fraction of a pixel wide here. The window's
   // own reach (sdrgui_survey_chart_peak_at).
   const CLICK_REACH_PX = 8;
-  function selectAt(canvasX) {
+  function nearestTo(list, canvasX) {
     let nearest = -1, nearestAway = CLICK_REACH_PX;
-    lastCandidates.forEach((c, i) => {
+    list.forEach((c, i) => {
       const x = sweepChart.specX(c.hz);
       if (x === null) return;
       const away = Math.abs(x - canvasX);
@@ -316,7 +362,26 @@ const SurveyView = (function () {
         nearestAway = away;
       }
     });
-    if (nearest >= 0) send('select candidate ' + nearest);
+    return nearest;
+  }
+  function selectAt(canvasX) {
+    const i = nearestTo(lastCandidates, canvasX);
+    if (i >= 0) send('select candidate ' + i);
+  }
+
+  const MARK_TEXT = { receiver: 'looks like the receiver', empty: 'empty',
+                      contested: 'looks like the receiver, and is not' };
+  function describeAt(canvasX) {
+    const c = lastCandidates[nearestTo(lastCandidates, canvasX)];
+    if (c) return 'candidate at ' + (c.hz / 1e6).toFixed(4) + ' MHz   '
+      + c.power_dbfs.toFixed(1) + ' dBFS'
+      + (c.has_carrier ? '\n' + Math.round(c.width_hz / 1e3) + ' kHz wide, '
+         + c.shape : '')
+      + (c.seen !== '-' ? '\nheard here: ' + c.seen : '')
+      + (MARK_TEXT[c.mark] ? '\n' + MARK_TEXT[c.mark] : '');
+    const m = lastMissing[nearestTo(lastMissing, canvasX)];
+    return m ? 'gone quiet: ' + (m.hz / 1e6).toFixed(4) + ' MHz\n' + m.heard
+             : '';
   }
 
   function drawSurveyChart(lowerHz, upperHz, power) {
@@ -364,6 +429,7 @@ const SurveyView = (function () {
         },
         onRedraw: drawCandidateMarks,
         onClick: selectAt,
+        describe: describeAt,
       });
       e.sweep.addEventListener('click', startOrStopSweep);
       // Band... fills the range and dwell from a reachable allocation.
@@ -376,7 +442,8 @@ const SurveyView = (function () {
       // Ask again (the confirmation pass over what changed) and Watch (keep
       // sweeping, folding each into the site's history). The server refuses
       // with the session's own words -- no receiver, nothing to ask, no site.
-      e.ask.addEventListener('click', () => send('survey ask'));
+      e.ask.addEventListener('click', 
+        () => send(lastAsking ? 'survey ask stop' : 'survey ask'));
       e.watch.addEventListener('click',
         () => send(lastWatching ? 'survey watch stop' : 'survey watch'));
       // Where the selected candidate goes next. The server knows which one that
@@ -455,7 +522,7 @@ const SurveyView = (function () {
       '<div style="flex:1 1 0;min-height:0;display:flex;gap:10px">' +
       '<div style="flex:1 1 0;min-height:0;overflow:auto">' +
       '<table>' +
-      '<thead><tr><th></th><th>frequency</th><th>level</th><th>width</th><th>shape</th></tr></thead>' +
+      '<thead><tr><th></th><th>frequency</th><th>level</th><th>width</th><th>shape</th><th>heard here</th></tr></thead>' +
       '<tbody id="survey-rows"></tbody>' +
       '</table></div>' +
       '<div style="flex:1 1 0;min-height:0;display:flex;flex-direction:column;'

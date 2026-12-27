@@ -64,61 +64,6 @@ static struct startup_text startup_field_at(struct startup_view *s, int which) {
     return f;
 }
 
-/* Whether this receiver can be asked about GSM 900 at all. A tuner with a
-   reach hole over the band would otherwise be sent to scan where it cannot
-   hear and report an absence it never tested. */
-static int startup_gsm_reachable(const struct app *app) {
-    double lower = app->device.tune_lower_hz;
-    double upper = app->device.tune_upper_hz;
-
-    if (lower <= 0.0 || upper <= 0.0)
-        return 0;
-    return lower <= SCAN_BAND_LOWER_HZ && upper >= SCAN_BAND_UPPER_HZ;
-}
-
-static const struct lte_band *startup_band(const struct app *app) {
-    int bands[LTE_BANDS_MAX];
-    int count = view_lte_bands(app, bands);
-    int at = app->startup.band;
-
-    if (count <= 0)
-        return NULL;
-    if (at < 0 || at >= count)
-        at = 0;
-    return lte_band_for_number(bands[at]);
-}
-
-/* Start the machine and take the receiver for it. */
-static void startup_begin_calibration(struct app *app) {
-    struct startup_view *s = &app->startup;
-    struct startup_session_event ev;
-
-    if (!app->receiver_mode)
-        return;
-    if (receiver_borrow(app, &s->lease_token) < 0) {
-        snprintf(s->session.status, sizeof(s->session.status),
-                 "Could not take the receiver: %.100s", app->receiver_error);
-        return;
-    }
-    if (startup_session_begin(&s->session,
-                              (double)app->applied.sample_rate_hz,
-                              app->applied.ppm, startup_gsm_reachable(app),
-                              startup_band(app), monotonic_seconds(),
-                              &ev) < 0) {
-        /* Nothing to measure at all. The machine says so in words and the
-           form is released at once rather than waiting for a budget. */
-        receiver_lease_cancel(&app->lease, &s->lease_token);
-        debug_log_write("startup", "no reference available: %.140s",
-                        s->session.status);
-        return;
-    }
-    debug_log_write("startup", "begin, %s",
-                    startup_phase_name(s->session.phase));
-    s->pending_hz = ev.retune_hz;
-    s->pending_rate_hz = ev.retune_rate_hz;
-    s->retune_pending = ev.retune_hz != 0;
-}
-
 void open_startup(struct app *app) {
     struct startup_view *s = &app->startup;
 
@@ -138,7 +83,8 @@ void open_startup(struct app *app) {
     snprintf(s->label, sizeof(s->label), "%s",
              app->options.receiver_label ? app->options.receiver_label : "");
     s->label_length = (int)strlen(s->label);
-    startup_begin_calibration(app);
+    if (app->receiver_mode)
+        startup_begin(app, 0);
 }
 
 /*
@@ -297,7 +243,8 @@ static void startup_gain_step(struct app *app, int by) {
     if (startup_session_running(&app->startup.session)) {
         debug_log_write("startup", "gain changed, calibration restarted");
         startup_release(app);
-        startup_begin_calibration(app);
+        if (app->receiver_mode)
+        startup_begin(app, 0);
     }
 }
 

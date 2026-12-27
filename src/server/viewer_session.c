@@ -337,7 +337,9 @@ static int viewer_session_handle_command(void *ctx, const struct viewer_command 
             }
             return 0;
         }
-        if ((cmd->reference == VIEWER_CALIBRATE_SCAN_GSM
+        if ((cmd->reference == VIEWER_CALIBRATE_AUTO
+                 ? calibration_search(app)
+             : cmd->reference == VIEWER_CALIBRATE_SCAN_GSM
                  ? calibration_scan_gsm(app)
              : cmd->reference == VIEWER_CALIBRATE_SCAN_LTE
                  ? calibration_scan_lte(app, cmd->value)
@@ -479,6 +481,12 @@ static int viewer_session_handle_command(void *ctx, const struct viewer_command 
                          "Asking again needs a live receiver.");
             else if (survey_session_confirm_changes(ss, now, &event) > 0)
                 survey_obey(app, &event, now);
+            return 0;
+        case VIEWER_SURVEY_ASK_STOP:
+            if (survey_session_confirming(ss)) {
+                survey_session_confirm_abandon(ss, &event);
+                survey_obey(app, &event, now);
+            }
             return 0;
         case VIEWER_SURVEY_WATCH:
             if (survey_session_watch(ss, app->config.site[0] != '\0', 0, now,
@@ -852,6 +860,8 @@ int viewer_session_run(struct app *app) {
                                     &signal);
             in.signal = &signal;
             scope_view_model_build(&in, &svm);
+            receiver_correction_build(&app->cal, monotonic_seconds(),
+                                      &svm.receiver);
         }
         /* The shell's half of what a Viewer is told -- the screen, the
            tuning and ADR-0027's generation. Named here because the three

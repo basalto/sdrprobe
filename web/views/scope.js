@@ -29,6 +29,7 @@ const ScopeView = (function () {
         scaleDown: document.getElementById('scope-scale-down'),
         scaleUp: document.getElementById('scope-scale-up'),
         reset: document.getElementById('scope-reset'),
+        levels: document.getElementById('scope-levels'),
         figures: document.getElementById('scope-figures'),
         magnitude: document.getElementById('scope-magnitude'),
         scatter: document.getElementById('scope-scatter'),
@@ -54,6 +55,10 @@ const ScopeView = (function () {
   const CAPTION = '#ebf2f6';
   const LABEL = '#a6bcc9';
   const VALUE = '#ebf2f6';
+
+  // Which verdict it is, the server decides.
+  const LEVEL_COLOR = { healthy: '#5adca4', 'low headroom': '#fabe4a',
+                        clipping: '#ff665e' };
 
   function send(line) {
     if (typeof sendCommand === 'function') sendCommand(line);
@@ -198,6 +203,21 @@ const ScopeView = (function () {
         document.getElementById('scope-view-' + k)
           .addEventListener('click', () => show(k));
       window.addEventListener('keydown', onKey);
+      bindReadout(e.magnitude, (x, y) => {
+        const p = chartArea(e.magnitude.width, e.magnitude.height);
+        const f = (x - p.x) / p.width;
+        if (!block || f < 0 || f >= 1 || y >= p.height) return null;
+        return (f * block.durationMs).toFixed(3) + ' ms   '
+          + block.peaks[Math.floor(f * block.peaks.length)].toFixed(2);
+      });
+      bindReadout(e.scatter, (x, y) => {
+        const p = chartArea(e.scatter.width, e.scatter.height);
+        const i = ((x - p.x) / p.width * 2 - 1) * limit;
+        const q = (1 - y / p.height * 2) * limit;
+        if (Math.abs(i) > limit || Math.abs(q) > limit) return null;
+        return 'I ' + i.toFixed(3) + '   Q ' + q.toFixed(3) + '   magnitude '
+          + Math.hypot(i, q).toFixed(3);
+      });
       chart.mount({ specCanvas: e.specCanvas, wfCanvas: e.wfCanvas,
                     isActive: () => shown === 'spectrum' && active() });
     },
@@ -239,6 +259,8 @@ const ScopeView = (function () {
       + ';border:1px solid ' + PANEL_EDGE + ';padding:4px 12px;font:inherit;'
       + 'cursor:pointer;margin-left:8px">Reset zoom</button>'
       + '</div>' +
+      '<div id="scope-levels" class="label" style="white-space:pre;'
+      + 'overflow:hidden;min-height:1.2em"></div>' +
       BOX('spectrum', 'flex') +
       '<div class="label">spectrum (average: cyan, peak hold: orange) — scroll '
       + 'to zoom, drag to pan; arrows zoom/pan, +/− scale, 0 reset</div>' +
@@ -274,6 +296,10 @@ const ScopeView = (function () {
         const e = elements();
         const hz = msg.state.center_hz;
         centreField.show(hz);
+        const levels = msg.state.levels || {};
+        e.levels.textContent = levels.verdict
+          ? levels.verdict + '   ' + levels.text : 'waiting for samples';
+        e.levels.style.color = LEVEL_COLOR[levels.verdict] || LABEL;
         const fft = msg.state.fft_size;
         if (fft && fft !== lastFftSize) {
           e.fftValue.textContent = fft;
