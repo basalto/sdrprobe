@@ -24,6 +24,9 @@ function createFreqChart(opts) {
   const retune = opts.retune !== false;
   const tuneCommand = opts.tuneCommand || 'tune';
   const hasSpectrum = !!opts.hasSpectrum;
+  // Drawn between a spectrum's axes and its traces: the context, the plot, and
+  // the pixel a frequency falls on, which may be outside the plot.
+  const behind = opts.behind || (() => {});
   // A view with more than one frequency chart (FM's two baseband spectra) can
   // only let the keys act on the one under the pointer; a view with a single
   // chart lets them act whenever its panel is up.
@@ -78,8 +81,10 @@ function createFreqChart(opts) {
     if (canvas === ref.wfCanvas) {
       const back = Math.floor(y - plot.y);
       const row = wf.rows[wf.rows.length - 1 - back];
-      if (row) text += '   ' + level(row) + ' dBFS   '
-        + (back * secPerRow()).toFixed(1) + ' s ago';
+      const bin = row ? waterfallBinAt(row, hz) : -1;
+      if (row) text += '   ' + (bin < 0 ? 'not received'
+                                        : row[bin].toFixed(1) + ' dBFS')
+        + '   ' + (back * secPerRow()).toFixed(1) + ' s ago';
     } else if (lastAverage) {
       text += '   ' + level(lastAverage) + ' dBFS'
         + (lastPeak ? '   peak ' + level(lastPeak) : '');
@@ -117,6 +122,8 @@ function createFreqChart(opts) {
 
     x.fillStyle = '#0a0f16';
     x.fillRect(0, 0, c.width, c.height);
+    behind(x, plot, (hz) => plot.x + plot.width * (hz - fw.viewLowerHz)
+                            / (fw.viewUpperHz - fw.viewLowerHz));
     drawDbfsAxis(x, plot, specTop, specBottom);
     if (lastPeak)
       plotWindow(x, plot, lastPeak, '#e8a355', lo, hi, specTop, specBottom);
@@ -152,9 +159,9 @@ function createFreqChart(opts) {
     drawCaption();
     const c = ref.wfCanvas, x = ref.wfCtx;
     const plot = chartArea(c.width, c.height);
-    const [lo, hi] = fracs();
 
-    waterfallRedrawWindow(x, c, wf, plot, lo, hi, wfFloor, wfTop);
+    waterfallRedrawWindow(x, c, wf, plot, fw.viewLowerHz, fw.viewUpperHz,
+                          wfFloor, wfTop);
     waterfallAxes(plot);
   }
 
@@ -183,8 +190,6 @@ function createFreqChart(opts) {
         fw.viewUpperHz = m + span / 2;
         fwClamp(fw, minSpan);
       }
-      // The kept rows belong to the frequency the receiver has left.
-      wf.rows.length = 0;
       anchorHz = centerHz;
       anchorRate = rateHz;
       return true;
@@ -232,6 +237,9 @@ function createFreqChart(opts) {
   }
 
   let dragCanvas = null, dragLastX = 0, dragging = false;
+  // Shift and a drag pick a range instead of panning. Null when none is being
+  // picked; otherwise the canvas and where the drag started.
+  let picking = null;
   // A press that has not travelled this far is a click -- the window's own
   // threshold (view_survey.c). Asked only of a chart with something to click:
   // every other one pans from the first pixel.
@@ -250,6 +258,10 @@ function createFreqChart(opts) {
     canvas.addEventListener('mousedown', (ev) => {
       if (!isActive() || ev.button === 2) return;
       ev.preventDefault();
+      if (ev.shiftKey && ev.button === 0) {
+        picking = { canvas, x: plotX(canvas, ev.clientX).x };
+        return;
+      }
       dragCanvas = canvas; dragLastX = ev.clientX; dragging = true;
       pressX = ev.clientX; pressY = ev.clientY;
       pressLeft = ev.button === 0; moved = false;
@@ -272,12 +284,48 @@ function createFreqChart(opts) {
           y < plot.y || y >= plot.y + plot.height) return;
       ev.preventDefault();
       const row = wf.rows[wf.rows.length - 1 - Math.floor(y - plot.y)];
-      if (row) openSignalMenu(ev.clientX, ev.clientY,
-                              pointerHz(canvas, ev.clientX), row.at);
+      const hz = pointerHz(canvas, ev.clientX);
+      if (row && waterfallBinAt(row, hz) >= 0)
+        openSignalMenu(ev.clientX, ev.clientY, hz, row.at);
     });
   }
 
+  // Where a pointer is across the plot, in page pixels and held to the plot.
+  function plotX(canvas, clientX) {
+    const rect = canvas.getBoundingClientRect();
+    const plot = chartArea(canvas.width, canvas.height);
+    const scale = rect.width > 0 ? rect.width / canvas.width : 1;
+    const left = rect.left + plot.x * scale;
+    return { x: Math.max(left, Math.min(left + plot.width * scale, clientX)),
+             top: rect.top + plot.y * scale, height: plot.height * scale };
+  }
+
+  function showPick(clientX) {
+    const band = document.getElementById('zoom-band');
+    const at = plotX(picking.canvas, clientX);
+    band.style.left = Math.min(at.x, picking.x) + 'px';
+    band.style.width = Math.abs(at.x - picking.x) + 'px';
+    band.style.top = at.top + 'px';
+    band.style.height = at.height + 'px';
+    band.hidden = false;
+  }
+
+  function endPick(clientX) {
+    const { canvas, x } = picking, to = plotX(canvas, clientX).x;
+
+    dropPick();
+    if (Math.abs(to - x) < CLICK_SLOP_PX) return;
+    if (fwShow(fw, pointerHz(canvas, x), pointerHz(canvas, to), minSpan))
+      redrawAll();
+  }
+
+  function dropPick() {
+    picking = null;
+    document.getElementById('zoom-band').hidden = true;
+  }
+
   function onDragMove(ev) {
+    if (picking) { showPick(ev.clientX); return; }
     if (!dragging || !dragCanvas) return;
     if (onClick && !moved && Math.abs(ev.clientX - pressX) < CLICK_SLOP_PX)
       return;
@@ -295,7 +343,8 @@ function createFreqChart(opts) {
     pan(-dxPix / plot.width);
   }
 
-  function onDragEnd() {
+  function onDragEnd(ev) {
+    if (picking) { endPick(ev.clientX); return; }
     const canvas = dragCanvas, clicked = dragging && pressLeft && !moved;
 
     dragging = false; dragCanvas = null;
@@ -312,7 +361,9 @@ function createFreqChart(opts) {
   }
 
   function onKey(ev) {
-    if (!isActive()) return;
+    if (picking && ev.key === 'Escape') { dropPick(); return; }
+    // With one of these held it is the browser's key: Ctrl and + is its zoom.
+    if (ev.ctrlKey || ev.metaKey || ev.altKey || !isActive()) return;
     if (keysNeedHover && !hovered) return;
     switch (ev.key) {
       case 'ArrowUp':
@@ -376,10 +427,13 @@ function createFreqChart(opts) {
     renderRow(row, at) {
       const c = ref.wfCanvas, x = ref.wfCtx;
       const plot = chartArea(c.width, c.height);
-      const [lo, hi] = fracs();
+      const had = wf.rows.length;
+      const kept = waterfallPush(wf, row, at, fw.dataLowerHz, fw.dataUpperHz);
 
-      waterfallPush(wf, row, at);
-      waterfallDrawNewestWindow(x, c, plot, row, lo, hi, wfFloor, wfTop);
+      // The history was dropped, so what is on the canvas goes too.
+      if (wf.rows.length <= had && wf.rows.length === 1) redrawWaterfall();
+      else waterfallDrawNewestWindow(x, c, plot, kept, fw.viewLowerHz,
+                                     fw.viewUpperHz, wfFloor, wfTop);
       // The axes are not redrawn per row: the scroll touches only the plot
       // rect, so the gutter (time) and strip (frequency) the last redraw drew
       // stay put. They are refreshed by redrawWaterfall on a resize or a
@@ -404,11 +458,9 @@ function createFreqChart(opts) {
     resetZoom() { reset(); },
     // Show this much of the span, as far as the data reaches.
     zoomTo(lowerHz, upperHz) {
-      if (!(upperHz > lowerHz) || !(fw.dataUpperHz > fw.dataLowerHz)) return;
-      fw.viewLowerHz = lowerHz;
-      fw.viewUpperHz = upperHz;
-      fwClamp(fw, minSpan);
+      if (!fwShow(fw, lowerHz, upperHz, minSpan)) return false;
       redrawAll();
+      return true;
     },
 
     // --- what a view's markers need: where a frequency lands, as a percent of
@@ -461,6 +513,7 @@ function createFreqChart(opts) {
       if (!c) return 1;
       return chartArea(c.width, c.height).height / c.height;
     },
+    zoomed() { return fwZoomed(fw); },
     viewLowerHz() { return fw.viewLowerHz; },
     viewUpperHz() { return fw.viewUpperHz; },
 
@@ -480,6 +533,10 @@ function createFreqChart(opts) {
       const span = fw.viewUpperHz - fw.viewLowerHz;
       if (span <= 0 || hz < fw.viewLowerHz || hz > fw.viewUpperHz) return null;
       return plot.x + plot.width * (hz - fw.viewLowerHz) / span;
+    },
+    specHz(canvasX) {
+      const plot = chartArea(ref.specCanvas.width, ref.specCanvas.height);
+      return fwHzAt(fw, plot.x, plot.width, canvasX);
     },
     specY(dbfs) {
       const c = ref.specCanvas;

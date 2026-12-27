@@ -102,6 +102,20 @@ void survey_view_model_build(const struct survey_session *ss,
                       : SITE_SEEN_UNKNOWN;
     }
 
+    for (i = 0; i < band_plan_entry_count() &&
+                out->allocation_count < SURVEY_VIEW_MODEL_MAX_BANDS; i++) {
+        const struct band_plan_entry *entry = band_plan_entry_at(i);
+        struct survey_allocation_view *a =
+            &out->allocations[out->allocation_count];
+
+        if (entry->upper_hz <= ss->lower_hz || entry->lower_hz >= ss->upper_hz)
+            continue;
+        a->name = entry->name;
+        a->lower_hz = entry->lower_hz;
+        a->upper_hz = entry->upper_hz;
+        out->allocation_count++;
+    }
+
     /* The allocations this receiver can reach, for the Band picker -- the
        filter is the tuner's reach (survey_bands.h), so an R820T and a B210 get
        different lists. The browser fills its range fields from a chosen one. */
@@ -153,6 +167,7 @@ void survey_detail_view_build(const struct survey_session *ss,
     unsigned suspect;
 
     memset(out, 0, sizeof(*out));
+    out->index = selected < 0 ? -1 : selected;
     if (selected < 0)
         return;              /* out->selected stays 0: "click a candidate" */
     out->selected = 1;

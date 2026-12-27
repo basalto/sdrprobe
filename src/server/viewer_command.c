@@ -331,7 +331,8 @@ int viewer_command_parse(const char *line, size_t len, struct viewer_command *ou
             { "scan-gsm", VIEWER_CALIBRATE_SCAN_GSM, 0 },
             { "scan-lte", VIEWER_CALIBRATE_SCAN_LTE, 1 },
             { "stop",     VIEWER_CALIBRATE_STOP,     0 },
-            { "stage",    VIEWER_CALIBRATE_STAGE,    0 }
+            { "stage",    VIEWER_CALIBRATE_STAGE,    0 },
+            { "claim",    VIEWER_CALIBRATE_CLAIM,    0 }
         };
         char which[32];
         int which_consumed = 0;

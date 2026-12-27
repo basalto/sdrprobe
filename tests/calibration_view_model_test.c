@@ -3,6 +3,7 @@
 #include "model/calibration_view_model.h"
 #include "runtime/app.h"
 #include "runtime/calibration_gate.h"
+#include "runtime/installation.h"
 
 #include <string.h>
 
@@ -28,6 +29,35 @@ static struct calibration_view_model build(void) {
     calibration_view_model_build(&cal, now, applied_ppm, gsm_scanning,
                                  &staged, &out);
     return out;
+}
+
+/* The button for a correction that names a site and no receiver. */
+static void test_the_claim_is_offered_when_it_can_be_taken(void) {
+    static struct installation inst;
+    struct calibration_view_model m;
+
+    memset(&m, 0, sizeof(m));
+    installation_reset(&inst);
+    installation_identify(&inst, "SN1", "");
+    installation_set_id(inst.site, "home");
+    calibration_claim_build(&inst, &m);
+    check_str("nothing to claim", m.claim_label, "");
+
+    inst.profile_count = 1;
+    installation_set_id(inst.profile[0].site, "home");
+    inst.profile[0].ppm = 32;
+    calibration_claim_build(&inst, &m);
+    check_str("an old one, by its number", m.claim_label, "Claim +32 PPM");
+
+    memset(&m, 0, sizeof(m));
+    installation_identify(&inst, "", "");
+    calibration_claim_build(&inst, &m);
+    check_str("not to a receiver with no name", m.claim_label, "");
+
+    installation_identify(&inst, "SN1", "");
+    installation_record_ppm(&inst, 30);
+    calibration_claim_build(&inst, &m);
+    check_str("nor over a correction of its own", m.claim_label, "");
 }
 
 static void blank(void) {
@@ -301,6 +331,7 @@ int main(void) {
     test_what_was_measured_is_shown();
     test_either_scan_counts();
     test_the_source_is_named();
+    test_the_claim_is_offered_when_it_can_be_taken();
     test_a_staged_lock_says_what_is_left_to_do();
     test_the_gate_says_which_clause_is_unmet();
     test_a_weak_reference_is_named_for_what_it_is();

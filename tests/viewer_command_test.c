@@ -456,6 +456,10 @@ static void test_calibrate_names_its_reference(void) {
     check_int("which carries no number of its own",
               parse("calibrate stage 32", &cmd, error), -1);
 
+    check_int("and claiming an old one", parse("calibrate claim", &cmd, error),
+              0);
+    check_int("asking for that", cmd.reference, VIEWER_CALIBRATE_CLAIM);
+
     check_int("a channel", parse("calibrate arfcn 69", &cmd, error), 0);
     check_int("is GSM's", cmd.reference, VIEWER_CALIBRATE_GSM);
     check_int("by number", cmd.value, 69);

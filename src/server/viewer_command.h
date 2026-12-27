@@ -174,7 +174,9 @@ enum viewer_calibrate {
     VIEWER_CALIBRATE_SCAN_GSM,
     VIEWER_CALIBRATE_SCAN_LTE,
     VIEWER_CALIBRATE_STOP,
-    VIEWER_CALIBRATE_STAGE
+    VIEWER_CALIBRATE_STAGE,
+    /* This site's correction from before ADR-0018, taken as this receiver's. */
+    VIEWER_CALIBRATE_CLAIM
 };
 
 /* What a `scan` names: a technology's band walk, or a stop.

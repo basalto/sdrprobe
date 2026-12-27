@@ -118,8 +118,10 @@ Declined, so nobody reopens them by accident:
 
 - **The startup form** -- it runs before a session exists (ticket 17).
   `--receiver-label` and its environment variable stay the way to set that.
-- **Claiming a legacy correction** -- the window or `--claim-calibration`.
 - **One-click calibration apply** -- staging and applying stay separate acts
   (ticket 18 makes the second one save).
-- **Letter and number shortcuts** -- tabs and buttons already do that work.
 - **Downloading a capture** -- recordings stay on the receiver's machine.
+
+Two more were on this list while the window had them: letter and number
+shortcuts, and claiming a legacy correction. The window went in 0.70.0 and
+tickets 42 and 48 put both in the browser in 0.71.0.

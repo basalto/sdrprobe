@@ -875,6 +875,7 @@ static void test_cal_state_says_what_is_staged(void) {
     cvm.measured_hz = 957569000.0;
     cvm.offset_hz = -31000.0;
     snprintf(cvm.staged_note, sizeof(cvm.staged_note), "+32 PPM staged");
+    snprintf(cvm.claim_label, sizeof(cvm.claim_label), "Claim -36 PPM");
 
     client_connect(&tc, port);
     client_pump(&tc, 10);
@@ -893,7 +894,8 @@ static void test_cal_state_says_what_is_staged(void) {
     check_true("and it carries the staged sentence",
                contains(payload, len,
                         "\"suggested_ppm\":32,\"applied_ppm\":0,"
-                        "\"staged_note\":\"+32 PPM staged\",\"gsm\""));
+                        "\"staged_note\":\"+32 PPM staged\","
+                        "\"claim_label\":\"Claim -36 PPM\",\"gsm\""));
     client_close_conn(&tc);
     viewer_link_close(&vlink);
 }

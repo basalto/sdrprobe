@@ -202,6 +202,29 @@ function subscribeToActiveView() {
   ws.send('subscribe receiver_state link_health ' + activeView.streams.join(' '));
 }
 
+// Letters and digits, which the charts leave free (lib/freqchart.js has the
+// arrows, + - and 0). Nothing while something is taking what is typed, a menu
+// is open for a letter, or a modifier makes it the browser's key.
+const PAGE_KEYS = { s: 'settings', c: 'calibration' };
+const viewKeys = {};
+function onPageKey(viewId, keys) { viewKeys[viewId] = keys; }
+window.addEventListener('keydown', (ev) => {
+  const a = document.activeElement;
+  if (ev.ctrlKey || ev.metaKey || ev.altKey ||
+      (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName))) return;
+  const key = ev.key.toLowerCase();
+  const own = (viewKeys[activeView.id] || {})[key];
+  // A digit is the tab in that place, as far as nine: 0 resets a chart.
+  const view = VIEWS.find((v) => v.id === PAGE_KEYS[key])
+    || (/^[1-9]$/.test(key) ? VIEWS[+key - 1] : null);
+
+  if (own) own();
+  else if (key === 'h') openHelp(activeView);
+  else if (view && view !== activeView && !ev.repeat) selectView(view, true);
+  else return;
+  ev.preventDefault();
+});
+
 mountViews();
 selectView(ScopeView, false); // this page's own default, unchanged by the registry
 

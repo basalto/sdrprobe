@@ -1103,6 +1103,93 @@ async function run() {
     ok(`${size.w}x${size.h}: leaving Calibration leaves it on the server`,
        await settled());
     await sleep(1000);
+    // The Scope's gestures: a range picked with shift, the two edges typed,
+    // and the keys. The rows of a retune are check-page-data's.
+    const zoom = await evaluate(`(function(){
+      const sent=[], send=sendCommand, hz=(id)=>+q(id).value;
+      function q(id){ return document.getElementById(id); }
+      sendCommand=(line)=>{ sent.push(line); };
+      const c=q('spectrum'), band=q('zoom-band'), out={};
+      const key=(k,more)=>window.dispatchEvent(new KeyboardEvent('keydown',
+        Object.assign({key:k,cancelable:true},more)));
+      const type=(id,text)=>{ q(id).focus(); q(id).value=text; q(id).blur(); };
+      try {
+        key('0');
+        const box=c.getBoundingClientRect(), plot=chartArea(c.width,c.height);
+        const x=(f)=>box.left+plot.x+plot.width*f, y=box.top+20;
+        const whole=[hz('scope-start'),hz('scope-end')];
+        const at=(f)=>whole[0]+(whole[1]-whole[0])*f;
+        const mouse=(on,kind,f)=>on.dispatchEvent(new MouseEvent(kind,
+          {bubbles:true,cancelable:true,button:0,shiftKey:true,clientX:x(f),
+           clientY:y}));
+        mouse(c,'mousedown',0.75); mouse(window,'mousemove',0.25);
+        const b=band.getBoundingClientRect();
+        out.band=!band.hidden && Math.abs(b.left-x(0.25))<2
+          && Math.abs(b.right-x(0.75))<2;
+        mouse(window,'mouseup',0.25);
+        out.gone=band.hidden;
+        out.picked=Math.abs(hz('scope-start')-at(0.25))<0.01
+          && Math.abs(hz('scope-end')-at(0.75))<0.01;
+        mouse(c,'mousedown',0.4); mouse(window,'mousemove',0.6);
+        key('Escape'); mouse(window,'mouseup',0.6);
+        out.dropped=band.hidden && Math.abs(hz('scope-start')-at(0.25))<0.01;
+        type('scope-start',String(at(0.5)));
+        out.typed=Math.abs(hz('scope-start')-at(0.5))<0.001
+          && Math.abs(hz('scope-end')-at(0.75))<0.01;
+        type('scope-start','nonsense');
+        out.refused=Math.abs(hz('scope-start')-at(0.5))<0.001;
+        key('+',{ctrlKey:true}); key('0',{ctrlKey:true});
+        out.browsers=Math.abs(hz('scope-start')-at(0.5))<0.001;
+        key('0');
+        out.reset=hz('scope-start')===whole[0] && hz('scope-end')===whole[1];
+        out.still=sent.length===0;
+      } catch (e) { out.error=String(e); }
+      sendCommand=send;
+      return out;
+    })()`);
+    ok(`${size.w}x${size.h}: a range is picked or typed, and nothing retunes`,
+       !zoom.error && Object.values(zoom).every((v) => v),
+       JSON.stringify(zoom));
+    const keys = await evaluate(`(function(){
+      const out=[], q=(id)=>document.getElementById(id);
+      const key=(k,more)=>window.dispatchEvent(new KeyboardEvent('keydown',
+        Object.assign({key:k,cancelable:true},more)));
+      const sent=[], send=sendCommand;
+      sendCommand=(line)=>{ sent.push(line); };
+      key('4'); out.push(activeView.id);
+      key('s'); out.push(activeView.id);
+      key('2',{ctrlKey:true}); out.push(activeView.id);
+      q('set-ppm').focus(); key('2'); out.push(activeView.id);
+      q('set-ppm').blur();
+      key('2'); out.push(activeView.id);
+      const cand=(hz,mark)=>({hz,power_dbfs:-50,has_carrier:false,width_hz:0,
+        shape:'-',seen:'-',mark});
+      const show=(index)=>window.__render.call(SurveyView,{kind:'state',state:{
+        type:'survey_state',status:'',candidate_count:3,
+        candidates:[cand(1e8,'signal'),cand(1.01e8,'receiver'),
+                    cand(1.02e8,'empty')],
+        bands:[],allocations:[],installation:[],
+        detail:{selected:index>=0,index,lines:[],inspect_label:''}}});
+      show(-1); key('n'); show(2); key('n'); key('p'); key('a');
+      const lit=[...q('survey-rows').children].map((r)=>
+        r.style.background!=='').join();
+      const count=q('survey-count').textContent;
+      key('h'); out.push(q('help').hidden ? 'shut' : 'help');
+      closeHelp();
+      sendCommand=send;
+      key('1'); out.push(activeView.id);
+      return {out:out.join(),sent:sent.join(),lit,count}; })()`);
+    ok(`${size.w}x${size.h}: the keys open the tabs, and not while typing`,
+       keys.out === 'gsm,settings,settings,settings,survey,help,scope',
+       JSON.stringify(keys));
+    ok(`${size.w}x${size.h}: and walk the candidates, the chosen one lit`,
+       keys.sent === 'select candidate 0,select candidate 0,'
+         + 'select candidate 1,survey ask' && keys.lit === 'false,false,true'
+         && keys.count === '3, 1 like the receiver itself, 1 empty',
+       JSON.stringify(keys));
+    ok(`${size.w}x${size.h}: and the server follows them back`,
+       await settled());
+    await sleep(1000);
     // The signal menu: opened off a row, kept to the page that asked, and the
     // report drawn from what the server says.
     const pick = await evaluate(`(function(){

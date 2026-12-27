@@ -21,3 +21,8 @@ Not a difference, but seen on the same pictures: a waterfall over the full range
 (-120 to 6 dBFS) shows little contrast until `+` is pressed.
 
 ## Comments
+
+2026-12-27, 0.71.0: done -- the selected candidate is marked in the chart and lit
+in the list, the counts of receiver-like and empty candidates are beside the
+total, and ADS-B's marks sit at 1090 MHz wherever the receiver is. The rest
+stands.

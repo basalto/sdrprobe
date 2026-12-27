@@ -33,6 +33,8 @@ const CalibrationView = (function () {
         bands: document.getElementById('cal-bands'),
         cells: document.getElementById('cal-cells'),
         stage: document.getElementById('cal-stage'),
+        claim: document.getElementById('cal-claim'),
+        claimBox: document.getElementById('cal-claim-box'),
         staged: document.getElementById('cal-staged'),
       };
     }
@@ -247,6 +249,9 @@ const CalibrationView = (function () {
     e.stage.disabled = !s.locked;
     e.stage.style.opacity = s.locked ? '1' : '0.45';
     e.staged.textContent = s.staged_note || '';
+    e.claimBox.hidden = !s.claim_label;
+    if (s.claim_label && e.claim.textContent !== s.claim_label)
+      e.claim.textContent = s.claim_label;
   }
 
   function button(id, label) {
@@ -310,6 +315,7 @@ const CalibrationView = (function () {
         () => send('calibrate stop'));
       // Applying is deliberately not here: it is `apply` on the Settings tab,
       // and the button says where rather than doing it.
+      e.claim.addEventListener('click', () => send('calibrate claim'));
       elements().stage.addEventListener('click',
         () => send('calibrate stage'));
     },
@@ -351,6 +357,11 @@ const CalibrationView = (function () {
       + 'once locked, then press Apply on the Settings tab to use it and '
       + 'save it, if this receiver and site are named'
       + '</span></div>'
+      + '<div id="cal-claim-box" hidden style="margin-bottom:10px">'
+      + button('cal-claim', 'Claim')
+      + '<span style="color:' + MUTED + ';font-size:12px">saved for this site '
+      + 'before corrections named a receiver: use it, and keep it, for this '
+      + 'one</span></div>'
       + '<div id="cal-staged" style="font-size:13px;margin-bottom:10px;'
       + 'color:' + LOCKED + ';min-height:1.3em"></div>'
       + '<div id="cal-health" style="font-size:13px"></div>'

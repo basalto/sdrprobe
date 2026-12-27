@@ -234,6 +234,37 @@ static void test_what_reaches_the_file(void) {
     check_int("and the measured correction is not overwritten", ppm, 32);
 }
 
+/* The attic's -36 names no receiver, so moving there left +32 in force. */
+static void test_claiming_an_old_correction(void) {
+    static struct config config;
+    int ppm = 0;
+
+    begin();
+    check_int("nothing to claim at home", claim_correction(&app), -1);
+    check_int("and nothing moved", app.applied.ppm, 32);
+
+    move_to("attic");
+    app.cal.running = 1;
+    check_int("not under a measurement", claim_correction(&app), -1);
+    app.cal.running = 0;
+    check_int("the attic's is claimed", claim_correction(&app), 0);
+    check_int("and applied", app.applied.ppm, -36);
+    check_int("for the run too", app.options.ppm, -36);
+    check_true("and it says so",
+               strstr(app.cal.status, "Claimed -36 PPM") != NULL);
+    config_load(&config);
+    check_int("the file has it",
+              config_calibration_ppm(&config, "SN1", "attic", &ppm), 1);
+    check_int("under this receiver", ppm, -36);
+    check_int("once", claim_correction(&app), -1);
+
+    begin();
+    installation_identify(&app.installation, "", "");
+    move_to("attic");
+    check_int("a receiver with no name cannot", claim_correction(&app), -1);
+    check_int("and is not corrected by it", app.applied.ppm, 32);
+}
+
 int main(void) {
     char scratch[] = "/tmp/sdrprobe-survey-XXXXXX";
     char path[600];
@@ -250,6 +281,7 @@ int main(void) {
     test_a_refused_correction_is_said();
     test_a_capture_is_not_corrected();
     test_what_reaches_the_file();
+    test_claiming_an_old_correction();
 
     if (config_path(path, sizeof(path)) == 0)
         unlink(path);

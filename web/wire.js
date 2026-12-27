@@ -62,7 +62,8 @@ function gsmCloud(data, bins, which) {
 // `kind`:
 //   'state'           -- a JSON message, already parsed (`state`)
 //   'stale'           -- a binary message stamped with a tuning_generation
-//                        older than the caller's `latestGeneration`
+//                        older than the caller's `latestGeneration`, or a
+//                        spectrum or a waterfall row stamped with a newer one
 //                        (ADR-0027) -- the caller still has to count it as
 //                        declined, not silently drop it
 //   'spectrum'         -- `average`, `peak`: Float32Array
@@ -85,6 +86,12 @@ function decodeMessage(ev, latestGeneration) {
   const type = view.getUint8(1);
   const generation = view.getUint32(4, true);
   if (generation < latestGeneration) return { kind: 'stale', bytes: bytes };
+  // And the other way about: the first block after a retune is sent just ahead
+  // of the state that names its tuning. Drawn, it would sit at the frequencies
+  // the receiver has left, and a waterfall keeps its rows through a retune.
+  if (generation > latestGeneration
+      && (type === MSG_SPECTRUM || type === MSG_WATERFALL_ROW))
+    return { kind: 'stale', bytes: bytes };
   const bins = view.getUint32(16, true);
   if (type === MSG_SPECTRUM) {
     return {

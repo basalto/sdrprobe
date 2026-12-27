@@ -61,6 +61,23 @@ function fwZoom(w, factor, anchorHz, hasAnchor, minSpan) {
   fwClamp(w, minSpan);
 }
 
+// Look at one range, given either way round: what a drag across a chart or two
+// typed edges ask for. Clamped to the data like any other window; one narrower
+// than minSpan is widened about its own middle, so what was picked stays in the
+// middle. A range with nothing of the data in it is refused, as is no range.
+function fwShow(w, aHz, bHz, minSpan) {
+  const lower = Math.max(Math.min(aHz, bHz), w.dataLowerHz);
+  const upper = Math.min(Math.max(aHz, bHz), w.dataUpperHz);
+
+  if (!fwHasData(w) || !(upper > lower)) return false;
+  const half = Math.max(upper - lower, minSpan) / 2;
+  const middle = (lower + upper) / 2;
+  w.viewLowerHz = middle - half;
+  w.viewUpperHz = middle + half;
+  fwClamp(w, minSpan);
+  return true;
+}
+
 // Pan by a fraction of the span, and return how much of the movement the
 // data could not absorb -- in hertz, so a caller with a tuner can turn a
 // pan that ran off the edge into a retune. On a

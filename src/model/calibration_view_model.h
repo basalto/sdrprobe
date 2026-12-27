@@ -102,6 +102,10 @@ struct calibration_view_model {
        Staging changes nothing about the receiver, so without this it looks
        like a button that did nothing. */
     char staged_note[96];
+    /* What the button for a correction from before ADR-0018 reads, which names
+       a site and no receiver -- or empty when there is none to take, or this
+       receiver has one of its own here, or has no name to put on it. */
+    char claim_label[32];
 
     /* The two references. `agree` is 0 when fewer than two have measured,
        which is its own answer and not "they disagree". */
@@ -127,5 +131,11 @@ void calibration_view_model_build(const struct calibration *cal, double now,
                                   int applied_ppm, int gsm_scanning,
                                   const struct calibration_lock *staged,
                                   struct calibration_view_model *out);
+
+struct installation;
+
+/* The claim's part, filled after the rest. */
+void calibration_claim_build(const struct installation *inst,
+                             struct calibration_view_model *out);
 
 #endif
