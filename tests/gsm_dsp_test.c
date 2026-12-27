@@ -125,6 +125,42 @@ static void test_fcch_detection(void) {
     free(q);
 }
 
+/*
+ * A neighbour in the span does not move the tone.
+ *
+ * On air ARFCN 9 read about 600 Hz lower when the receiver was tuned 200 kHz
+ * higher, and was refused as a line that follows the receiver. The estimate
+ * was the mean frequency of everything in the 2 MHz, and the rest of the span
+ * sits somewhere else at every tuning. Here a neighbour at a tenth of the
+ * tone's amplitude, fixed on the air, is heard from both.
+ */
+static void test_fcch_beside_a_neighbour(void) {
+    enum { COUNT = 8192 };
+    static float i[COUNT], q[COUNT];
+    const double rate = 2000000.0;
+    const double tone = 400000.0 + GSM_FCCH_TONE_HZ, neighbour = -500000.0;
+    int look;
+
+    for (look = 0; look < 2; look++) {
+        double shift = 200000.0 * (double)look;
+        struct gsm_fcch_result result;
+
+        for (size_t n = 0; n < COUNT; n++) {
+            double t = 2.0 * PI_F * (double)n / rate;
+            double a = (tone - shift) * t, b = (neighbour - shift) * t;
+
+            i[n] = (float)(60.0 * cos(a) + 6.0 * cos(b));
+            q[n] = (float)(60.0 * sin(a) + 6.0 * sin(b));
+        }
+        check_int("the tone is found",
+                  gsm_fcch_detect(i, q, COUNT, rate, tone - shift,
+                                  GSM_FCCH_SEARCH_HALF_HZ, &result), 1);
+        check_close("where it is, whatever shares the span",
+                    (float)(result.tone_frequency_hz + shift - tone), 0.0f,
+                    50.0f);
+    }
+}
+
 /* Round-trip: encode + MSK-modulate a full SCH burst into noisy I/Q, then
    recover the BSIC and frame number through the demod + Viterbi + parity chain.
    This proves the sync + coding path; real-signal accuracy still needs a live
@@ -426,6 +462,7 @@ int main(void) {
     g_probe_device = device_profile_rtlsdr("check", DEVICE_TUNER_R820T, NULL, 0);
     test_cellular_calibration();
     test_fcch_detection();
+    test_fcch_beside_a_neighbour();
     test_sch_decode();
     test_sch_synthetic_channel();
     /* Two independent cells: the layout fix was derived from ARFCN 69, so

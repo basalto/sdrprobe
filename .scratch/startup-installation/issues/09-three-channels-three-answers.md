@@ -212,3 +212,22 @@ recorded history. Before this ticket the same command locked on +57, +51 or
 Why ARFCN 63's transmitter is 12 ppm low. It is a fact about somebody else's
 equipment, it is now measured rather than guessed, and nothing in this program
 depends on the answer -- the channel is refused before it can contribute.
+
+## Comments
+
+**2026-12-27: the transmitter was not the cause.** `gsm_fcch_detect()` read the
+tone's frequency as the mean frequency of the whole 2 MHz, so whatever else was
+in the span pulled it. Read in the tone's own 100 kHz, with a B210:
+
+| reference | whole span, ppm | filtered, ppm |
+|---|---|---|
+| ARFCN 9 | -1.3 to +0.9, by tuning and hour | -1.35 |
+| ARFCN 23 | +3.5, scattering by 6 kHz | -1.36 |
+| ARFCN 63 | -9.1 to -10.6 | -1.35 |
+| ARFCN 113 | -1.4 to -2.7, scattering by 4 kHz | -1.52 |
+| LTE EARFCN 6300 | not affected | -1.36 |
+
+LTE shares no code with the FCCH and agrees with three of the four cells to
+0.01 ppm. The refusal when two references disagree stays; the finding that
+ARFCN 63 is 12 ppm low is withdrawn. The RTL-SDR readings above were not taken
+again.

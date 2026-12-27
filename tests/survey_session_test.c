@@ -570,6 +570,8 @@ static void test_what_a_pass_asks_about(void) {
     survey_session_set_history(&ss, &history, 1);
     check_int("both are new to this site",
               survey_session_change_count(&ss), 2);
+    check_true("and nothing stands in the way of asking",
+               survey_session_nothing_to_ask(&ss) == NULL);
     check_int("and both are asked about",
               survey_session_confirm_changes(&ss, 1.0, &event), 2);
     for (i = 0; i < 2; i++)
@@ -587,6 +589,8 @@ static void test_what_a_pass_asks_about(void) {
     site_history_merge(&history, hz, level, prom, 2, ss.plan.bin_hz, 12);
     survey_session_set_history(&ss, &history, 1);
     check_int("both are known now", survey_session_change_count(&ss), 0);
+    check_true("so it may say the sweep matches",
+               strstr(survey_session_nothing_to_ask(&ss), "matches") != NULL);
     for (i = 0; i < 2; i++)
         check_int("marked as known", ss.carrier_status[i],
                   SITE_STATUS_KNOWN);
@@ -614,6 +618,16 @@ static void test_a_fresh_site_marks_nothing(void) {
         check_int("marked unknown, not new", ss.carrier_status[i],
                   SITE_STATUS_UNKNOWN);
     check_int("and nothing is absent", ss.missing_count, 0);
+
+    /* And says which kind of nothing it is. */
+    check_true("an empty history is not a match",
+               strstr(survey_session_nothing_to_ask(&ss), "compare") != NULL);
+    survey_session_set_history(&ss, NULL, 0);
+    check_true("nor is no history at all",
+               strstr(survey_session_nothing_to_ask(&ss), "compare") != NULL);
+    ss.carrier_count = 0;
+    check_true("nor is a sweep that found nothing",
+               strstr(survey_session_nothing_to_ask(&ss), "Sweep") != NULL);
 }
 
 /* ------------------------------------------------------------------ *

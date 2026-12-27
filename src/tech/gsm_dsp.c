@@ -37,6 +37,47 @@ int gsm_arfcn_for_hz(double hz) {
     return nearest;
 }
 
+/*
+ * The tone's frequency from its own channel rather than from the whole span.
+ *
+ * The lag-1 angle is the power-weighted mean frequency of everything in the
+ * buffer, so a neighbour holding a third of a percent of the power pulls a
+ * 2 MS/s estimate by about a kilohertz, and by a different amount at every
+ * tuning. Here the window is mixed down by that estimate and averaged into
+ * segments of 1 / GSM_FCCH_REFINE_RATE_HZ, which is a filter as wide as the
+ * tone's channel, and the angle is taken again.
+ */
+static double fcch_refine(const float *i_samples, const float *q_samples,
+                          size_t window, double sample_rate, double frequency) {
+    size_t length = (size_t)llround(sample_rate / GSM_FCCH_REFINE_RATE_HZ);
+    size_t segments, m, k;
+    double accum_re = 0.0, accum_im = 0.0, last_re = 0.0, last_im = 0.0;
+
+    if (length < 2)
+        return frequency;       /* already as narrow as the filter would be */
+    segments = window / length;
+    for (m = 0; m < segments; m++) {
+        double re = 0.0, im = 0.0;
+
+        for (k = 0; k < length; k++) {
+            size_t n = m * length + k;
+            double phase = -GSM_TWO_PI * frequency * (double)n / sample_rate;
+            double c = cos(phase), s = sin(phase);
+
+            re += i_samples[n] * c - q_samples[n] * s;
+            im += i_samples[n] * s + q_samples[n] * c;
+        }
+        if (m > 0) {
+            accum_re += re * last_re + im * last_im;
+            accum_im += im * last_re - re * last_im;
+        }
+        last_re = re;
+        last_im = im;
+    }
+    return frequency + atan2(accum_im, accum_re) / GSM_TWO_PI * sample_rate /
+                           (double)length;
+}
+
 int gsm_fcch_detect(const float *i_samples, const float *q_samples,
                     size_t pair_count, double sample_rate,
                     double target_offset_hz, double search_half_width_hz,
@@ -62,6 +103,7 @@ int gsm_fcch_detect(const float *i_samples, const float *q_samples,
     double best_coherence = 0.0;
     double best_frequency = 0.0;
     double best_amplitude = 0.0;
+    size_t best_start = 0;
     int found = 0;
 
     /* The FCCH burst is an all-zeros GMSK sequence, i.e. a pure tone. Over a
@@ -98,6 +140,7 @@ int gsm_fcch_detect(const float *i_samples, const float *q_samples,
         if (!found || coherence > best_coherence) {
             best_coherence = coherence;
             best_frequency = frequency;
+            best_start = start;
             best_amplitude = amplitude_sum / (double)(window - 1);
             found = 1;
         }
@@ -105,7 +148,9 @@ int gsm_fcch_detect(const float *i_samples, const float *q_samples,
 
     if (!found)
         return 0;
-    result->tone_frequency_hz = best_frequency;
+    result->tone_frequency_hz =
+        fcch_refine(i_samples + best_start, q_samples + best_start, window,
+                    sample_rate, best_frequency);
     result->confidence = (float)best_coherence;
     result->amplitude = (float)best_amplitude;
     result->detected = best_coherence >= GSM_FCCH_MIN_COHERENCE;

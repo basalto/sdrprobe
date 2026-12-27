@@ -1788,18 +1788,26 @@ than on either edge.
 assuming.** One transmitter recorded from five tunings across 400 kHz repeats
 to **272 Hz**, with 71 Hz between two recordings at one tuning. An earlier
 -1.8 ppm-per-MHz "trend" across three channels was an artefact of the sweep
-that found it -- `.scratch/startup-installation/issues/09-*` has both, and the
-conclusion: ARFCN 113 is a good reference, ARFCN 63 is a transmitter genuinely
-12 ppm low with *nothing* at its nominal FCCH position, and ARFCN 17's line is
-a search-window artefact. At this site `--calibrate auto` now rejects both and
-returns **+34 ppm**, where it used to lock on +57.
+that found it -- `.scratch/startup-installation/issues/09-*` has both.
+
+**The tone's frequency is read in its own 100 kHz, and until 0.70.1 it was
+not.** `gsm_fcch_detect()` took a lag-1 angle over the whole 2 MHz, which is
+the power-weighted mean frequency of everything in it, so other signals pulled
+the answer by up to kilohertz and by a different amount at every tuning.
+`fcch_refine()` takes it again after mixing down and filtering. Measured with a
+B210 on 2026-12-27: ARFCN 9 went from about 500 Hz of scatter to 5, and moved
+600 Hz with the tuning before and at most 8 after. **It also withdraws a
+finding**: ticket 09 called ARFCN 63 a transmitter 12 ppm low, and the same
+recordings that read it -9.1 to -10.6 ppm read -1.36 refined, where ARFCN 9, ARFCN 23
+and LTE EARFCN 6300 read -1.35 to -1.36 too. The cell was never wrong. The
+high coherence (0.998) hid it: a third of a percent of stray power is enough.
 
 **Two references, or none.** A search asks the band what to calibrate
 against, so it owes a second opinion: after one channel locks the gate the
 machine measures the next-best verified carrier and requires the two within
 `STARTUP_AGREE_PPM`. Disagreement is a **refusal** that applies nothing and
 reports both numbers -- `app.h` said so before it was built, and
-`.scratch/startup-installation/issues/08-*` is why it had to be. Three channels here gave **+71, +51 and +35 ppm**, and *no single-channel
+`.scratch/startup-installation/issues/08-*` is why it had to be. Three channels here gave **+71, +51 and +35 ppm** through the unfiltered estimate above, and *no single-channel
 statistic separates them*: the spreads overlap, the tone coherence is flat across a
 channel (see below), and the worst offender decodes 284 synchronisation bursts
 in 25 s. A caller that **names** the channel is not second-guessed --
@@ -1815,8 +1823,8 @@ detector takes one winner over +/-50 kHz. **Amplitude is the discriminator and
 confidence is not** -- GMSK is constant-envelope and continuous-phase, so the
 coherence reads 0.96 to 0.997 at *every* position inside an occupied carrier
 and says nothing about where the tone is. By amplitude each channel shows one
-clean peak, so the detector is not preferring a wrong line; the channels
-really do read differently. **Pass `RATE_FCCH`**: an empty `make` variable
+clean peak, so the detector is not preferring a wrong line; it was misreading
+the right one. **Pass `RATE_FCCH`**: an empty `make` variable
 vanishes from the argument list rather than becoming an empty argument, so
 omitting it shifts every positional after it. And **`STEP_FCCH` and
 `HALF_FCCH` are separate knobs on purpose** -- they were one, so resolving a
@@ -1852,12 +1860,10 @@ will.
 within that of where an FCCH would be -- so the chosen channel has to produce
 a **parity-valid synchronisation burst** before anything is measured against
 it, and a candidate that cannot is dropped in favour of the next best.
-`.scratch/startup-installation/issues/08-*` is the open question underneath
-it: at this site ARFCN 63 passes that gate with BSIC 42 and still reads 14 ppm
-from ARFCN 113, and the 2x2 at two applied corrections says that is a constant
-13 kHz bias on one channel's tone rather than two cells disagreeing about one
-crystal. **Until it is understood Auto is not unattended** -- it
-files nothing without a click, and it shows the channel, the BSIC and the
+`.scratch/startup-installation/issues/08-*` recorded ARFCN 63 passing that
+gate and still reading 14 ppm from ARFCN 113, a constant 13 kHz bias on one
+channel's tone; the unfiltered estimate explains it. **Auto still
+files nothing without a click**, and it shows the channel, the BSIC and the
 correction so the click is an informed one.
 
 **`--calibrate auto` and the Auto button are one machine**, and folding the

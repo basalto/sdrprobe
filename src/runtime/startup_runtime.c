@@ -129,6 +129,9 @@ void update_startup(struct app *app, int have_block) {
     startup_session_tick(&s->session, &block,
                          have_block && app->frame.spectrum_ready, now, &ev);
 
+    if (ev.candidate_rejected)
+        debug_log_write("startup", "rejected arfcn %d: %.140s",
+                        s->session.rejected_arfcn, s->session.rejected_why);
     if (ev.scan_finished)
         debug_log_write("startup", "scan done, %s, arfcn %d, earfcn %u",
                         startup_phase_name(s->session.phase), s->session.arfcn,

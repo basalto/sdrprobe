@@ -1035,10 +1035,6 @@ static void run_tone_check(struct startup_session *s, int arfcn, int moving) {
     s->arfcn = arfcn;
     s->expected_hz = (uint32_t)channel;
     s->tuned = 1;
-    s->tone_first_hz = 0.0;
-    s->tone_second_hz = 0.0;
-    s->tone_blocks = 0;
-    s->tone_second_look = 0;
 
     /* The first look, where the verification left the receiver. */
     for (i = 0; i < STARTUP_TONE_BLOCKS; i++) {
@@ -1090,6 +1086,88 @@ static void test_a_tone_that_follows_the_receiver_is_refused(void) {
     check_int("and the next candidate is asked", s.arfcn, 63);
 }
 
+/*
+ * One stray reading, and one block with no tone, on a carrier that is fine.
+ *
+ * Both were measured on air. ARFCN 9 here agrees with itself to 500 Hz in 234
+ * blocks of 246 and puts about one in eighty some 42 kHz low, at the edge of
+ * the search window. A mean of four turned that into a move of ten kilohertz
+ * and refused the best carrier in the band. And a block with no tone was
+ * counted as a reading, so the sum was divided by more than it held: one
+ * missed block moved the carrier by a quarter of its own frequency, which the
+ * report printed as -234888569 Hz.
+ */
+static void tone_look_with(struct startup_session *s, double centre, int arfcn,
+                           int stray_at, int silent_at, double from) {
+    struct startup_session_event ev;
+    struct startup_block block;
+    int i, look = s->tone_second_look;
+
+    for (i = 0; i < 2 * STARTUP_TONE_BLOCKS; i++) {
+        if (s->phase != STARTUP_CONFIRM_TONE || s->tone_second_look != look)
+            return;
+        if (i == silent_at)
+            quiet_block(&block, centre);
+        else if (i == stray_at)
+            baseband_tone_block(&block, centre, arfcn, -42000.0);
+        else
+            fcch_block(&block, centre, arfcn, 0.0);
+        startup_session_tick(s, &block, 1, from + 0.1 * (double)i, &ev);
+    }
+}
+
+static void run_flawed_looks(struct startup_session *s, int stray_at,
+                             int silent_at) {
+    double channel = GSM900_BASE_HZ + 40.0 * GSM900_ARFCN_SPACING_HZ;
+    double centre = channel - 400000.0;
+
+    startup_session_reset(s);
+    s->phase = STARTUP_CONFIRM_TONE;
+    s->arfcn = 40;
+    s->expected_hz = (uint32_t)channel;
+    s->tuned = 1;
+    tone_look_with(s, centre, 40, -1, -1, 0.0);
+    startup_session_retuned(s, 2.0);
+    tone_look_with(s, centre + STARTUP_TONE_SHIFT_HZ, 40, stray_at, silent_at,
+                   2.1);
+}
+
+static void test_one_stray_reading_does_not_move_the_tone(void) {
+    struct startup_session s;
+
+    run_flawed_looks(&s, 1, -1);
+    check_int("the carrier still passes", s.phase, STARTUP_MEASURE_GSM);
+    check_true("and is not said to have moved", fabs(s.tone_moved_hz) < 200.0);
+}
+
+static void test_a_block_without_a_tone_is_not_a_reading(void) {
+    struct startup_session s;
+
+    run_flawed_looks(&s, -1, 1);
+    check_int("the carrier still passes", s.phase, STARTUP_MEASURE_GSM);
+    check_true("and is not said to have moved", fabs(s.tone_moved_hz) < 200.0);
+}
+
+static void test_a_tone_that_stops_is_given_up_on(void) {
+    struct startup_session s;
+    struct startup_session_event ev;
+    struct startup_block block;
+    double centre = GSM900_BASE_HZ + 40.0 * GSM900_ARFCN_SPACING_HZ - 400000.0;
+    int i;
+
+    startup_session_reset(&s);
+    s.phase = STARTUP_CONFIRM_TONE;
+    s.arfcn = 40;
+    s.expected_hz = (uint32_t)(centre + 400000.0);
+    s.tuned = 1;
+    for (i = 0; i < STARTUP_TONE_LOOK_BLOCKS; i++) {
+        check_int("still asking", s.phase, STARTUP_CONFIRM_TONE);
+        quiet_block(&block, centre);
+        startup_session_tick(&s, &block, 1, 0.1 * (double)i, &ev);
+    }
+    check_int("then the channel is turned down", s.rejected[40], 1);
+}
+
 int main(void) {
     /* No sdr_dsp state is needed here: the scan reads a spectrum it is handed
        and the two detectors take raw I/Q, so nothing in this file transforms
@@ -1114,6 +1192,9 @@ int main(void) {
     test_the_centroid_is_the_callers_choice();
     test_a_tone_that_holds_still_is_measured();
     test_a_tone_that_follows_the_receiver_is_refused();
+    test_one_stray_reading_does_not_move_the_tone();
+    test_a_block_without_a_tone_is_not_a_reading();
+    test_a_tone_that_stops_is_given_up_on();
     test_two_references_must_agree();
     test_references_that_disagree_apply_nothing();
     test_a_second_that_never_settles_leaves_the_first();

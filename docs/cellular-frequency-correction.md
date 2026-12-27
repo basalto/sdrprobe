@@ -535,7 +535,9 @@ takes:
 
 It keeps the highest-coherence window whose frequency lands within the search
 window of the expected FCCH offset, and reports a detection when the coherence
-exceeds `GSM_FCCH_MIN_COHERENCE` (0.9).
+exceeds `GSM_FCCH_MIN_COHERENCE` (0.9). The winning window is then mixed down and
+filtered to 100 kHz (`GSM_FCCH_REFINE_RATE_HZ`) and its frequency read again, so
+nothing else in the span can pull it.
 
 `update_calibration_measurement()` runs the detector each block after the
 centroid estimator (which still supplies the peak, floor, and prominence

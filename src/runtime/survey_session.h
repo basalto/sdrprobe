@@ -473,6 +473,11 @@ unsigned survey_session_confirmed_flags_at(const struct survey_session *s,
 /* How many of the marks are changes worth asking again about. */
 int survey_session_change_count(const struct survey_session *s);
 
+/* Why there is nothing to ask again about, or NULL when there is something.
+   A site nobody has saved a sweep of has no changes either, and saying it
+   matches what was heard before would claim a comparison never made. */
+const char *survey_session_nothing_to_ask(const struct survey_session *s);
+
 static inline int survey_session_sweeping(const struct survey_session *s) {
     return s->state == SURVEY_SESSION_SWEEPING;
 }

@@ -37,6 +37,16 @@
    implausible. At +-100 kHz that cost 14 of 30 blocks on
    testfiles/gsm_arfcn_73.bin. */
 #define GSM_FCCH_SEARCH_HALF_HZ 50000.0
+/*
+ * The bandwidth the tone's frequency is finally read in.
+ *
+ * Measured on ten recordings of ARFCN 9 with a B210: over the whole 2 MHz the
+ * reading scattered by 100 to 700 Hz and moved with the tuning; at 200, 100
+ * and 50 kHz it repeats to about 8, 6 and 5 Hz. Three more cells, which the
+ * whole span put up to 9 ppm away, then agree with it to 0.25 ppm. 100 kHz is the middle of
+ * that, and leaves +/-50 kHz for the first estimate to be wrong by.
+ */
+#define GSM_FCCH_REFINE_RATE_HZ 100000.0
 
 struct gsm_fcch_result {
     int detected;
