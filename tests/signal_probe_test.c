@@ -1225,7 +1225,43 @@ static void test_activity_refusals(void) {
     check_int("a refusal leaves nothing behind to read", a.found, 0);
 }
 
+/*
+ * The coarse search's transform against the sum it stands in for, written out
+ * here so the two share nothing. A noisy buffer, so every bin holds something
+ * and a wrong order or sign cannot hide in an empty one.
+ */
+static void test_the_coarse_transform_is_the_direct_sum(void) {
+    static float is[SIGNAL_COARSE_PAIRS], qs[SIGNAL_COARSE_PAIRS];
+    static double re[SIGNAL_COARSE_PAIRS], im[SIGNAL_COARSE_PAIRS];
+    static const int bins[] = { 0, 1, 2, 777, 2621, 32768, 65535 };
+    const double rate = 2000000.0, low = 260123.4;
+    unsigned int seed = 12345;
+    size_t b, n;
+
+    for (n = 0; n < SIGNAL_COARSE_PAIRS; n++) {
+        seed = seed * 1103515245u + 12345u;
+        is[n] = (float)((seed >> 16) & 0xff) - 127.5f;
+        seed = seed * 1103515245u + 12345u;
+        qs[n] = (float)((seed >> 16) & 0xff) - 127.5f;
+    }
+    signal_coarse_lines(is, qs, low, rate, re, im);
+    for (b = 0; b < sizeof(bins) / sizeof(bins[0]); b++) {
+        double hz = low + bins[b] * rate / SIGNAL_COARSE_PAIRS;
+        double want_re = 0.0, want_im = 0.0;
+
+        for (n = 0; n < SIGNAL_COARSE_PAIRS; n++) {
+            double a = -2.0 * M_PI * hz * (double)n / rate;
+
+            want_re += is[n] * cos(a) - qs[n] * sin(a);
+            want_im += is[n] * sin(a) + qs[n] * cos(a);
+        }
+        check_close("the real part", re[bins[b]], want_re, 1e-3);
+        check_close("the imaginary part", im[bins[b]], want_im, 1e-3);
+    }
+}
+
 int main(void) {
+    test_the_coarse_transform_is_the_direct_sum();
     test_a_pure_tone_is_all_line();
     test_only_in_channel_energy_counts();
     test_dc_is_not_a_carrier();

@@ -206,8 +206,7 @@ int signal_find_carrier(const float *i_samples, const float *q_samples,
  * probe, which costs at worst 3.9 dB of scalloping and never a null.
  *
  * The length is measured where it breaks, not chosen. A shorter coarse probe
- * is quadratically cheaper -- cost is `window * coarse^2 / rate` -- and buys
- * that with processing gain, so the question is the shortest probe on which
+ * is cheaper and buys that with processing gain, so the question is the shortest probe on which
  * nothing in the corpus is lost. Over 24 draws of a tone placed anywhere in a
  * 400 Hz span, under noise 30 times its own amplitude: 8192 loses 2, 16384
  * loses 1, **32768 and 65536 lose none**. 32768 is not safe, though, for a
@@ -221,7 +220,23 @@ int signal_find_carrier(const float *i_samples, const float *q_samples,
  * capture's numbers are unchanged to the digit, and the same saving is taken
  * on air by every candidate the survey's confirmation pass measures.
  */
-#define SIGNAL_COARSE_PAIRS 65536
+#define SIGNAL_COARSE_PAIRS 65536    /* a power of two: see below */
+
+/*
+ * That grid is exactly a transform's bins, so one transform answers all of it.
+ *
+ * Asked one frequency at a time, the survey's 80 kHz window was 2 600 passes
+ * over 65536 pairs: **610 ms for a 65.5 ms block**, inside the loop that
+ * serves the browser, so measuring a candidate heard five blocks of thirty.
+ * With the transform a block is about 25 ms, nearly all of it refinement, and
+ * 152 searches over testfiles/ came back identical.
+ *
+ * `re` and `im` hold SIGNAL_COARSE_PAIRS each and come back as the sum of the
+ * samples mixed down by `low_hz + k * sample_rate / SIGNAL_COARSE_PAIRS`.
+ */
+void signal_coarse_lines(const float *i_samples, const float *q_samples,
+                         double low_hz, double sample_rate, double *re,
+                         double *im);
 
 #define SIGNAL_CARRIER_PRESENT_DB 15.0
 
