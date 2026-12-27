@@ -271,8 +271,12 @@ struct acquisition_recording {
 void acquisition_recording_report(struct acquisition *acq,
                                   struct acquisition_recording *out);
 
-/* What a reader has to be told about a recording that ended badly, as one
-   line. Returns 0 with `out` empty while one is under way, when the last one
+/* Say why a recording was not started. The report then has a reason and no
+   path; does nothing while one is under way. */
+void acquisition_refuse_recording(struct acquisition *acq, const char *why);
+
+/* What a reader has to be told about a recording that ended badly or was
+   refused, as one line. Returns 0 with `out` empty while one is under way, when the last one
    was whole, and before the first. */
 int acquisition_recording_notice(const struct acquisition_recording *r,
                                  char *out, size_t out_size);

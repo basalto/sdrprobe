@@ -1064,6 +1064,13 @@ void set_decode(struct app *app, int kind, double now) {
 int start_capture_record(struct app *app, const char *basename,
                          const char *technology, int arfcn,
                          double carrier_offset_hz, double seconds) {
+    /* The receiver is on the calibration reference for a few seconds, not on
+       what this view shows, and is about to be retuned back. */
+    if (app->cal.drift_phase != DRIFT_IDLE) {
+        acquisition_refuse_recording(&app->acq, RECORD_DRIFT_REFUSAL);
+        fprintf(stderr, "Not recording: %s\n", RECORD_DRIFT_REFUSAL);
+        return -1;
+    }
     mkdir("captures", 0755); /* ignore EEXIST */
     time_t now = time(NULL);
     struct tm local;

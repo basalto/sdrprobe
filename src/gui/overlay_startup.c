@@ -279,6 +279,7 @@ static void startup_gain_step(struct app *app, int by) {
      * what that sequence exists to unwind. A refusal leaves the previous gain
      * in force and says so rather than recording one the device did not take.
      */
+    acquisition_stop_recording(&app->acq, "the gain was changed");
     if (device_set_gain(&app->source, 1,
                         device_gain_option_value(&app->device, at)) < 0) {
         snprintf(s_gain_error, sizeof(s_gain_error), "%s",

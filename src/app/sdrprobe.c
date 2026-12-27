@@ -225,12 +225,25 @@ static void draw_option_row(int active, const char **labels, int count,
         DrawText(suffix, x, y, 18, (Color){ 110, 132, 150, 255 });
 }
 
+/* On every screen and overlay, because the retune that ends a recording is
+   often the one that opened another. It stands until the next recording. */
+static void draw_recording_notice(struct app *app) {
+    struct chrome_layout chrome = chrome_layout_now();
+    struct acquisition_recording recording;
+    char text[400];
+
+    acquisition_recording_report(&app->acq, &recording);
+    if (acquisition_recording_notice(&recording, text, sizeof(text)))
+        sdrgui_text_fit(text, (int)chrome.notice.x, (int)chrome.notice.y, 14,
+                        chrome.notice.width, (Color){ 255, 202, 105, 255 });
+}
+
 /* The uniform application header, identical on every tab: application name
    (top-left), the current tab's numbered options (below it), and the buttons
    (tabs, Settings, Calibration, health) on the right. The mode display renders
    below it. */
 
-static void draw_header(struct app *app) {
+static void draw_header(const struct app *app) {
     static const char *scope_opts[3] = {
         "1 magnitude", "2 spectrum + waterfall", "3 I/Q scatter"
     };
@@ -275,19 +288,6 @@ static void draw_header(struct app *app) {
         DrawText(SDRPROBE_SIGNATURE,
                  (int)(chrome.footer.x + chrome.footer.width - (float)w),
                  (int)chrome.footer.y, 14, (Color){ 88, 108, 122, 255 });
-    }
-    /* On every screen, because the retune that ends a recording is often the
-       one that opened another view. It stands until the next recording. */
-    {
-        struct chrome_layout chrome = chrome_layout_now();
-        struct acquisition_recording recording;
-        char text[400];
-
-        acquisition_recording_report(&app->acq, &recording);
-        if (acquisition_recording_notice(&recording, text, sizeof(text)))
-            sdrgui_text_fit(text, (int)chrome.notice.x, (int)chrome.notice.y,
-                            14, chrome.notice.width,
-                            (Color){ 255, 202, 105, 255 });
     }
 
     draw_tab_bar(app);
@@ -1022,6 +1022,7 @@ static int run_gui(struct app *app) {
             if (app->set.open)
                 draw_settings(app);
         }
+        draw_recording_notice(app);
         /*
          * The form is over everything but Help, which matches where the
          * router sends its keys. Drawn after the header so the tab bar is

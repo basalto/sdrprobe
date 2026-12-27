@@ -176,6 +176,10 @@ int decode_record(struct app *app, enum decode_kind kind, double seconds,
         snprintf(error, cap, "already recording to %.100s", path);
         return -1;
     }
+    if (app->cal.drift_phase != DRIFT_IDLE) {
+        snprintf(error, cap, "%s", RECORD_DRIFT_REFUSAL);
+        return -1;
+    }
     errno = 0;
     if (kind == DECODE_GSM)
         started = start_record(app);

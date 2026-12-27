@@ -498,13 +498,27 @@ void acquisition_recording_report(struct acquisition *acq,
     pthread_mutex_unlock(&acq->record_mutex);
 }
 
+void acquisition_refuse_recording(struct acquisition *acq, const char *why) {
+    pthread_mutex_lock(&acq->record_mutex);
+    if (!acq->recording) {
+        acq->record_path[0] = '\0';
+        acq->record_bytes = 0;
+        snprintf(acq->record_error, sizeof(acq->record_error), "%s", why);
+    }
+    pthread_mutex_unlock(&acq->record_mutex);
+}
+
 int acquisition_recording_notice(const struct acquisition_recording *r,
                                  char *out, size_t out_size) {
     if (!out || out_size == 0)
         return 0;
     out[0] = '\0';
-    if (!r || r->active || !r->path[0] || !r->error[0])
+    if (!r || r->active || !r->error[0])
         return 0;
+    if (!r->path[0]) {
+        snprintf(out, out_size, "Not recording: %s", r->error);
+        return 1;
+    }
     /* The path last: a narrow window cuts the end, and the reason matters
        more. */
     snprintf(out, out_size, "Recording %s   %.1f s   %s", r->error, r->seconds,
@@ -518,7 +532,11 @@ void acquisition_stop_recording(struct acquisition *acq, const char *why) {
         fprintf(stderr, "Recording %s stopped early at %.1f MB%s%s\n",
                 acq->record_path, acq->record_bytes / 1e6,
                 why ? ": " : "", why ? why : "");
-        if (why)
+        if (why && acq->record_short_blocks)
+            snprintf(acq->record_error, sizeof(acq->record_error),
+                     "stopped early: %s; %llu block(s) arrived short", why,
+                     (unsigned long long)acq->record_short_blocks);
+        else if (why)
             snprintf(acq->record_error, sizeof(acq->record_error),
                      "stopped early: %s", why);
         record_write_sidecar(acq, (double)acq->record_bytes /

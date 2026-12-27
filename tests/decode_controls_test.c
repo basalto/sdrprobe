@@ -277,6 +277,11 @@ static void test_each_view_records_as_its_button_does(void) {
     check_str("is refused by name", error,
               "already recording to captures/x.bin");
     recording = 0;
+    app.cal.drift_phase = DRIFT_MEASURE;
+    check_int("not while the drift check has the receiver",
+              decode_record(&app, DECODE_SRD, 2.0, error, sizeof(error)), -1);
+    check_str("and says when", error, RECORD_DRIFT_REFUSAL);
+    app.cal.drift_phase = DRIFT_IDLE;
     record_fails = 1;
     check_int("no room",
               decode_record(&app, DECODE_SRD, 2.0, error, sizeof(error)), -1);

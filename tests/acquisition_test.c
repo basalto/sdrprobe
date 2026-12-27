@@ -420,7 +420,7 @@ static void test_a_recording_says_how_it_went(void) {
     teardown();
 }
 
-/* A retune ends a recording, and the file and its sidecar have to agree. */
+/* A retune ends a recording: the file stops there and the report says why. */
 static void test_a_recording_cut_short_says_why(void) {
     struct acquisition_record_request req = {
         .frequency_hz = 434000000, .sample_rate = 2000000,
@@ -464,6 +464,21 @@ static void test_a_recording_cut_short_says_why(void) {
     acquisition_stop_recording(&acq, NULL);
     acquisition_recording_report(&acq, &r);
     check_str("and does not inherit the reason", r.error, "");
+
+    check_int("one with a gap", acquisition_start_recording(&acq,
+              "build/acquisition_cut.bin", &req), 0);
+    publish_block(&acq, block, 1024);
+    acquisition_refuse_recording(&acq, "busy");
+    acquisition_stop_recording(&acq, "the receiver settings were changed");
+    acquisition_recording_report(&acq, &r);
+    check_str("says both", r.error, "stopped early: the receiver settings "
+              "were changed; 1 block(s) arrived short");
+
+    acquisition_refuse_recording(&acq, "busy");
+    acquisition_recording_report(&acq, &r);
+    check_int("a refusal is worth saying",
+              acquisition_recording_notice(&r, text, sizeof(text)), 1);
+    check_str("and names no file", text, "Not recording: busy");
     unlink("build/acquisition_cut.bin");
     unlink("build/acquisition_cut.bin.json");
     unlink("build/acquisition_cut.json");

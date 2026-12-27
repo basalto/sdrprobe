@@ -42,7 +42,7 @@ may not live in `src/gui/` (ADR-0028).
 ## Answer
 
 **Yes: build it.** The browser plays the station without audible gaps in the
-stream, 0.3 s late. The code is on the branch `prototype/fm-audio`, with the
+stream, 0.3 s late. The code was on the branch `prototype/fm-audio`, with the
 measuring scripts in `prototype-audio/`.
 
 Measured 2026-12-27, with the page in headless Chromium playing silence to a
@@ -110,4 +110,4 @@ whether or not anybody was watching. Fixed with ticket 31.
 ## Comments
 
 **2026-12-27, resolved.** The answer is above and recommends building, so ticket 31 goes ahead. The
-prototype is on `prototype/fm-audio` and none of it is on this branch.
+prototype was on `prototype/fm-audio` (97521df, branch deleted 2026-12-27).

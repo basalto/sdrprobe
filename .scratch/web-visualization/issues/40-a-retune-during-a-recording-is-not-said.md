@@ -21,7 +21,7 @@ would let one page hold the receiver for 30 seconds against everyone else.
 
 - `receiver_lifecycle.samples_break` is called by every retune, rate change and
   Settings apply before the device is written to, on the live path too, so
-  every sample in the file belongs to the tuning in its sidecar. The sidecar's
+  the file ends where its sidecar's tuning does. Its start is ticket 41. The sidecar's
   duration is what was kept.
 - The page says "stopped early: the receiver was retuned" in the line under the
   tabs. The window had nowhere to say how a recording ended; it now has a line
@@ -29,7 +29,8 @@ would let one page hold the receiver for 30 seconds against everyone else.
 - A retune the receiver refuses ends the recording as well: the samples were
   interrupted by the attempt.
 - The drift check retunes every five minutes with nobody asking, so it waits
-  for a recording to finish instead.
+  for a recording to finish. A recording asked for during the five seconds the
+  check takes is refused with that reason.
 
 Checked on the B210: a 30 s SRD recording, and the LTE view opened from a second
 client. The file ended at 6.291 s, 96 whole blocks, sidecar at 434 MHz and

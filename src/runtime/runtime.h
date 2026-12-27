@@ -84,6 +84,9 @@ void scan_release_receiver(struct app *app);
 int start_capture_record(struct app *app, const char *basename,
                          const char *technology, int arfcn,
                          double carrier_offset_hz, double seconds);
+/* Why it refuses during the drift check. */
+#define RECORD_DRIFT_REFUSAL                                               \
+    "the calibration is being checked, try again in a few seconds"
 
 /* Which decode's waterfall is on show, as a capture's sidecar names it, or
    NULL when none is. */
