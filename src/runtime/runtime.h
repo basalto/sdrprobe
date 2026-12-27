@@ -24,7 +24,8 @@ struct receiver_lease_token;
  * Moving the receiver, and borrowing it.
  *
  * A scan borrows the receiver, walks it across band II and gives it back.
- * Defined in `app_runtime.c`.
+ * The retunes are defined in `app_runtime.c` and the borrowing in
+ * `receiver_borrow.c`.
  *
  * `receiver_lease.h` is the rule the borrow functions enforce and says why.
  * All of them are no-ops that report success in file mode, because a capture
@@ -248,6 +249,10 @@ int calibration_lock_take(const struct app *app,
    ends here. `was` is what it replaced. */
 enum calibration_save_result calibration_lock_applied(
     struct app *app, const struct calibration_lock *lock, int was);
+/* What follows the correction moving from `was` to anything but a lock's:
+   the indicator is no longer backed by a tone, and residuals measured against
+   the old one are dropped. */
+void calibration_correction_moved(struct app *app, int was);
 /* Start the residuals over, because the correction they were measured
    against is no longer the one in force. */
 void calibration_restart_residuals(struct app *app);
@@ -328,6 +333,14 @@ void update_scan(struct app *app);
 
 void update_calibration_measurement(struct app *app);
 void update_drift_check(struct app *app, int have_block);
+/*
+ * Give up a re-check under way and give the receiver back, leaving the health
+ * indicator as it was found. Before anything else moves the receiver: the
+ * re-check borrows on top of whatever screen is up, so until it lets go that
+ * screen cannot return what it borrowed. Nothing under way is not a failure;
+ * -1 is a receiver that would not go back.
+ */
+int drift_check_end(struct app *app);
 /* Which band the calibration overlay's 4G arrangement has selected, or NULL.
    Read by the drawing and by the measurement alike, so it lives with the
    measurement. */
@@ -410,7 +423,14 @@ int survey_start(struct app *app, double now);
    save`/`site`/`antenna` commands and a scripted `--survey-save` reach the one
    copy (ADR-0012). */
 void survey_save_sweep(struct app *app);
-void survey_commit_installation(struct app *app);
+/* A sweep under way starts again, and a confirmation pass is given up: what
+   they heard belongs to the setup being left. `now` is the caller's clock.
+   Returns -1, with nothing changed and the reason in the session's status,
+   when a drift re-check would not give the receiver back. */
+int survey_commit_installation(struct app *app, double now);
+/* The same for whatever is under way, on its own. While Calibration has the
+   receiver nothing moves it: the sweep is emptied and the rest waits. */
+void survey_start_over(struct app *app, double now);
 /* Take this site's correction from before ADR-0018 as this receiver's, save it
    and apply it. Returns -1 for nothing done; `cal.status` says either way. */
 int claim_correction(struct app *app);

@@ -9,6 +9,8 @@ CHECK_STAMP="$BUILD/.check-stamp"
 TMP_INDEX="$BUILD/.check_tmp_index"
 
 mkdir -p "$BUILD"
+# Absolute: a suite that works in a scratch directory still has to find it.
+case "$TALLY" in /*) ;; *) TALLY="$PWD/$TALLY" ;; esac
 rm -f "$TALLY" "$CHECK_STAMP"
 
 printf '\nsdrprobe checks -- no receiver, nobody watching\n\n'

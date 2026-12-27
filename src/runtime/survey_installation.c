@@ -59,6 +59,7 @@ void survey_load_installation(struct app *app) {
 static void restore_correction(struct app *app) {
     struct survey_session *ss = &app->survey.session;
     const char *site = app->installation.site;
+    int was = app->applied.ppm;
     int ppm = 0;
 
     if (!app->receiver_mode || !site[0])
@@ -66,13 +67,17 @@ static void restore_correction(struct app *app) {
     if (installation_ppm(&app->installation, &ppm)) {
         if (ppm == app->applied.ppm)
             return;
-        if (retune_receiver(app, app->applied.frequency_hz, ppm) < 0) {
+        /* A drift re-check has the receiver on the calibration's channel, and
+           is checking the correction about to be replaced. */
+        if (drift_check_end(app) < 0 ||
+            retune_receiver(app, app->applied.frequency_hz, ppm) < 0) {
             snprintf(ss->status, sizeof(ss->status),
                      "Site %s: %+d PPM not restored: %.90s", site, ppm,
                      app->receiver_error);
             return;
         }
         app->options.ppm = ppm;
+        calibration_correction_moved(app, was);
         snprintf(ss->status, sizeof(ss->status),
                  "Site %s: restored this receiver's %+d PPM.", site, ppm);
     } else if (installation_legacy_ppm(&app->installation, &ppm)) {
@@ -84,6 +89,30 @@ static void restore_correction(struct app *app) {
                  "Site %s: this receiver is not calibrated here; %+d PPM "
                  "stays.", site, app->applied.ppm);
     }
+}
+
+/*
+ * What is under way was heard through the setup being left, so none of it may
+ * reach the new one's history (ADR-0022): a sweep starts again and a
+ * confirmation pass, whose claims are about the old history, is given up.
+ * Around `restore_correction()`, which both moves the receiver and has the
+ * last word on the status line. A pass waits for Calibration to close, like
+ * everything else `survey_start_over()` does: its claim is under that one's.
+ */
+static void leave_setup(struct app *app, int moved, double now) {
+    struct survey_session *ss = &app->survey.session;
+    struct survey_session_event event;
+
+    if (survey_session_confirming(ss) && !app->cal.open) {
+        survey_session_confirm_abandon(ss, &event);
+        survey_obey(app, &event, now);
+    } else if (survey_session_sweeping(ss)) {
+        snprintf(ss->status, sizeof(ss->status),
+                 "The setup changed, so the sweep started again.");
+    }
+    if (moved)
+        restore_correction(app);
+    survey_start_over(app, now);
 }
 
 /*
@@ -100,13 +129,29 @@ static void restore_correction(struct app *app) {
  * `config_save()` and not `installation_commit()`, which saves nothing unless
  * a correction changed and would lose the new site.
  */
-void survey_commit_installation(struct app *app) {
+int survey_commit_installation(struct app *app, double now) {
     struct survey_view *s = &app->survey;
     int moved = strcmp(app->config.site, s->site) != 0;
     int swapped = s->antenna[0] && strcmp(app->config.antenna, s->antenna);
+    /* Saying where a sweep is being taken is not going somewhere else. */
+    int naming = (!moved || !app->config.site[0]) &&
+                 (!swapped || !app->config.antenna[0]);
+    const struct survey_session *ss = &s->session;
+    int ppm = 0;
 
     if (!moved && !swapped)
-        return;
+        return 0;
+    /* Before anything is written: a drift re-check borrows on top of the
+       survey, which could then give nothing back. A site may bring another
+       correction; an antenna moves the receiver only by what it restarts. */
+    if ((moved || survey_session_sweeping(ss) ||
+         survey_session_confirming(ss) || survey_session_measuring(ss)) &&
+        drift_check_end(app) < 0) {
+        survey_load_installation(app);
+        snprintf(s->session.status, sizeof(s->session.status),
+                 "The setup was not changed: %.120s", app->receiver_error);
+        return -1;
+    }
     if (moved)
         snprintf(app->config.site, sizeof(app->config.site), "%s", s->site);
     if (swapped)
@@ -118,8 +163,17 @@ void survey_commit_installation(struct app *app) {
     config_remember_antenna(&app->config, app->config.antenna);
     config_save(&app->config);
     survey_history_refresh(app);
-    if (moved)
-        restore_correction(app);
+    /* Unless the correction moves with it, which would leave one half of the
+       sweep displaced against the other. */
+    if (naming && (!app->receiver_mode ||
+                   !installation_ppm(&app->installation, &ppm) ||
+                   ppm == app->applied.ppm)) {
+        if (moved)
+            restore_correction(app);
+        return 0;
+    }
+    leave_setup(app, moved, now);
+    return 0;
 }
 
 int claim_correction(struct app *app) {

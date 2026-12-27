@@ -169,7 +169,8 @@ static void test_what_the_correction_is_worth(void) {
     cal.gsm_ppm = 34;
     cal.gsm_arfcn = 113;
     cal.drift_health = CAL_HEALTH_GOOD;
-    cal.drift_last_check_at = 100.0;
+    cal.drift_checked_at = 100.0;
+    cal.drift_last_check_at = 125.0;   /* given up: not a check */
     receiver_correction_build(&cal, 130.0, &rvm);
     check_str("a GSM one, checked", rvm.correction,
               "+34 ppm from GSM ARFCN 113, checked 30 s ago");

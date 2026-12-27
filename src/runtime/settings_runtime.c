@@ -93,19 +93,9 @@ static void ppm_applied(struct app *app, int was) {
         what = calibration_save_text(calibration_lock_applied(app, &lock,
                                                               was));
     } else {
-        /* A manual PPM change is no longer FCCH-backed: drop to grey. */
-        if (app->cal.gsm_valid && app->applied.ppm != app->cal.gsm_ppm) {
-            app->cal.gsm_valid = 0;
-            app->cal.drift_health = CAL_HEALTH_UNKNOWN;
-            app->cal.drift_notice[0] = '\0';
-            app->cal.drift_phase = DRIFT_IDLE;
-        }
+        calibration_correction_moved(app, was);
         if (app->applied.ppm == was)
             return;
-        /* Residuals measured against the old correction would combine with
-           the new one into a suggestion belonging to neither -- and a lock
-           standing on them could be recorded. */
-        calibration_restart_residuals(app);
     }
     snprintf(app->set.notice, sizeof(app->set.notice), "%+d PPM %s",
              app->applied.ppm, what);
@@ -176,6 +166,15 @@ int settings_apply(struct app *app) {
         ppm_applied(app, was);
         return 0;
     }
+
+    /* A drift re-check has the receiver on the calibration's channel, which is
+       not where this panel should leave it. */
+    if (drift_check_end(app) < 0) {
+        snprintf(app->set.error, sizeof(app->set.error), "%s",
+                 app->receiver_error);
+        return -1;
+    }
+    frequency = app->applied.frequency_hz;
 
     /*
      * The receiver half, through the one transaction.

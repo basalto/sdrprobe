@@ -149,6 +149,7 @@ void survey_obey(struct app *app,
                                      app->applied.ppm) < 0;
         }
         if (!failed) {
+            s->heard_ppm = app->applied.ppm;
             /* The settle starts when the tuner moved, not when it was asked
                to: a retune costs about a tenth of a second, which is the
                whole of the settle. */
@@ -264,13 +265,66 @@ void survey_select(struct app *app, int index, double now) {
     survey_obey(app, &event, now);
 }
 
+void survey_start_over(struct app *app, double now) {
+    struct survey_view *s = &app->survey;
+    struct survey_session *ss = &s->session;
+    struct survey_session_event event;
+    char said[sizeof(ss->status)];
+    int paused = app->cal.open;
+
+    s->restart_due = paused;
+    if (survey_session_confirming(ss) || survey_session_measuring(ss)) {
+        if (paused)
+            return;
+        if (survey_session_confirming(ss)) {
+            survey_session_confirm_abandon(ss, &event);
+        } else {
+            /* Why it started over is worth more than "Measuring" again. */
+            memcpy(said, ss->status, sizeof(said));
+            survey_session_measure(ss, ss->measure_expected_hz, now, &event);
+            memcpy(ss->status, said, sizeof(said));
+        }
+    } else if (survey_session_restart(ss, now, &event) == 0) {
+        s->selected = -1;
+        if (paused)
+            event.retune_hz = 0;
+    } else {
+        return;
+    }
+    survey_obey(app, &event, now);
+}
+
 void update_survey(struct app *app, double now, int spectrum_updated) {
     struct survey_view *s = &app->survey;
     struct survey_session *ss = &s->session;
     struct survey_block block = survey_block_of(app);
     struct survey_session_event event;
     int was_sweeping = survey_session_sweeping(ss);
+    int busy = was_sweeping || survey_session_confirming(ss) ||
+               survey_session_measuring(ss);
 
+    /* Lent to a drift re-check between two sweeps of a watch: these blocks are
+       the calibration channel's, and the step's settle starts when the
+       receiver is back. */
+    if (app->cal.drift_phase != DRIFT_IDLE) {
+        s->lent = 1;
+        return;
+    }
+    if (s->lent) {
+        s->lent = 0;
+        survey_session_retuned(ss, now);
+    }
+    /* Whoever moved the correction: Apply, a claim, a change of site. */
+    if (busy && (s->restart_due || (app->receiver_mode &&
+                                    s->heard_ppm != app->applied.ppm))) {
+        if (!s->restart_due)
+            snprintf(ss->status, sizeof(ss->status),
+                     "The correction changed to %+d PPM, so this started "
+                     "again.", app->applied.ppm);
+        survey_start_over(app, now);
+        return;
+    }
+    s->restart_due = 0;
     survey_session_tick(ss, &block, spectrum_updated, now, &event);
     if (was_sweeping && event.sweep_finished) {
         debug_log_write("survey", "sweep done, %d peaks", ss->peak_count);

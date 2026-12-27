@@ -404,11 +404,19 @@ C sources and headers live in `src/`; hardware-free DSP test sources live in
 - `src/runtime/calibration_apply.c` — what follows a receiver taking a locked
   calibration's correction: which reference is valid, the health indicator, the
   residuals started over, and the correction recorded for this receiver and
-  site. Apply (`settings_apply()`) ends here. A typed correction never does, so it lasts one run.
+  site. Apply (`settings_apply()`) ends here. A typed correction, and one
+  restored for a site, only pass through `calibration_correction_moved()`: the
+  old reference is dropped and nothing is recorded, so a typed one lasts one run.
+- `src/runtime/drift_check.c` — the periodic re-check of an FCCH-backed
+  correction (ADR-0006). `drift_check_end()` gives one up, and comes before
+  anything else that moves the receiver.
+- `src/runtime/receiver_borrow.c` — borrowing the receiver and giving it back,
+  by `receiver_lease.h`'s rule: the half that retunes.
 - `src/runtime/survey_installation.c` — which site and antenna the survey is at.
   Naming another moves the configuration and the installation together, reloads
   the history that setup has, and restores this receiver's correction for that
-  site when it has one (ADR-0018, ADR-0022).
+  site when it has one (ADR-0018, ADR-0022). A sweep under way starts again and
+  a confirmation pass is given up; with Calibration open, once it closes.
 - `src/runtime/survey_handoff.c` — where a selected candidate goes next: a sweep
   around it and back, the waterfall, or the decoder its allocation has. The
   browser's `survey` commands call it.
