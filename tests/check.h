@@ -95,7 +95,8 @@ static inline void check_skip(const char *why) {
 /*
  * One line saying what the suite covers and how much it proved, and the
  * process's exit code. `make check` sums the counts through CHECK_TALLY; when
- * it is unset -- a suite run on its own -- nothing is written.
+ * it is unset -- a suite run on its own -- nothing is written, and when it
+ * cannot be written the suite fails, or the total would quietly leave it out.
  */
 static inline int check_report(const char *suite) {
     const char *tally = getenv("CHECK_TALLY");
@@ -105,6 +106,9 @@ static inline int check_report(const char *suite) {
         if (f) {
             fprintf(f, "%d %d\n", check_count, check_failures);
             fclose(f);
+        } else {
+            fprintf(stderr, "  %s: cannot count itself in %s\n", suite, tally);
+            return 1;
         }
     }
     if (check_failures) {
