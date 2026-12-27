@@ -152,6 +152,9 @@ struct srd_view_model {
     double last_chip_rate_hz;   /* chips per second, 0 when the period is */
     double last_over_floor_db;
 
+    /* Whether an undecoded burst is saved to captures/staging as it is heard. */
+    int auto_save;
+
     /* The decoded frames, newest first. */
     int log_count;
     struct srd_frame_view log[SRD_VIEW_MODEL_LOG];

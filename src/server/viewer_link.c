@@ -98,6 +98,7 @@ static const char *const stream_names[VIEWER_STREAM_COUNT] = {
     "srd_state", "srd_envelope", "srd_chips",
     "lte_state",
     "lte_pss", "lte_sss", "lte_channel", "lte_ports", "lte_scatter",
+    "magnitude", "scatter", "fm_sound",
     "settings_state", "cal_state"
 };
 
@@ -188,9 +189,9 @@ void viewer_link_set_command_handler(struct viewer_link *link,
 }
 
 /*
- * A short, bounded best-effort send for the handshake response and the
- * served page -- both small, one-shot, and written to a socket whose
- * kernel send buffer has nothing else queued yet. Not the streaming path:
+ * A short, bounded best-effort send for the handshake response and an HTTP
+ * header -- both small, one-shot, and written to a socket whose kernel send
+ * buffer has nothing else queued yet. Not the streaming path:
  * that is try_flush_slot(), which never blocks and never retries beyond
  * one poll cycle.
  *
@@ -286,6 +287,28 @@ static void refuse_unauthorized(struct viewer_client *c) {
     client_close(c);
 }
 
+/*
+ * As much of the page as the socket takes, the rest when it is writable
+ * again. The page outgrew a kernel send buffer, and spinning on a full one
+ * gave up part way: a browser slow to read got half a script and drew nothing.
+ */
+static void flush_page(struct viewer_client *c) {
+    const size_t length = sizeof(VIEWER_PAGE_HTML) - 1;
+
+    while (c->page_sent < length) {
+        ssize_t n = send(c->fd, VIEWER_PAGE_HTML + c->page_sent,
+                         length - c->page_sent, MSG_NOSIGNAL);
+
+        if (n > 0)
+            c->page_sent += (size_t)n;
+        else if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK))
+            return;
+        else
+            break;
+    }
+    client_close(c);
+}
+
 static void serve_page(struct viewer_client *c) {
     char header[256];
     int header_len = snprintf(header, sizeof(header),
@@ -295,9 +318,13 @@ static void serve_page(struct viewer_client *c) {
                               "Connection: close\r\n\r\n",
                               sizeof(VIEWER_PAGE_HTML) - 1);
 
-    if (send_best_effort(c->fd, header, (size_t)header_len) == 0)
-        send_best_effort(c->fd, VIEWER_PAGE_HTML, sizeof(VIEWER_PAGE_HTML) - 1);
-    client_close(c);
+    if (send_best_effort(c->fd, header, (size_t)header_len) < 0) {
+        client_close(c);
+        return;
+    }
+    c->state = VIEWER_CLIENT_PAGE;
+    c->page_sent = 0;
+    flush_page(c);
 }
 
 static void serve_upgrade(struct viewer_client *c,
@@ -355,7 +382,17 @@ static void handle_handshake_data(struct viewer_link *link,
     if (websocket_request_is_upgrade(&req))
         serve_upgrade(c, &req);
     else
-        serve_page(c); /* closes the connection itself */
+        serve_page(c); /* closes the connection once it is sent */
+}
+
+/* Forget sound nobody should hear now. A message already part sent has to
+   finish; one that has not started goes too. */
+static void drop_sound(struct viewer_client *c) {
+    struct viewer_stream_slot *slot = &c->slot[VIEWER_STREAM_FM_SOUND];
+
+    c->sound.count = 0;
+    if (slot->sent == 0)
+        slot->length = 0;
 }
 
 /* "subscribe spectrum waterfall" -- a fresh line replaces the whole
@@ -399,6 +436,8 @@ static void handle_subscribe_line(struct viewer_client *c, const char *line,
         }
     }
     memcpy(c->subscribed, wanted, sizeof(wanted));
+    if (!wanted[VIEWER_STREAM_FM_SOUND])
+        drop_sound(c);
     if (debug_log_active()) {
         /* Every stream name, space-separated, plus the terminator, sized
            from the enum rather than from today's names -- see
@@ -523,6 +562,45 @@ static void load_command_result_into_slot(struct viewer_client *c) {
     if (frame_len == 0)
         return; /* cannot happen: the slot is sized for the worst case */
     slot->length = frame_len;
+    slot->sent = 0;
+}
+
+static uint8_t *put_u16le(uint8_t *p, uint16_t v);
+static uint8_t *put_u32le(uint8_t *p, uint32_t v);
+static uint8_t *put_u64le(uint8_t *p, uint64_t v);
+static uint8_t *put_floats_le(uint8_t *p, const float *values, int count);
+
+/* The next piece of a listener's sound into its slot, when that is free. */
+static void load_sound_into_slot(struct viewer_client *c) {
+    struct viewer_stream_slot *slot = &c->slot[VIEWER_STREAM_FM_SOUND];
+    struct viewer_sound_queue *q = &c->sound;
+    uint8_t payload[VIEWER_LINK_HEADER_BYTES + sizeof(float) +
+                    VIEWER_SOUND_MESSAGE_FRAMES * 4];
+    uint8_t *p = payload;
+    size_t count = q->count, k;
+
+    if (slot->length > 0 || count == 0)
+        return;
+    if (count > VIEWER_SOUND_MESSAGE_FRAMES)
+        count = VIEWER_SOUND_MESSAGE_FRAMES;
+    p[0] = VIEWER_LINK_PROTOCOL_VERSION;
+    p[1] = (uint8_t)VIEWER_MESSAGE_FM_SOUND;
+    p = put_u16le(p + 2, 0);
+    p = put_u32le(p, q->tuning_generation);
+    p = put_u64le(p, q->at_ms);
+    p = put_u32le(p, (uint32_t)count);
+    p = put_floats_le(p, &q->rate_hz, 1);
+    for (k = 0; k < count; k++) {
+        size_t at = (q->head + k) % VIEWER_SOUND_QUEUE_FRAMES;
+
+        p = put_u16le(p, (uint16_t)q->frames[at * 2]);
+        p = put_u16le(p, (uint16_t)q->frames[at * 2 + 1]);
+    }
+    q->head = (q->head + count) % VIEWER_SOUND_QUEUE_FRAMES;
+    q->count -= count;
+    slot->length = websocket_frame_encode(slot->data, sizeof(slot->data), 1,
+                                          WEBSOCKET_OP_BINARY, payload,
+                                          (size_t)(p - payload));
     slot->sent = 0;
 }
 
@@ -821,6 +899,7 @@ static void flush_client(struct viewer_client *c) {
            waiting, this is what loads it in to go out next. */
         if (cleared_stream == VIEWER_STREAM_COMMAND_RESULT)
             load_command_result_into_slot(c);
+        load_sound_into_slot(c);
     }
     for (stream = 0; stream < VIEWER_STREAM_COUNT; stream++) {
         struct viewer_stream_slot *slot = &c->slot[stream];
@@ -840,6 +919,7 @@ static void flush_client(struct viewer_client *c) {
         }
         if (stream == VIEWER_STREAM_COMMAND_RESULT)
             load_command_result_into_slot(c);
+        load_sound_into_slot(c);
     }
 }
 
@@ -860,7 +940,10 @@ void viewer_link_poll(struct viewer_link *link, int timeout_ms) {
 
         if (c->state == VIEWER_CLIENT_CLOSED)
             continue;
-        FD_SET(c->fd, &read_set);
+        if (c->state == VIEWER_CLIENT_PAGE)
+            pending = 1;    /* and nothing it says is read */
+        else
+            FD_SET(c->fd, &read_set);
         for (stream = 0; stream < VIEWER_STREAM_COUNT; stream++)
             if (c->slot[stream].length > c->slot[stream].sent)
                 pending = 1;
@@ -887,8 +970,12 @@ void viewer_link_poll(struct viewer_link *link, int timeout_ms) {
             handle_readable(link, c);
         if (c->state == VIEWER_CLIENT_CLOSED)
             continue;
-        if (FD_ISSET(c->fd, &write_set))
-            flush_client(c);
+        if (FD_ISSET(c->fd, &write_set)) {
+            if (c->state == VIEWER_CLIENT_PAGE)
+                flush_page(c);
+            else
+                flush_client(c);
+        }
     }
 }
 
@@ -1318,12 +1405,23 @@ void viewer_link_publish_gsm_scatter(struct viewer_link *link,
                                      const struct gsm_view_model *gvm,
                                      uint32_t tuning_generation,
                                      uint64_t now_ms) {
-    if (!gvm->sch_valid || gvm->scatter_count <= 0 ||
-        gvm->scatter_count > GSM_SCH_BURST_BITS)
+    /* Three runs in each array: the differential cloud, the derotated one,
+       and the bit each colours its points by. */
+    float a[3 * GSM_SCH_BURST_BITS], b[3 * GSM_SCH_BURST_BITS];
+    int n = gvm->scatter_count, i;
+
+    if (!gvm->sch_valid || n <= 0 || n > GSM_SCH_BURST_BITS)
         return;
+    for (i = 0; i < n; i++) {
+        a[i] = gvm->differential.x[i];
+        b[i] = gvm->differential.y[i];
+        a[n + i] = gvm->derotated.x[i];
+        b[n + i] = gvm->derotated.y[i];
+        a[2 * n + i] = gvm->differential.bit[i];
+        b[2 * n + i] = gvm->derotated.bit[i];
+    }
     publish_binary(link, VIEWER_STREAM_GSM_SCATTER, VIEWER_MESSAGE_GSM_SCATTER,
-                   tuning_generation, now_ms, (uint32_t)gvm->scatter_count,
-                   gvm->scatter_x, gvm->scatter_y);
+                   tuning_generation, now_ms, (uint32_t)(3 * n), a, b);
 }
 
 /*
@@ -1388,6 +1486,26 @@ void viewer_link_publish_lte_scatter(struct viewer_link *link,
                    lvm->element_i, lvm->element_q);
 }
 
+/* One list of names somebody typed, as `,"key":["...",...]`. A name that would
+   not fit is left out whole. */
+static size_t add_places(char *json, size_t cap, size_t len, const char *key,
+                         int count, const char *const *names) {
+    char escaped[96 * 6 + 1];   /* CONFIG_VALUE_MAX, every byte \u00XX */
+    int i;
+
+    if (len + 32 >= cap)
+        return len;
+    len += (size_t)snprintf(json + len, cap - len, ",\"%s\":[", key);
+    for (i = 0; i < count && len + sizeof(escaped) + 32 < cap; i++) {
+        json_escape_into(escaped, sizeof(escaped), names[i],
+                         strlen(names[i]));
+        len += (size_t)snprintf(json + len, cap - len, "%s\"%s\"",
+                                i ? "," : "", escaped);
+    }
+    json[len++] = ']';
+    return len;
+}
+
 /*
  * Ticket 07's sweep status, alongside the chart above: what the window's
  * own status line would say, whether a sweep is walking the range, and the
@@ -1425,12 +1543,14 @@ void viewer_link_publish_survey_state(struct viewer_link *link,
                             "{\"type\":\"survey_state\","
                             "\"timestamp_ms\":%llu,"
                             "\"sweeping\":%s,\"watching\":%s,"
+                            "\"can_go_back\":%s,"
                             "\"status\":\"%s\","
                             "\"lower_hz\":%.0f,\"upper_hz\":%.0f,"
                             "\"candidate_count\":%d,\"candidates\":[",
                             (unsigned long long)now_ms,
                             svm->sweeping ? "true" : "false",
                             svm->watching ? "true" : "false",
+                            svm->can_go_back ? "true" : "false",
                             status_escaped, svm->lower_hz, svm->upper_hz, n);
     for (i = 0; i < n && len < sizeof(json) - 200; i++) {
         const struct survey_candidate_view *cnd = &svm->candidates[i];
@@ -1471,6 +1591,13 @@ void viewer_link_publish_survey_state(struct viewer_link *link,
     }
     if (len < sizeof(json) - 2)
         json[len++] = ']';      /* close bands */
+    len = add_places(json, sizeof(json), len, "sites", svm->site_count,
+                     svm->sites);
+    len = add_places(json, sizeof(json), len, "antennas", svm->antenna_count,
+                     svm->antennas);
+    len = add_places(json, sizeof(json), len, "installation",
+                     svm->site ? 2 : 0,
+                     (const char *const[]){ svm->site, svm->antenna });
 
     /*
      * The Selected-candidate detail panel, as the decided list the window draws
@@ -1479,8 +1606,10 @@ void viewer_link_publish_survey_state(struct viewer_link *link,
      * candidates' because one escaped line can reach ~300 bytes.
      */
     len += (size_t)snprintf(json + len, sizeof(json) - len,
-                            ",\"detail\":{\"selected\":%s,\"lines\":[",
-                            detail->selected ? "true" : "false");
+                            ",\"detail\":{\"selected\":%s,"
+                            "\"inspect_label\":\"%s\",\"lines\":[",
+                            detail->selected ? "true" : "false",
+                            detail->inspect_label);
     for (i = 0; i < detail->line_count && len < sizeof(json) - 400; i++) {
         const struct survey_detail_line *dl = &detail->line[i];
         char escaped[SURVEY_DETAIL_TEXT * 2];
@@ -1703,7 +1832,8 @@ void viewer_link_publish_gsm_state(struct viewer_link *link,
                     "\"snr_db\":%.1f,\"clipping_percent\":%.4f,"
                     "\"headroom_db\":%.1f,"
                     "\"scanning\":%s,\"step\":%d,\"step_count\":%d,"
-                    "\"have_scan\":%s",
+                    "\"have_scan\":%s,"
+                    "\"filter\":%s,\"fncfo\":%s,\"trellis\":%s",
                     (unsigned long long)now_ms,
                     gvm->selected_arfcn, gvm->selected_hz,
                     gsm_sch_reading_name(gvm->sch),
@@ -1722,7 +1852,10 @@ void viewer_link_publish_gsm_state(struct viewer_link *link,
                     (double)gvm->signal_stats.headroom_db,
                     gvm->scanning ? "true" : "false",
                     gvm->step, gvm->step_count,
-                    gvm->have_scan ? "true" : "false");
+                    gvm->have_scan ? "true" : "false",
+                    gvm->filter ? "true" : "false",
+                    gvm->fine_cfo ? "true" : "false",
+                    gvm->trellis ? "true" : "false");
     if (used <= 0 || (size_t)used >= sizeof(json))
         return;
 
@@ -1750,7 +1883,9 @@ void viewer_link_publish_gsm_state(struct viewer_link *link,
          i++)
         used += snprintf(json + used, sizeof(json) - (size_t)used, "%s%.2f",
                          i ? "," : "", (double)gvm->bcch_confidence[i]);
-    used += snprintf(json + used, sizeof(json) - (size_t)used, "]}");
+    used += snprintf(json + used, sizeof(json) - (size_t)used,
+                     "],\"bcch_min_confidence\":%.2f}",
+                     (double)gvm->bcch_min_confidence);
 
     json_len = used;
     if (json_len <= 0 || (size_t)json_len >= sizeof(json))
@@ -1794,6 +1929,7 @@ void viewer_link_publish_adsb_state(struct viewer_link *link,
                     "\"now_seconds\":%.3f,"
                     "\"ready\":%s,\"readiness\":\"%s\","
                     "\"funnel_warn\":%s,\"have_samples\":%s,"
+                    "\"hold\":%s,\"trace\":\"%s\",\"trace_ok\":%s,"
                     "\"frames\":%llu,\"positions\":%llu,"
                     "\"preambles\":%llu,\"shaped\":%llu,"
                     "\"crc_failed\":%llu,\"decoded\":%llu,"
@@ -1805,6 +1941,8 @@ void viewer_link_publish_adsb_state(struct viewer_link *link,
                     adsb_readiness_name(avm->readiness),
                     avm->funnel_warn ? "true" : "false",
                     avm->have_samples ? "true" : "false",
+                    avm->hold ? "true" : "false", avm->trace_text,
+                    avm->trace_crc_ok ? "true" : "false",
                     (unsigned long long)avm->frames_total,
                     (unsigned long long)avm->positions_total,
                     (unsigned long long)avm->totals.preambles,
@@ -2027,6 +2165,11 @@ void viewer_link_publish_lte_state(struct viewer_link *link,
     if (used <= 0 || (size_t)used >= sizeof(json))
         return;
 
+    used += snprintf(json + used, sizeof(json) - (size_t)used, "\"bands\":[");
+    for (i = 0; i < lvm->band_count; i++)
+        used += snprintf(json + used, sizeof(json) - (size_t)used, "%s%d",
+                         i ? "," : "", lvm->bands[i]);
+    used += snprintf(json + used, sizeof(json) - (size_t)used, "],");
     used += snprintf(json + used, sizeof(json) - (size_t)used,
                      "\"stats_valid\":%s,\"stats_pci\":%d,\"stats\":{",
                      lvm->stats_valid ? "true" : "false", lvm->stats.pci);
@@ -2111,6 +2254,7 @@ void viewer_link_publish_settings_state(struct viewer_link *link,
     char ppm[64];
     char gain_range[sizeof(svm->gain_range) * 2];
     char error[384];
+    char notice[384];
     int json_len, i;
 
     json_escape_into(ppm, sizeof(ppm), svm->staged_ppm,
@@ -2118,6 +2262,8 @@ void viewer_link_publish_settings_state(struct viewer_link *link,
     json_escape_into(gain_range, sizeof(gain_range), svm->gain_range,
                      strlen(svm->gain_range));
     json_escape_into(error, sizeof(error), svm->error, strlen(svm->error));
+    json_escape_into(notice, sizeof(notice), svm->notice,
+                     strlen(svm->notice));
 
     json_len = snprintf(json, sizeof(json),
                         "{\"type\":\"settings_state\",\"timestamp_ms\":%llu,"
@@ -2126,14 +2272,15 @@ void viewer_link_publish_settings_state(struct viewer_link *link,
                         "\"ppm_min\":%d,\"ppm_max\":%d,"
                         "\"gain_range\":\"%s\","
                         "\"fft_min\":%d,\"fft_max\":%d,"
-                        "\"staged\":{\"ppm\":\"%s\",\"gain_choice\":%d,"
+                        "\"staged\":{\"ppm\":\"%s\",\"ppm_note\":\"%s\","
+                        "\"gain_choice\":%d,"
                         "\"gain\":\"%s\",\"fft_size\":%d,"
                         "\"fft\":\"%s\",\"remove_dc\":%s,"
                         "\"auto_drift\":%s},"
                         "\"applied\":{\"ppm\":%d,\"gain\":\"%s\","
                         "\"fft_size\":%d,\"remove_dc\":%s,"
                         "\"auto_drift\":%s},"
-                        "\"error\":\"%s\"}",
+                        "\"error\":\"%s\",\"notice\":\"%s\"}",
                         (unsigned long long)now_ms,
                         svm->open ? "true" : "false",
                         svm->dirty ? "true" : "false",
@@ -2141,7 +2288,8 @@ void viewer_link_publish_settings_state(struct viewer_link *link,
                         svm->gain_option_count,
                         svm->ppm_min, svm->ppm_max, gain_range,
                         svm->fft_min, svm->fft_max,
-                        ppm, svm->staged_gain_choice, svm->staged_gain,
+                        ppm, svm->staged_ppm_note,
+                        svm->staged_gain_choice, svm->staged_gain,
                         svm->staged_fft_size, svm->staged_fft,
                         svm->staged_remove_dc ? "true" : "false",
                         svm->staged_auto_drift ? "true" : "false",
@@ -2149,7 +2297,7 @@ void viewer_link_publish_settings_state(struct viewer_link *link,
                         svm->applied_fft_size,
                         svm->applied_remove_dc ? "true" : "false",
                         svm->applied_auto_drift ? "true" : "false",
-                        error);
+                        error, notice);
     if (json_len <= 0 || (size_t)json_len >= sizeof(json))
         return; /* truncated: a half-written object is not JSON */
 
@@ -2200,6 +2348,7 @@ void viewer_link_publish_cal_state(struct viewer_link *link,
                         "\"residuals\":%d,\"quality\":%.2f,"
                         "\"locked\":%s,\"unmet\":\"%s\","
                         "\"suggested_ppm\":%d,\"applied_ppm\":%d,"
+                        "\"staged_note\":\"%s\","
                         "\"gsm\":{\"valid\":%s,\"ppm\":%d,"
                         "\"arfcn\":%d},"
                         "\"lte\":{\"valid\":%s,\"ppm\":%d,"
@@ -2217,6 +2366,7 @@ void viewer_link_publish_cal_state(struct viewer_link *link,
                         cvm->residuals, cvm->quality,
                         cvm->locked ? "true" : "false", cvm->unmet,
                         cvm->suggested_ppm, cvm->applied_ppm,
+                        cvm->staged_note,
                         cvm->gsm_valid ? "true" : "false", cvm->gsm_ppm,
                         cvm->gsm_arfcn,
                         cvm->lte_valid ? "true" : "false", cvm->lte_ppm,
@@ -2264,7 +2414,7 @@ void viewer_link_publish_srd_state(struct viewer_link *link,
                     "\"have_carrier\":%s,\"carrier_offset_hz\":%.1f,"
                     "\"have_parameters\":%s,\"line_code\":\"%s\","
                     "\"chip_us\":%.2f,\"chip_rate_hz\":%.0f,"
-                    "\"over_floor_db\":%.1f,"
+                    "\"over_floor_db\":%.1f,\"auto_save\":%s,"
                     "\"log\":[",
                     (unsigned long long)now_ms, now_seconds,
                     svm->ready ? "true" : "false",
@@ -2275,7 +2425,8 @@ void viewer_link_publish_srd_state(struct viewer_link *link,
                     svm->last_carrier_offset_hz,
                     svm->have_parameters ? "true" : "false",
                     svm->line_code, svm->last_chip_us,
-                    svm->last_chip_rate_hz, svm->last_over_floor_db);
+                    svm->last_chip_rate_hz, svm->last_over_floor_db,
+                    svm->auto_save ? "true" : "false");
     if (used <= 0 || (size_t)used >= sizeof(json))
         return;
 
@@ -2334,27 +2485,158 @@ void viewer_link_publish_srd_state(struct viewer_link *link,
     }
 }
 
+void viewer_link_publish_fm_sound(struct viewer_link *link,
+                                  const int16_t *frames, size_t count,
+                                  double rate_hz, uint32_t tuning_generation,
+                                  uint64_t now_ms) {
+    int i;
+
+    if (count > VIEWER_SOUND_QUEUE_FRAMES)
+        return;
+    for (i = 0; i < VIEWER_LINK_MAX_CLIENTS; i++) {
+        struct viewer_client *c = &link->clients[i];
+        struct viewer_sound_queue *q = &c->sound;
+        size_t k;
+
+        if (c->state != VIEWER_CLIENT_OPEN ||
+            !c->subscribed[VIEWER_STREAM_FM_SOUND])
+            continue;
+        if (q->tuning_generation != tuning_generation ||
+            q->rate_hz != (float)rate_hz)
+            drop_sound(c);
+        if (q->count + count > VIEWER_SOUND_QUEUE_FRAMES) {
+            c->slot[VIEWER_STREAM_FM_SOUND].dropped_count++;
+            drop_sound(c);
+        }
+        q->tuning_generation = tuning_generation;
+        q->rate_hz = (float)rate_hz;
+        q->at_ms = now_ms;
+        for (k = 0; k < count; k++) {
+            size_t at = (q->head + q->count + k) % VIEWER_SOUND_QUEUE_FRAMES;
+
+            q->frames[at * 2] = frames[k * 2];
+            q->frames[at * 2 + 1] = frames[k * 2 + 1];
+        }
+        q->count += count;
+        load_sound_into_slot(c);
+    }
+}
+
+/* The signal picked off a waterfall, as the value of `receiver_state`'s
+   `signal`: null when nothing is picked. */
+static void signal_json(const struct signal_view_model *s, char *out,
+                        size_t cap) {
+    size_t used;
+    int i;
+
+    if (!s->picked) {
+        snprintf(out, cap, "null");
+        return;
+    }
+    used = (size_t)snprintf(out, cap, "{\"hz\":%.0f,\"report\":%s", s->hz,
+                            s->reported ? "[" : "null");
+    for (i = 0; i < s->line_count; i++) {
+        char label[40], text[200];
+
+        json_escape_into(label, sizeof(label), s->lines[i].label,
+                         strlen(s->lines[i].label));
+        json_escape_into(text, sizeof(text), s->lines[i].text,
+                         strlen(s->lines[i].text));
+        used += (size_t)snprintf(out + used, cap - used,
+                                 "%s{\"label\":\"%s\",\"text\":\"%s\","
+                                 "\"tone\":\"%s\"}", i ? "," : "", label,
+                                 text,
+                                 signal_report_tone_name(s->lines[i].tone));
+    }
+    snprintf(out + used, cap - used, "%s}", s->reported ? "]" : "");
+}
+
+int viewer_link_wanted(const struct viewer_link *link,
+                       enum viewer_stream stream) {
+    int i;
+
+    for (i = 0; i < VIEWER_LINK_MAX_CLIENTS; i++)
+        if (link->clients[i].state == VIEWER_CLIENT_OPEN &&
+            link->clients[i].subscribed[stream])
+            return 1;
+    return 0;
+}
+
+void viewer_link_publish_magnitude(struct viewer_link *link,
+                                   const struct scope_charts *charts,
+                                   uint32_t tuning_generation,
+                                   uint64_t now_ms) {
+    float values[VIEWER_MAGNITUDE_FIGURES + SCOPE_CHART_POINTS];
+
+    if (charts->magnitude_points <= 0 ||
+        charts->magnitude_points > SCOPE_CHART_POINTS)
+        return;
+    values[0] = charts->magnitude_min;
+    values[1] = charts->magnitude_mean;
+    values[2] = charts->magnitude_max;
+    values[3] = charts->physical_magnitude_max;
+    values[4] = charts->duration_ms;
+    memcpy(values + VIEWER_MAGNITUDE_FIGURES, charts->magnitude,
+           (size_t)charts->magnitude_points * sizeof(*values));
+    publish_binary(link, VIEWER_STREAM_MAGNITUDE, VIEWER_MESSAGE_MAGNITUDE,
+                   tuning_generation, now_ms,
+                   (uint32_t)(VIEWER_MAGNITUDE_FIGURES +
+                              charts->magnitude_points),
+                   values, NULL);
+}
+
+void viewer_link_publish_scatter(struct viewer_link *link,
+                                 const struct scope_charts *charts,
+                                 uint32_t tuning_generation,
+                                 uint64_t now_ms) {
+    if (charts->scatter_points <= 0 ||
+        charts->scatter_points > SCOPE_CHART_POINTS)
+        return;
+    publish_binary(link, VIEWER_STREAM_SCATTER, VIEWER_MESSAGE_SCATTER,
+                   tuning_generation, now_ms,
+                   (uint32_t)charts->scatter_points, charts->scatter_i,
+                   charts->scatter_q);
+}
+
 void viewer_link_publish_receiver_state(struct viewer_link *link,
                                         const struct receiver_view_model *rvm,
                                         uint64_t now_ms) {
-    char json[256];
+    char json[4608];
+    char path[512], error[192], notice[400];
+    /* Every line at its longest: a label, a text and the names around. */
+    char signal[SIGNAL_REPORT_LINES * 300 + 64];
     int json_len;
     int i;
 
+    json_escape_into(path, sizeof(path), rvm->recording_path,
+                     strlen(rvm->recording_path));
+    json_escape_into(error, sizeof(error), rvm->recording_error,
+                     strlen(rvm->recording_error));
+    json_escape_into(notice, sizeof(notice), rvm->signal.notice,
+                     strlen(rvm->signal.notice));
+    signal_json(&rvm->signal, signal, sizeof(signal));
     json_len = snprintf(json, sizeof(json),
                         "{\"type\":\"receiver_state\",\"screen\":\"%s\","
+                        "\"live\":%s,"
+                        "\"recording\":{\"active\":%s,\"seconds\":%.1f,"
+                        "\"path\":\"%s\",\"error\":\"%s\"},"
+                        "\"signal\":%s,\"signal_notice\":\"%s\","
                         "\"center_hz\":%u,"
                         "\"sample_rate_hz\":%u,\"ppm\":%d,"
                         "\"tuning_generation\":%u,\"full_scale\":%g,"
                         "\"fft_size\":%d,\"version\":\"%s\","
                         "\"timestamp_ms\":%llu}",
-                        rvm->screen, rvm->center_hz,
+                        rvm->screen, rvm->live ? "true" : "false",
+                        rvm->recording ? "true" : "false",
+                        rvm->recording_seconds, path, error,
+                        signal, notice,
+                        rvm->center_hz,
                         rvm->sample_rate_hz,
                         rvm->ppm, rvm->tuning_generation,
                         (double)rvm->full_scale,
                         rvm->fft_size, rvm->version,
                         (unsigned long long)now_ms);
-    if (json_len <= 0)
+    if (json_len <= 0 || (size_t)json_len >= sizeof(json))
         return;
 
     /* Queues only -- see publish_binary()'s comment; the same reasoning

@@ -164,42 +164,27 @@ static const struct adsb_frame_trace *adsb_shown_trace(const struct app *app) {
                             app->adsb.hold_last_good);
 }
 
-/* One line above the charts saying which frame they are showing. A frame that
-   failed its CRC has no address to print -- those bits are noise that landed
-   in the address field -- so the outcome is all this line claims. */
-static void draw_trace_caption(const struct app *app, Rectangle first_chart,
-                               const struct adsb_frame_trace *trace,
-                               int recording, const char *record_path,
+/* One line above the charts: a recording in progress, or which frame they are
+   showing, which the model words. */
+static void draw_trace_caption(Rectangle first_chart,
+                               const struct adsb_view_model *m, int recording,
+                               const char *record_path,
                                uint64_t record_bytes) {
     char text[400];
     int y = (int)first_chart.y - 22;
+    Color color = (Color){ 151, 174, 188, 255 };
 
     if (recording) {
         snprintf(text, sizeof(text), "Recording raw I/Q to %s  (%.1f MB)",
                  record_path, record_bytes / 1e6);
-        DrawText(text, (int)first_chart.x, y, 17,
-                 (Color){ 255, 202, 105, 255 });
-        return;
+        color = (Color){ 255, 202, 105, 255 };
+    } else {
+        snprintf(text, sizeof(text), "%s", m->trace_text);
+        if (m->trace_valid)
+            color = m->trace_crc_ok ? (Color){ 120, 230, 255, 255 }
+                                    : (Color){ 255, 140, 130, 255 };
     }
-    if (!trace->valid) {
-        DrawText("No Mode S frame traced yet", (int)first_chart.x, y, 17,
-                 (Color){ 151, 174, 188, 255 });
-        return;
-    }
-    const char *held = app->adsb.hold_last_good && app->adsb.session.good_trace.valid
-                           ? "   [held]"
-                           : "";
-    if (trace->crc_ok)
-        snprintf(text, sizeof(text),
-                 "Last frame   DF%d   %d bits   CRC valid   ICAO %06X%s",
-                 trace->downlink_format, trace->bit_count, trace->icao, held);
-    else
-        snprintf(text, sizeof(text),
-                 "Last frame   DF%d   %d bits   CRC FAILED   no address%s",
-                 trace->downlink_format, trace->bit_count, held);
-    DrawText(text, (int)first_chart.x, y, 17,
-             trace->crc_ok ? (Color){ 120, 230, 255, 255 }
-                           : (Color){ 255, 140, 130, 255 });
+    DrawText(text, (int)first_chart.x, y, 17, color);
 }
 
 static void draw_trace_charts(const struct adsb_layout *l,
@@ -409,8 +394,7 @@ void draw_adsb(struct app *app) {
     sdrgui_message_log(&params);
 
     const struct adsb_frame_trace *trace = adsb_shown_trace(app);
-    draw_trace_caption(app, l.chart[0], trace, recording, record_path,
-                       record_bytes);
+    draw_trace_caption(l.chart[0], &m, recording, record_path, record_bytes);
     draw_trace_charts(&l, trace);
     draw_decision_scatter(app, &l, trace);
 }

@@ -4,6 +4,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "model/signal_report.h"
+
 struct receiver_applied;
 struct device_profile;
 
@@ -72,6 +74,21 @@ struct receiver_view_model {
        already describes the tuning of, and `fft` (this run) / `set fft` + apply
        (persisted) both change it. */
     int fft_size;
+
+    /* Whether there is a receiver to move. A capture holds one tuning, so a
+       page offers no control that would ask for another. */
+    int live;
+
+    /* The recording being written on this machine, or the last one: how long
+       it is, where it went and what was wrong with it. `recording_path` is
+       empty when this run has made none. No sample crosses the link. */
+    int recording;
+    double recording_seconds;
+    char recording_path[256];
+    char recording_error[96];
+
+    /* The signal picked off a waterfall, and the report on it. */
+    struct signal_view_model signal;
 
     /* The build's version, "v<major>.<minor>.<patch>" -- what the window
        draws in its own corner (SDRPROBE_SIGNATURE), so a Viewer's footer can

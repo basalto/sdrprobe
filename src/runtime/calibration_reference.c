@@ -1,0 +1,118 @@
+/*
+ * Choosing what to calibrate against: a channel somebody names, or a band scan
+ * to find one.
+ *
+ * Changing the reference always empties the residual buffer, because two
+ * references in one buffer pass the gate while suggesting a correction that
+ * belongs to neither (ADR-0004).
+ */
+
+#include <stdio.h>
+
+#include "runtime/app.h"
+#include "runtime/runtime.h"
+
+static void forget_measurement(struct app *app) {
+    app->cal.expected_hz = 0;
+    app->cal.measured_hz = 0.0;
+    app->cal.offset_hz = 0.0;
+    calibration_restart_residuals(app);
+}
+
+/*
+ * Stop measuring, or looking for something to measure, and give the receiver
+ * back without leaving calibration.
+ *
+ * An LTE calibration borrowed the sample rate as well as the tuning
+ * (ADR-0014), and the lease restores both. A PPM applied while the receiver
+ * was borrowed survives, because the restore uses the correction in force.
+ */
+int calibration_stop_measuring(struct app *app) {
+    /* Inside out: a channel scan's claim is nested in this one. */
+    if (app->bandscan.running) {
+        gsm_scan_stop(app);
+        gsm_resume_inspecting(app);
+        snprintf(app->cal.status, sizeof(app->cal.status), "Scan stopped");
+    }
+    if (app->cal.lte_scanning) {
+        scan_stop(app);
+        app->cal.lte_scanning = 0;
+        snprintf(app->cal.status, sizeof(app->cal.status), "Scan stopped");
+    }
+    if (receiver_return(app, &app->cal.lease_token) < 0)
+        return -1;
+    app->cal.running = 0;
+    return 0;
+}
+
+static int begin_reference(struct app *app, int technology) {
+    if (!app->cal.open)
+        open_calibration(app);
+    if (calibration_stop_measuring(app) < 0) {
+        snprintf(app->cal.status, sizeof(app->cal.status),
+                 "Could not give the receiver back: %.100s",
+                 app->receiver_error);
+        return -1;
+    }
+    forget_measurement(app);
+    calibration_select_technology(app, technology);
+    return 0;
+}
+
+int calibration_measure_on(struct app *app, int technology, int channel) {
+    if (begin_reference(app, technology) < 0)
+        return -1;
+    if (channel > 0)
+        calibration_select_channel(app, channel);
+    return start_calibration(app);
+}
+
+int calibration_scan_gsm(struct app *app) {
+    if (begin_reference(app, 0) < 0)
+        return -1;
+    if (start_scan(app) < 0) {
+        snprintf(app->cal.status, sizeof(app->cal.status), "%.150s",
+                 app->receiver_error);
+        return -1;
+    }
+    app->bandscan.open = 0;     /* shown beside the calibration, not over it */
+    app->bandscan.autoselect = 0;
+    snprintf(app->cal.status, sizeof(app->cal.status),
+             "Scanning GSM 900; then pick a channel with a tone");
+    return 0;
+}
+
+/* On LTE's own grid, like everything else that looks for a cell (ADR-0014). */
+int calibration_scan_lte(struct app *app, int band_number) {
+    const struct lte_band *band = lte_band_for_number(band_number);
+    int acquired;
+
+    if (begin_reference(app, 1) < 0)
+        return -1;
+    if (!app->receiver_mode) {
+        snprintf(app->cal.status, sizeof(app->cal.status),
+                 "A band scan needs a live receiver");
+        return -1;
+    }
+    if (calibration_borrow(app, &acquired) < 0 ||
+        retune_receiver_at_rate(app, app->applied.frequency_hz,
+                                LTE_SAMPLE_RATE_HZ, app->applied.ppm) < 0) {
+        calibration_stop_measuring(app);
+        snprintf(app->cal.status, sizeof(app->cal.status),
+                 "The receiver would not take LTE's 1.92 MS/s: %.100s",
+                 app->receiver_error);
+        return -1;
+    }
+    if (!band || lte_scan_begin(app, band_number, monotonic_seconds()) < 0) {
+        calibration_stop_measuring(app);
+        snprintf(app->cal.status, sizeof(app->cal.status),
+                 "This receiver does not reach LTE band %d", band_number);
+        return -1;
+    }
+    app->cal.lte_scanning = 1;
+    app->cal.lte_band = app->lte.scan.band;
+    snprintf(app->cal.status, sizeof(app->cal.status),
+             "Scanning band %d, about %.0f s for the first pass", band->band,
+             lte_scan_first_pass_seconds(band));
+    return 0;
+}

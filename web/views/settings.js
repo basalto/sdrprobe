@@ -21,6 +21,7 @@ const SettingsView = (function () {
         drift: document.getElementById('set-drift'),
         rows: document.getElementById('set-rows'),
         error: document.getElementById('set-error'),
+        origin: document.getElementById('set-ppm-origin'),
         apply: document.getElementById('set-apply'),
         ppmHint: document.getElementById('set-ppm-hint'),
         gainHint: document.getElementById('set-gain-hint'),
@@ -114,8 +115,12 @@ const SettingsView = (function () {
     e.apply.disabled = !s.dirty;
     e.apply.style.opacity = s.dirty ? '1' : '0.45';
 
-    e.error.textContent = s.error || '';
-    e.error.style.color = ERROR_COLOR;
+    // What Apply will do with the staged correction, and what the last one
+    // did: both sentences are the server's.
+    e.origin.textContent = st.ppm_note || '';
+
+    e.error.textContent = s.error || s.notice || '';
+    e.error.style.color = s.error ? ERROR_COLOR : CAPTION;
   }
 
   function button(id, label) {
@@ -191,6 +196,8 @@ const SettingsView = (function () {
       + '<label style="color:' + LABEL + '"><input type="checkbox" '
       + 'id="set-drift"> Auto GSM drift check</label>'
       + '</div>'
+      + '<div id="set-ppm-origin" style="color:' + MUTED + ';font-size:12px;'
+      + 'margin-top:12px;min-height:1.3em"></div>'
       + '<div id="set-error" style="font-size:13px;margin-top:12px;'
       + 'min-height:1.3em"></div>'
       + '<div style="margin-top:10px">' + button('set-apply', 'Apply')

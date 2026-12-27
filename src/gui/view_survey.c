@@ -14,9 +14,8 @@
 #include "runtime/survey_window.h"
 #include "core/survey_suspect.h"
 #include "runtime/survey_store.h"
-#include "gui/band_plan_view.h"
+#include "model/band_plan_view.h"
 #include "core/survey_bands.h"
-#include "tech/lte_dsp.h"
 #include "gui/scope_layout.h"
 #include "model/survey_view_model.h"
 #include "gui/sdrgui.h"
@@ -42,8 +41,6 @@
  * touches.
  */
 
-static void survey_keep_current(struct survey_view *s);
-static void survey_sweep_span(struct app *app, double from, double to);
 static int survey_sweep_target(const struct survey_view *s, double *from,
                                double *to);
 void survey_history_refresh(struct app *app);
@@ -156,8 +153,8 @@ static struct survey_field survey_field_at(struct survey_view *s, int focus) {
 }
 
 /*
- * survey_save_sweep() and survey_commit_installation() moved to
- * survey_runtime.c (declared in view.h). They write a file and write the
+ * survey_save_sweep() is in survey_runtime.c and
+ * survey_commit_installation() in survey_installation.c. They write a file and write the
  * config -- actions, not drawing -- so the browser's `survey save` /
  * `survey site` / `survey antenna` commands reach them too (ADR-0012). The
  * buttons below still call them by the same names.
@@ -185,30 +182,6 @@ static void survey_history_line(const struct site_history *history,
 }
 
 
-
-static void survey_refresh_fields(struct survey_view *s) {
-    uint32_t from_hz;
-    uint32_t to_hz;
-    double lower;
-    double upper;
-
-    if (parse_frequency(s->from, &from_hz) < 0 ||
-        parse_frequency(s->to, &to_hz) < 0 || to_hz <= from_hz)
-        return;
-    lower = (double)from_hz;
-    upper = (double)to_hz;
-    if (lower == s->field_lower_hz && upper == s->field_upper_hz)
-        return;
-    s->field_lower_hz = lower;
-    s->field_upper_hz = upper;
-    /* Typing a range means wanting that range, so the window follows the
-       fields. Without this a zoomed window and an edited field would disagree
-       about what the one Sweep button is going to sweep. */
-    s->view_lower_hz = lower;
-    s->view_upper_hz = upper;
-    if (s->session.bins > 0)
-        survey_clamp_view(s);
-}
 
 /* Zoom about the selected candidate when there is one, so zooming in keeps
    what you picked in sight; otherwise about the middle. */
@@ -403,21 +376,6 @@ static void survey_walk_to(struct app *app, int rank, Rectangle list,
 
 
 /*
- * Keep the survey a narrowing sweep is about to replace, so Reset zoom can put
- * it back without re-sweeping.
- *
- * The measurements are the session's to keep; the spelling of the range is
- * this view's, because it is what someone typed.
- */
-static void survey_keep_current(struct survey_view *s) {
-    if (s->session.bins <= 0)
-        return;
-    survey_session_keep(&s->session);
-    snprintf(s->kept_from, sizeof(s->kept_from), "%s", s->from);
-    snprintf(s->kept_to, sizeof(s->kept_to), "%s", s->to);
-}
-
-/*
  * What Sweep will sweep: the window when it is narrower than the range that
  * window sits on, and the whole range otherwise. Returns 1 when that narrows
  * the sweep, which is when the survey being replaced is worth keeping.
@@ -432,17 +390,6 @@ static int survey_sweep_target(const struct survey_view *s, double *from,
     struct freq_window w = survey_freq_window_of(s);
 
     return freq_window_sweep_target(&w, from, to);
-}
-
-/* Point the range fields at a span and sweep it. */
-static void survey_sweep_span(struct app *app, double from, double to) {
-    struct survey_view *s = &app->survey;
-
-    survey_format_hz(s->from, sizeof(s->from), (uint32_t)llround(from));
-    s->from_length = (int)strlen(s->from);
-    survey_format_hz(s->to, sizeof(s->to), (uint32_t)llround(to));
-    s->to_length = (int)strlen(s->to);
-    survey_start(app, GetTime());
 }
 
 void handle_survey_input(struct app *app) {
@@ -671,7 +618,7 @@ void handle_survey_input(struct app *app) {
                getting that back would cost minutes; Reset zoom restores it
                from here instead. */
             survey_keep_current(s);
-            survey_sweep_span(app, from, to);
+            survey_sweep_span(app, from, to, GetTime());
         } else {
             survey_start(app, GetTime());
         }
@@ -782,23 +729,7 @@ void handle_survey_input(struct app *app) {
                      "Showing the whole sweep, %.3f - %.3f MHz.",
                      ss->lower_hz / 1e6, ss->upper_hz / 1e6);
         } else if (survey_session_has_kept(ss)) {
-            /* Put the earlier survey back on the chart, measurements and all.
-               Restoring only the range fields left the chart still showing
-               the region, which is not what "reset" means to anyone looking
-               at it. */
-            survey_session_restore(ss);
-            snprintf(s->from, sizeof(s->from), "%s", s->kept_from);
-            s->from_length = (int)strlen(s->from);
-            snprintf(s->to, sizeof(s->to), "%s", s->kept_to);
-            s->to_length = (int)strlen(s->to);
-            s->selected = -1;
-            s->hover = -1;
-            s->list_scroll = 0;
-            survey_refresh_fields(s);
-            survey_reset_view(s);
-            snprintf(ss->status, sizeof(ss->status),
-                     "Back to the sweep of %.3f - %.3f MHz; %d candidates.",
-                     ss->lower_hz / 1e6, ss->upper_hz / 1e6, ss->peak_count);
+            survey_sweep_back(app);
         } else {
             snprintf(s->from, sizeof(s->from), "24M");
             s->from_length = (int)strlen(s->from);
@@ -883,137 +814,21 @@ void handle_survey_input(struct app *app) {
         return;
     }
 
-    /* Scan around the selected candidate: a short sweep centred on it, at the
-       dwell now in the field. This is the drill-down the survey is for -- the
-       wide sweep says something is at 943.2 MHz, and a few megahertz swept
-       around it says what its neighbourhood looks like, in bins as fine as the
-       FFT allows rather than the hundreds of kilohertz a full-tuner sweep can
-       afford. Reset zoom comes back, because the survey it replaces is kept. */
-    if (s->selected >= 0 && clicked(l.scan_button) && !survey_session_sweeping(ss)) {
-        double centre = ss->report_valid
-                            ? ss->report.centre_hz
-                            : survey_bin_hz(s, ss->peaks[s->selected].index);
-        double from = centre - SURVEY_SCAN_HALF_SPAN_HZ;
-        double to = centre + SURVEY_SCAN_HALF_SPAN_HZ;
-
-        if (from < 1000000.0)
-            from = 1000000.0;
+    /* The three ways on from a selected candidate (survey_handoff.c). */
+    if (s->selected >= 0 && clicked(l.scan_button) &&
+        !survey_session_sweeping(ss)) {
         s->focus = -1;
-        survey_keep_current(s);
-        survey_sweep_span(app, from, to);
+        survey_sweep_around(app, GetTime());
         return;
     }
-
-    /* Watch it over time: tune to the candidate and open the waterfall on it.
-       The tuning puts the carrier 300 kHz off centre, as the measurement does,
-       so what appears as a stripe is the signal rather than the receiver's own
-       DC spike sitting in the middle of the span. The waterfall's history is
-       cleared, because rows drawn at other frequencies say nothing about this
-       one. */
     if (s->selected >= 0 && clicked(l.waterfall_button)) {
-        double centre = ss->report_valid
-                            ? ss->report.centre_hz
-                            : survey_bin_hz(s, ss->peaks[s->selected].index);
-
-        survey_session_stop(ss, NULL);
-        if (app->receiver_mode &&
-            retune_receiver(app, (uint32_t)llround(centre - SURVEY_OFFSET_HZ),
-                            app->applied.ppm) < 0) {
-            snprintf(ss->status, sizeof(ss->status),
-                     "The receiver would not tune to %.4f MHz.", centre / 1e6);
-            return;
-        }
-        /*
-         * The handoff, and it is a commit rather than a restore: the operator
-         * picked this candidate, so putting back whatever the sweep started
-         * from is the opposite of what was just asked for. Committed here,
-         * after the retune succeeded and before the waterfall is rebuilt, so
-         * a waterfall that cannot be rebuilt still keeps the chosen tuning --
-         * which is what this path has always done, now said out loud.
-         */
-        receiver_commit(app, &s->lease_token);
-        if (recreate_waterfall(app, scope_plot_split(app->gui->plot).waterfall,
-                               1) < 0)
-            return;
-        /*
-         * The tab as well as the view, and that is what was missing: the
-         * survey used to be one of the Scope views, so setting app->view was
-         * the whole of switching to another. It is a tab of its own now and
-         * the Scope views are behind theirs, so this set a view nobody was
-         * looking at and the button did nothing at all.
-         *
-         * view_survey_leave normally puts back the tuning the sweep borrowed,
-         * which is the opposite of what has just been asked for -- the lease
-         * commit above is what stops it, by giving the claim up without
-         * asking for a restore.
-         */
-        app->view = VIEW_SPECTRUM;
-        set_tab(app, TAB_SCOPE, GetTime());
+        if (survey_open_waterfall(app, GetTime()) == 0)
+            recreate_waterfall(app, scope_plot_split(app->gui->plot).waterfall,
+                               1);
         return;
     }
-
-    /* The handoff: point a decoder at what was found, which is an invitation
-       to go and find out, not a claim about what it is. */
-    if (s->selected >= 0 && ss->report_valid && clicked(l.inspect_button)) {
-        const struct band_plan_entry *entry =
-            band_plan_lookup(ss->report.centre_hz);
-        enum band_plan_decoder decoder = entry ? entry->decoder
-                                               : BAND_PLAN_NONE;
-
-        if (decoder == BAND_PLAN_GSM) {
-            int arfcn = gsm_arfcn_for_hz(ss->report.centre_hz);
-            view_survey_leave(app);
-            set_decode(app, DECODE_GSM, GetTime());
-            set_tab(app, TAB_DECODE, GetTime());
-            if (arfcn > 0)
-                gsm_tune_selected(app, arfcn);
-            app->gsm.analysis_mode = 1;
-        } else if (decoder == BAND_PLAN_ADSB) {
-            view_survey_leave(app);
-            set_decode(app, DECODE_ADSB, GetTime());
-            set_tab(app, TAB_DECODE, GetTime());
-            retune_receiver(app, DEFAULT_FREQUENCY, app->applied.ppm);
-        } else if (decoder == BAND_PLAN_LTE) {
-            /*
-             * Snapped to the channel raster, not tuned to where the energy
-             * was. A Zadoff-Chu correlation wants the carrier's centre, and
-             * the survey reports the middle of a maximum -- which on a
-             * lopsided carrier is not the same place. enter_lte then moves it
-             * to 1.92 MS/s, which the cell search refuses to work without
-             * (ADR-0014).
-             */
-            int earfcn = lte_earfcn_for_hz(ss->report.centre_hz);
-            uint32_t centre = 0;
-
-            view_survey_leave(app);
-            set_decode(app, DECODE_LTE, GetTime());
-            if (earfcn > 0 && lte_earfcn_downlink_hz((unsigned int)earfcn,
-                                                     &centre) == 0)
-                retune_receiver(app, centre, app->applied.ppm);
-            set_tab(app, TAB_DECODE, GetTime());
-        } else if (decoder == BAND_PLAN_FM) {
-            /*
-             * Tuned, and deliberately no band scan.
-             *
-             * Opening the FM tab normally starts one, which is right when
-             * somebody has come to find out what is on air. Arriving from the
-             * survey they have already chosen a frequency, and spending
-             * twenty-five seconds walking the band before playing it would
-             * answer a question they did not ask. enter_fm only scans when it
-             * has no results, so seeding the frequency and tuning first is
-             * enough to keep it quiet.
-             */
-            double hz = ss->report.centre_hz;
-
-            view_survey_leave(app);
-            set_decode(app, DECODE_FM, GetTime());
-            snprintf(app->fm.frequency, sizeof(app->fm.frequency), "%.1f",
-                     hz / 1e6);
-            app->fm.frequency_length = (int)strlen(app->fm.frequency);
-            fm_tune(app, hz);
-            set_tab(app, TAB_DECODE, GetTime());
-        }
-    }
+    if (s->selected >= 0 && ss->report_valid && clicked(l.inspect_button))
+        survey_inspect(app, GetTime());
 }
 
 /*
@@ -1212,7 +1027,6 @@ static void draw_detail(const struct app *app, const struct survey_layout *l) {
     struct survey_detail_view detail;
     struct survey_record_tuning tuning;
     double selected_hz;
-    const struct band_plan_entry *entry;
     int y = (int)rect.y + 10;
     const int line = 22;
     int k;
@@ -1252,14 +1066,8 @@ static void draw_detail(const struct app *app, const struct survey_layout *l) {
             break;
     }
 
-    /* The inspect button stays window-only -- it is interactive, and the web
-       defers it. It needs the allocation the frequency falls in and a
-       measurement to inspect. */
-    entry = band_plan_lookup(ss->report_valid ? ss->report.centre_hz
-                                              : selected_hz);
-    if (entry && band_plan_can_inspect(entry->decoder) && ss->report_valid)
-        draw_button(l->inspect_button,
-                    band_plan_inspect_label(entry->decoder), 1);
+    if (detail.inspect_label[0])
+        draw_button(l->inspect_button, detail.inspect_label, 1);
 }
 
 /*

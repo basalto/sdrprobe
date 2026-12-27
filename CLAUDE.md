@@ -31,6 +31,7 @@ make check-reading-origin # whose oscillator a reading belongs to
 make check-clock-chain # a clock family in octaves, not harmonics
 make check-lte-chain-analysis # one LTE chain walk, over both LTE captures
 make check-calibration # the lock gate, and the machine that fills its buffer
+make check-settings-apply # what is measured is saved and what is typed is not
 make check-scan       # the band scan's coverage and the channel it chooses
 make check-adsb-analysis # trace latching, the message log, the funnel
 make check-gsm-continuity # whether consecutive SCH decodes hang together
@@ -46,6 +47,11 @@ make check-device-profile # what a receiver is, in the terms the numbers need
 make check-capture-sidecar # what a capture says about its own bytes
 make check-device-backend # the contract a receiver has to satisfy
 make check-installation # what a measurement belongs to
+make check-survey-installation # a change of site takes the installation with it
+make check-survey-handoff # where a survey candidate goes next
+make check-decode-controls # the decode views' controls as a browser asks for them
+make check-signal-pick # a signal picked off a waterfall, saved and reported on
+make check-calibration-reference # choosing what to calibrate against, and what it leaves behind
 make check-add-argument # the refactoring tool below, against its own traps
 make check-make-help  # every target is listed, and says what it is
 make check-gsm-session  # a GSM decode, block by block, no window

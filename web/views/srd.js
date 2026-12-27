@@ -26,6 +26,12 @@ const SrdView = (function () {
       };
       els.wfCtx = els.wf.getContext('2d');
       els.charts.onclick = () => showCharts(!charting);
+      els.record = createRecordButton(document.getElementById('srd-record'),
+        () => 'srd record '
+          + document.getElementById('srd-seconds').value.trim(), 'Record');
+      els.autosave = document.getElementById('srd-autosave');
+      els.autosave.onclick = () => sendCommand('srd autosave '
+        + (autoSaving ? 'off' : 'on'));
       // Click a frame to select it -- the window's own marker click, which
       // sets `selected_log` and highlights that transmission on the waterfall
       // and in the table. It picks nothing on the receiver (an SRD selection
@@ -68,6 +74,7 @@ const SrdView = (function () {
   const TRACE = '#5adcc8';
   const BAR = '#a9c5d6';
   let charting = false;
+  let tuneField = null;
   // The received span, from the last receiver_state -- the transmission marks
   // are positioned against it.
   let lastLowerHz = 0, lastUpperHz = 0;
@@ -200,8 +207,12 @@ const SrdView = (function () {
     renderMarkers();
   }
 
+  let autoSaving = false;
   function renderState(s) {
     const e = elements();
+    autoSaving = s.auto_save;
+    e.autosave.textContent = s.auto_save ? 'Auto-save: ON' : 'Auto-save';
+    setSwitch(e.autosave, s.auto_save);
 
     // Outside the allocation there is nothing to expect, and an empty table
     // says nothing about the air. The server decides "inside 430-440 MHz at
@@ -236,6 +247,9 @@ const SrdView = (function () {
       e.head.style.color = HEAD_COLOR;
     }
 
+    // Only when there is a receiver and it is somewhere else.
+    document.getElementById('srd-home').style.display =
+      s.readiness === 'receiver-elsewhere' ? '' : 'none';
     renderParams(s);
     lastLog = s.log || [];
     e.count.textContent = lastLog.length;
@@ -392,11 +406,6 @@ const SrdView = (function () {
       .join('');
   }
 
-  function escapeHtml(text) {
-    return String(text).replace(/&/g, '&amp;').replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;');
-  }
-
   return {
     id: 'srd',
     label: 'SRD',
@@ -404,6 +413,13 @@ const SrdView = (function () {
     resize: resizeCanvases,
     mounted() {
       const e = elements();
+      tuneField = createTuneField({
+        input: document.getElementById('srd-freq'),
+        button: document.getElementById('srd-tune'),
+        onTune: (text) => sendCommand('srd tune ' + text) });
+      for (const name of ['down', 'up', 'home'])
+        document.getElementById('srd-' + name).onclick =
+          () => sendCommand('srd ' + name);
       chart.mount({
         wfCanvas: e.wf,
         isActive: () => {
@@ -422,7 +438,22 @@ const SrdView = (function () {
       '<div style="margin-bottom:8px;flex:0 0 auto">'
       + '<button id="srd-charts" style="background:#16202c;color:#8291a0;'
       + 'border:1px solid #232f3b;font:14px monospace;padding:6px 16px;'
-      + 'cursor:pointer">Show charts</button></div>'
+      + 'cursor:pointer">Show charts</button>'
+      + tuneFieldMarkup('srd',
+          '<button id="srd-down" title="half a span down" style="'
+            + TOOL_BUTTON + 'padding:6px 10px">&lt;</button> ',
+          '<button id="srd-up" title="half a span up" style="'
+            + TOOL_BUTTON + 'padding:6px 10px">&gt;</button>')
+      + '<button id="srd-home" style="' + TOOL_BUTTON
+      + 'margin-left:16px;display:none">Retune to 434 MHz</button>'
+      + recordButtonMarkup('srd', 'Record')
+      + ' <input id="srd-seconds" size="3" value="2" '
+      + 'aria-label="recording length, seconds" style="' + TOOL_BUTTON
+      + 'cursor:text;padding:6px 8px;color:#c7d3dc"> '
+      + '<span class="label">s</span>'
+      + '<button id="srd-autosave" title="save each undecoded burst to '
+      + 'captures/staging as it is heard" style="' + TOOL_BUTTON
+      + 'margin-left:8px">Auto-save</button></div>'
       + '<div id="srd-waterfall-wrap" style="flex:2 1 0;min-height:100px;'
       + 'position:relative;display:flex;flex-direction:column">'
       + '<canvas id="srd-waterfall" style="flex:1 1 0;min-height:0;'
@@ -471,14 +502,20 @@ const SrdView = (function () {
         // A new row is one row's worth of time passing, so the marks step
         // down with it -- positioning only, never a rebuild, so a click in
         // flight survives.
-        if (!charting) chart.renderRow(msg.row);
+        if (!charting) chart.renderRow(msg.row, msg.at);
       } else if (msg.kind === 'srd_envelope') {
         if (charting) drawEnvelope(msg.envelope);
       } else if (msg.kind === 'srd_chips') {
         if (charting) drawChips(msg.chips);
       } else if (msg.kind === 'state') {
         if (msg.state.type === 'srd_state') renderState(msg.state);
-        else if (msg.state.type === 'receiver_state') renderAxis(msg.state);
+        else if (msg.state.type === 'receiver_state') {
+          tuneField.show(msg.state.center_hz);
+          document.getElementById('srd-tuning').style.display =
+            msg.state.live ? '' : 'none';
+          elements().record.show(msg.state);
+          renderAxis(msg.state);
+        }
       }
     },
   };

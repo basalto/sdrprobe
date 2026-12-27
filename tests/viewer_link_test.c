@@ -302,6 +302,22 @@ static struct scope_view_model a_view_model(void) {
        viewer_link_publish_receiver_state() is handed -- see
        `.scratch/layer-boundaries/issues/03-*` item 4. */
     svm.receiver.center_hz = 948400000;
+    svm.receiver.signal.picked = svm.receiver.signal.reported = 1;
+    svm.receiver.signal.hz = 100020000.0;
+    svm.receiver.signal.line_count = SIGNAL_REPORT_LINES;
+    for (int n = 0; n < SIGNAL_REPORT_LINES; n++) {
+        struct signal_report_line *l = &svm.receiver.signal.lines[n];
+
+        memset(l->label, '"', sizeof(l->label) - 1);
+        memset(l->text, '"', sizeof(l->text) - 1);
+        l->tone = SIGNAL_REPORT_EVIDENCE;
+    }
+    memset(svm.receiver.signal.notice, 'n',
+           sizeof(svm.receiver.signal.notice) - 1);
+    svm.receiver.recording = 1;
+    svm.receiver.recording_seconds = 1.25;
+    snprintf(svm.receiver.recording_path,
+             sizeof(svm.receiver.recording_path), "captures/a\"b.bin");
     svm.receiver.sample_rate_hz = 2000000;
     svm.receiver.ppm = 3;
     svm.receiver.tuning_generation = 1;
@@ -418,6 +434,7 @@ static void test_survey_state_wire_format(void) {
     uint16_t port = open_test_link();
     struct test_client tc;
     struct survey_view_model svm = a_survey_view_model();
+    struct survey_detail_view detail;
     int opcode;
     const uint8_t *payload;
     size_t len;
@@ -428,8 +445,19 @@ static void test_survey_state_wire_format(void) {
     client_send_text(&tc, "subscribe survey_state");
     client_pump(&tc, 10);
 
-    viewer_link_publish_survey_state(&vlink, &svm,
-                                     &(struct survey_detail_view){0}, 500);
+    memset(&detail, 0, sizeof(detail));
+    detail.selected = 1;
+    snprintf(detail.inspect_label, sizeof(detail.inspect_label),
+             "Listen in Decode > FM");
+    svm.can_go_back = 1;
+    svm.site = "roof \"north\"";
+    svm.antenna = "whip";
+    svm.site_count = 2;
+    svm.sites[0] = svm.site;
+    svm.sites[1] = "desk";
+    svm.antenna_count = 1;
+    svm.antennas[0] = "whip";
+    viewer_link_publish_survey_state(&vlink, &svm, &detail, 500);
     client_pump(&tc, 10);
 
     check_true("a survey_state message arrived",
@@ -439,6 +467,16 @@ static void test_survey_state_wire_format(void) {
               "\"type\":\"survey_state\""));
     check_true("carries sweeping", contains(payload, len,
               "\"sweeping\":true"));
+    check_true("carries whether there is a sweep to go back to",
+              contains(payload, len, "\"can_go_back\":true"));
+    check_true("carries what the decoder button reads",
+              contains(payload, len,
+              "\"inspect_label\":\"Listen in Decode > FM\""));
+    check_true("carries the places named before, escaped",
+              contains(payload, len, "\"sites\":[\"roof \\\"north\\\"\","
+              "\"desk\"],\"antennas\":[\"whip\"]"));
+    check_true("and the ones in force", contains(payload, len,
+              "\"installation\":[\"roof \\\"north\\\"\",\"whip\"]"));
     check_true("carries the status verbatim", contains(payload, len,
               "Sweeping 88.000 - 108.000 MHz in 13 steps"));
     check_true("carries the candidate count", contains(payload, len,
@@ -771,6 +809,79 @@ static void test_fm_state_wire_format(void) {
     viewer_link_close(&vlink);
 }
 
+/*
+ * Whether the staged correction was measured, and what became of the last
+ * one: the two facts the page needs to say "saved" or "this run only" without
+ * working it out (`web-visualization/18`).
+ */
+static void test_settings_state_says_what_apply_will_save(void) {
+    uint16_t port = open_test_link();
+    struct test_client tc;
+    struct settings_view_model svm;
+    int opcode;
+    const uint8_t *payload;
+    size_t len;
+
+    memset(&svm, 0, sizeof(svm));
+    snprintf(svm.staged_ppm, sizeof(svm.staged_ppm), "32");
+    snprintf(svm.staged_ppm_note, sizeof(svm.staged_ppm_note), "measured");
+    snprintf(svm.notice, sizeof(svm.notice),
+             "+32 PPM saved for this receiver and site");
+
+    client_connect(&tc, port);
+    client_pump(&tc, 10);
+    client_handshake(&tc);
+    client_send_text(&tc, "subscribe settings_state");
+    client_pump(&tc, 10);
+
+    viewer_link_publish_settings_state(&vlink, &svm, 500);
+    client_pump(&tc, 10);
+
+    check_true("a settings_state message arrived",
+               client_next_frame(&tc, &opcode, &payload, &len));
+    check_true("the staged PPM says it was measured",
+               contains(payload, len,
+                        "\"staged\":{\"ppm\":\"32\",\"ppm_note\":\"measured\","));
+    check_true("and the last Apply's sentence is whole",
+               contains(payload, len,
+                        "\"notice\":\"+32 PPM saved for this receiver and "
+                        "site\"}"));
+
+    client_close_conn(&tc);
+    viewer_link_close(&vlink);
+}
+
+/* The Calibration page's only sign that staging worked. */
+static void test_cal_state_says_what_is_staged(void) {
+    uint16_t port = open_test_link();
+    struct test_client tc;
+    struct calibration_view_model cvm;
+    int opcode;
+    const uint8_t *payload;
+    size_t len;
+
+    memset(&cvm, 0, sizeof(cvm));
+    cvm.suggested_ppm = 32;
+    snprintf(cvm.staged_note, sizeof(cvm.staged_note), "+32 PPM staged");
+
+    client_connect(&tc, port);
+    client_pump(&tc, 10);
+    client_handshake(&tc);
+    client_send_text(&tc, "subscribe cal_state");
+    client_pump(&tc, 10);
+    viewer_link_publish_cal_state(&vlink, &cvm, 500);
+    client_pump(&tc, 10);
+
+    check_true("a cal_state message arrived",
+               client_next_frame(&tc, &opcode, &payload, &len));
+    check_true("and it carries the staged sentence",
+               contains(payload, len,
+                        "\"suggested_ppm\":32,\"applied_ppm\":0,"
+                        "\"staged_note\":\"+32 PPM staged\",\"gsm\""));
+    client_close_conn(&tc);
+    viewer_link_close(&vlink);
+}
+
 /* The three analysis-chart binary streams behind "Show charts". Each guards on
    its own count, framed like the stream it most resembles: the waveform like a
    waterfall row (one array), the audio spectrum like the multiplex (range
@@ -863,6 +974,68 @@ static void test_fm_scatter_wire_format(void) {
     check_int("the point count round-trips", (int)bins, 3);
     /* Two arrays, i then q: the header plus 2 * bins floats. */
     check_size("its length carries both arrays", len, 20 + 2 * 3 * 4);
+
+    client_close_conn(&tc);
+    viewer_link_close(&vlink);
+}
+
+/* The Scope's magnitude and scatter: figures ahead of the peaks in one array,
+   i then q in two, and a stream wanted only while a page subscribes to it. */
+static void test_scope_chart_wire_format(void) {
+    static struct scope_charts charts;
+    uint16_t port = open_test_link();
+    struct test_client tc;
+    int opcode;
+    const uint8_t *payload;
+    size_t len;
+    uint32_t bins;
+    float value;
+
+    memset(&charts, 0, sizeof(charts));
+    charts.magnitude_min = 1.0f;
+    charts.magnitude_max = 90.0f;
+    charts.duration_ms = 65.536f;
+    charts.magnitude_points = 2;
+    charts.magnitude[0] = 7.0f;
+    charts.scatter_points = 3;
+    charts.scatter_q[0] = -0.25f;
+
+    client_connect(&tc, port);
+    client_pump(&tc, 10);
+    client_handshake(&tc);
+    client_send_text(&tc, "subscribe magnitude");
+    client_pump(&tc, 10);
+    check_int("a subscribed stream is wanted",
+              viewer_link_wanted(&vlink, VIEWER_STREAM_MAGNITUDE), 1);
+    check_int("and one nobody shows is not",
+              viewer_link_wanted(&vlink, VIEWER_STREAM_SCATTER), 0);
+
+    viewer_link_publish_scatter(&vlink, &charts, 2, 99);
+    viewer_link_publish_magnitude(&vlink, &charts, 2, 99);
+    client_pump(&tc, 10);
+    check_true("a magnitude message arrived",
+              client_next_frame(&tc, &opcode, &payload, &len));
+    check_int("and it is the only type sent", payload[1], 25);
+    memcpy(&bins, payload + 16, 4);
+    check_int("it counts the figures with the peaks", (int)bins, 7);
+    check_size("one array long", len, 20 + 7 * 4);
+    memcpy(&value, payload + 20 + 2 * 4, 4);
+    check_close("the third figure is the maximum", value, 90.0, 1e-6);
+    memcpy(&value, payload + 20 + 4 * 4, 4);
+    check_close("the fifth is the block's length", value, 65.536, 1e-4);
+    memcpy(&value, payload + 20 + 5 * 4, 4);
+    check_close("and the peaks follow", value, 7.0, 1e-6);
+
+    client_send_text(&tc, "subscribe scatter");
+    client_pump(&tc, 10);
+    viewer_link_publish_scatter(&vlink, &charts, 2, 99);
+    client_pump(&tc, 10);
+    check_true("a scatter message arrived",
+              client_next_frame(&tc, &opcode, &payload, &len));
+    check_int("of its own type", payload[1], 26);
+    check_size("carrying both arrays", len, 20 + 2 * 3 * 4);
+    memcpy(&value, payload + 20 + 3 * 4, 4);
+    check_close("i first, then q", value, -0.25, 1e-6);
 
     client_close_conn(&tc);
     viewer_link_close(&vlink);
@@ -1037,6 +1210,7 @@ static void test_gsm_chart_wire_format(void) {
     const uint8_t *payload;
     size_t len;
     uint32_t bins;
+    float value;
     int i;
 
     memset(&gvm, 0, sizeof(gvm));
@@ -1047,8 +1221,9 @@ static void test_gsm_chart_wire_format(void) {
         gvm.corr[i] = (float)i;
         gvm.soft_mag[i] = 1.0f;
         gvm.phase[i] = (float)i * 0.1f;
-        gvm.scatter_x[i] = (i % 2) ? 1.0f : -1.0f;
-        gvm.scatter_y[i] = 0.0f;
+        gvm.differential.x[i] = (i % 2) ? 1.0f : -1.0f;
+        gvm.derotated.y[i] = 0.5f;
+        gvm.derotated.bit[i] = 1;
     }
 
     client_connect(&tc, port);
@@ -1081,8 +1256,50 @@ static void test_gsm_chart_wire_format(void) {
               client_next_frame(&tc, &opcode, &payload, &len));
     check_int("the type is gsm_scatter (19)", payload[1], 19);
     memcpy(&bins, payload + 16, 4);
-    check_size("it carries both arrays", len, 20 + 2 * 60 * 4);
+    check_size("two clouds and their bits", len, 20 + 2 * 3 * 60 * 4);
+    memcpy(&value, payload + 20 + (180 + 60) * 4, 4);
+    check_close("the derotated cloud is the second run", value, 0.5, 1e-6);
+    memcpy(&value, payload + 20 + (180 + 120) * 4, 4);
+    check_close("and its bits the third", value, 1.0, 1e-6);
 
+    client_close_conn(&tc);
+    viewer_link_close(&vlink);
+}
+
+/* The switches of the two decode views, as the page is told them. */
+static void test_the_decode_switches_travel(void) {
+    static struct gsm_view_model gvm;
+    static struct adsb_view_model avm;
+    uint16_t port = open_test_link();
+    struct test_client tc;
+    int opcode;
+    const uint8_t *payload;
+    size_t len;
+
+    gvm.fine_cfo = 1;
+    avm.hold = 1;
+    snprintf(avm.trace_text, sizeof(avm.trace_text), "Last frame   DF17");
+    client_connect(&tc, port);
+    client_pump(&tc, 10);
+    client_handshake(&tc);
+    client_send_text(&tc, "subscribe gsm_state");
+    client_pump(&tc, 10);
+    viewer_link_publish_gsm_state(&vlink, &gvm, 9);
+    client_pump(&tc, 10);
+    check_true("a gsm_state arrived",
+              client_next_frame(&tc, &opcode, &payload, &len));
+    check_true("naming each refinement",
+              contains(payload, len,
+                       "\"filter\":false,\"fncfo\":true,\"trellis\":false"));
+    client_send_text(&tc, "subscribe adsb_state");
+    client_pump(&tc, 10);
+    viewer_link_publish_adsb_state(&vlink, &avm, 1.0, 9);
+    client_pump(&tc, 10);
+    check_true("an adsb_state arrived",
+              client_next_frame(&tc, &opcode, &payload, &len));
+    check_true("with the hold and the frame it shows",
+              contains(payload, len, "\"hold\":true,"
+                       "\"trace\":\"Last frame   DF17\",\"trace_ok\":false"));
     client_close_conn(&tc);
     viewer_link_close(&vlink);
 }
@@ -1206,6 +1423,7 @@ static void test_every_stream_name_can_be_subscribed_to(void) {
         "srd_envelope", "srd_chips",
         "lte_state",
         "lte_pss", "lte_sss", "lte_channel", "lte_ports", "lte_scatter",
+        "magnitude", "scatter", "fm_sound",
         "settings_state", "cal_state"
     };
     size_t n = sizeof(names) / sizeof(names[0]);
@@ -1269,6 +1487,40 @@ static void test_every_stream_name_can_be_subscribed_to(void) {
     viewer_link_close(&vlink);
 }
 
+/* The page is larger than a kernel send buffer, so a browser slow to read it
+   used to be sent part of a script and then nothing. */
+static void test_a_slow_browser_gets_the_whole_page(void) {
+    uint16_t port = open_test_link();
+    struct test_client tc;
+    char req[] = "GET / HTTP/1.1\r\nHost: x\r\n\r\n";
+    static char resp[1 << 20];
+    const char *length, *body;
+    size_t have = 0;
+    int i, ended = 0;
+
+    client_connect(&tc, port);
+    send(tc.fd, req, strlen(req), 0);
+    for (i = 0; i < 20; i++)
+        viewer_link_poll(&vlink, 1);
+    for (i = 0; i < 4000 && !ended; i++) {
+        ssize_t n;
+
+        viewer_link_poll(&vlink, 1);
+        n = recv(tc.fd, resp + have, 4096, MSG_DONTWAIT);
+        if (n > 0)
+            have += (size_t)n;
+        ended = n == 0;
+    }
+    length = strstr(resp, "Content-Length: ");
+    body = strstr(resp, "\r\n\r\n");
+    check_true("it ends", ended && length && body);
+    if (length && body)
+        check_int("with every byte promised",
+                  (long)(resp + have - (body + 4)), atol(length + 16));
+    client_close_conn(&tc);
+    viewer_link_close(&vlink);
+}
+
 static void test_plain_get_serves_the_page(void) {
     uint16_t port = open_test_link();
     struct test_client tc;
@@ -1325,6 +1577,20 @@ static void test_upgrade_and_receiver_state(void) {
               contains(payload, len, "\"version\":\"v9.9.9\""));
     check_true("it names the transform size in use",
               contains(payload, len, "\"fft_size\":2048"));
+    check_true("the signal picked and what was done with it",
+              contains(payload, len, "\"signal\":{\"hz\":100020000,"
+                                     "\"report\":[{\"label\":") &&
+                  contains(payload, len, "\"tone\":\"evidence\"}]},"
+                                         "\"signal_notice\":\"nnn"));
+    check_int("and closes, at its longest", payload[len - 1], '}');
+    check_msg(contains(payload, len, "\"timestamp_ms\":"),
+              "with everything after it\n");
+    check_true("and what is being recorded, escaped",
+              contains(payload, len, "\"recording\":{\"active\":true,"
+                                     "\"seconds\":1.2,\"path\":"
+                                     "\"captures/a\\\"b.bin\""));
+    check_true("it says whether there is a receiver to tune",
+              contains(payload, len, "\"live\":"));
 
     client_close_conn(&tc);
     viewer_link_close(&vlink);
@@ -1397,6 +1663,7 @@ static void test_link_health_reports_this_clients_own_counters(void) {
             "srd_state", "srd_envelope", "srd_chips",
             "lte_state",
         "lte_pss", "lte_sss", "lte_channel", "lte_ports", "lte_scatter",
+        "magnitude", "scatter", "fm_sound",
         "settings_state", "cal_state"
         };
         size_t n = sizeof(names) / sizeof(names[0]);
@@ -2128,8 +2395,161 @@ static void test_the_name_table_keeps_up_with_the_enum(void) {
                viewer_link_stream_name((enum viewer_stream)-1) == NULL);
 }
 
+/* Reads every sound frame the client has, checking they run on from `next`. */
+static int32_t read_sound(struct test_client *tc, int32_t next, int *messages,
+                          uint32_t *generation) {
+    int opcode;
+    const uint8_t *p;
+    size_t len;
+
+    client_pump(tc, 200);
+    while (client_next_frame(tc, &opcode, &p, &len)) {
+        uint32_t frames, k;
+        float rate;
+
+        if (opcode != WEBSOCKET_OP_BINARY || p[1] != VIEWER_MESSAGE_FM_SOUND)
+            continue;
+        memcpy(generation, p + 4, 4);
+        memcpy(&frames, p + 16, 4);
+        memcpy(&rate, p + 20, 4);
+        check_close("sound says its rate", rate, 50000.0, 0.01);
+        check_size("sound is as long as it says", len, 24 + frames * 4);
+        for (k = 0; k < frames; k++, next++) {
+            int16_t lr[2];
+
+            memcpy(lr, p + 24 + k * 4, 4);
+            if (lr[0] != (int16_t)next || lr[1] != (int16_t)-next) {
+                check_int("sound arrives in order", lr[0], (int16_t)next);
+                return -1;
+            }
+        }
+        (*messages)++;
+    }
+    return next;
+}
+
+static void publish_sound(int32_t first, size_t frames, uint32_t generation) {
+    static int16_t block[40000];
+    size_t k;
+
+    for (k = 0; k < frames; k++) {
+        block[k * 2] = (int16_t)(first + (int32_t)k);
+        block[k * 2 + 1] = (int16_t)-(first + (int32_t)k);
+    }
+    viewer_link_publish_fm_sound(&vlink, block, frames, 50000.0, generation, 1);
+}
+
+/*
+ * Sound is the one stream that is ordered, so what is pinned is the opposite
+ * of the rule every State update follows: nothing replaces an unsent piece.
+ */
+static void test_sound_is_ordered_and_only_for_listeners(void) {
+    uint16_t port = open_test_link();
+    struct test_client tc, other;
+    int messages = 0, k;
+    uint32_t generation = 0;
+    int32_t next = 0;
+
+    client_connect(&tc, port);
+    client_connect(&other, port);
+    client_pump(&tc, 10);
+    client_handshake(&tc);
+    client_handshake(&other);
+    client_send_text(&tc, "subscribe fm_sound");
+    client_send_text(&other, "subscribe fm_state");
+    client_pump(&tc, 10);
+
+    /* Ten blocks with nobody reading in between. */
+    for (k = 0; k < 10; k++)
+        publish_sound(k * 3277, 3277, 4);
+    next = read_sound(&tc, next, &messages, &generation);
+    check_int("every frame of ten blocks arrives, in order", next, 32770);
+    check_int("stamped with its tuning", (int)generation, 4);
+    client_pump(&other, 20);
+    check_int("nothing is sent to a page that did not ask",
+              (int)other.have, 0);
+    check_int("and none was counted lost",
+              (int)vlink.clients[0].slot[VIEWER_STREAM_FM_SOUND].dropped_count
+              + (int)vlink.clients[1].slot[VIEWER_STREAM_FM_SOUND]
+                    .dropped_count, 0);
+
+    /* A retune: what was waiting is the station that was left. */
+    publish_sound(0, 3277, 4);
+    publish_sound(0, 3277, 4);
+    publish_sound(100, 3277, 5);
+    messages = 0;
+    next = read_sound(&tc, 100, &messages, &generation);
+    check_int("a retune drops what was waiting", next, 3377);
+    check_int("in one message", messages, 1);
+    check_int("and only the new tuning is heard", (int)generation, 5);
+
+    /* Stopping: nothing more arrives. */
+    publish_sound(0, 3277, 5);
+    publish_sound(0, 3277, 5);
+    client_send_text(&tc, "subscribe receiver_state");
+    client_pump(&tc, 30);
+    messages = 0;
+    publish_sound(0, 3277, 5);
+    read_sound(&tc, 0, &messages, &generation);
+    check_int("no sound once it is stopped", messages > 1, 0);
+
+    client_close_conn(&tc);
+    client_close_conn(&other);
+    viewer_link_close(&vlink);
+}
+
+/* A listener that stops reading: its queue ends, and a page that is reading
+   gets every State update meanwhile. */
+static void test_a_slow_listener_loses_only_its_own_sound(void) {
+    uint16_t port = open_test_link();
+    struct test_client slow, reader;
+    struct viewer_client *c = NULL;
+    struct receiver_view_model rvm;
+    int k, states = 0;
+
+    client_connect_rcvbuf(&slow, port, 4096);
+    client_pump(&slow, 10);
+    client_handshake(&slow);
+    client_send_text(&slow, "subscribe fm_sound");
+    client_pump(&slow, 10);
+    client_connect(&reader, port);
+    client_pump(&reader, 10);
+    client_handshake(&reader);
+    client_send_text(&reader, "subscribe receiver_state");
+    client_pump(&reader, 10);
+    for (k = 0; k < VIEWER_LINK_MAX_CLIENTS; k++)
+        if (vlink.clients[k].subscribed[VIEWER_STREAM_FM_SOUND])
+            c = &vlink.clients[k];
+    check_true("the listener is known", c != NULL);
+
+    memset(&rvm, 0, sizeof(rvm));
+    for (k = 0; k < 2000 && c; k++) {
+        int opcode;
+        const uint8_t *p;
+        size_t len;
+
+        publish_sound(0, 3277, 1);
+        viewer_link_publish_receiver_state(&vlink, &rvm, 1);
+        client_pump(&reader, 3);
+        while (client_next_frame(&reader, &opcode, &p, &len))
+            states++;
+    }
+    check_true("a listener that never reads loses sound", c &&
+               c->slot[VIEWER_STREAM_FM_SOUND].dropped_count > 0);
+    check_true("its queue stays inside its bound", c &&
+               c->sound.count <= VIEWER_SOUND_QUEUE_FRAMES);
+    check_int("and the other page misses nothing", states, 2000);
+
+    client_close_conn(&slow);
+    client_close_conn(&reader);
+    viewer_link_close(&vlink);
+}
+
 int main(void) {
+    test_sound_is_ordered_and_only_for_listeners();
+    test_a_slow_listener_loses_only_its_own_sound();
     test_the_name_table_keeps_up_with_the_enum();
+    test_a_slow_browser_gets_the_whole_page();
     test_plain_get_serves_the_page();
     test_upgrade_and_receiver_state();
     test_link_health_reports_this_clients_own_counters();
@@ -2156,6 +2576,8 @@ int main(void) {
     test_fm_audio_wire_format();
     test_fm_audio_spectrum_wire_format();
     test_fm_scatter_wire_format();
+    test_scope_chart_wire_format();
+    test_the_decode_switches_travel();
     test_tetra_chart_wire_format();
     test_srd_chart_wire_format();
     test_adsb_chart_wire_format();
@@ -2163,6 +2585,8 @@ int main(void) {
     test_lte_chart_wire_format();
     test_fm_spectrum_with_no_bins_publishes_nothing();
     test_fm_state_wire_format();
+    test_settings_state_says_what_apply_will_save();
+    test_cal_state_says_what_is_staged();
     test_fm_streams_are_not_sent_when_unsubscribed();
     test_every_stream_name_can_be_subscribed_to();
     test_a_required_token_gates_the_plain_page();

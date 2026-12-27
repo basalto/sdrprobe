@@ -17,11 +17,13 @@
 // (the Scope and the decode views, which the server lets move or refuses); a
 // chart whose data is not the receiver's own span -- a swept survey, an
 // audio-baseband spectrum -- passes `retune:false` and the pan simply stops
-// at the edge.
+// at the edge. `tuneCommand` is for a view whose own tuning does more than
+// move the receiver.
 function createFreqChart(opts) {
   opts = opts || {};
   const minSpan = opts.minSpanHz || FW_MIN_SPAN_HZ;
   const retune = opts.retune !== false;
+  const tuneCommand = opts.tuneCommand || 'tune';
   const hasSpectrum = !!opts.hasSpectrum;
   // A view with more than one frequency chart (FM's two baseband spectra) can
   // only let the keys act on the one under the pointer; a view with a single
@@ -46,6 +48,9 @@ function createFreqChart(opts) {
   let ref = null;                   // attached canvases + contexts
   let isActive = () => false;
   let onRedraw = () => {};
+  // What a view does with a click that was not a drag, given the canvas x it
+  // landed on. Null for a chart with nothing to click.
+  let onClick = null;
 
   function fracs() {
     const span = fw.dataUpperHz - fw.dataLowerHz;
@@ -151,7 +156,7 @@ function createFreqChart(opts) {
     if (retune && want !== 0 && lastCentreHz) {
       const target = Math.round(lastCentreHz + want);
       if (target > 0 && typeof sendCommand === 'function')
-        sendCommand('tune ' + target);
+        sendCommand(tuneCommand + ' ' + target);
     }
     redrawAll();
   }
@@ -174,6 +179,11 @@ function createFreqChart(opts) {
   }
 
   let dragCanvas = null, dragLastX = 0, dragging = false;
+  // A press that has not travelled this far is a click -- the window's own
+  // threshold (view_survey.c). Asked only of a chart with something to click:
+  // every other one pans from the first pixel.
+  const CLICK_SLOP_PX = 5;
+  let pressX = 0, pressY = 0, pressLeft = false, moved = false;
 
   function bindMouse(canvas) {
     if (!canvas) return;
@@ -185,16 +195,40 @@ function createFreqChart(opts) {
       redrawAll();
     }, { passive: false });
     canvas.addEventListener('mousedown', (ev) => {
-      if (!isActive()) return;
+      if (!isActive() || ev.button === 2) return;
       ev.preventDefault();
       dragCanvas = canvas; dragLastX = ev.clientX; dragging = true;
+      pressX = ev.clientX; pressY = ev.clientY;
+      pressLeft = ev.button === 0; moved = false;
     });
     canvas.addEventListener('mouseenter', () => { hovered = true; });
     canvas.addEventListener('mouseleave', () => { hovered = false; });
   }
 
+  // Right-click on a row: the menu for the signal there (lib/signalmenu.js).
+  // Bound to the wrapper, so a mark lying over the canvas does not hide it.
+  function bindSignalMenu(canvas) {
+    if (!canvas) return;
+    canvas.parentElement.addEventListener('contextmenu', (ev) => {
+      if (!isActive()) return;
+      const rect = canvas.getBoundingClientRect();
+      const plot = chartArea(canvas.width, canvas.height);
+      const x = (ev.clientX - rect.left) * canvas.width / rect.width;
+      const y = (ev.clientY - rect.top) * canvas.height / rect.height;
+      if (x < plot.x || x >= plot.x + plot.width ||
+          y < plot.y || y >= plot.y + plot.height) return;
+      ev.preventDefault();
+      const row = wf.rows[wf.rows.length - 1 - Math.floor(y - plot.y)];
+      if (row) openSignalMenu(ev.clientX, ev.clientY,
+                              pointerHz(canvas, ev.clientX), row.at);
+    });
+  }
+
   function onDragMove(ev) {
     if (!dragging || !dragCanvas) return;
+    if (onClick && !moved && Math.abs(ev.clientX - pressX) < CLICK_SLOP_PX)
+      return;
+    moved = true;
     const rect = dragCanvas.getBoundingClientRect();
     const scaleX = rect.width > 0 ? dragCanvas.width / rect.width : 1;
     const plot = chartArea(dragCanvas.width, dragCanvas.height);
@@ -206,6 +240,22 @@ function createFreqChart(opts) {
     // Grab and drag: the frequency under the pointer stays under it, so moving
     // right shows lower frequencies -- the view shifts left.
     pan(-dxPix / plot.width);
+  }
+
+  function onDragEnd() {
+    const canvas = dragCanvas, clicked = dragging && pressLeft && !moved;
+
+    dragging = false; dragCanvas = null;
+    if (!clicked || !canvas || !onClick) return;
+    const rect = canvas.getBoundingClientRect();
+    const scaleX = rect.width > 0 ? canvas.width / rect.width : 1;
+    const scaleY = rect.height > 0 ? canvas.height / rect.height : 1;
+    const x = (pressX - rect.left) * scaleX, y = (pressY - rect.top) * scaleY;
+    const plot = chartArea(canvas.width, canvas.height);
+    // The labels around the plot are not the plot.
+    if (x >= plot.x && x < plot.x + plot.width &&
+        y >= plot.y && y < plot.y + plot.height)
+      onClick(x);
   }
 
   function onKey(ev) {
@@ -238,10 +288,12 @@ function createFreqChart(opts) {
       };
       if (cfg.isActive) isActive = cfg.isActive;
       if (cfg.onRedraw) onRedraw = cfg.onRedraw;
+      if (cfg.onClick) onClick = cfg.onClick;
       bindMouse(ref.specCanvas);
       bindMouse(ref.wfCanvas);
+      bindSignalMenu(ref.wfCanvas);
       window.addEventListener('mousemove', onDragMove);
-      window.addEventListener('mouseup', () => { dragging = false; dragCanvas = null; });
+      window.addEventListener('mouseup', onDragEnd);
       window.addEventListener('keydown', onKey);
     },
     // --- the view feeds it data ---
@@ -260,12 +312,12 @@ function createFreqChart(opts) {
       if (changed) redrawAll();
       return changed;
     },
-    renderRow(row) {
+    renderRow(row, at) {
       const c = ref.wfCanvas, x = ref.wfCtx;
       const plot = chartArea(c.width, c.height);
       const [lo, hi] = fracs();
 
-      waterfallPush(wf, row);
+      waterfallPush(wf, row, at);
       waterfallDrawNewestWindow(x, c, plot, row, lo, hi, wfFloor, wfTop);
       // The axes are not redrawn per row: the scroll touches only the plot
       // rect, so the gutter (time) and strip (frequency) the last redraw drew

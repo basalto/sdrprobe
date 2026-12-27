@@ -10,13 +10,10 @@ struct app;
  */
 
 void waterfall_context_menu_open(struct app *app, Vector2 mouse,
-                                 double freq_hz, double age_seconds,
-                                 const char *technology);
+                                 double freq_hz, double age_seconds);
 
 int handle_waterfall_context_input(struct app *app);
 
 void draw_waterfall_context(struct app *app);
-
-void waterfall_context_close(struct app *app);
 
 #endif /* OVERLAY_SIGNAL_REPORT_H */

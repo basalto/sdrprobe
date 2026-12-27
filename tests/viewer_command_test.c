@@ -428,7 +428,7 @@ static void test_the_overlays_are_screens(void) {
  * `calibrate <reference>` starts a measurement, and `calibrate stop` ends
  * one. It does **not** apply the result, and the check says so by what it
  * does not assert: a calibration writes a standing fact about this receiver
- * at this site (ADR-0018, ADR-0022), so applying it is `set ppm` plus
+ * at this site (ADR-0018, ADR-0022), so applying it is `calibrate stage` plus
  * `apply` -- one more deliberate act, which is what stops a browser
  * silently recalibrating a receiver.
  */
@@ -446,6 +446,31 @@ static void test_calibrate_names_its_reference(void) {
     check_int("and stopping", parse("calibrate stop", &cmd, error), 0);
     check_int("is the same command", cmd.type, VIEWER_COMMAND_CALIBRATE);
     check_int("asking for a stop", cmd.reference, VIEWER_CALIBRATE_STOP);
+
+    /* Its own word and not `set ppm <n>`: the number cannot say it was
+       measured, and only a measured one is saved (ticket 18). */
+    check_int("and staging a lock", parse("calibrate stage", &cmd, error), 0);
+    check_int("is the same command too", cmd.type, VIEWER_COMMAND_CALIBRATE);
+    check_int("asking for the suggestion", cmd.reference,
+              VIEWER_CALIBRATE_STAGE);
+    check_int("which carries no number of its own",
+              parse("calibrate stage 32", &cmd, error), -1);
+
+    check_int("a channel", parse("calibrate arfcn 69", &cmd, error), 0);
+    check_int("is GSM's", cmd.reference, VIEWER_CALIBRATE_GSM);
+    check_int("by number", cmd.value, 69);
+    check_int("a cell's", parse("calibrate earfcn 6200", &cmd, error), 0);
+    check_int("is LTE's", cmd.reference, VIEWER_CALIBRATE_LTE);
+    check_int("by number too", cmd.value, 6200);
+    check_int("no channel", parse("calibrate arfcn", &cmd, error), -1);
+    check_int("channel zero", parse("calibrate arfcn 0", &cmd, error), -1);
+    check_int("a scan", parse("calibrate scan-gsm", &cmd, error), 0);
+    check_int("of GSM", cmd.reference, VIEWER_CALIBRATE_SCAN_GSM);
+    check_int("a band", parse("calibrate scan-lte 20", &cmd, error), 0);
+    check_int("of LTE", cmd.reference, VIEWER_CALIBRATE_SCAN_LTE);
+    check_int("by its number", cmd.value, 20);
+    check_int("a scan with no band",
+              parse("calibrate scan-lte", &cmd, error), -1);
 
     check_int("a reference nobody has",
               parse("calibrate nmr", &cmd, error), -1);
@@ -573,6 +598,25 @@ static void test_survey_actions(void) {
     check_int("sets the antenna", cmd.survey_action, VIEWER_SURVEY_ANTENNA);
     check_str("carrying it", cmd.survey_text, "telescopic");
 
+    /* What can be done with the candidate that is selected. */
+    check_int("around", parse("survey around", &cmd, error), 0);
+    check_int("sweeps around it", cmd.survey_action, VIEWER_SURVEY_AROUND);
+    check_str("at the dwell already set", cmd.sweep_dwell, "");
+    check_int("or at one it names",
+              parse("survey around 0.50", &cmd, error), 0);
+    check_str("carried as typed", cmd.sweep_dwell, "0.50");
+    check_int("and nothing after that",
+              parse("survey around 0.50 now", &cmd, error), -1);
+    check_int("back", parse("survey back", &cmd, error), 0);
+    check_int("goes back", cmd.survey_action, VIEWER_SURVEY_BACK);
+    check_int("waterfall", parse("survey waterfall", &cmd, error), 0);
+    check_int("opens the waterfall", cmd.survey_action,
+              VIEWER_SURVEY_WATERFALL);
+    check_int("inspect", parse("survey inspect", &cmd, error), 0);
+    check_int("opens its decoder", cmd.survey_action, VIEWER_SURVEY_INSPECT);
+    check_int("naming no candidate",
+              parse("survey inspect 3", &cmd, error), -1);
+
     check_int("an action nobody has", parse("survey confirm", &cmd, error), -1);
     check_int("none at all", parse("survey", &cmd, error), -1);
     check_int("a trailing field after ask",
@@ -586,7 +630,97 @@ static void test_survey_actions(void) {
               parse("survey save now", &cmd, error), -1);
 }
 
+static void test_a_view_has_its_own_controls(void) {
+    struct viewer_command cmd;
+    char error[64];
+
+    check_int("fm tune", parse("fm tune 89500000", &cmd, error), 0);
+    check_int("is an action", cmd.type, VIEWER_COMMAND_ACTION);
+    check_int("FM's own", cmd.action, VIEWER_ACTION_FM_TUNE);
+    check_true("with its frequency", cmd.hz == 89500000u);
+    check_int("srd tune", parse("srd tune 434000000", &cmd, error), 0);
+    check_int("SRD's own", cmd.action, VIEWER_ACTION_SRD_TUNE);
+    check_int("srd down", parse("srd down", &cmd, error), 0);
+    check_int("goes down", cmd.action, VIEWER_ACTION_SRD_DOWN);
+    check_int("srd up", parse("srd up", &cmd, error), 0);
+    check_int("goes up", cmd.action, VIEWER_ACTION_SRD_UP);
+    check_int("srd home", parse("srd home", &cmd, error), 0);
+    check_int("goes home", cmd.action, VIEWER_ACTION_SRD_HOME);
+    check_int("adsb home", parse("adsb home", &cmd, error), 0);
+    check_int("goes home too", cmd.action, VIEWER_ACTION_ADSB_HOME);
+
+    check_int("gsm back", parse("gsm back", &cmd, error), 0);
+    check_int("goes back", cmd.action, VIEWER_ACTION_GSM_BACK);
+    check_int("lte band", parse("lte band 20", &cmd, error), 0);
+    check_int("chooses one", cmd.action, VIEWER_ACTION_LTE_BAND);
+    check_int("by number", cmd.value, 20);
+    check_int("no number", parse("lte band", &cmd, error), -1);
+    check_int("a word for one", parse("lte band b20", &cmd, error), -1);
+    check_int("two of them", parse("lte band 20 8", &cmd, error), -1);
+    check_int("below zero", parse("lte band -1", &cmd, error), -1);
+    check_int("scan gsm", parse("scan gsm", &cmd, error), 0);
+    check_int("scans GSM", cmd.scan, VIEWER_SCAN_GSM);
+
+    check_int("record", parse("lte record", &cmd, error), 0);
+    check_int("records", cmd.action, VIEWER_ACTION_LTE_RECORD);
+    check_int("nobody names the file",
+              parse("lte record /tmp/x", &cmd, error), -1);
+    check_int("srd record", parse("srd record 0.5", &cmd, error), 0);
+    check_close("for as long as typed", cmd.seconds, 0.5, 1e-9);
+    check_int("or not typed", parse("srd record", &cmd, error), 0);
+    check_close("the default", cmd.seconds, 2.0, 1e-9);
+    check_int("too long", parse("srd record 31", &cmd, error), -1);
+    check_true("says the bound", strstr(error, "0.1 to 30") != NULL);
+    check_int("no time at all", parse("srd record 0", &cmd, error), -1);
+    check_int("not a time", parse("srd record ../x", &cmd, error), -1);
+    check_int("a decode refinement", parse("gsm trellis off", &cmd, error), 0);
+    check_int("by name", cmd.action, VIEWER_ACTION_GSM_TRELLIS);
+    check_int("off", cmd.value, 0);
+    check_int("another", parse("gsm filter on", &cmd, error), 0);
+    check_int("is another", cmd.action, VIEWER_ACTION_GSM_FILTER);
+    check_int("and the third", parse("gsm fncfo on", &cmd, error), 0);
+    check_int("is the third", cmd.action, VIEWER_ACTION_GSM_FNCFO);
+    check_int("one with no setting", parse("gsm filter", &cmd, error), -1);
+    check_int("the held frame", parse("adsb hold on", &cmd, error), 0);
+    check_int("is ADS-B's", cmd.action, VIEWER_ACTION_ADSB_HOLD);
+    check_int("auto-save", parse("srd autosave on", &cmd, error), 0);
+    check_int("on", cmd.value, 1);
+    check_int("and off", parse("srd autosave off", &cmd, error), 0);
+    check_int("is off", cmd.value, 0);
+    check_int("nothing else", parse("srd autosave 1", &cmd, error), -1);
+
+    check_int("a signal off a waterfall",
+              parse("signal open 948400000 123456789012", &cmd, error), 0);
+    check_int("which", cmd.action, VIEWER_ACTION_SIGNAL_OPEN);
+    check_int("where", cmd.hz, 948400000);
+    check_int("and which row", cmd.row_ms == 123456789012ull, 1);
+    check_int("no row", parse("signal open 948400000", &cmd, error), -1);
+    check_int("nor half of one",
+              parse("signal open 948400000 12.5", &cmd, error), -1);
+    check_int("nor before the first",
+              parse("signal open 948400000 -1", &cmd, error), -1);
+    check_int("nor no frequency", parse("signal open x 1", &cmd, error), -1);
+    check_int("saved", parse("signal save", &cmd, error), 0);
+    check_int("never under a name", parse("signal save a.bin", &cmd, error),
+              -1);
+    check_int("reported on", parse("signal report", &cmd, error), 0);
+    check_int("put away", parse("signal close", &cmd, error), 0);
+
+    check_int("no frequency", parse("fm tune", &cmd, error), -1);
+    check_true("it says why", strstr(error, "requires") != NULL);
+    check_int("words for a frequency", parse("fm tune abc", &cmd, error), -1);
+    check_int("a unit", parse("srd tune 434M", &cmd, error), -1);
+    check_int("two frequencies", parse("fm tune 1 2", &cmd, error), -1);
+    check_int("past 32 bits",
+              parse("fm tune 99999999999999999999999", &cmd, error), -1);
+    check_int("an arrow takes nothing", parse("srd up 2", &cmd, error), -1);
+    check_int("a control nobody has", parse("adsb up", &cmd, error), -1);
+    check_true("it says why", strstr(error, "no such control") != NULL);
+    check_int("none at all", parse("srd", &cmd, error), -1);
+}
+
 int main(void) {
+    test_a_view_has_its_own_controls();
     test_calibrate_names_its_reference();
     test_scan_names_its_target();
     test_sweep_carries_the_range();

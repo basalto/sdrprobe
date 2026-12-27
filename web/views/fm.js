@@ -44,7 +44,9 @@ const FmView = (function () {
         markers: document.getElementById('fm-markers'),
         axis: document.getElementById('fm-axis'),
         charts: document.getElementById('fm-charts'),
+        play: document.getElementById('fm-play'),
         scan: document.getElementById('fm-scan'),
+        tuning: document.getElementById('fm-tuning'),
         bandiiCaption: document.getElementById('fm-bandii-caption'),
         bandiiStatus: document.getElementById('fm-bandii-status'),
         bandiiRows: document.getElementById('fm-bandii-rows'),
@@ -58,6 +60,7 @@ const FmView = (function () {
       // until viewer.js's mountViews() inserts it, which happens after
       // every view file has already run.
       els.charts.onclick = () => showCharts(!charting);
+      els.play.onclick = () => listen(!sound.wanted());
       // The window's "Scan band" button, which the browser needs because in
       // `web` mode there is no window to press: the Band II table and the
       // waterfall marks are empty until a scan runs. It toggles on what the
@@ -66,22 +69,16 @@ const FmView = (function () {
       // program starts and stops the sweep; this only asks.
       els.scan.onclick = () => sendCommand(scanning ? 'scan stop' : 'scan fm');
       // One handler for the whole table rather than one per row: a click on a
-      // carrier tunes to it, the window's "click to listen". A Viewer cannot
-      // hear the audio -- that is the server's -- but tuning moves the decode
-      // and the highlight, which is the half a browser can do.
+      // carrier tunes to it, the window's "click to listen". Play is what
+      // makes it heard in this browser.
       //
-      // Choosing a station stops the walk first, the way the window's own row
-      // click does, and for its reason: the table fills *while the scan is
-      // still visiting carriers*, so a sweep left running retunes to its next
-      // step on the following block and tunes straight back off the station
-      // just asked for -- which reads as the click doing nothing. `scan stop`
-      // returns the receiver and then `tune` moves it to the chosen carrier;
-      // the server reads the two in order on the one connection.
+      // `fm tune` and not `tune`: choosing a station stops the walk, which
+      // would otherwise tune straight back off it, and forgets the last
+      // station's name and audio.
       els.bandiiRows.onclick = (ev) => {
         const tr = ev.target.closest('tr[data-hz]');
         if (!tr) return;
-        if (scanning) sendCommand('scan stop');
-        sendCommand('tune ' + tr.dataset.hz);
+        sendCommand('fm tune ' + tr.dataset.hz);
       };
     }
     return els;
@@ -99,6 +96,7 @@ const FmView = (function () {
   // display is set alongside the attribute, not instead of it: `hidden`
   // stays for what it means to a reader and to anything asking.
   let charting = false;
+  let tuneField = null;
   // What the last fm_state said the band walk is doing, so the Scan button
   // knows whether its next press starts or stops one.
   let scanning = false;
@@ -127,6 +125,22 @@ const FmView = (function () {
   // Mutated in place so the reference the registry holds stays valid.
   const streams = SIGNAL_STREAMS.slice();
 
+  // The station's sound, in this browser. The server sends it only to a page
+  // that has asked, which subscribing is.
+  const sound = createSound();
+  function subscribeStreams() {
+    streams.length = 0;
+    for (const s of charting ? CHART_STREAMS : SIGNAL_STREAMS) streams.push(s);
+    if (sound.wanted()) streams.push('fm_sound');
+    if (typeof subscribeToActiveView === 'function') subscribeToActiveView();
+  }
+  function listen(on) {
+    if (on) sound.play(); else sound.stop();
+    elements().play.textContent = on ? 'Stop' : 'Play';
+    setSwitch(elements().play, on);
+    subscribeStreams();
+  }
+
   function showCharts(on) {
     const e = elements();
     charting = on;
@@ -140,10 +154,7 @@ const FmView = (function () {
     // cost nothing while the signal view is up and the waterfall costs nothing
     // while the charts are. `subscribeToActiveView` is viewer.js's and reads
     // `activeView.streams`, which is this same array.
-    const want = on ? CHART_STREAMS : SIGNAL_STREAMS;
-    streams.length = 0;
-    for (const s of want) streams.push(s);
-    if (typeof subscribeToActiveView === 'function') subscribeToActiveView();
+    subscribeStreams();
 
     // The canvases coming into view were last sized against a layout they were
     // not part of; give them the one they are in now.
@@ -243,9 +254,8 @@ const FmView = (function () {
     // The window's Signal panel, row for row and in its order: whether
     // anything is being received first, how well underneath.
     const signal = [pair('pilot', s.pilot_locked ? 'locked' : 'no lock')];
-    // The sound is the server's, not this browser's: a Viewer cannot hear
-    // it, so what is reported is whether that machine is playing, never a
-    // control this page could not work.
+    // What the machine with the receiver is playing on its own speakers, which
+    // is not this page's Play.
     if (s.audio_error) signal.push(pair('audio', s.audio_error));
     else if (s.playing) {
       signal.push(pair('audio', s.audio_rate_hz.toFixed(0) + ' Hz '
@@ -423,7 +433,8 @@ const FmView = (function () {
   // the Scope's controller -- the FM screen draws the same rows over the same
   // span. Retune on, which is how the band is walked (the server refuses it
   // over a capture).
-  const chart = createFreqChart({ retune: true });
+  // `fm tune` also ends a scan and forgets the station that was left.
+  const chart = createFreqChart({ retune: true, tuneCommand: 'fm tune' });
 
   // The span under the waterfall, from whatever `receiver_state` last
   // said. A waterfall with no frequencies on it is a picture; the window
@@ -616,6 +627,10 @@ const FmView = (function () {
     resize: resizeCanvases,
     mounted() {
       const e = elements();
+      tuneField = createTuneField({
+        input: document.getElementById('fm-freq'),
+        button: document.getElementById('fm-tune'),
+        onTune: (text) => sendCommand('fm tune ' + text) });
       chart.mount({
         wfCanvas: e.wf,
         isActive: () => {
@@ -650,7 +665,10 @@ const FmView = (function () {
       + 'cursor:pointer;margin-right:8px">Scan band</button>'
       + '<button id="fm-charts" style="background:#16202c;color:#8291a0;'
       + 'border:1px solid #232f3b;font:14px monospace;padding:6px 16px;'
-      + 'cursor:pointer">Show charts</button></div>' +
+      + 'cursor:pointer">Show charts</button>'
+      + '<button id="fm-play" aria-pressed="false" style="' + TOOL_BUTTON
+      + 'margin-left:8px">Play</button>'
+      + tuneFieldMarkup('fm') + '</div>' +
       // The signal view: table left, waterfall right, the way the window draws
       // Band II beside its waterfall. Hidden as a whole when "Show charts" is
       // on, which swaps it for the full-width chart grid below -- the window's
@@ -724,9 +742,12 @@ const FmView = (function () {
               + 'min-height:2.6em">'
               + 'awaiting fm_state...</div>') +
       '</div>',
+    // The page has left this view: the server decodes another now.
+    hidden() { if (sound.wanted()) listen(false); },
     render(msg) {
+      if (msg.kind === 'fm_sound') { sound.push(msg); return; }
       if (msg.kind === 'waterfall_row') {
-        if (!charting) chart.renderRow(msg.row);
+        if (!charting) chart.renderRow(msg.row, msg.at);
       } else if (msg.kind === 'fm_spectrum') {
         if (charting) drawMultiplex(msg.lowerHz, msg.upperHz, msg.power);
       } else if (msg.kind === 'fm_audio') {
@@ -737,7 +758,11 @@ const FmView = (function () {
         if (charting) drawScatter(msg.i, msg.q);
       } else if (msg.kind === 'state') {
         if (msg.state.type === 'fm_state') renderState(msg.state);
-        else if (msg.state.type === 'receiver_state') renderAxis(msg.state);
+        else if (msg.state.type === 'receiver_state') {
+          tuneField.show(msg.state.center_hz);
+          elements().tuning.style.display = msg.state.live ? '' : 'none';
+          renderAxis(msg.state);
+        }
       }
     },
   };

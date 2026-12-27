@@ -88,6 +88,10 @@ struct calibration_view_model {
     /* What it would suggest, and what is in force now. */
     int suggested_ppm;
     int applied_ppm;
+    /* What has been staged from a lock and is waiting for Apply, or empty.
+       Staging changes nothing about the receiver, so without this it looks
+       like a button that did nothing. */
+    char staged_note[96];
 
     /* The two references. `agree` is 0 when fewer than two have measured,
        which is its own answer and not "they disagree". */
@@ -103,12 +107,15 @@ struct calibration_view_model {
 };
 
 struct calibration;
+struct calibration_lock;
 
 /* Fills `out`. Reads plain fields only -- no I/O, no raylib call.
    `now` and `applied_ppm` are the caller's: the elapsed time the gate
-   measures against, and what the receiver is actually corrected by. */
+   measures against, and what the receiver is actually corrected by. `staged`
+   is the Settings panel's staged lock. */
 void calibration_view_model_build(const struct calibration *cal, double now,
-                                  int applied_ppm,
+                                  int applied_ppm, int gsm_scanning,
+                                  const struct calibration_lock *staged,
                                   struct calibration_view_model *out);
 
 #endif

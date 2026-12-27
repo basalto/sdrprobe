@@ -23,6 +23,7 @@ const LteView = (function () {
         grid: document.getElementById('lte-charts-grid'),
         charts: document.getElementById('lte-charts'),
         scan: document.getElementById('lte-scan'),
+        bands: document.getElementById('lte-bands'),
         cc: {
           pss: cv('lte-c-pss'), sss: cv('lte-c-sss'),
           channel: cv('lte-c-channel'), ports: cv('lte-c-ports'),
@@ -41,6 +42,8 @@ const LteView = (function () {
       };
       els.wfCtx = els.wf.getContext('2d');
       els.charts.onclick = () => showCharts(!charting);
+      els.record = createRecordButton(
+        document.getElementById('lte-record'), () => 'lte record');
       // The window's "Scan band" button, which the browser needs because in
       // `web` mode there is no window to press it: the scan list is empty
       // until a walk runs, and a walk takes a live receiver (the server says
@@ -49,6 +52,10 @@ const LteView = (function () {
       // like `tune` -- the program starts and stops the sweep; this only asks.
       els.scan.onclick = () =>
         sendCommand(scanning ? 'scan stop' : 'scan lte');
+      els.bands.onclick = (ev) => {
+        if (ev.target.dataset.band)
+          sendCommand('lte band ' + ev.target.dataset.band);
+      };
       // Click a scan row to park on that cell -- the window's own row click
       // (`scan_select`). The row index is its position in the tbody, which is
       // the order `found` travels in. One handler on the tbody, and the rows
@@ -63,6 +70,19 @@ const LteView = (function () {
       };
     }
     return els;
+  }
+
+  // The bands this receiver reaches, as the server lists them, the picked one
+  // lit. None on a capture.
+  let bandSig = null;
+  function renderBands(s) {
+    const sig = s.band + ':' + s.bands.join();
+    if (sig === bandSig) return;
+    bandSig = sig;
+    elements().bands.innerHTML = s.bands.map((b) =>
+      '<button data-band="' + b + '" style="' + TOOL_BUTTON + 'margin-right:8px'
+      + (b === s.band ? ';color:#63e4aa;border-color:#63e4aa' : '')
+      + '">Band ' + b + '</button>').join('');
   }
 
   // A signature of what the scan rows show, so they rebuild only when the
@@ -274,6 +294,7 @@ const LteView = (function () {
     // The Scan button's label and the cell mark -- both from this state,
     // re-decided by nobody. `marker`/`marker_hz` are empty and 0 until a cell
     // has been found.
+    renderBands(s);
     scanning = !!s.scanning;
     e.scan.textContent = scanning ? 'Stop' : 'Scan band';
     markerLabel = s.marker || '';
@@ -401,11 +422,6 @@ const LteView = (function () {
         + '">Nothing measured yet, so nothing claimed.</div>';
   }
 
-  function escapeHtml(text) {
-    return text.replace(/&/g, '&amp;').replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;');
-  }
-
   // One grid cell: a label over a canvas that fills the rest.
   function lteChartCell(canvasId, label) {
     return '<div style="min-width:0;min-height:0;display:flex;'
@@ -450,12 +466,14 @@ const LteView = (function () {
     // it is wide.
     markup:
       '<div style="margin-bottom:8px;flex:0 0 auto">'
+      + '<span id="lte-bands"></span>'
       + '<button id="lte-scan" style="background:#16202c;color:#8291a0;'
       + 'border:1px solid #232f3b;font:14px monospace;padding:6px 16px;'
       + 'cursor:pointer;margin-right:8px">Scan band</button>'
       + '<button id="lte-charts" style="background:#16202c;color:#8291a0;'
       + 'border:1px solid #232f3b;font:14px monospace;padding:6px 16px;'
-      + 'cursor:pointer">Show charts</button></div>'
+      + 'cursor:pointer">Show charts</button>'
+      + recordButtonMarkup('lte') + '</div>'
       + '<div id="lte-waterfall-wrap" style="flex:2 1 0;min-height:90px;'
       + 'position:relative;display:flex;flex-direction:column">'
       + '<canvas id="lte-waterfall" style="flex:1 1 0;min-height:0;'
@@ -503,7 +521,7 @@ const LteView = (function () {
       + '</div>',
     render(msg) {
       if (msg.kind === 'waterfall_row') {
-        if (!charting) chart.renderRow(msg.row);
+        if (!charting) chart.renderRow(msg.row, msg.at);
       } else if (msg.kind === 'lte_pss') {
         if (charting) drawLine('pss', msg.data);
       } else if (msg.kind === 'lte_sss') {
@@ -516,7 +534,10 @@ const LteView = (function () {
         if (charting) drawScatter(msg.x, msg.y);
       } else if (msg.kind === 'state') {
         if (msg.state.type === 'lte_state') renderState(msg.state);
-        else if (msg.state.type === 'receiver_state') renderAxis(msg.state);
+        else if (msg.state.type === 'receiver_state') {
+          elements().record.show(msg.state);
+          renderAxis(msg.state);
+        }
       }
     },
   };

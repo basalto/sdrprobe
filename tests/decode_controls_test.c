@@ -1,0 +1,320 @@
+#define _POSIX_C_SOURCE 200809L
+
+#include "check.h"
+
+#include "runtime/app.h"
+#include "runtime/runtime.h"
+
+#include <errno.h>
+#include <string.h>
+
+/*
+ * The decode views' controls as a browser asks for them: which act, which
+ * refuse, and that a refusal says why. The receiver is stood in for and writes
+ * down where it was sent.
+ */
+
+/* Nine megabytes: never a stack local. */
+static struct app app;
+static uint32_t tuned;
+static int refuse;
+static int scan_stopped;
+static char error[160];
+
+int retune_receiver(struct app *a, uint32_t frequency, int ppm) {
+    (void)ppm;
+    if (refuse) {
+        snprintf(a->receiver_error, sizeof(a->receiver_error), "no such tune");
+        return -1;
+    }
+    tuned = frequency;
+    a->applied.frequency_hz = frequency;
+    return 0;
+}
+
+int fm_tune(struct app *a, double hz) {
+    return retune_receiver(a, (uint32_t)hz, 0);
+}
+
+void fm_scan_stop(struct app *a) {
+    a->fm.scan.running = 0;
+    scan_stopped = 1;
+}
+
+int srd_tune(struct app *a, uint32_t hz) {
+    return retune_receiver(a, hz, 0);
+}
+
+int srd_tune_arrow(struct app *a, int direction) {
+    return retune_receiver(a, srd_tune_step(a->applied.frequency_hz,
+                                            a->applied.sample_rate_hz,
+                                            direction), 0);
+}
+
+int start_scan(struct app *a) {
+    a->bandscan.running = 1;
+    return 0;
+}
+
+int gsm_scan_begin(struct app *a) {
+    return start_scan(a);
+}
+
+void gsm_scan_stop(struct app *a) {
+    a->bandscan.running = 0;
+    scan_stopped = 1;
+}
+
+void gsm_back_to_scan(struct app *a) {
+    a->gsm.selected_arfcn = 0;
+}
+
+void gsm_tune_selected(struct app *a, int arfcn) {
+    a->gsm.selected_arfcn = arfcn;
+}
+
+int lte_bands_reachable(double lower_hz, double upper_hz, int *out, int max) {
+    (void)max;
+    if (upper_hz <= lower_hz)
+        return 0;
+    out[0] = 28;
+    out[1] = 20;
+    return 2;
+}
+
+void lte_choose_band(struct app *a, int index) {
+    a->lte.scan.band = index;
+}
+
+void scan_stop(struct app *a) {
+    a->lte.scan.running = 0;
+}
+
+void scan_select(struct app *a, int row) {
+    a->lte.scan.selected = row;
+}
+
+static int recording, record_fails, record_arfcn;
+static double record_seconds;
+static char record_name[32];
+
+int acquisition_recording_status(struct acquisition *acq, uint64_t *bytes,
+                                 char *path, size_t size) {
+    (void)acq;
+    (void)bytes;
+    snprintf(path, size, "captures/x.bin");
+    return recording;
+}
+
+int start_capture_record(struct app *a, const char *basename,
+                         const char *technology, int arfcn,
+                         double carrier_offset_hz, double seconds) {
+    (void)a;
+    (void)technology;
+    (void)carrier_offset_hz;
+    if (record_fails) {
+        errno = ENOSPC;
+        return -1;
+    }
+    snprintf(record_name, sizeof(record_name), "%s", basename);
+    record_arfcn = arfcn;
+    record_seconds = seconds;
+    return 0;
+}
+
+int start_record(struct app *a) {
+    return start_capture_record(a, "gsm", "gsm", a->gsm.selected_arfcn, 0.0,
+                                2.0);
+}
+
+int signal_pick_open(struct signal_pick *pick, struct iq_ring *ring,
+                     double hz, double age, const char *technology, char *e,
+                     size_t cap) {
+    (void)ring; (void)hz; (void)age; (void)e; (void)cap;
+    snprintf(pick->technology, sizeof(pick->technology), "%s", technology);
+    return 0;
+}
+
+static void begin(enum decode_kind kind) {
+    memset(&app, 0, sizeof(app));
+    app.tab = TAB_DECODE;
+    app.decode = kind;
+    app.receiver_mode = 1;
+    app.applied.frequency_hz = 434000000;
+    app.applied.sample_rate_hz = 2000000;
+    app.device.tune_lower_hz = 24000000.0;
+    app.device.tune_upper_hz = 1766000000.0;
+    tuned = 0;
+    refuse = 0;
+    scan_stopped = 0;
+    error[0] = '\0';
+}
+
+static void test_fm_takes_a_frequency_in_its_band(void) {
+    begin(DECODE_FM);
+    check_int("89.5 MHz", decode_fm_tune(&app, 89500000, error,
+                                         sizeof(error)), 0);
+    check_true("is where it goes", tuned == 89500000);
+    tuned = 0;
+    check_int("below the band", decode_fm_tune(&app, 75999999, error,
+                                               sizeof(error)), -1);
+    check_str("it names the band", error,
+              "FM takes a frequency from 76 to 108 MHz");
+    check_int("above it", decode_fm_tune(&app, 108000001, error,
+                                         sizeof(error)), -1);
+    check_true("and nothing moved", tuned == 0);
+
+    app.fm.scan.running = 1;
+    check_int("during a scan", decode_fm_tune(&app, 89500000, error,
+                                              sizeof(error)), 0);
+    check_int("the scan ends", scan_stopped, 1);
+    refuse = 1;
+    check_int("a receiver that will not", decode_fm_tune(&app, 89500000, error,
+                                                         sizeof(error)), -1);
+    check_str("is quoted", error, "no such tune");
+}
+
+static void test_srd_walks_its_allocation(void) {
+    begin(DECODE_SRD);
+    check_int("up", decode_srd_step(&app, 1, error, sizeof(error)), 0);
+    check_true("is half a span", tuned == 435000000);
+    check_int("a typed one may leave the allocation",
+              decode_srd_tune(&app, 868000000, error, sizeof(error)), 0);
+    check_int("but not the tuner", decode_srd_tune(&app, 2000000000u, error,
+                                                   sizeof(error)), -1);
+    check_str("it names the reach", error, "this receiver tunes 24 to 1766 MHz");
+    check_int("home", decode_srd_home(&app, error, sizeof(error)), 0);
+    check_true("is 434 MHz", tuned == SRD_CENTER_HZ);
+}
+
+static void test_adsb_goes_home(void) {
+    begin(DECODE_ADSB);
+    check_int("home", decode_adsb_home(&app, error, sizeof(error)), 0);
+    check_true("is 1090 MHz", tuned == DEFAULT_FREQUENCY);
+}
+
+/* A view that is not up has borrowed nothing, and a capture has nothing to
+   borrow. */
+static void test_a_view_without_the_receiver_refuses(void) {
+    begin(DECODE_FM);
+    check_int("another view's control",
+              decode_srd_step(&app, 1, error, sizeof(error)), -1);
+    check_true("says which", strstr(error, "SRD") != NULL);
+    app.cal.open = 1;
+    check_int("under an overlay", decode_fm_tune(&app, 89500000, error,
+                                                 sizeof(error)), -1);
+    begin(DECODE_ADSB);
+    app.receiver_mode = 0;
+    check_int("on a capture", decode_adsb_home(&app, error, sizeof(error)), -1);
+    check_true("says so", strstr(error, "capture") != NULL);
+    check_true("and nothing moved", tuned == 0);
+}
+
+static void test_gsm_scans_and_goes_back(void) {
+    begin(DECODE_GSM);
+    app.gsm.selected_arfcn = 69;
+    check_int("back", decode_gsm_back(&app, error, sizeof(error)), 0);
+    check_int("inspects nothing", app.gsm.selected_arfcn, 0);
+    check_true("and stays where it is", tuned == 0);
+    check_int("scan", decode_gsm_scan(&app, error, sizeof(error)), 0);
+    check_int("is running", app.bandscan.running, 1);
+    check_int("a channel meanwhile",
+              decode_gsm_select(&app, 73, error, sizeof(error)), -1);
+    check_true("says why", strstr(error, "scan is running") != NULL);
+    decode_scan_stop(&app);
+    check_int("stop", app.bandscan.running, 0);
+    check_int("returns the receiver", scan_stopped, 1);
+    check_int("a channel after",
+              decode_gsm_select(&app, 73, error, sizeof(error)), 0);
+    check_int("is chosen", app.gsm.selected_arfcn, 73);
+    app.decode = DECODE_FM;
+    check_int("not from another view",
+              decode_gsm_select(&app, 69, error, sizeof(error)), -1);
+    check_int("nor back", decode_gsm_back(&app, error, sizeof(error)), -1);
+    check_int("nor a cell",
+              decode_lte_select(&app, 0, error, sizeof(error)), -1);
+    check_int("and the choice stands", app.gsm.selected_arfcn, 73);
+    app.decode = DECODE_GSM;
+    app.receiver_mode = 0;
+    check_int("a capture has no band to scan",
+              decode_gsm_scan(&app, error, sizeof(error)), -1);
+}
+
+static void test_lte_offers_only_what_it_reaches(void) {
+    begin(DECODE_LTE);
+    app.device.tune_lower_hz = 24e6;
+    app.device.tune_upper_hz = 900e6;
+    check_int("band 20", decode_lte_band(&app, 20, error, sizeof(error)), 0);
+    check_int("by its place", app.lte.scan.band, 1);
+    check_int("band 3", decode_lte_band(&app, 3, error, sizeof(error)), -1);
+    check_str("is refused by name", error,
+              "this receiver does not reach LTE band 3");
+    app.lte.scan.running = 1;
+    check_int("a cell during a scan",
+              decode_lte_select(&app, 0, error, sizeof(error)), -1);
+}
+
+static void test_each_view_records_as_its_button_does(void) {
+    begin(DECODE_GSM);
+    app.gsm.selected_arfcn = 69;
+    check_int("GSM", decode_record(&app, DECODE_GSM, 0.0, error,
+                                   sizeof(error)), 0);
+    check_int("with its channel", record_arfcn, 69);
+    app.bandscan.running = 1;
+    check_int("not while the receiver walks the band",
+              decode_record(&app, DECODE_GSM, 0.0, error, sizeof(error)), -1);
+    app.bandscan.running = 0;
+    check_int("not a view that is not up",
+              decode_record(&app, DECODE_LTE, 0.0, error, sizeof(error)), -1);
+    begin(DECODE_SRD);
+    check_int("SRD", decode_record(&app, DECODE_SRD, 0.5, error,
+                                   sizeof(error)), 0);
+    check_str("as itself", record_name, "srd");
+    check_close("for its time", record_seconds, 0.5, 1e-9);
+    recording = 1;
+    check_int("a second one",
+              decode_record(&app, DECODE_SRD, 2.0, error, sizeof(error)), -1);
+    check_str("is refused by name", error,
+              "already recording to captures/x.bin");
+    recording = 0;
+    app.cal.drift_phase = DRIFT_MEASURE;
+    check_int("not while the drift check has the receiver",
+              decode_record(&app, DECODE_SRD, 2.0, error, sizeof(error)), -1);
+    check_str("and says when", error, RECORD_DRIFT_REFUSAL);
+    app.cal.drift_phase = DRIFT_IDLE;
+    record_fails = 1;
+    check_int("no room",
+              decode_record(&app, DECODE_SRD, 2.0, error, sizeof(error)), -1);
+    check_true("says so", strstr(error, strerror(ENOSPC)) != NULL);
+    record_fails = 0;
+}
+
+static void test_a_signal_is_picked_off_the_waterfall_that_is_up(void) {
+    begin(DECODE_TETRA);
+    check_int("TETRA", decode_signal_open(&app, 392e6, 1.0, error,
+                                          sizeof(error)), 0);
+    check_str("is labelled so", app.signal.technology, "tetra");
+    app.tab = TAB_SCOPE;
+    decode_signal_open(&app, 392e6, 1.0, error, sizeof(error));
+    check_str("and the Scope", app.signal.technology, "scope");
+    app.tab = TAB_SURVEY;
+    check_int("the survey has none",
+              decode_signal_open(&app, 392e6, 1.0, error, sizeof(error)), -1);
+    app.tab = TAB_SCOPE;
+    app.set.open = 1;
+    check_int("nor has an overlay",
+              decode_signal_open(&app, 392e6, 1.0, error, sizeof(error)), -1);
+    app.set.open = 0;
+}
+
+int main(void) {
+    test_a_signal_is_picked_off_the_waterfall_that_is_up();
+    test_each_view_records_as_its_button_does();
+    test_gsm_scans_and_goes_back();
+    test_lte_offers_only_what_it_reaches();
+    test_fm_takes_a_frequency_in_its_band();
+    test_srd_walks_its_allocation();
+    test_adsb_goes_home();
+    test_a_view_without_the_receiver_refuses();
+    return check_report("the decode views' controls, asked for by name");
+}

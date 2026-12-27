@@ -84,6 +84,13 @@ void scan_release_receiver(struct app *app);
 int start_capture_record(struct app *app, const char *basename,
                          const char *technology, int arfcn,
                          double carrier_offset_hz, double seconds);
+/* Why it refuses during the drift check. */
+#define RECORD_DRIFT_REFUSAL                                               \
+    "the calibration is being checked, try again in a few seconds"
+
+/* Which decode's waterfall is on show, as a capture's sidecar names it, or
+   NULL when none is. */
+const char *waterfall_technology(const struct app *app);
 
 /* --- GSM: the channel, the synchronization decode, the view's own state --- */
 
@@ -91,7 +98,7 @@ void update_gsm_sch(struct app *app, double now);
 void enter_gsm(struct app *app);
 void leave_gsm(struct app *app);
 void view_gsm_defaults(struct app *app);
-void start_record(struct app *app);
+int start_record(struct app *app);
 void gsm_tune_selected(struct app *app, int arfcn);
 
 /* --- ADS-B: the tuning, one block of Mode S, the log's row format --- */
@@ -130,7 +137,9 @@ void leave_srd(struct app *app);
    input handler drives and which no drawing decides. */
 void srd_freq_show(struct app *app);
 int srd_freq_commit(struct app *app);
-void srd_tune_arrow(struct app *app, int direction);
+/* Both return -1 when the receiver would not move. */
+int srd_tune(struct app *app, uint32_t hz);
+int srd_tune_arrow(struct app *app, int direction);
 
 /*
  * The bands this receiver can sweep, for whichever panel is drawing the row.
@@ -151,6 +160,50 @@ static inline int view_lte_bands(const struct app *app, int *out) {
                                app->device.tune_upper_hz, out,
                                LTE_BANDS_MAX);
 }
+
+/*
+ * The decode views' own controls, as a browser asks for them
+ * (decode_controls.c). Each returns 0, or -1 with the reason in `error`; none
+ * of them but the scan's stop acts unless its view is the screen that is up,
+ * because they move a receiver that view has borrowed.
+ */
+int decode_fm_tune(struct app *app, uint32_t hz, char *error, size_t cap);
+/* The signal at `hz` on the row drawn `age_seconds` ago, off whichever
+   waterfall is up. */
+int decode_signal_open(struct app *app, double hz, double age_seconds,
+                       char *error, size_t cap);
+int decode_srd_tune(struct app *app, uint32_t hz, char *error, size_t cap);
+int decode_srd_step(struct app *app, int direction, char *error, size_t cap);
+/* The "Retune to 434 MHz" and "Retune to 1090 MHz" buttons. */
+int decode_srd_home(struct app *app, char *error, size_t cap);
+int decode_adsb_home(struct app *app, char *error, size_t cap);
+int decode_gsm_scan(struct app *app, char *error, size_t cap);
+int decode_gsm_back(struct app *app, char *error, size_t cap);
+int decode_gsm_select(struct app *app, int arfcn, char *error, size_t cap);
+int decode_lte_band(struct app *app, int number, char *error, size_t cap);
+int decode_lte_select(struct app *app, int row, char *error, size_t cap);
+/* Records the way that view's own button does. `seconds` is SRD's; the others
+   always take the button's two. */
+int decode_record(struct app *app, enum decode_kind kind, double seconds,
+                  char *error, size_t cap);
+/* Ends whichever walk is running and gives back what it borrowed. */
+void decode_scan_stop(struct app *app);
+
+/* No channel inspected, the receiver left where it is. */
+void gsm_back_to_scan(struct app *app);
+/* After somebody else's scan gave the receiver back: the GSM view is still on
+   the channel it was inspecting, so it is named again. Returns 0 when it was
+   on none. */
+int gsm_resume_inspecting(struct app *app);
+/* The GSM view's own scan: shown inline, and choosing the best channel when it
+   is done. Returns -1 with `receiver_error` set. */
+int gsm_scan_begin(struct app *app);
+/* Abandon a scan from outside it and return the receiver. */
+void gsm_scan_stop(struct app *app);
+
+/* The picker's band, by its place in view_lte_bands()'s list. What the last
+   band found is dropped with it. */
+void lte_choose_band(struct app *app, int index);
 
 /* --- LTE: the 1.92 MS/s grid, the band scan, one block's cell search --- */
 
@@ -201,10 +254,55 @@ int lte_on_grid(const struct app *app);
 struct receiver_runtime runtime_over(struct app *app);
 
 void open_settings(struct app *app);
+/* Stage a typed correction: applied for this run and never recorded. */
+void settings_stage_ppm(struct app *app, int ppm);
+/* Stage a locked calibration's suggestion, which Apply will also record.
+   Returns -1 and stages nothing when no lock stands. */
+int settings_stage_lock(struct app *app);
+
+/* The window's PPM field, a key at a time. Editing it makes the number typed
+   rather than measured, wherever it came from. */
+void settings_type_ppm(struct app *app, int character);
+void settings_backspace_ppm(struct app *app);
+
+/*
+ * Whether a locked calibration's correction was written down once the
+ * receiver took it. Only CALIBRATION_SAVED is on disk; the rest are in force
+ * for this run only.
+ */
+enum calibration_save_result {
+    CALIBRATION_SAVED = 0,
+    CALIBRATION_NOBODY,        /* no receiver identity, or no site */
+    CALIBRATION_SITE_CHANGED,  /* the site is not the one it was staged at */
+    CALIBRATION_NOT_WRITTEN    /* the configuration would not save */
+};
+/* That result as the end of a sentence, for every reader of it. */
+const char *calibration_save_text(enum calibration_save_result result);
+/* Copy the standing lock out. Returns -1 when the gate is not satisfied. */
+int calibration_lock_take(const struct app *app,
+                          struct calibration_lock *out);
+/* Everything that follows a receiver taking `lock->ppm`: the log line, which
+   reference is now valid, the health indicator, the residuals started over,
+   and the correction recorded for this receiver and site. The window's Apply
+   PPM and the browser's Apply both end here. `was` is what it replaced. */
+enum calibration_save_result calibration_lock_applied(
+    struct app *app, const struct calibration_lock *lock, int was);
+/* Start the residuals over, because the correction they were measured
+   against is no longer the one in force. */
+void calibration_restart_residuals(struct app *app);
 void open_calibration(struct app *app);
 void close_calibration(struct app *app);
 int start_calibration(struct app *app);
+/* Ends a measurement or either reference scan, and returns the tuning and the
+   rate that were borrowed for it. */
 int calibration_stop_measuring(struct app *app);
+/* Choosing the reference (calibration_reference.c). Each drops what was being
+   measured, opens calibration if it is not open, and returns -1 with the
+   reason in `cal.status`. `technology` is 0 for GSM and 1 for LTE; a channel
+   of 0 is that technology's default. */
+int calibration_measure_on(struct app *app, int technology, int channel);
+int calibration_scan_gsm(struct app *app);
+int calibration_scan_lte(struct app *app, int band_number);
 void calibration_select_technology(struct app *app, int technology);
 void calibration_select_channel(struct app *app, int arfcn);
 /* How many 4G bands this receiver can reach, and the receiver-borrow the
@@ -213,6 +311,9 @@ void calibration_select_channel(struct app *app, int arfcn);
 int cal_band_count(const struct app *app);
 int calibration_borrow(struct app *app, int *acquired);
 int settings_apply(struct app *app, int *clear_waterfall_out);
+/* Put both overlays away, giving back a receiver a measurement had. Returns
+   -1 when it would not come back, and leaves the calibration open. */
+int close_overlays(struct app *app);
 /* Which band the scan's picker has selected, or NULL when the receiver
    reaches none -- a capture. Read by the drawing and by the scan alike. */
 const struct lte_band *selected_band(const struct app *app);
@@ -390,6 +491,22 @@ void survey_obey(struct app *app, const struct survey_session_event *event,
 void survey_confirm_if_asked(struct app *app, double now);
 int survey_strongest_visible(const struct survey_view *s, int rank);
 void survey_select(struct app *app, int index, double now);
+/*
+ * Where a selected candidate goes next (survey_handoff.c). The window's
+ * buttons and the browser's `survey around|back|waterfall|inspect` both end
+ * here; -1 means it was not done, and the session's status line says why.
+ */
+int survey_sweep_around(struct app *app, double now);
+int survey_sweep_back(struct app *app);
+int survey_open_waterfall(struct app *app, double now);
+int survey_inspect(struct app *app, double now);
+/* Set aside the survey a narrowing sweep is about to replace, for
+   `survey_sweep_back()`. */
+void survey_keep_current(struct survey_view *s);
+/* Point the range fields at a span and sweep it. */
+int survey_sweep_span(struct app *app, double from, double to, double now);
+/* Re-anchor the frequency window on the range fields, when they changed. */
+void survey_refresh_fields(struct survey_view *s);
 void update_survey(struct app *app, double now, int spectrum_updated);
 
 /* --- FM: the discriminator, the RDS chain, the band scan, the tuning --- */
@@ -400,8 +517,9 @@ void update_fm(struct app *app, double now);
    chunk. */
 void update_fm_flush(struct app *app, double now, int flush);
 void view_fm_defaults(struct app *app);
-/* Retune and start over: everything in the view belongs to one carrier. */
-void fm_tune(struct app *app, double hz);
+/* Retune and start over: everything in the view belongs to one carrier.
+   Returns -1 when the receiver would not move. */
+int fm_tune(struct app *app, double hz);
 /* Whether the FM view's frequency field has focus. Asked by the view itself;
    the frame loop reads the raw field and lets view_input.h decide what it
    means, which is where survey_editing() and srd_editing() went. */

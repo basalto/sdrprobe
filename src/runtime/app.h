@@ -8,6 +8,7 @@
 #include <time.h>
 
 #include "runtime/acquisition.h"
+#include "runtime/signal_pick.h"
 #include "core/band_plan.h"
 #include "runtime/config.h"
 #include "runtime/site_history.h"
@@ -251,6 +252,10 @@ struct fm_view {
     int audio_ready;                /* the device opened */
     char audio_error[80];
     int playing;
+    /* The last block's sound, left and right by turns, made whether or not
+       this machine plays it: a Viewer may be listening to it. */
+    int16_t block_audio[FM_AUDIO_RING * 2];
+    size_t block_audio_frames;
     /* Interleaved left and right, so a frame is two entries. Always two
        channels even on a mono station -- switching the stream's format when
        a pilot comes and goes would mean reopening the device mid-song. */
@@ -456,6 +461,29 @@ struct calibration {
 };
 
 /*
+ * A stable lock's result, copied out of the calibration that measured it.
+ *
+ * A copy, because a browser stages it on one screen and applies it on
+ * another, and the tracker may have moved on, or been reset, in between.
+ * `valid` is the only thing that says a correction was measured: a number a
+ * reader typed can equal the suggestion and is still not a measurement
+ * (`web-visualization/18`).
+ */
+struct calibration_lock {
+    int valid;
+    int ppm;
+    int source;                    /* enum calibration_source */
+    int channel;                   /* ARFCN or EARFCN, by `source` */
+    uint32_t expected_hz;
+    uint32_t tune_hz;
+    int measurements;
+    double sem_ppm;
+    /* The site in force when it was staged. A correction belongs to a receiver
+       *and* a site (ADR-0018), and the site can change before Apply. */
+    char site[INSTALLATION_ID_MAX];
+};
+
+/*
  * What the Settings panel is holding while it is open: the text being
  * typed and which control has focus. Applying it writes through to the
  * applied_* fields; until then this is the panel's own draft.
@@ -484,6 +512,12 @@ struct settings_panel {
        parsers. */
     char ppm[16];
     int ppm_length;
+    /* Where the PPM above came from, when that was a locked calibration.
+       Anything typed into the field clears it. */
+    struct calibration_lock staged_lock;
+    /* What the last Apply did with the correction: saved, or this run only.
+       Empty when it changed none. */
+    char notice[160];
     int gain_choice;
     int remove_dc;
     int auto_drift;       /* Settings-panel working copy */
@@ -763,24 +797,6 @@ struct gsm_view {
  */
 struct scope_view {
     /*
-     * Whether the waterfall's right-click menu, or the signal report it
-     * opens, is up.
-     *
-     * Two ints here rather than in `struct waterfall_signal_context` with
-     * the rest of that menu's state, and the reason is the rule this
-     * program keeps: these two *route input* -- `input_route.h` reads them
-     * through `input_state_now()` to decide who gets a key -- and routing
-     * must be decidable with no window (ADR-0012). The context they came
-     * from is in `gui_state.h`, behind `<raylib.h>`, which made
-     * `input_state_now()` a function no raylib-free build could compile
-     * (`.scratch/layer-boundaries/issues/04-*`). The rest of that struct --
-     * the pointer position, the report's numbers, the notice -- is drawing,
-     * and stays where it is.
-     */
-    int waterfall_menu_open;
-    int waterfall_report_open;
-
-    /*
      * What part of the received span the two frequency charts are showing.
      *
      * One window for the spectrum and the waterfall together: they are two
@@ -1047,6 +1063,7 @@ struct app {
     struct startup_view startup;
     struct band_scan bandscan;
     struct acquisition acq;
+    struct signal_pick signal;  /* picked off a waterfall, to save or report */
     struct options options;
     /* Antenna and site: what makes one sweep comparable to another, loaded
        once at startup and reported by anything that measures. The file
@@ -1055,7 +1072,8 @@ struct app {
     /*
      * The receiving setup -- receiver, site, antenna -- and what has been
      * calibrated for it (installation.h, ADR-0018 and ADR-0022). Views set
-     * fields on it and never save; `installation_commit()` is the one writer.
+     * fields on it and never save: `installation_commit()` writes it, and
+     * `survey_commit_installation()` writes a change of site or antenna.
      */
     struct installation installation;
     /* The open source, whatever kind it is: a receiver, a capture, later a

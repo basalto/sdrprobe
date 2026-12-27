@@ -145,6 +145,8 @@ struct acquisition {
     uint64_t record_limit_bytes;
     uint64_t record_short_blocks;
     char record_path[256];
+    /* What was wrong with the last recording, or empty. */
+    char record_error[96];
     uint32_t record_frequency_hz;
     uint32_t record_sample_rate;
     int record_gain_tenths;      /* value in record_gain_unit, not always tenths */
@@ -258,12 +260,36 @@ int acquisition_start_recording(struct acquisition *acq, const char *path,
 int acquisition_recording_status(struct acquisition *acq, uint64_t *bytes,
                                  char *path, size_t path_size);
 
+/* The recording under way, or the last one: `path` is empty when there has
+   been none, and `error` when nothing was wrong with it. */
+struct acquisition_recording {
+    int active;
+    double seconds;
+    char path[ACQUISITION_PATH_MAX];
+    char error[96];
+};
+void acquisition_recording_report(struct acquisition *acq,
+                                  struct acquisition_recording *out);
+
+/* Say why a recording was not started. The report then has a reason and no
+   path; does nothing while one is under way. */
+void acquisition_refuse_recording(struct acquisition *acq, const char *why);
+
+/* What a reader has to be told about a recording that ended badly or was
+   refused, as one line. Returns 0 with `out` empty while one is under way, when the last one
+   was whole, and before the first. */
+int acquisition_recording_notice(const struct acquisition_recording *r,
+                                 char *out, size_t out_size);
+
 /* Lifecycle: the recording mutex, the block slot's mutex, and the condition a
    lossless publisher waits on. Call init before anything else here, and
    destroy after the worker has been joined -- it returns the first error it
    met, or 0. */
 int acquisition_init(struct acquisition *acq);
 int acquisition_destroy(struct acquisition *acq);
-void acquisition_stop_recording(struct acquisition *acq);
+/* End a recording early, writing its sidecar for what there is. `why` is
+   reported as "stopped early: <why>"; NULL leaves the report clean. Does
+   nothing when nothing is recording. */
+void acquisition_stop_recording(struct acquisition *acq, const char *why);
 
 #endif

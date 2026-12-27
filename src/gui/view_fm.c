@@ -841,7 +841,7 @@ void handle_fm_input(struct app *app) {
     if (clicked(l.tune_button) ||
         (app->fm.typing && IsKeyPressed(KEY_ENTER))) {
         double megahertz = atof(app->fm.frequency);
-        if (megahertz >= 76.0 && megahertz <= 108.0)
+        if (fm_typed_in_range(megahertz * 1e6))
             fm_tune(app, megahertz * 1e6);
     }
 }

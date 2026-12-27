@@ -42,7 +42,10 @@ function createWaterfall() {
 // peaks a live row does not. A redraw that looks better than the live
 // picture is a redraw that disagrees with it, and the disagreement would
 // appear exactly when a reader resizes to look more closely.
-function waterfallPush(wf, row) {
+//
+// `at` is the row's timestamp, kept because a page can miss rows: how far down
+// one sits does not say how old it is.
+function waterfallPush(wf, row, at) {
   let kept;
 
   if (row.length <= WATERFALL_MAX_BINS) {
@@ -52,6 +55,7 @@ function waterfallPush(wf, row) {
     for (let i = 0; i < WATERFALL_MAX_BINS; i++)
       kept[i] = row[Math.floor(i * row.length / WATERFALL_MAX_BINS)];
   }
+  kept.at = at;
   wf.rows.push(kept);
   if (wf.rows.length > WATERFALL_MAX_ROWS) wf.rows.shift();
 }

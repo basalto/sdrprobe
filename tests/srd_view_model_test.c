@@ -187,10 +187,12 @@ static void test_the_parameters_panel_is_decided_here(void) {
 
     srd.session.last_chip_us = 500.0;
     srd.session.last_over_floor_db = 47.3;
+    srd.auto_save_staging = 1;
     m = build(434000000u, 2000000u);
     check_int("a measurement is something to describe", m.have_parameters, 1);
     check_close("500 us is 2000 chips a second", m.last_chip_rate_hz, 2000.0,
                 1e-9);
+    check_int("auto-save is on", m.auto_save, 1);
     check_close("and how far over the floor it was", m.last_over_floor_db,
                 47.3, 1e-6);
     check_str("the line code, worded once", m.line_code,

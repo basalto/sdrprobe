@@ -191,6 +191,9 @@ viewer_stream_pacing(enum viewer_stream stream) {
         return VIEWER_PACED_ON_DEMAND;
     case VIEWER_STREAM_SPECTRUM:
     case VIEWER_STREAM_WATERFALL:
+    case VIEWER_STREAM_MAGNITUDE:
+    case VIEWER_STREAM_SCATTER:
+    case VIEWER_STREAM_FM_SOUND:
     case VIEWER_STREAM_SURVEY_SPECTRUM:
     case VIEWER_STREAM_SURVEY_STATE:
     case VIEWER_STREAM_FM_SPECTRUM:

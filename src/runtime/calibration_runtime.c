@@ -239,36 +239,17 @@ int start_calibration(struct app *app) {
    valid FCCH-backed calibration exists, and no overlay owns the tuning. See
    docs/adr/0006-gsm-drift-indicator.md. */
 
-/*
- * Stop measuring and give the receiver back, without leaving calibration.
- *
- * An LTE calibration borrowed the sample rate as well as the tuning
- * (ADR-0014), so both go back. Leaving the receiver on 1.92 MS/s would strand
- * every Scope view at a rate they do not expect, which is the same trap the
- * LTE decode view has to avoid on the way out.
- *
- * This is the whole of what closing used to do apart from the last line, and
- * it is separate now because Back stops a measurement while staying on the
- * screen -- which is the step that did not exist before.
- */
-int calibration_stop_measuring(struct app *app) {
-    /*
-     * One claim, so one return, and the snapshot carries the rate as well as
-     * the frequency -- which is what retired the separate
-     * cal_return_sample_rate this used to have to reason about. A PPM applied
-     * while the receiver was borrowed survives, because the restore uses the
-     * current correction and the snapshot has no field to undo it with.
-     */
-    if (receiver_return(app, &app->cal.lease_token) < 0)
-        return -1;
-    app->cal.running = 0;
-    return 0;
-}
-
 void close_calibration(struct app *app) {
     if (calibration_stop_measuring(app) < 0)
         return;
     app->cal.open = 0;
+}
+
+int close_overlays(struct app *app) {
+    app->set.open = 0;
+    if (app->cal.open)
+        close_calibration(app);
+    return app->cal.open ? -1 : 0;
 }
 
 void open_calibration(struct app *app) {
@@ -559,6 +540,10 @@ void update_drift_check(struct app *app, int have_block) {
 
     if (app->cal.drift_phase == DRIFT_IDLE) {
         if (now - app->cal.drift_last_check_at < DRIFT_CHECK_INTERVAL_SECONDS)
+            return;
+        /* Nobody asked for this retune, so it waits for a recording rather
+           than cutting it short. */
+        if (acquisition_recording_status(&app->acq, NULL, NULL, 0))
             return;
         app->cal.drift_health_prev = app->cal.drift_health;
         /* Borrowed from whichever decode view is on screen, and given back

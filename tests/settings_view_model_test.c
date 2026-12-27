@@ -103,6 +103,41 @@ static void test_staged_and_applied_are_both_carried(void) {
 }
 
 /*
+ * A staged lock is work for Apply even when the number is already in force.
+ *
+ * A calibration that confirms a typed 32 has still to be recorded, and the
+ * page disables Apply on a clean panel -- so "the numbers agree" would leave
+ * no way to save it (`web-visualization/18`).
+ */
+static void test_a_staged_lock_is_never_settled(void) {
+    struct settings_view_model m;
+
+    blank();
+    applied_ppm = 32;
+    snprintf(set.ppm, sizeof(set.ppm), "32");
+    m = build();
+    check_int("typed, and nothing to do", m.dirty, 0);
+    check_str("nor to say about it", m.staged_ppm_note, "");
+
+    set.staged_lock.valid = 1;
+    m = build();
+    check_int("measured, and Apply has it to save", m.dirty, 1);
+    check_true("and the reader is told it will be saved",
+               strstr(m.staged_ppm_note, "locked calibration") != NULL &&
+               strstr(m.staged_ppm_note, "saves") != NULL);
+    set.staged_lock.valid = 0;
+    applied_ppm = 0;
+    m = build();
+    check_str("where a typed one will not be", m.staged_ppm_note,
+              "typed: Apply uses it for this run only");
+
+    snprintf(set.notice, sizeof(set.notice), "+32 PPM saved");
+    m = build();
+    check_str("the last Apply's sentence travels whole", m.notice,
+              "+32 PPM saved");
+}
+
+/*
  * A field that does not parse counts as dirty.
  *
  * "3-" is a state a reader can be in and no integer represents it. Calling
@@ -228,6 +263,7 @@ static void test_the_limits_travel(void) {
 int main(void) {
     test_a_fresh_panel_is_not_dirty();
     test_staged_and_applied_are_both_carried();
+    test_a_staged_lock_is_never_settled();
     test_a_field_that_cannot_parse_is_not_settled();
     test_gain_reads_in_the_profiles_own_unit();
     test_the_transform_says_what_it_costs();

@@ -115,7 +115,135 @@ static void test_refusals_and_invalid_inputs(void) {
     check_int("NULL result refused", signal_analysis_run(dummy, dummy, 10000, 2e6, 0.0, 127.5f, NULL, NULL), -1);
 }
 
+/*
+ * One stretch of a capture, through the ring the way the program keeps it, and
+ * out as a report. `wide` puts the same signal in a 16-bit container first:
+ * (byte - 127.5) * 16, full scale 2040, as scripts/rescale_capture.c does.
+ */
+#define REPORT_PAIRS 1000000  /* half a second at 2 MS/s */
+
+static int report_through_ring(const char *path, uint32_t rate,
+                               double offset_hz, const char *technology,
+                               int wide, struct signal_analysis_result *out) {
+    static unsigned char narrow[2 * REPORT_PAIRS], wider[4 * REPORT_PAIRS];
+    const uint32_t tuned_hz = 433900000;
+    struct iq_ring ring;
+    struct iq_snapshot *snap;
+    size_t got, n;
+    int rc;
+    FILE *f = fopen(path, "rb");
+
+    if (!f)
+        return 1;
+    got = fread(narrow, 1, sizeof(narrow), f) & ~(size_t)1;
+    fclose(f);
+    for (n = 0; n < got; n++) {
+        uint16_t raw = (uint16_t)(int16_t)((2 * (int)narrow[n] - 255) * 8);
+        wider[2 * n] = (unsigned char)(raw & 0xFF);
+        wider[2 * n + 1] = (unsigned char)(raw >> 8);
+    }
+
+    iq_ring_init(&ring, 2.0);
+    iq_ring_configure(&ring, rate,
+                      wide ? SAMPLE_FORMAT_S16 : SAMPLE_FORMAT_U8,
+                      wide ? 2040.0f : 127.5f, tuned_hz, 0,
+                      GAIN_UNIT_TENTHS_DB, 0, 0, "test", "test");
+    iq_ring_push(&ring, wide ? wider : narrow, wide ? 2 * got : got, 0.0);
+    snap = iq_ring_extract_snapshot(&ring, 0.0, 2.0);
+    rc = signal_analysis_snapshot(snap, (double)tuned_hz + offset_hz,
+                                  technology, out);
+    iq_snapshot_free(snap);
+    iq_ring_free(&ring);
+    return rc;
+}
+
+/* The container is how samples are carried and not something about the signal,
+   so every figure and every sentence of a report has to survive it. Sixteen is
+   a power of two, which is why these are compared exactly. */
+static void test_one_signal_in_two_containers_is_one_report(void) {
+    static const struct {
+        const char *path;
+        uint32_t rate;
+        double offset_hz;
+        const char *technology;
+        const char *verdict;    /* NULL where only the agreement is claimed */
+    } cases[] = {
+        { "testfiles/carrier_75000_bare.bin", 2000000, 300000.0, "raw",
+          "Bare carrier" },
+        { "testfiles/gsm_arfcn_69.bin", 2000000, 400000.0, "gsm",
+          "Modulated carrier" },
+        { "testfiles/adsb_cpr_pair.bin", 2000000, 0.0, "adsb", NULL },
+        { "testfiles/srd_remote_control_fsk.bin", 2000000, 0.0, "srd", NULL },
+    };
+
+    for (size_t c = 0; c < sizeof(cases) / sizeof(cases[0]); c++) {
+        struct signal_analysis_result a, b;
+        const char *p = cases[c].path;
+        int rc = report_through_ring(p, cases[c].rate, cases[c].offset_hz,
+                                     cases[c].technology, 0, &a);
+        if (rc == 1) {
+            check_skip(p);
+            continue;
+        }
+        check_msg(rc == 0, "%s: no report in 8 bits\n", p);
+        rc = report_through_ring(p, cases[c].rate, cases[c].offset_hz,
+                                 cases[c].technology, 1, &b);
+        check_msg(rc == 0, "%s: no report in 16 bits\n", p);
+
+        if (cases[c].verdict)
+            check_str(p, a.verdict_summary, cases[c].verdict);
+        check_str("same verdict", b.verdict_summary, a.verdict_summary);
+        check_str("same carrier sentence", b.carrier_finding,
+                  a.carrier_finding);
+        check_str("same standing sentence", b.standing_sentence,
+                  a.standing_sentence);
+        check_str("same envelope sentence", b.envelope_finding,
+                  a.envelope_finding);
+        check_str("same technology sentence", b.technology_finding,
+                  a.technology_finding);
+        check_msg(a.carrier_offset_hz == b.carrier_offset_hz &&
+                      a.carrier_over_noise_db == b.carrier_over_noise_db &&
+                      a.carrier_power_fraction == b.carrier_power_fraction,
+                  "%s: carrier %.3f Hz %.3f dB %.4f in 8 bits, "
+                  "%.3f Hz %.3f dB %.4f in 16\n", p,
+                  a.carrier_offset_hz, a.carrier_over_noise_db,
+                  a.carrier_power_fraction, b.carrier_offset_hz,
+                  b.carrier_over_noise_db, b.carrier_power_fraction);
+        check_msg(a.envelope_valid == b.envelope_valid &&
+                      a.envelope_variation == b.envelope_variation &&
+                      a.peak_over_mean_db == b.peak_over_mean_db,
+                  "%s: envelope %.4f %.3f dB in 8 bits, %.4f %.3f dB in 16\n",
+                  p, a.envelope_variation, a.peak_over_mean_db,
+                  b.envelope_variation, b.peak_over_mean_db);
+        check_msg(a.duration_seconds == b.duration_seconds,
+                  "%s: %.3f s in 8 bits, %.3f in 16\n", p,
+                  a.duration_seconds, b.duration_seconds);
+    }
+}
+
+static void test_a_snapshot_that_cannot_be_read_is_refused(void) {
+    struct signal_analysis_result res;
+    static unsigned char bytes[8 * 2048];
+    struct iq_snapshot snap;
+
+    check_int("no snapshot, no report",
+              signal_analysis_snapshot(NULL, 0.0, NULL, &res), -1);
+
+    memset(&snap, 0, sizeof(snap));
+    snap.data = bytes;
+    snap.byte_count = sizeof(bytes);
+    snap.pair_count = 2048;
+    snap.sample_rate = 2000000;
+    snap.full_scale = 1.0f;
+    snap.format = SAMPLE_FORMAT_CF32;
+    snap.bytes_per_pair = 8;
+    check_int("a container nothing here reads is refused, not guessed at",
+              signal_analysis_snapshot(&snap, 0.0, NULL, &res), -1);
+}
+
 int main(void) {
+    test_one_signal_in_two_containers_is_one_report();
+    test_a_snapshot_that_cannot_be_read_is_refused();
     test_bare_carrier_analysis();
     test_modulated_carrier_analysis();
     test_pulsed_signal_analysis();

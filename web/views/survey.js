@@ -15,6 +15,11 @@ const SurveyView = (function () {
         surveyCount: document.getElementById('survey-count'),
         surveyRows: document.getElementById('survey-rows'),
         surveyDetail: document.getElementById('survey-detail'),
+        actions: document.getElementById('survey-actions'),
+        around: document.getElementById('survey-around'),
+        waterfall: document.getElementById('survey-waterfall'),
+        inspect: document.getElementById('survey-inspect'),
+        back: document.getElementById('survey-back'),
         from: document.getElementById('survey-from'),
         to: document.getElementById('survey-to'),
         dwell: document.getElementById('survey-dwell'),
@@ -73,6 +78,9 @@ const SurveyView = (function () {
   const VALUE = '#ebf2f6';
   const ACTIVE = '#fabe4a';        /* 250, 190, 74 -- the window's active button */
 
+  const BUTTON = 'background:#1b2836;color:' + CAPTION + ';border:1px solid '
+    + PANEL_EDGE + ';padding:4px 12px;font:inherit;cursor:pointer';
+
   function send(line) {
     // viewer.js owns the socket; a view never opens one (ADR-0007, restated for
     // JavaScript in the web-view skill).
@@ -90,12 +98,25 @@ const SurveyView = (function () {
   let lastBands = [];
   let bandsPopulated = false;
 
-  // A frequency the way the range fields spell it, matching survey_format_hz:
-  // whole megahertz as "24M", otherwise a trimmed decimal.
+  // A frequency the way the range fields spell it, read back by the same parser:
+  // whole megahertz as "24M", otherwise a trimmed decimal, to the hertz.
   function formatMHz(hz) {
     const mhz = hz / 1e6;
     if (Number.isInteger(mhz)) return mhz + 'M';
-    return mhz.toFixed(3).replace(/0+$/, '').replace(/\.$/, '') + 'M';
+    return mhz.toFixed(6).replace(/0+$/, '').replace(/\.$/, '') + 'M';
+  }
+
+  // The range fields follow what was swept, as the window's do: a sweep around
+  // a candidate, or back from one, changes the range nobody typed here. Only
+  // when it changes, and never under somebody typing.
+  let sweptRange = '';
+  function followSweptRange(lowerHz, upperHz) {
+    const e = elements();
+    const range = lowerHz + '-' + upperHz;
+    if (!(upperHz > lowerHz) || range === sweptRange) return;
+    sweptRange = range;
+    if (document.activeElement !== e.from) e.from.value = formatMHz(lowerHz);
+    if (document.activeElement !== e.to) e.to.value = formatMHz(upperHz);
   }
 
   function chooseBand() {
@@ -124,6 +145,51 @@ const SurveyView = (function () {
     if (from && to && dwell) send('sweep ' + from + ' ' + to + ' ' + dwell);
   }
 
+  // The site and the antenna: what is in force, and the names used before. One
+  // place spelled two ways is two places whose sweeps cannot be compared, so
+  // picking an old name has to be as easy as typing a new one.
+  const shownPlaces = {};
+  function renderPlaces(kind, current, names) {
+    const input = document.getElementById('survey-' + kind);
+    const menu = document.getElementById('survey-' + kind + '-menu');
+    const list = names.join('\n');
+    if (menu.dataset.names !== list) {
+      menu.dataset.names = list;
+      menu.length = 1;                    // keep the placeholder
+      // Built as options, never as markup: these are names somebody typed.
+      for (const name of names) menu.add(new Option(name, name));
+      menu.disabled = names.length === 0;
+    }
+    // Only when it changes, and never under somebody typing.
+    if (current === shownPlaces[kind]) return;
+    if (document.activeElement !== input) {
+      shownPlaces[kind] = current;
+      input.value = current || '';
+    }
+  }
+
+  // Commits when the field is left or Enter is pressed, as the window's does.
+  function bindPlaces(kind) {
+    const input = document.getElementById('survey-' + kind);
+    const menu = document.getElementById('survey-' + kind + '-menu');
+    const commit = () => {
+      const name = input.value.trim();
+      if (name) send('survey ' + kind + ' ' + name);
+    };
+    input.addEventListener('change', commit);
+    menu.addEventListener('change', () => {
+      input.value = menu.value;
+      menu.selectedIndex = 0;             // back to the placeholder
+      commit();
+    });
+  }
+
+  const placeMenu = (kind) => '<select id="survey-' + kind + '-menu" '
+    + 'aria-label="' + kind + 's used before" style="background:#16222e;color:'
+    + VALUE + ';border:1px solid ' + PANEL_EDGE + ';font:inherit;'
+    + 'padding:3px 2px;width:24px;cursor:pointer">'
+    + '<option value="" disabled selected hidden></option></select>';
+
   // The detail panel's tones, keyed by name (survey_detail_tone_name) -- the
   // same RGB view_survey.c's detail_tone_color() draws, so the panel reads the
   // same in both. Never keyed by the enum's ordinal (the swapped-marks lesson).
@@ -141,8 +207,14 @@ const SurveyView = (function () {
   // built (survey_detail_view): the browser chooses no sentence, only the
   // colour for a tone it is handed.
   function renderDetail(detail) {
-    const el = elements().surveyDetail;
+    const { surveyDetail: el, actions, inspect } = elements();
     if (!el) return;
+    // The buttons are not in the list below: that is rebuilt on every state,
+    // which would take a button out from under a click.
+    const label = (detail && detail.inspect_label) || '';
+    actions.hidden = !(detail && detail.selected);
+    inspect.hidden = !label;
+    if (label && inspect.textContent !== label) inspect.textContent = label;
     if (!detail || !detail.selected) {
       el.innerHTML = '<div style="color:' + CAPTION + '">Selected candidate</div>'
         + '<div style="color:' + LABEL + ';margin-top:10px">click a candidate '
@@ -162,6 +234,8 @@ const SurveyView = (function () {
     surveyStatus.textContent = state.status;
     surveyCount.textContent = state.candidate_count;
     renderDetail(state.detail);
+    followSweptRange(state.lower_hz, state.upper_hz);
+    elements().back.hidden = !state.can_go_back;
     lastSweeping = !!state.sweeping;
     lastWatching = !!state.watching;
     if (sweep) {
@@ -176,6 +250,9 @@ const SurveyView = (function () {
       watch.style.background = lastWatching ? ACTIVE : '#1b2836';
       watch.style.color = lastWatching ? '#0a0f16' : CAPTION;
     }
+    const [site, antenna] = state.installation || [];
+    renderPlaces('site', site || '', state.sites || []);
+    renderPlaces('antenna', antenna || '', state.antennas || []);
     // The band list is constant for a session, so fill the dropdown once.
     lastBands = state.bands || [];
     if (!bandsPopulated && lastBands.length) {
@@ -224,6 +301,24 @@ const SurveyView = (function () {
     }
   }
 
+  // The candidate nearest a click, within a finger's width rather than exactly
+  // under it -- a carrier can be a fraction of a pixel wide here. The window's
+  // own reach (sdrgui_survey_chart_peak_at).
+  const CLICK_REACH_PX = 8;
+  function selectAt(canvasX) {
+    let nearest = -1, nearestAway = CLICK_REACH_PX;
+    lastCandidates.forEach((c, i) => {
+      const x = sweepChart.specX(c.hz);
+      if (x === null) return;
+      const away = Math.abs(x - canvasX);
+      if (away < nearestAway || (nearest < 0 && away === nearestAway)) {
+        nearest = i;
+        nearestAway = away;
+      }
+    });
+    if (nearest >= 0) send('select candidate ' + nearest);
+  }
+
   function drawSurveyChart(lowerHz, upperHz, power) {
     sweepChart.onDataSpan(lowerHz, upperHz);
     sweepChart.renderSpectrum(power);   // onRedraw draws the candidate marks
@@ -232,6 +327,8 @@ const SurveyView = (function () {
   return {
     id: 'survey',
     label: 'Survey',
+    // Where the chart's window starts: what a pan moves, for check-web-layout.
+    chartLowerHz() { return sweepChart.viewLowerHz(); },
     streams: ['survey_spectrum', 'survey_state'],
     // The sweep chart is matched to what CSS laid it out at. Clearing it
     // on a resize costs nothing here: unlike a waterfall this canvas is
@@ -266,6 +363,7 @@ const SurveyView = (function () {
           return !(a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA'));
         },
         onRedraw: drawCandidateMarks,
+        onClick: selectAt,
       });
       e.sweep.addEventListener('click', startOrStopSweep);
       // Band... fills the range and dwell from a reachable allocation.
@@ -281,18 +379,17 @@ const SurveyView = (function () {
       e.ask.addEventListener('click', () => send('survey ask'));
       e.watch.addEventListener('click',
         () => send(lastWatching ? 'survey watch stop' : 'survey watch'));
-      // Site and antenna commit on Enter, the way the window commits a field on
-      // losing focus; Save writes the sweep and folds it into the site history.
+      // Where the selected candidate goes next. The server knows which one that
+      // is, and moves the page by moving its own screen.
+      e.around.addEventListener('click', () => send(('survey around ' + e.dwell.value.trim()).trim()));
+      e.waterfall.addEventListener('click', () => send('survey waterfall'));
+      e.inspect.addEventListener('click', () => send('survey inspect'));
+      e.back.addEventListener('click', () => send('survey back'));
+      // Save writes the sweep and folds it into the site history.
       // A site must be named first -- the server refuses an unnamed save in its
       // own words.
-      e.site.addEventListener('keydown', (ev) => {
-        if (ev.key === 'Enter' && e.site.value.trim())
-          send('survey site ' + e.site.value.trim());
-      });
-      e.antenna.addEventListener('keydown', (ev) => {
-        if (ev.key === 'Enter' && e.antenna.value.trim())
-          send('survey antenna ' + e.antenna.value.trim());
-      });
+      bindPlaces('site');
+      bindPlaces('antenna');
       e.save.addEventListener('click', () => {
         // Commit a site typed but not yet entered, so Save does not refuse what
         // the operator has clearly just named.
@@ -329,6 +426,8 @@ const SurveyView = (function () {
       + '<button id="survey-watch" style="background:#1b2836;color:' + CAPTION
       + ';border:1px solid ' + PANEL_EDGE + ';padding:4px 12px;font:inherit;'
       + 'cursor:pointer">Watch</button>'
+      + '<button id="survey-back" hidden style="' + BUTTON
+      + '">Back to the wider sweep</button>'
       + '</div>' +
       // A second row for the installation and Save -- the window's site/antenna
       // combos and Save survey button. A sweep is refused a save until the site
@@ -338,11 +437,11 @@ const SurveyView = (function () {
       + '<label style="color:' + LABEL + '">site <input id="survey-site" '
       + 'size="14" placeholder="name this site" style="background:#16222e;color:'
       + VALUE + ';border:1px solid ' + PANEL_EDGE + ';font:inherit;'
-      + 'padding:3px 6px"></label>'
+      + 'padding:3px 6px"></label>' + placeMenu('site')
       + '<label style="color:' + LABEL + '">antenna <input id="survey-antenna" '
       + 'size="12" style="background:#16222e;color:' + VALUE
       + ';border:1px solid ' + PANEL_EDGE + ';font:inherit;padding:3px 6px">'
-      + '</label>'
+      + '</label>' + placeMenu('antenna')
       + '<button id="survey-save" style="background:#1b2836;color:' + CAPTION
       + ';border:1px solid ' + PANEL_EDGE + ';padding:4px 12px;font:inherit;'
       + 'cursor:pointer">Save survey</button>'
@@ -359,11 +458,22 @@ const SurveyView = (function () {
       '<thead><tr><th></th><th>frequency</th><th>level</th><th>width</th><th>shape</th></tr></thead>' +
       '<tbody id="survey-rows"></tbody>' +
       '</table></div>' +
-      '<div id="survey-detail" style="flex:1 1 0;min-height:0;overflow:auto;'
+      '<div style="flex:1 1 0;min-height:0;display:flex;flex-direction:column;'
       + 'border:1px solid ' + PANEL_EDGE + ';padding:8px 10px;font-size:12px">'
+      + '<div id="survey-detail" style="flex:1 1 0;min-height:0;overflow:auto">'
       + '<div style="color:' + CAPTION + '">Selected candidate</div>'
       + '<div style="color:' + LABEL + ';margin-top:10px">click a candidate in '
-      + 'the chart or the list</div></div>' +
+      + 'the chart or the list</div></div>'
+      // Outside the part that scrolls, so a long reading cannot push them away.
+      // A wrapper of its own to hide: an inline `display` beats `hidden`.
+      + '<div id="survey-actions" hidden><div style="display:flex;gap:8px;'
+      + 'flex-wrap:wrap;margin-top:8px">'
+      + '<button id="survey-around" style="' + BUTTON
+      + '">Scan this frequency</button>'
+      + '<button id="survey-waterfall" style="' + BUTTON
+      + '">Open waterfall</button>'
+      + '<button id="survey-inspect" hidden style="' + BUTTON + '"></button>'
+      + '</div></div></div>' +
       '</div>',
     render(msg) {
       if (msg.kind === 'survey_spectrum') drawSurveyChart(msg.lowerHz, msg.upperHz, msg.power);

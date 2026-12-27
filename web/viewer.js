@@ -3,6 +3,7 @@
 // active -- tab routing through a registry, and the Health panel.
 // Composes `VIEWS`; draws nothing itself.
 const hud = document.getElementById('hud');
+const refusal = document.getElementById('refusal'); // why the last command did nothing
 const health = document.getElementById('health');
 const versionEl = document.getElementById('version');
 
@@ -72,8 +73,10 @@ function screenIsSettled(state) {
 function mountViews() {
   const tabs = document.getElementById('tabs');
   const panels = document.getElementById('panels');
-  tabs.innerHTML = VIEWS.map((v) => '<button id="tab-' + v.id + '">' + v.label + '</button>').join('');
+  tabs.innerHTML = VIEWS.map((v) => '<button id="tab-' + v.id + '">' + v.label + '</button>').join('')
+    + '<button id="help-open">Help</button>';
   panels.innerHTML = VIEWS.map((v) => '<div id="panel-' + v.id + '" hidden>' + v.markup + '</div>').join('');
+  mountHelp(() => activeView || VIEWS[0]);
   VIEWS.forEach((v) => {
     document.getElementById('tab-' + v.id).onclick = () => selectView(v, true);
     // A view with controls binds them once, here, after its markup is in
@@ -85,10 +88,12 @@ function mountViews() {
 
 // The one way a view sends anything. Views never touch the socket (the
 // layer rule in the web-view skill), and a command sent before the link is
-// up is dropped rather than queued -- the server's state is the truth and
-// the next `settings_state` will say what actually happened.
+// up is dropped rather than queued -- and said to be, because a button that
+// does nothing in silence cannot be told from one that worked.
 function sendCommand(line) {
   if (ws && ws.readyState === 1) ws.send(line);
+  else refusal.textContent = 'not connected to sdrprobe: "' + line
+    + '" was not sent';
 }
 
 // Ticket 07: which view is showing, and which the server has confirmed.
@@ -103,7 +108,9 @@ function sendCommand(line) {
 // should send only what whichever view is showing actually draws.
 function selectView(view, announce) {
   const changed = view !== activeView;
+  const left = activeView;
   activeView = view;
+  if (changed && left && left.hidden) left.hidden();
   VIEWS.forEach((v) => {
     document.getElementById('panel-' + v.id).hidden = (v !== view);
     document.getElementById('tab-' + v.id).classList.toggle('active', v === view);
@@ -112,6 +119,7 @@ function selectView(view, announce) {
     pendingScreen = view.id;
     ws.send('view ' + view.id);
   }
+  followHelp(view);
   if (changed) subscribeToActiveView();
   // After the panel is shown, not before: a hidden element has no layout,
   // so a view measured while it was hidden would size its canvases to
@@ -257,6 +265,9 @@ function handleState(state) {
     // A refused `view` is the one thing that could leave a request
     // outstanding for ever, so it is the one thing this has to notice.
     if (!state.ok && /^view /.test(state.command || '')) pendingScreen = null;
+    signalAnswered(state);
+    refusal.textContent = state.ok ? ''
+      : '"' + state.command + '" refused: ' + (state.error || 'no reason given');
     return;
   }
   if (state.type === 'receiver_state') {
@@ -275,6 +286,9 @@ function handleState(state) {
       + 'ppm ' + state.ppm + ' &nbsp; '
       + 'generation ' + state.tuning_generation + ' &nbsp; '
       + 'drawn ' + sent + ' declined ' + dropped;
+    document.getElementById('recording').textContent =
+      state.signal_notice || recordingText(state.recording);
+    renderSignal(state.signal);
     // And on to the active view, which the shell used to consume this
     // message instead of. A view drawing anything against frequency needs
     // the span it is drawing over, and the tuning is the shell's to

@@ -508,8 +508,8 @@ struct view_input view_input_now(const struct app *app) {
     v.survey_band_menu_open = app->survey.band_menu_open;
     v.startup_site_menu_open = app->startup.site_menu_open;
     v.startup_antenna_menu_open = app->startup.antenna_menu_open;
-    v.waterfall_menu_open = app->sv.waterfall_menu_open;
-    v.waterfall_report_open = app->sv.waterfall_report_open;
+    v.waterfall_menu_open = app->signal.menu_open;
+    v.waterfall_report_open = app->signal.report_open;
 
     v.scope_zoomed = app->tab == TAB_SCOPE &&
                      app->view == VIEW_SPECTRUM &&
@@ -661,6 +661,16 @@ int stop_acquisition(struct app *app) {
     return 0;
 }
 
+/* The kept samples start again at each tuning, under its frequency. Asked for
+   after every retune, since a live one never restarts the worker. */
+static void ring_follow_tuning(struct app *app) {
+    iq_ring_configure(&app->acq.ring, app->applied.sample_rate_hz,
+                      app->device.format, app->device.full_scale,
+                      app->applied.frequency_hz, app->applied_gain_tenths,
+                      app->device.gain_unit, app->applied_manual_gain,
+                      app->applied.ppm, app->source_label, app->tuner_label);
+}
+
 int start_acquisition(struct app *app) {
     /* One worker at a time, and it is worth refusing rather than trusting the
        callers: two workers reading the same receiver deliver no blocks at all
@@ -706,11 +716,7 @@ int start_acquisition(struct app *app) {
                  "Could not attach the source to the acquisition worker");
         return -1;
     }
-    iq_ring_configure(&app->acq.ring, app->applied.sample_rate_hz,
-                      app->device.format, app->device.full_scale,
-                      app->applied.frequency_hz, app->applied_gain_tenths,
-                      app->device.gain_unit, app->applied_manual_gain,
-                      app->applied.ppm, app->source_label, app->tuner_label);
+    ring_follow_tuning(app);
     int thread_result = pthread_create(
         &app->acq.worker, NULL,
         app->receiver_mode ? receiver_worker : file_worker, &app->acq);
@@ -762,6 +768,11 @@ static int runtime_start(void *ctx) {
     return start_acquisition((struct app *)ctx);
 }
 
+/* A recording's sidecar names one tuning, so it ends where that does. */
+static void runtime_samples_break(void *ctx, const char *why) {
+    acquisition_stop_recording(&((struct app *)ctx)->acq, why);
+}
+
 struct receiver_runtime runtime_over(struct app *app) {
     struct receiver_runtime rt;
 
@@ -782,6 +793,7 @@ struct receiver_runtime runtime_over(struct app *app) {
                      app->source.backend == device_backend_soapy();
     rt.life.stop = runtime_stop;
     rt.life.start = runtime_start;
+    rt.life.samples_break = runtime_samples_break;
     rt.life.ctx = app;
     return rt;
 }
@@ -822,13 +834,8 @@ int retune_receiver_at_rate(struct app *app, uint32_t frequency,
                     app->applied.sample_rate_hz / 1e6);
     result = receiver_runtime_tune_at_rate(&rt, frequency, sample_rate, ppm);
     tune_result_logged(app, result);
-    if (result == 0) {
-        iq_ring_configure(&app->acq.ring, app->applied.sample_rate_hz,
-                          app->device.format, app->device.full_scale,
-                          app->applied.frequency_hz, app->applied_gain_tenths,
-                          app->device.gain_unit, app->applied_manual_gain,
-                          app->applied.ppm, app->source_label, app->tuner_label);
-    }
+    if (result == 0)
+        ring_follow_tuning(app);
     if (app->receiver_mode)
         signal_frame_invalidate(&app->frame);
     return result;
@@ -960,6 +967,8 @@ int retune_receiver(struct app *app, uint32_t frequency, int ppm) {
                     frequency / 1e6, ppm, app->applied.frequency_hz / 1e6);
     result = receiver_runtime_tune(&rt, frequency, ppm);
     tune_result_logged(app, result);
+    if (result == 0)
+        ring_follow_tuning(app);
     /*
      * Every spectrum was measured across a different span and is now
      * meaningless, whether the move took or was rolled back. The waterfall's
@@ -1055,6 +1064,13 @@ void set_decode(struct app *app, int kind, double now) {
 int start_capture_record(struct app *app, const char *basename,
                          const char *technology, int arfcn,
                          double carrier_offset_hz, double seconds) {
+    /* The receiver is on the calibration reference for a few seconds, not on
+       what this view shows, and is about to be retuned back. */
+    if (app->cal.drift_phase != DRIFT_IDLE) {
+        acquisition_refuse_recording(&app->acq, RECORD_DRIFT_REFUSAL);
+        fprintf(stderr, "Not recording: %s\n", RECORD_DRIFT_REFUSAL);
+        return -1;
+    }
     mkdir("captures", 0755); /* ignore EEXIST */
     time_t now = time(NULL);
     struct tm local;

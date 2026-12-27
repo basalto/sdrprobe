@@ -12,6 +12,7 @@
 #include "model/settings_view_model.h"
 #include "model/srd_view_model.h"
 #include "model/tetra_view_model.h"
+#include "model/scope_charts.h"
 #include "model/scope_view_model.h"
 #include "model/survey_view_model.h"
 #include "server/viewer_command.h"
@@ -147,8 +148,19 @@ enum viewer_message_type {
     VIEWER_MESSAGE_LTE_SSS = 21,
     VIEWER_MESSAGE_LTE_CHANNEL = 22,
     VIEWER_MESSAGE_LTE_PORTS = 23,
-    VIEWER_MESSAGE_LTE_SCATTER = 24
+    VIEWER_MESSAGE_LTE_SCATTER = 24,
+    /* The Scope's other two charts. Magnitude is one array whose first
+       VIEWER_MAGNITUDE_FIGURES values are the block's own minimum, mean,
+       maximum, the receiver's largest magnitude and the block's length in
+       ms, then the peaks. Scatter is i then q. */
+    VIEWER_MESSAGE_MAGNITUDE = 25,
+    VIEWER_MESSAGE_SCATTER = 26,
+    /* The sound stream: `bins` is frames, then the rate as a float, then left
+       and right by turns as signed 16-bit. */
+    VIEWER_MESSAGE_FM_SOUND = 27
 };
+
+#define VIEWER_MAGNITUDE_FIGURES 5
 
 /*
  * The header a binary message carries when its array does *not* sit on the
@@ -244,6 +256,9 @@ enum viewer_stream {
     VIEWER_STREAM_LTE_CHANNEL,
     VIEWER_STREAM_LTE_PORTS,
     VIEWER_STREAM_LTE_SCATTER,
+    VIEWER_STREAM_MAGNITUDE,
+    VIEWER_STREAM_SCATTER,
+    VIEWER_STREAM_FM_SOUND,
     VIEWER_STREAM_SETTINGS_STATE,
     VIEWER_STREAM_CAL_STATE,
     VIEWER_STREAM_COUNT
@@ -294,6 +309,7 @@ const char *viewer_link_stream_name(enum viewer_stream stream);
 enum viewer_client_state {
     VIEWER_CLIENT_HANDSHAKING = 0, /* reading the HTTP upgrade request */
     VIEWER_CLIENT_OPEN,            /* the WebSocket is up */
+    VIEWER_CLIENT_PAGE,            /* being sent the page, then closed */
     VIEWER_CLIENT_CLOSED           /* the slot is free */
 };
 
@@ -312,6 +328,26 @@ struct viewer_stream_slot {
 #define VIEWER_COMMAND_RESULT_QUEUE_DEPTH 16
 #define VIEWER_COMMAND_RESULT_JSON_MAX 256
 
+/*
+ * A listener's own queue of sound, behind its slot as the command results are
+ * behind theirs: sound is ordered, so a new piece may not replace an unsent
+ * one. It holds two seconds at the usual rate. A listener further behind than
+ * that loses all of it and carries on from the newest, because sound played
+ * late is no use and the queue has to end somewhere.
+ */
+#define VIEWER_SOUND_QUEUE_FRAMES 100000
+/* The most one message carries, about a sixth of a second: a long one would
+   hold up every other stream on this connection. */
+#define VIEWER_SOUND_MESSAGE_FRAMES 8192
+struct viewer_sound_queue {
+    int16_t frames[VIEWER_SOUND_QUEUE_FRAMES * 2];
+    size_t head;
+    size_t count;
+    float rate_hz;
+    uint32_t tuning_generation;
+    uint64_t at_ms;         /* when the newest of it was made */
+};
+
 struct viewer_client {
     enum viewer_client_state state;
     int fd;
@@ -322,6 +358,7 @@ struct viewer_client {
     /* The handshake's own small read buffer -- discarded once OPEN. */
     char handshake_buf[4096];
     size_t handshake_have;
+    size_t page_sent;              /* how much of the page has gone */
 
     /* Bytes read off the wire once OPEN, awaiting a complete frame. */
     uint8_t read_buf[1 << 16];
@@ -358,6 +395,8 @@ struct viewer_client {
     int result_queue_len[VIEWER_COMMAND_RESULT_QUEUE_DEPTH];
     int result_queue_head;
     int result_queue_count;
+
+    struct viewer_sound_queue sound;
 };
 
 #define VIEWER_LINK_MAX_CLIENTS 8
@@ -474,6 +513,25 @@ void viewer_link_publish_spectrum(struct viewer_link *link,
 void viewer_link_publish_waterfall_row(struct viewer_link *link,
                                        const struct scope_view_model *svm,
                                        uint64_t now_ms);
+/* Whether any page is subscribed to a stream, so a caller can skip the work
+   behind one nobody is showing. */
+int viewer_link_wanted(const struct viewer_link *link,
+                       enum viewer_stream stream);
+void viewer_link_publish_magnitude(struct viewer_link *link,
+                                   const struct scope_charts *charts,
+                                   uint32_t tuning_generation,
+                                   uint64_t now_ms);
+void viewer_link_publish_scatter(struct viewer_link *link,
+                                 const struct scope_charts *charts,
+                                 uint32_t tuning_generation,
+                                 uint64_t now_ms);
+/* One block's sound to every listener: `count` frames of left and right.
+   Queued in order, never replaced. A change of tuning or rate drops what was
+   waiting, so nothing of the last station is heard after it. */
+void viewer_link_publish_fm_sound(struct viewer_link *link,
+                                  const int16_t *frames, size_t count,
+                                  double rate_hz, uint32_t tuning_generation,
+                                  uint64_t now_ms);
 void viewer_link_publish_receiver_state(struct viewer_link *link,
                                         const struct receiver_view_model *rvm,
                                         uint64_t now_ms);

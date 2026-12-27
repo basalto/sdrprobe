@@ -688,16 +688,7 @@ void handle_lte_input(struct app *app) {
     for (i = 0; i < l.band_count; i++) {
         if (!clicked(l.band_button[i]))
             continue;
-        /* Choosing a band abandons what the last one found: the list is this
-           band's, and leaving a neighbour's cells in it would invite tuning
-           to a frequency this scan never checked. */
-        scan_stop(app);
-        app->lte.scan.band = i;
-        app->lte.scan.found_count = 0;
-        app->lte.scan.selected = -1;
-        app->lte.session.cell_valid = 0;
-        app->lte.session.mib_valid = 0;
-        park_in_band(app);
+        lte_choose_band(app, i);
         return;
     }
     if (clicked(l.scan_button)) {

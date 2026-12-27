@@ -483,8 +483,7 @@ void draw_srd(struct app *app) {
     draw_button(l.record_button, recording ? "Recording..." : "Record",
                 recording);
     draw_button(l.auto_save_button,
-                s->auto_save_staging ? "Auto-save: ON" : "Auto-save",
-                s->auto_save_staging);
+                m.auto_save ? "Auto-save: ON" : "Auto-save", m.auto_save);
     draw_button(l.view_toggle,
                 s->analysis_mode ? "Show log" : "Show charts", 0);
 

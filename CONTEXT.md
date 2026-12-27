@@ -381,6 +381,10 @@ _Avoid_: Publisher, feed, channel, socket
 One message of derived measurements on a replaceable stream. A newer one supersedes an unsent older one rather than queueing behind it, which is the Latest block rule carried onto the wire.
 _Avoid_: Frame, packet, snapshot, event
 
+**Sound stream**:
+The demodulated sound of the tuned FM station, sent to a Viewer that asked to hear it. It is ordered and never replaced, unlike a State update, and it may be lost, unlike a Viewer command: a listener that falls too far behind loses everything waiting for it at once.
+_Avoid_: Audio feed, media stream, PCM channel
+
 **Viewer command**:
 One instruction from a Viewer to the receiver — a retune, a sweep, a recording. Unlike a State update it is reliable and ordered: it is never dropped to catch up, and its outcome is reported back.
 _Avoid_: Request, RPC, message

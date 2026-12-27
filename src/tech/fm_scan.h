@@ -25,6 +25,13 @@
    tuner's response. */
 #define FM_BAND_LOWER_HZ 87500000.0
 #define FM_BAND_UPPER_HZ 108000000.0
+/* What a typed frequency may be, which is wider than what a scan walks: Japan
+   starts at 76. Both frontends ask here. */
+#define FM_TYPED_LOWER_HZ 76000000.0
+#define FM_TYPED_UPPER_HZ 108000000.0
+static inline int fm_typed_in_range(double hz) {
+    return hz >= FM_TYPED_LOWER_HZ && hz <= FM_TYPED_UPPER_HZ;
+}
 #define FM_CHANNEL_SPACING_HZ 100000.0
 #define FM_SCAN_EDGE_MARGIN_HZ 200000.0
 

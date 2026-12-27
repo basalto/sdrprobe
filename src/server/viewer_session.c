@@ -58,6 +58,69 @@
  */
 static double viewer_session_started_at;
 
+/* One of a view's own controls. Each says why it refused in `error`. */
+static int handle_action(struct app *app, const struct viewer_command *cmd,
+                         char *error, size_t cap) {
+    switch (cmd->action) {
+    case VIEWER_ACTION_FM_TUNE:
+        return decode_fm_tune(app, cmd->hz, error, cap);
+    case VIEWER_ACTION_SRD_TUNE:
+        return decode_srd_tune(app, cmd->hz, error, cap);
+    case VIEWER_ACTION_SRD_DOWN:
+        return decode_srd_step(app, -1, error, cap);
+    case VIEWER_ACTION_SRD_UP:
+        return decode_srd_step(app, +1, error, cap);
+    case VIEWER_ACTION_SRD_HOME:
+        return decode_srd_home(app, error, cap);
+    case VIEWER_ACTION_ADSB_HOME:
+        return decode_adsb_home(app, error, cap);
+    case VIEWER_ACTION_GSM_BACK:
+        return decode_gsm_back(app, error, cap);
+    case VIEWER_ACTION_LTE_BAND:
+        return decode_lte_band(app, cmd->value, error, cap);
+    case VIEWER_ACTION_GSM_RECORD:
+        return decode_record(app, DECODE_GSM, 0.0, error, cap);
+    case VIEWER_ACTION_LTE_RECORD:
+        return decode_record(app, DECODE_LTE, 0.0, error, cap);
+    case VIEWER_ACTION_ADSB_RECORD:
+        return decode_record(app, DECODE_ADSB, 0.0, error, cap);
+    case VIEWER_ACTION_SRD_RECORD:
+        return decode_record(app, DECODE_SRD, cmd->seconds, error, cap);
+    case VIEWER_ACTION_SRD_AUTOSAVE:
+        app->srd.auto_save_staging = cmd->value;
+        return 0;
+    case VIEWER_ACTION_SIGNAL_OPEN:
+        return decode_signal_open(app, cmd->hz,
+                                  monotonic_seconds() -
+                                      (double)cmd->row_ms / 1000.0,
+                                  error, cap);
+    case VIEWER_ACTION_SIGNAL_SAVE:
+        return signal_pick_save(&app->signal, monotonic_seconds(), error,
+                                cap);
+    case VIEWER_ACTION_SIGNAL_REPORT:
+        return signal_pick_report(&app->signal, error, cap);
+    case VIEWER_ACTION_SIGNAL_CLOSE:
+        signal_pick_close(&app->signal);
+        return 0;
+    case VIEWER_ACTION_GSM_FILTER:
+        gsm_session_set_option(&app->gsm.session, GSM_OPT_FILTER, cmd->value);
+        return 0;
+    case VIEWER_ACTION_GSM_FNCFO:
+        gsm_session_set_option(&app->gsm.session, GSM_OPT_FINECFO,
+                               cmd->value);
+        return 0;
+    case VIEWER_ACTION_GSM_TRELLIS:
+        gsm_session_set_option(&app->gsm.session, GSM_OPT_TRELLIS,
+                               cmd->value);
+        return 0;
+    case VIEWER_ACTION_ADSB_HOLD:
+        app->adsb.hold_last_good = cmd->value;
+        return 0;
+    }
+    snprintf(error, cap, "unimplemented control");
+    return -1;
+}
+
 /*
  * Ticket 06's inbound half, wired to the same path every other retune
  * caller uses -- `retune_receiver()` and the transaction in
@@ -70,6 +133,19 @@ static int viewer_session_handle_command(void *ctx, const struct viewer_command 
                                          char *error, size_t error_cap) {
     struct app *app = ctx;
 
+    /* A confirmation pass has the receiver, and the window waits on it.
+       Anything that starts the survey on something else would strand what the
+       pass borrowed, and the next retune would be undone later. */
+    if (survey_session_confirming(&app->survey.session) &&
+        (cmd->type == VIEWER_COMMAND_SWEEP ||
+         (cmd->type == VIEWER_COMMAND_SELECT &&
+          cmd->select == VIEWER_SELECT_CANDIDATE) ||
+         (cmd->type == VIEWER_COMMAND_SURVEY &&
+          cmd->survey_action == VIEWER_SURVEY_WATCH))) {
+        snprintf(error, error_cap, "%s",
+                 "still asking again; wait for it to finish");
+        return -1;
+    }
     switch (cmd->type) {
     case VIEWER_COMMAND_TUNE:
         if (retune_receiver(app, cmd->hz, app->applied.ppm) < 0) {
@@ -77,6 +153,8 @@ static int viewer_session_handle_command(void *ctx, const struct viewer_command 
             return -1;
         }
         return 0;
+    case VIEWER_COMMAND_ACTION:
+        return handle_action(app, cmd, error, error_cap);
     case VIEWER_COMMAND_FFT: {
         /*
          * This run only, mirroring the Scope header's stepper (view_scope.c):
@@ -121,6 +199,24 @@ static int viewer_session_handle_command(void *ctx, const struct viewer_command 
         {
             double now = monotonic_seconds() - viewer_session_started_at;
 
+            /*
+             * Leaving for a tab puts the overlays away, which the window does
+             * with Exit and Escape and a browser has no other way to ask for.
+             * Left up, a visit to Calibration stopped every decode view and
+             * the drift re-check for the rest of the session. Before the
+             * switch, so a borrowed receiver is given back before the next
+             * view takes it.
+             */
+            if (cmd->screen != VIEWER_SCREEN_SETTINGS &&
+                cmd->screen != VIEWER_SCREEN_CALIBRATION &&
+                close_overlays(app) < 0) {
+                snprintf(error, error_cap, "%s",
+                         app->receiver_error[0]
+                             ? app->receiver_error
+                             : "the calibration would not give the receiver "
+                               "back");
+                return -1;
+            }
             switch (cmd->screen) {
             case VIEWER_SCREEN_SURVEY:
                 set_tab(app, TAB_SURVEY, now);
@@ -159,7 +255,11 @@ static int viewer_session_handle_command(void *ctx, const struct viewer_command 
                 open_settings(app);
                 break;
             case VIEWER_SCREEN_CALIBRATION:
-                open_calibration(app);
+                /* Settings opens over calibration, so coming back is closing
+                   it: opening again would throw away the run underneath. */
+                app->set.open = 0;
+                if (!app->cal.open)
+                    open_calibration(app);
                 break;
             case VIEWER_SCREEN_SCOPE:
             default:
@@ -178,8 +278,7 @@ static int viewer_session_handle_command(void *ctx, const struct viewer_command 
          */
         switch (cmd->setting) {
         case VIEWER_SETTING_PPM:
-            snprintf(app->set.ppm, sizeof(app->set.ppm), "%d", cmd->value);
-            app->set.ppm_length = (int)strlen(app->set.ppm);
+            settings_stage_ppm(app, cmd->value);
             break;
         case VIEWER_SETTING_FFT: {
             int choice = sdr_dsp_fft_choice_of(cmd->value);
@@ -214,12 +313,20 @@ static int viewer_session_handle_command(void *ctx, const struct viewer_command 
         return 0;
     case VIEWER_COMMAND_CALIBRATE:
         /*
-         * Starting a measurement, and nothing more -- it does **not** apply
+         * Starting, stopping or staging a measurement -- none of them applies
          * the result. A calibration writes a standing fact about this
          * receiver at this site (ADR-0018, ADR-0022), and applying it is
-         * `set ppm` plus `apply`: one more deliberate act, which is what
-         * stops a browser silently recalibrating a receiver.
+         * `calibrate stage` plus `apply`: one more deliberate act, which is
+         * what stops a browser silently recalibrating a receiver.
          */
+        if (cmd->reference == VIEWER_CALIBRATE_STAGE) {
+            if (settings_stage_lock(app) < 0) {
+                snprintf(error, error_cap,
+                         "no stable lock to stage a correction from");
+                return -1;
+            }
+            return 0;
+        }
         if (cmd->reference == VIEWER_CALIBRATE_STOP) {
             if (calibration_stop_measuring(app) < 0) {
                 snprintf(error, error_cap, "%s",
@@ -230,11 +337,13 @@ static int viewer_session_handle_command(void *ctx, const struct viewer_command 
             }
             return 0;
         }
-        if (!app->cal.open)
-            open_calibration(app);
-        calibration_select_technology(app,
-                                      cmd->reference == VIEWER_CALIBRATE_LTE);
-        if (start_calibration(app) < 0) {
+        if ((cmd->reference == VIEWER_CALIBRATE_SCAN_GSM
+                 ? calibration_scan_gsm(app)
+             : cmd->reference == VIEWER_CALIBRATE_SCAN_LTE
+                 ? calibration_scan_lte(app, cmd->value)
+                 : calibration_measure_on(
+                       app, cmd->reference == VIEWER_CALIBRATE_LTE,
+                       cmd->value)) < 0) {
             /* The overlay's own status line, quoted rather than reworded --
                the same sentence a reader at the window would see. */
             snprintf(error, error_cap, "%s",
@@ -260,12 +369,12 @@ static int viewer_session_handle_command(void *ctx, const struct viewer_command 
 
         if (cmd->scan == VIEWER_SCAN_STOP) {
             /* The Stop button names no technology, so stop whichever walk is
-               running -- both flags are independent and stopping an idle one
-               is a no-op. */
-            fm_scan_stop(app);
-            scan_stop(app);
+               running; stopping an idle one is a no-op. */
+            decode_scan_stop(app);
             return 0;
         }
+        if (cmd->scan == VIEWER_SCAN_GSM)
+            return decode_gsm_scan(app, error, error_cap);
         if (cmd->scan == VIEWER_SCAN_LTE) {
             /* scan_start() returns -1 without a receiver or without a band
                picked; `app->lte.scan.status` is not a thing, so the message
@@ -303,11 +412,9 @@ static int viewer_session_handle_command(void *ctx, const struct viewer_command 
 
         switch (cmd->select) {
         case VIEWER_SELECT_ARFCN:
-            gsm_tune_selected(app, cmd->value);
-            break;
+            return decode_gsm_select(app, cmd->value, error, error_cap);
         case VIEWER_SELECT_CELL:
-            scan_select(app, cmd->value);
-            break;
+            return decode_lte_select(app, cmd->value, error, error_cap);
         case VIEWER_SELECT_CANDIDATE:
             survey_select(app, cmd->value, now);
             break;
@@ -403,6 +510,44 @@ static int viewer_session_handle_command(void *ctx, const struct viewer_command 
             app->survey.antenna_length = (int)strlen(app->survey.antenna);
             survey_commit_installation(app);
             return 0;
+        case VIEWER_SURVEY_AROUND:
+        case VIEWER_SURVEY_BACK:
+        case VIEWER_SURVEY_WATERFALL:
+        case VIEWER_SURVEY_INSPECT: {
+            int done = -1;
+
+            /* These act on the survey's own claim to the receiver, so it has
+               to be the screen that is up. */
+            if (app->tab != TAB_SURVEY || app->cal.open || app->set.open) {
+                snprintf(error, error_cap, "%s",
+                         "the Survey is not the screen that is up");
+                return -1;
+            }
+            switch (cmd->survey_action) {
+            case VIEWER_SURVEY_AROUND:
+                if (cmd->sweep_dwell[0]) {
+                    snprintf(app->survey.dwell, sizeof(app->survey.dwell),
+                             "%s", cmd->sweep_dwell);
+                    app->survey.dwell_length = (int)strlen(app->survey.dwell);
+                }
+                done = survey_sweep_around(app, now);
+                break;
+            case VIEWER_SURVEY_BACK:
+                done = survey_sweep_back(app);
+                break;
+            case VIEWER_SURVEY_WATERFALL:
+                done = survey_open_waterfall(app, now);
+                break;
+            default:
+                done = survey_inspect(app, now);
+                break;
+            }
+            if (done < 0) {
+                snprintf(error, error_cap, "%s", ss->status);
+                return -1;
+            }
+            return 0;
+        }
         }
         return 0;
     }
@@ -472,6 +617,7 @@ int viewer_session_run(struct app *app) {
        zeroed model before the first block sends nothing. */
     double fm_charts_published_at = -1.0;
     struct fm_view_model fm_svm;
+    struct scope_charts scope_charts;
     /* The TETRA analysis charts, persisted for the same reason as FM's. */
     double tetra_charts_published_at = -1.0;
     struct tetra_view_model tetra_svm;
@@ -686,18 +832,26 @@ int viewer_session_run(struct app *app) {
         spectrum_updated = frame_advance(app, &snapshot, now,
                                          app->sv.fft_size);
         {
-    struct scope_view_model_input in;
+            struct scope_view_model_input in;
+            struct acquisition_recording recording;
+            struct signal_view_model signal;
 
-    in.frame = &app->frame;
-    in.sv = &app->sv;
-    in.applied = &app->applied;
-    in.device = &app->device;
-    in.tab = (int)app->tab;
-    in.decode = (int)app->decode;
-    in.settings_open = app->set.open;
-    in.calibration_open = app->cal.open;
-    scope_view_model_build(&in, &svm);
-}
+            in.frame = &app->frame;
+            in.sv = &app->sv;
+            in.applied = &app->applied;
+            in.device = &app->device;
+            in.tab = (int)app->tab;
+            in.decode = (int)app->decode;
+            in.settings_open = app->set.open;
+            in.calibration_open = app->cal.open;
+            in.live = app->receiver_mode;
+            acquisition_recording_report(&app->acq, &recording);
+            in.recording = &recording;
+            signal_view_model_build(&app->signal, monotonic_seconds(),
+                                    &signal);
+            in.signal = &signal;
+            scope_view_model_build(&in, &svm);
+        }
         /* The shell's half of what a Viewer is told -- the screen, the
            tuning and ADR-0027's generation. Named here because the three
            publishes below stamp every message with it. */
@@ -726,6 +880,20 @@ int viewer_session_run(struct app *app) {
                                now, -1.0, 0.0, 0)) {
             viewer_link_publish_spectrum(&link, &svm, now_ms);
             viewer_link_publish_waterfall_row(&link, &svm, now_ms);
+            if (viewer_link_wanted(&link, VIEWER_STREAM_MAGNITUDE)) {
+                scope_charts_magnitude(&svm, &scope_charts);
+                viewer_link_publish_magnitude(&link, &scope_charts,
+                                              rvm->tuning_generation, now_ms);
+            }
+            if (viewer_link_wanted(&link, VIEWER_STREAM_SCATTER)) {
+                scope_charts.scatter_points = (int)scope_scatter_points(
+                    app->frame.i_samples, app->frame.q_samples,
+                    app->frame.pair_count, app->device.full_scale,
+                    scope_charts.scatter_i, scope_charts.scatter_q,
+                    SCOPE_CHART_POINTS);
+                viewer_link_publish_scatter(&link, &scope_charts,
+                                            rvm->tuning_generation, now_ms);
+            }
             /*
              * Ticket 07's Survey tab, gated on the same signal and for the
              * same reason spectrum/waterfall already are: `publish_*()`
@@ -746,6 +914,7 @@ int viewer_session_run(struct app *app) {
 
         survey_tuning_from(&tuning, app);
         survey_view_model_build(&app->survey.session, &tuning, &survey_svm);
+        survey_places_build(&app->config, &survey_svm);
         /* The detail panel's selected candidate is the survey view's, not the
            session's -- the session holds the measurement, the view the choice. */
         if (selected >= 0 && selected < app->survey.session.peak_count)
@@ -765,6 +934,15 @@ int viewer_session_run(struct app *app) {
             viewer_link_publish_fm_spectrum(&link, &fm_svm,
                                             rvm->tuning_generation, now_ms);
             viewer_link_publish_fm_state(&link, &fm_svm, now_ms);
+            /* Taken once: on a screen that is not decoding FM, the last
+               block's sound would otherwise be sent over and over. A scan
+               stops on every carrier for a moment and is not listening. */
+            if (app->fm.block_audio_frames > 0 && !app->fm.scan.running)
+                viewer_link_publish_fm_sound(&link, app->fm.block_audio,
+                                             app->fm.block_audio_frames,
+                                             fm_audio_rate(&app->fm.audio),
+                                             rvm->tuning_generation, now_ms);
+            app->fm.block_audio_frames = 0;
             /* And GSM, on the same gate and for the same reason. */
             gsm_view_model_build(&app->gsm, &app->bandscan,
                                  &app->frame.signal_stats,
@@ -816,6 +994,7 @@ int viewer_session_run(struct app *app) {
                 lte_ctx.on_grid = lte_on_grid(app);
                 lte_ctx.receiver_mode = app->receiver_mode;
                 lte_ctx.now = now;
+                lte_ctx.band_count = view_lte_bands(app, lte_ctx.bands);
                 lte_view_model_build(&app->lte, &lte_ctx, &lte_svm);
             }
             viewer_link_publish_lte_state(&link, &lte_svm, now_ms);
@@ -869,8 +1048,13 @@ int viewer_session_run(struct app *app) {
                                VIEWER_SESSION_STATE_INTERVAL_SECONDS, 0)) {
             struct calibration_view_model cvm;
 
-            calibration_view_model_build(&app->cal, now, app->applied.ppm,
-                                         &cvm);
+            /* `cal.started_at` is on the monotonic clock, not this loop's.
+               Handed `now`, the gate read as "too soon" for ever and the page
+               never showed a lock. */
+            calibration_view_model_build(&app->cal, monotonic_seconds(),
+                                         app->applied.ppm,
+                                         app->bandscan.running,
+                                         &app->set.staged_lock, &cvm);
             viewer_link_publish_cal_state(&link, &cvm, now_ms);
             cal_published_at = now;
         }

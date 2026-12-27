@@ -33,12 +33,15 @@ enum viewer_command_type {
     VIEWER_COMMAND_APPLY,
     /*
      * `calibrate gsm|lte` starts a measurement against that reference and
-     * `calibrate stop` ends it. Starting is all a command does -- it does
-     * **not** apply the result, and that is deliberate: a calibration writes
-     * a standing fact about this receiver at this site (ADR-0018, ADR-0022),
-     * and applying it is `set ppm` plus `apply`, which is one more
-     * deliberate act. A browser that could silently recalibrate a receiver
-     * would be a worse thing than one that cannot.
+     * `calibrate stop` ends it. Neither applies the result, and that is
+     * deliberate: a calibration writes a standing fact about this receiver at
+     * this site (ADR-0018, ADR-0022). `calibrate stage` stages a lock's
+     * suggestion and `apply` commits it, which is one more deliberate act.
+     *
+     * Staging is its own word rather than `set ppm <n>` because the number
+     * cannot say where it came from: Apply records a measured correction and
+     * not a typed one, and a typed one may equal the suggestion
+     * (`web-visualization/18`).
      */
     VIEWER_COMMAND_CALIBRATE,
     /*
@@ -83,6 +86,9 @@ enum viewer_command_type {
      * there is no window to press them. Each is the window's own handler reached
      * from the browser; the session refuses with its own words (no receiver,
      * nothing to ask about, no site) where the window would.
+     *
+     * `survey around [dwell]`, `back`, `waterfall` and `inspect` are where the
+     * selected candidate goes next (survey_handoff.c).
      */
     VIEWER_COMMAND_SURVEY,
     /*
@@ -96,7 +102,46 @@ enum viewer_command_type {
      * writes nothing. The size rides in `value`; the session refuses one the
      * program does not offer, the same way `set fft` does.
      */
-    VIEWER_COMMAND_FFT
+    VIEWER_COMMAND_FFT,
+    /*
+     * `<view> <action> [value]`: one of a view's own controls, such as
+     * `srd up` or `fm tune 89500000`. Which ones there are is a table in
+     * viewer_command.c, one row each.
+     */
+    VIEWER_COMMAND_ACTION
+};
+
+enum viewer_action {
+    /* FM's own tune rather than `tune`, which moves the receiver and leaves
+       the last station's name, bits and audio behind. */
+    VIEWER_ACTION_FM_TUNE = 0,
+    VIEWER_ACTION_SRD_TUNE,
+    VIEWER_ACTION_SRD_DOWN,
+    VIEWER_ACTION_SRD_UP,
+    VIEWER_ACTION_SRD_HOME,
+    VIEWER_ACTION_ADSB_HOME,
+    VIEWER_ACTION_GSM_BACK,
+    VIEWER_ACTION_LTE_BAND,
+    VIEWER_ACTION_GSM_RECORD,
+    VIEWER_ACTION_LTE_RECORD,
+    VIEWER_ACTION_ADSB_RECORD,
+    VIEWER_ACTION_SRD_RECORD,
+    VIEWER_ACTION_SRD_AUTOSAVE,
+    /*
+     * `signal open <hz> <row>` picks a signal off a waterfall, where `<row>`
+     * is the timestamp the row came with: a page may be behind, or have
+     * missed rows, so where a row sits on it does not say how old it is.
+     */
+    VIEWER_ACTION_SIGNAL_OPEN,
+    VIEWER_ACTION_SIGNAL_SAVE,
+    VIEWER_ACTION_SIGNAL_REPORT,
+    VIEWER_ACTION_SIGNAL_CLOSE,
+    /* The refinements the synchronisation decode uses, and keeping the last
+       good Mode S frame on the charts. */
+    VIEWER_ACTION_GSM_FILTER,
+    VIEWER_ACTION_GSM_FNCFO,
+    VIEWER_ACTION_GSM_TRELLIS,
+    VIEWER_ACTION_ADSB_HOLD
 };
 
 /* Which survey action a `survey` command names. SITE and ANTENNA carry their
@@ -107,7 +152,14 @@ enum viewer_survey_action {
     VIEWER_SURVEY_WATCH_STOP,
     VIEWER_SURVEY_SAVE,
     VIEWER_SURVEY_SITE,
-    VIEWER_SURVEY_ANTENNA
+    VIEWER_SURVEY_ANTENNA,
+    /* Where the selected candidate goes next: a sweep around it, back from
+       that sweep, the waterfall, or the decoder its allocation has. They name
+       no candidate, because the one selected is the server's to know. */
+    VIEWER_SURVEY_AROUND,
+    VIEWER_SURVEY_BACK,
+    VIEWER_SURVEY_WATERFALL,
+    VIEWER_SURVEY_INSPECT
 };
 
 /* What a `select` names: a GSM channel by ARFCN, an LTE scan row by index, or
@@ -118,20 +170,25 @@ enum viewer_select {
     VIEWER_SELECT_CANDIDATE
 };
 
-/* Which reference a `calibrate` names, or that it is asking for a stop. */
+/* What a `calibrate` asks for: a measurement on a channel (its number in
+   `value`, or 0 for the default), a scan for one (an LTE band in `value`), a
+   stop, or the locked suggestion staged. */
 enum viewer_calibrate {
     VIEWER_CALIBRATE_GSM = 0,
     VIEWER_CALIBRATE_LTE,
-    VIEWER_CALIBRATE_STOP
+    VIEWER_CALIBRATE_SCAN_GSM,
+    VIEWER_CALIBRATE_SCAN_LTE,
+    VIEWER_CALIBRATE_STOP,
+    VIEWER_CALIBRATE_STAGE
 };
 
-/* What a `scan` names: the FM band walk, the LTE band walk, or a stop. Two
-   technologies scan from a decode view; a third would be one more name here.
+/* What a `scan` names: a technology's band walk, or a stop.
    `scan stop` ends whichever is running, so a view's Stop button names no
    technology. */
 enum viewer_scan {
     VIEWER_SCAN_FM = 0,
     VIEWER_SCAN_LTE,
+    VIEWER_SCAN_GSM,
     VIEWER_SCAN_STOP
 };
 
@@ -179,7 +236,8 @@ enum viewer_screen {
 
 struct viewer_command {
     enum viewer_command_type type;
-    uint32_t hz;               /* VIEWER_COMMAND_TUNE */
+    enum viewer_action action; /* VIEWER_COMMAND_ACTION */
+    uint32_t hz;               /* VIEWER_COMMAND_TUNE, and an action's */
     enum viewer_screen screen; /* VIEWER_COMMAND_VIEW */
     enum viewer_setting setting; /* VIEWER_COMMAND_SET */
     enum viewer_calibrate reference; /* VIEWER_COMMAND_CALIBRATE */
@@ -188,13 +246,15 @@ struct viewer_command {
     /*
      * The value, as a signed integer for every field there is: a PPM is
      * signed, a transform size and a gain index are counts, and an on/off is
-     * 1 or 0. `ppm` is parsed here rather than passed as text because a
-     * command is not a text field -- there is no half-typed state to
-     * represent, which is the one thing `settings_view_model`'s
-     * `staged_ppm` has to carry and this does not. `VIEWER_COMMAND_FFT` also
-     * reads its transform size from here.
+     * 1 or 0, and an action's is whatever its row takes. `ppm` is parsed
+     * here rather than passed as text because a command is not a text field --
+     * there is no half-typed state to represent, which is the one thing
+     * `settings_view_model`'s `staged_ppm` has to carry and this does not.
+     * `VIEWER_COMMAND_FFT` also reads its transform size from here.
      */
     int value;
+    double seconds;              /* VIEWER_ACTION_SRD_RECORD */
+    uint64_t row_ms;             /* VIEWER_ACTION_SIGNAL_OPEN */
 
     /*
      * VIEWER_COMMAND_SWEEP. The range and dwell as the operator typed them,
@@ -209,7 +269,9 @@ struct viewer_command {
     int sweep_stop;
 
     enum viewer_survey_action survey_action; /* VIEWER_COMMAND_SURVEY */
-    /* The site or antenna name for `survey site`/`survey antenna` -- free text
+    /* `survey around` may carry a dwell in `sweep_dwell`, or leave it empty
+       for the one already in the field.
+       The site or antenna name for `survey site`/`survey antenna` -- free text
        (a site may contain spaces), sized like the survey view's own fields. */
     char survey_text[64];
 };

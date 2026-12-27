@@ -82,34 +82,9 @@ void handle_calibration_input(struct app *app) {
                 inputs_changed = 1;
             }
         if (clicked(cl.lte_scan) && !app->cal.lte_scanning) {
-            const struct lte_band *band =
-                cal_selected_band(app);
-            if (!app->receiver_mode) {
-                snprintf(app->cal.status,
-                         sizeof(app->cal.status),
-                         "A band scan needs a live receiver");
-            } else {
-                /* The scan runs on LTE's own grid, like everything else that
-                   looks for a cell (ADR-0014). */
-                int acquired;
-                if (calibration_borrow(app, &acquired) == 0 &&
-                    retune_receiver_at_rate(app, app->applied.frequency_hz,
-                                            LTE_SAMPLE_RATE_HZ,
-                                            app->applied.ppm) == 0 &&
-                    band &&
-                    lte_scan_begin(app, band->band, monotonic_seconds()) == 0) {
-                    app->cal.lte_scanning = 1;
-                    snprintf(app->cal.status,
-                             sizeof(app->cal.status),
-                             "Scanning band %d, about %.0f s for the first "
-                             "pass", band->band,
-                             lte_scan_first_pass_seconds(band));
-                } else {
-                    snprintf(app->cal.status,
-                             sizeof(app->cal.status),
-                             "Could not start the band scan");
-                }
-            }
+            const struct lte_band *band = cal_selected_band(app);
+
+            calibration_scan_lte(app, band ? band->band : 0);
             return;
         }
         if (!app->cal.lte_scanning && app->lte.scan.found_count > 0) {
@@ -170,10 +145,10 @@ void handle_calibration_input(struct app *app) {
         if (app->cal.running)
             snprintf(app->cal.status,
                      sizeof(app->cal.status),
-                     "Editing target ARFCN; press Start to retune");
+                     "Editing the channel; press Start to retune");
     }
     if ((clicked(start) || IsKeyPressed(KEY_ENTER)) &&
-        app->cal.technology == 0)
+        app->cal.technology <= 1)
         start_calibration(app);
     if (clicked(scan) && app->cal.technology == 0)
         start_scan(app);
@@ -197,64 +172,15 @@ void handle_calibration_input(struct app *app) {
                      sizeof(app->cal.status),
                      "Nothing to claim, or this receiver has no identity");
     }
-    if (clicked(apply_ppm) && app->cal.track.stable) {
+    if (clicked(apply_ppm)) {
+        struct calibration_lock lock;
         int was = app->applied.ppm;
-        if (retune_receiver(app, app->cal.tune_hz,
-                            app->cal.suggested_ppm) == 0) {
-            /* What was applied and what it replaced. Overwriting a measured
-               correction is the most destructive thing this program does to
-               its own state, and until this it happened with a line on a
-               stream a windowed run does not capture. */
-            debug_log_write("cal",
-                            "apply %+d ppm (was %+d) source %s measurements %d "
-                            "sem_ppm %.2f",
-                            app->cal.suggested_ppm, was,
-                            calibration_source_name(app->cal.track.source),
-                            app->cal.track.measurements,
-                            app->cal.track.recent_sem);
-            app->options.ppm = app->cal.suggested_ppm;
-            if (app->cal.technology == 1) {
-                app->cal.lte_valid = 1;
-                app->cal.lte_ppm = app->cal.suggested_ppm;
-            }
-            /*
-             * A measured correction belongs to where it was measured **and to
-             * the crystal it compensates** (ADR-0018). One writer, which is
-             * what installation_commit() is for.
-             */
-            if (installation_record_ppm(&app->installation,
-                                        app->cal.suggested_ppm) == 0)
-                installation_commit(&app->installation, &app->config);
-            app->cal.track.measurements = 0;
-            app->cal.track.recent_count = 0;
-            app->cal.track.recent_head = 0;
-            app->cal.track.stable = 0;
-            app->cal.started_at = monotonic_seconds();
-            snprintf(app->cal.status,
-                     sizeof(app->cal.status),
-                     "Applied %+d PPM; measuring residual error",
-                     app->applied.ppm);
-            /* The health indicator turns green only for an FCCH-backed lock;
-               record the calibrated channel so drift can be re-checked. */
-            if (app->cal.track.source == CALIBRATION_SOURCE_FCCH) {
-                int arfcn = 0;
-                parse_int(app->cal.channel, &arfcn);
-                app->cal.gsm_valid = 1;
-                app->cal.gsm_expected_hz = app->cal.expected_hz;
-                app->cal.gsm_tune_hz = app->cal.tune_hz;
-                app->cal.gsm_ppm = app->applied.ppm;
-                app->cal.gsm_arfcn = arfcn;
-                app->cal.drift_health = CAL_HEALTH_GOOD;
-                app->cal.drift_ppm = 0.0;
-                app->cal.drift_notice[0] = '\0';
-                app->cal.drift_phase = DRIFT_IDLE;
-                app->cal.drift_last_check_at = monotonic_seconds();
-            } else {
-                app->cal.gsm_valid = 0;
-                app->cal.drift_health = CAL_HEALTH_UNKNOWN;
-                app->cal.drift_notice[0] = '\0';
-            }
-        }
+
+        /* What follows the retune is `calibration_lock_applied()`'s, shared
+           with the browser's Apply (`web-visualization/18`). */
+        if (calibration_lock_take(app, &lock) == 0 &&
+            retune_receiver(app, lock.tune_hz, lock.ppm) == 0)
+            calibration_lock_applied(app, &lock, was);
     }
     /*
      * Back is one step up, Exit leaves. Escape follows Back while there is a
@@ -305,7 +231,10 @@ void draw_calibration(struct app *app) {
      * satisfied and -- when it is not -- which clause is outstanding. The
      * drawing picks a colour for a verdict it was handed.
      */
-    calibration_view_model_build(&app->cal, GetTime(), app->applied.ppm, &m);
+    calibration_view_model_build(&app->cal, monotonic_seconds(),
+                                 app->applied.ppm, app->bandscan.running,
+                                 &app->set.staged_lock,
+                                 &m);
     Rectangle tech_5g = cl.tech[2];
     Rectangle scan = cl.scan;
     Rectangle channel = cl.channel;
@@ -398,7 +327,7 @@ void draw_calibration(struct app *app) {
                           : "N/A",
                       app->cal.technology <= 1);
     draw_button(start, app->cal.running ? "Retune" : "Start",
-                app->cal.technology == 0);
+                app->cal.technology <= 1);
     draw_button(apply_ppm, "Apply PPM", app->cal.track.stable);
     /*
      * Only when there is one to claim, and only when it fits. An unassigned

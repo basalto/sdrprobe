@@ -125,12 +125,12 @@ struct gsm_view_model {
     int have_scan;          /* any channel has been visited */
     float power[GSM_VIEW_MODEL_CHANNELS];
     float bcch_confidence[GSM_VIEW_MODEL_CHANNELS];
+    float bcch_min_confidence;  /* from here up a channel is a broadcast one */
 
     /* -- The analysis charts behind "View: Burst": the SCH burst the window's
           charts read -- the timing-correlation landscape, the soft symbol
           magnitudes and the differential phase trajectory (one array each) --
-          and the SCH constellation (two arrays, x then y, projected onto the
-          unit circle the way the window's default view draws it). All from
+          and the SCH constellation in both of its representations. All from
           `session.sch_symbols`, computed by the decode. Empty until a
           synchronisation burst. -- */
     int sch_valid;
@@ -138,9 +138,20 @@ struct gsm_view_model {
     float corr[GSM_SCH_BURST_BITS];
     float soft_mag[GSM_SCH_BURST_BITS];
     float phase[GSM_SCH_BURST_BITS];
+    /* The constellation: `differential` is each symbol against the last,
+       `derotated` the sample itself with the carrier taken out. Scaled so the
+       burst's 90th percentile is 1 and nothing is past 1.4, which is how the
+       window shows amplitude. A reader who hides amplitude puts each point on
+       the unit circle, and needs nothing more than these to do it. */
     int scatter_count;
-    float scatter_x[GSM_SCH_BURST_BITS];
-    float scatter_y[GSM_SCH_BURST_BITS];
+    struct gsm_symbol_cloud {
+        float x[GSM_SCH_BURST_BITS];
+        float y[GSM_SCH_BURST_BITS];
+        unsigned char bit[GSM_SCH_BURST_BITS];
+    } differential, derotated;
+
+    /* Which refinements the decode is using. */
+    int filter, fine_cfo, trellis;
 };
 
 

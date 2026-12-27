@@ -19,11 +19,14 @@
 static struct calibration cal;
 static double now = 100.0;
 static int applied_ppm;
+static int gsm_scanning;
+static struct calibration_lock staged;
 
 static struct calibration_view_model build(void) {
     struct calibration_view_model out;
 
-    calibration_view_model_build(&cal, now, applied_ppm, &out);
+    calibration_view_model_build(&cal, now, applied_ppm, gsm_scanning,
+                                 &staged, &out);
     return out;
 }
 
@@ -31,6 +34,7 @@ static void blank(void) {
     memset(&cal, 0, sizeof(cal));
     now = 100.0;
     applied_ppm = 0;
+    memset(&staged, 0, sizeof(staged));
     cal.started_at = 90.0;      /* ten seconds in: past CALIBRATION_MIN_SECONDS */
 }
 
@@ -237,8 +241,33 @@ static void test_the_health_travels_by_name(void) {
     check_str("a re-check under way", m.health, "checking");
 }
 
+/* Staging moves nothing on this screen, so the screen has to say it. */
+static void test_a_staged_lock_says_what_is_left_to_do(void) {
+    blank();
+    check_str("nothing staged, nothing said", build().staged_note, "");
+    staged.valid = 1;
+    staged.ppm = 32;
+    check_str("staged, and where to go next", build().staged_note,
+              "+32 PPM staged, not applied yet: press Apply on the Settings "
+              "tab");
+}
+
+/* Either scan is a scan to a reader who wants to stop it. */
+static void test_either_scan_counts(void) {
+    memset(&cal, 0, sizeof(cal));
+    check_int("no scan", build().scanning, 0);
+    cal.lte_scanning = 1;
+    check_int("LTE's", build().scanning, 1);
+    cal.lte_scanning = 0;
+    gsm_scanning = 1;
+    check_int("GSM's", build().scanning, 1);
+    gsm_scanning = 0;
+}
+
 int main(void) {
+    test_either_scan_counts();
     test_the_source_is_named();
+    test_a_staged_lock_says_what_is_left_to_do();
     test_the_gate_says_which_clause_is_unmet();
     test_a_weak_reference_is_named_for_what_it_is();
     test_one_reference_is_not_a_disagreement();

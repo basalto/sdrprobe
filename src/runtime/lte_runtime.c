@@ -123,6 +123,24 @@ void scan_stop(struct app *app) {
     app->lte.scan.running = 0;
 }
 
+/*
+ * Choosing a band abandons what the last one found: the list is this band's,
+ * and leaving a neighbour's cells in it would invite tuning to a frequency
+ * this scan never checked. `confirm_dropped` goes too, or the empty list would
+ * be explained by the old band's second look.
+ */
+void lte_choose_band(struct app *app, int index) {
+    scan_stop(app);
+    app->lte.scan.band = index;
+    app->lte.scan.found_count = 0;
+    app->lte.scan.selected = -1;
+    app->lte.scan.confirming = 0;
+    app->lte.scan.confirm_dropped = 0;
+    app->lte.session.cell_valid = 0;
+    app->lte.session.mib_valid = 0;
+    park_in_band(app);
+}
+
 int scan_start(struct app *app, double now) {
     struct lte_band_scan *scan = &app->lte.scan;
     const struct lte_band *band = selected_band(app);

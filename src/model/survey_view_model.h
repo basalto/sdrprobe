@@ -91,8 +91,8 @@ struct survey_candidate_view {
  * eleventh place this repository's two readers quietly came apart (the web-view
  * skill lists the other ten). So the decision is the *list*: the builder decides
  * every line and its tone once, the window draws it and the browser renders it,
- * and neither chooses what to show. The interactive buttons (Scan this
- * frequency, Open waterfall, inspect) stay window-only -- the web defers them.
+ * and neither chooses what to show. The same goes for the button that opens a
+ * decoder: whether there is one, and what it says, is `inspect_label`.
  */
 enum survey_detail_tone {
     SURVEY_DETAIL_BRIGHT = 0,  /* the headline: the selected frequency */
@@ -118,6 +118,10 @@ struct survey_detail_view {
     int selected;
     int line_count;
     struct survey_detail_line line[SURVEY_DETAIL_MAX_LINES];
+    /* What the button that opens this in its decoder reads, or empty when
+       there is no such button: nothing here decodes the allocation, or the
+       candidate has not been measured and so has no centre to point at. */
+    char inspect_label[40];
 };
 
 /* The tone's name, keyed on the wire and in the browser by name and never by
@@ -144,6 +148,10 @@ static inline const char *survey_detail_tone_name(enum survey_detail_tone tone) 
  * survey_state rather than earning a stream of its own.
  */
 #define SURVEY_VIEW_MODEL_MAX_BANDS 96
+
+/* At least CONFIG_SITES_MAX and CONFIG_ANTENNAS_MAX, which a model may not
+   see. The builder asserts it. */
+#define SURVEY_VIEW_MODEL_PLACES 16
 struct survey_band_view {
     char name[48];
     double from_hz;     /* the range a sweep of it should cover, clipped to */
@@ -169,6 +177,9 @@ struct survey_view_model {
        round again -- so the browser's Watch button can read "Stop", the way the
        window's does. */
     int watching;
+    /* Whether a narrowing sweep set an earlier one aside that can be gone
+       back to now -- not while the receiver is walking or asking again. */
+    int can_go_back;
     char status[200];
 
     /* The range actually swept, and its own spectrum -- power against
@@ -179,6 +190,17 @@ struct survey_view_model {
     double upper_hz;
     int bins;
     float power[SURVEY_VIEW_MODEL_MAX_BINS];
+
+    /* Where the receiver is and what it is listening with, and every site and
+       antenna named before, most recent first. Pointers into the
+       configuration, good until it next changes. Empty until
+       `survey_places_build()`. */
+    const char *site;
+    const char *antenna;
+    int site_count;
+    const char *sites[SURVEY_VIEW_MODEL_PLACES];
+    int antenna_count;
+    const char *antennas[SURVEY_VIEW_MODEL_PLACES];
 };
 
 /*
@@ -203,5 +225,11 @@ void survey_detail_view_build(const struct survey_session *ss,
                               const struct survey_record_tuning *tuning,
                               int selected, double selected_hz,
                               struct survey_detail_view *out);
+
+struct config;
+
+/* The installation part of the model, filled after the rest. */
+void survey_places_build(const struct config *config,
+                         struct survey_view_model *out);
 
 #endif

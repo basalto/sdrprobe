@@ -1,0 +1,230 @@
+/*
+ * The decode views' controls, for a frontend that is not the window.
+ *
+ * The window's handlers read a click and act; these are asked by name, over a
+ * link, and have to say why when they do not. No raylib here.
+ */
+
+#include <errno.h>
+#include <stdio.h>
+#include <string.h>
+
+#include "runtime/app.h"
+#include "runtime/runtime.h"
+
+/*
+ * Whether this view may move the receiver now. It has borrowed it only while
+ * it is the screen that is up, so a command arriving after a change of tab
+ * would move somebody else's.
+ */
+static int view_is_up(const struct app *app, enum decode_kind kind,
+                      const char *name, char *error, size_t cap) {
+    if (app->tab == TAB_DECODE && app->decode == kind && !app->cal.open &&
+        !app->set.open)
+        return 1;
+    snprintf(error, cap, "the %s view is not the screen that is up", name);
+    return 0;
+}
+
+static int view_has_receiver(const struct app *app, enum decode_kind kind,
+                             const char *name, char *error, size_t cap) {
+    if (!view_is_up(app, kind, name, error, cap))
+        return 0;
+    if (!app->receiver_mode) {
+        snprintf(error, cap, "a capture holds one tuning; this needs a live "
+                             "receiver");
+        return 0;
+    }
+    return 1;
+}
+
+static int refused(const struct app *app, char *error, size_t cap) {
+    snprintf(error, cap, "%s", app->receiver_error[0]
+                                   ? app->receiver_error
+                                   : "the receiver would not move");
+    return -1;
+}
+
+int decode_fm_tune(struct app *app, uint32_t hz, char *error, size_t cap) {
+    if (!view_has_receiver(app, DECODE_FM, "FM", error, cap))
+        return -1;
+    if (!fm_typed_in_range((double)hz)) {
+        snprintf(error, cap, "FM takes a frequency from %.0f to %.0f MHz",
+                 FM_TYPED_LOWER_HZ / 1e6, FM_TYPED_UPPER_HZ / 1e6);
+        return -1;
+    }
+    /* Asking for a station ends the walk, which would otherwise tune away
+       from it on its next step. */
+    if (app->fm.scan.running)
+        fm_scan_stop(app);
+    return fm_tune(app, (double)hz) < 0 ? refused(app, error, cap) : 0;
+}
+
+int decode_srd_tune(struct app *app, uint32_t hz, char *error, size_t cap) {
+    if (!view_has_receiver(app, DECODE_SRD, "SRD", error, cap))
+        return -1;
+    if ((double)hz < app->device.tune_lower_hz ||
+        (double)hz > app->device.tune_upper_hz) {
+        snprintf(error, cap, "this receiver tunes %.0f to %.0f MHz",
+                 app->device.tune_lower_hz / 1e6,
+                 app->device.tune_upper_hz / 1e6);
+        return -1;
+    }
+    return srd_tune(app, hz) < 0 ? refused(app, error, cap) : 0;
+}
+
+int decode_srd_step(struct app *app, int direction, char *error, size_t cap) {
+    if (!view_has_receiver(app, DECODE_SRD, "SRD", error, cap))
+        return -1;
+    return srd_tune_arrow(app, direction) < 0 ? refused(app, error, cap) : 0;
+}
+
+int decode_srd_home(struct app *app, char *error, size_t cap) {
+    return decode_srd_tune(app, SRD_CENTER_HZ, error, cap);
+}
+
+int decode_adsb_home(struct app *app, char *error, size_t cap) {
+    if (!view_has_receiver(app, DECODE_ADSB, "ADS-B", error, cap))
+        return -1;
+    return retune_receiver(app, DEFAULT_FREQUENCY, app->applied.ppm) < 0
+               ? refused(app, error, cap) : 0;
+}
+
+int decode_gsm_scan(struct app *app, char *error, size_t cap) {
+    if (!view_has_receiver(app, DECODE_GSM, "GSM", error, cap))
+        return -1;
+    if (app->bandscan.running)
+        return 0;
+    return gsm_scan_begin(app) < 0 ? refused(app, error, cap) : 0;
+}
+
+/* The window takes no click on the channels while they are being measured. */
+static int gsm_is_scanning(const struct app *app, char *error, size_t cap) {
+    if (!app->bandscan.running)
+        return 0;
+    snprintf(error, cap, "a channel scan is running; stop it first");
+    return 1;
+}
+
+int decode_gsm_back(struct app *app, char *error, size_t cap) {
+    if (!view_is_up(app, DECODE_GSM, "GSM", error, cap) ||
+        gsm_is_scanning(app, error, cap))
+        return -1;
+    gsm_back_to_scan(app);
+    return 0;
+}
+
+int decode_gsm_select(struct app *app, int arfcn, char *error, size_t cap) {
+    if (!view_is_up(app, DECODE_GSM, "GSM", error, cap) ||
+        gsm_is_scanning(app, error, cap))
+        return -1;
+    gsm_tune_selected(app, arfcn);
+    return 0;
+}
+
+int decode_lte_band(struct app *app, int number, char *error, size_t cap) {
+    int bands[LTE_BANDS_MAX];
+    int count, i;
+
+    if (!view_has_receiver(app, DECODE_LTE, "LTE", error, cap))
+        return -1;
+    count = view_lte_bands(app, bands);
+    for (i = 0; i < count; i++)
+        if (bands[i] == number) {
+            lte_choose_band(app, i);
+            return 0;
+        }
+    snprintf(error, cap, "this receiver does not reach LTE band %d", number);
+    return -1;
+}
+
+int decode_lte_select(struct app *app, int row, char *error, size_t cap) {
+    if (!view_is_up(app, DECODE_LTE, "LTE", error, cap))
+        return -1;
+    if (app->lte.scan.running) {
+        snprintf(error, cap, "a band scan is running; stop it first");
+        return -1;
+    }
+    scan_select(app, row);
+    return 0;
+}
+
+void decode_scan_stop(struct app *app) {
+    fm_scan_stop(app);
+    scan_stop(app);
+    if (app->bandscan.running) {
+        gsm_scan_stop(app);
+        /* The scan forgot the channel it interrupted. */
+        gsm_back_to_scan(app);
+    }
+}
+
+int decode_record(struct app *app, enum decode_kind kind, double seconds,
+                  char *error, size_t cap) {
+    char path[ACQUISITION_PATH_MAX];
+    const char *name = kind == DECODE_GSM ? "GSM"
+                     : kind == DECODE_LTE ? "LTE"
+                     : kind == DECODE_SRD ? "SRD" : "ADS-B";
+    int started;
+
+    if (!view_is_up(app, kind, name, error, cap))
+        return -1;
+    /* The receiver is moving, and a recording names one frequency. */
+    if (kind == DECODE_GSM && gsm_is_scanning(app, error, cap))
+        return -1;
+    if (acquisition_recording_status(&app->acq, NULL, path, sizeof(path))) {
+        snprintf(error, cap, "already recording to %.100s", path);
+        return -1;
+    }
+    if (app->cal.drift_phase != DRIFT_IDLE) {
+        snprintf(error, cap, "%s", RECORD_DRIFT_REFUSAL);
+        return -1;
+    }
+    errno = 0;
+    if (kind == DECODE_GSM)
+        started = start_record(app);
+    else if (kind == DECODE_LTE)
+        started = start_capture_record(app, "lte", "lte", 0, 0.0,
+                                       ACQUISITION_RECORD_BUTTON_SECONDS);
+    else if (kind == DECODE_SRD)
+        started = start_capture_record(app, "srd", "srd", 0, 0.0, seconds);
+    else
+        started = start_capture_record(app, "adsb", "adsb", 0, 0.0,
+                                       ACQUISITION_RECORD_BUTTON_SECONDS);
+    if (started < 0) {
+        snprintf(error, cap, "cannot write the recording: %s",
+                 errno ? strerror(errno) : "no reason given");
+        return -1;
+    }
+    return 0;
+}
+
+const char *waterfall_technology(const struct app *app) {
+    if (app->cal.open || app->set.open)
+        return NULL;
+    if (app->tab == TAB_SCOPE)
+        return "scope";
+    if (app->tab != TAB_DECODE)
+        return NULL;
+    switch (app->decode) {
+    case DECODE_FM:    return "fm";
+    case DECODE_ADSB:  return "adsb";
+    case DECODE_GSM:   return "gsm";
+    case DECODE_LTE:   return "lte";
+    case DECODE_TETRA: return "tetra";
+    case DECODE_SRD:   return "srd";
+    default:           return NULL;
+    }
+}
+
+int decode_signal_open(struct app *app, double hz, double age_seconds,
+                       char *error, size_t cap) {
+    const char *technology = waterfall_technology(app);
+
+    if (!technology) {
+        snprintf(error, cap, "no waterfall is up");
+        return -1;
+    }
+    return signal_pick_open(&app->signal, &app->acq.ring, hz, age_seconds,
+                            technology, error, cap);
+}

@@ -3,7 +3,6 @@
 #include <errno.h>
 #include <limits.h>
 #include <math.h>
-#include <pthread.h>
 #include <raylib.h>
 #include <rlgl.h>        /* rlDrawRenderBatchActive, for --screenshot */
 #include <signal.h>
@@ -226,6 +225,19 @@ static void draw_option_row(int active, const char **labels, int count,
         DrawText(suffix, x, y, 18, (Color){ 110, 132, 150, 255 });
 }
 
+/* On every screen and overlay, because the retune that ends a recording is
+   often the one that opened another. It stands until the next recording. */
+static void draw_recording_notice(struct app *app) {
+    struct chrome_layout chrome = chrome_layout_now();
+    struct acquisition_recording recording;
+    char text[400];
+
+    acquisition_recording_report(&app->acq, &recording);
+    if (acquisition_recording_notice(&recording, text, sizeof(text)))
+        sdrgui_text_fit(text, (int)chrome.notice.x, (int)chrome.notice.y, 14,
+                        chrome.notice.width, (Color){ 255, 202, 105, 255 });
+}
+
 /* The uniform application header, identical on every tab: application name
    (top-left), the current tab's numbered options (below it), and the buttons
    (tabs, Settings, Calibration, health) on the right. The mode display renders
@@ -362,37 +374,29 @@ static void check_waterfall_right_click(struct app *app) {
 
     Rectangle rect = { 0, 0, 0, 0 };
     const struct chart_window *win = NULL;
-    const char *tech = "raw";
 
     if (app->tab == TAB_SCOPE && app->view == VIEW_SPECTRUM) {
         rect = scope_plot_split(app->gui->plot).waterfall;
         win = &app->sv.window;
-        tech = "scope";
     } else if (app->tab == TAB_DECODE) {
         if (app->decode == DECODE_SRD && !app->srd.analysis_mode) {
             rect = srd_waterfall_rect(app);
             win = &app->srd.window;
-            tech = "srd";
         } else if (app->decode == DECODE_ADSB && !app->adsb.analysis_mode) {
             rect = adsb_waterfall_rect(app);
             win = &app->adsb.window;
-            tech = "adsb";
         } else if (app->decode == DECODE_GSM && !app->gsm.analysis_mode) {
             rect = gsm_waterfall_rect();
             win = &app->gsm.window;
-            tech = "gsm";
         } else if (app->decode == DECODE_LTE) {
             rect = lte_waterfall_rect(app);
             win = &app->lte.window;
-            tech = "lte";
         } else if (app->decode == DECODE_FM) {
             rect = fm_waterfall_rect(app);
             win = &app->fm.window;
-            tech = "fm";
         } else if (app->decode == DECODE_TETRA && !app->tetra.analysis_mode) {
             rect = tetra_waterfall_rect(app);
             win = &app->tetra.window;
-            tech = "tetra";
         }
     }
 
@@ -429,7 +433,7 @@ static void check_waterfall_right_click(struct app *app) {
     double visible_seconds = app->sv.waterfall_rows * row_seconds;
     double age = (double)y_frac * visible_seconds;
 
-    waterfall_context_menu_open(app, mouse, freq, age, tech);
+    waterfall_context_menu_open(app, mouse, freq, age);
 }
 
 static int run_gui(struct app *app) {
@@ -476,46 +480,13 @@ static int run_gui(struct app *app) {
     app->tab = TAB_SURVEY;
     app->view = VIEW_MAGNITUDE;
 
-    sigset_t worker_signals;
-    sigset_t original_mask;
-    sigemptyset(&worker_signals);
-    sigaddset(&worker_signals, SIGINT);
-    sigaddset(&worker_signals, SIGTERM);
-    int mask_result = pthread_sigmask(SIG_BLOCK, &worker_signals,
-                                      &original_mask);
-    if (mask_result != 0) {
-        fprintf(stderr, "Cannot block worker signals: %s\n",
-                strerror(mask_result));
-        return -1;
-    }
-    if (acquisition_attach_source(&app->acq, &app->source, app->capture,
-                                  app->applied.sample_rate_hz,
-                                  app->device.bytes_per_pair,
-                                  app->options.file_path,
-                                  !app->options.play_once) < 0) {
-        /* Said rather than left blank: this was the one path here that
-           returned -1 with no message, so the headless "Cannot start
-           acquisition" fell through to "unknown" -- or to whatever an
-           unrelated failure had left in the buffer. */
-        snprintf(app->receiver_error, sizeof(app->receiver_error),
-                 "Could not attach the source to the acquisition worker");
-        return -1;
-    }
-    int thread_result = pthread_create(
-        &app->acq.worker, NULL,
-        app->receiver_mode ? receiver_worker : file_worker, &app->acq);
-    if (thread_result == 0)
-        app->acq.worker_started = 1;
-    int restore_result = pthread_sigmask(SIG_SETMASK, &original_mask, NULL);
-    if (restore_result != 0) {
-        fprintf(stderr, "Cannot restore main-thread signal mask: %s\n",
-                strerror(restore_result));
-        request_worker_stop(&app->acq);
-        return -1;
-    }
-    if (thread_result != 0) {
-        fprintf(stderr, "Cannot start acquisition worker: %s\n",
-                strerror(thread_result));
+    /* The one start every mode uses. The window had a copy of its own that
+       never told the I/Q ring the source's container or tuning, so until the
+       first retune a saved slice and a signal report were taken for 8-bit
+       samples at 0 Hz. */
+    if (start_acquisition(app) < 0) {
+        fprintf(stderr, "Cannot start acquisition: %s\n",
+                app->receiver_error[0] ? app->receiver_error : "unknown");
         return -1;
     }
     /* The starting screen is applied here, with the worker already running,
@@ -1022,7 +993,7 @@ static int run_gui(struct app *app) {
                 struct scope_view_model svm;
 
                 {
-            struct scope_view_model_input in;
+            struct scope_view_model_input in = {0};
 
             in.frame = &app->frame;
             in.sv = &app->sv;
@@ -1032,6 +1003,7 @@ static int run_gui(struct app *app) {
             in.decode = (int)app->decode;
     in.settings_open = app->set.open;
     in.calibration_open = app->cal.open;
+    in.live = app->receiver_mode;
             scope_view_model_build(&in, &svm);
         }
                 draw_base_hud(app, &snapshot);
@@ -1050,6 +1022,7 @@ static int run_gui(struct app *app) {
             if (app->set.open)
                 draw_settings(app);
         }
+        draw_recording_notice(app);
         /*
          * The form is over everything but Help, which matches where the
          * router sends its keys. Drawn after the header so the tab bar is

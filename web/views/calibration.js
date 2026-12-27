@@ -5,8 +5,9 @@
 //
 // It can *start* a measurement and stop one. It cannot apply the result:
 // a calibration writes a standing fact about this receiver at this site
-// (ADR-0018, ADR-0022), so applying is `set ppm` plus `apply` on the
-// Settings tab -- one more deliberate act.
+// (ADR-0018, ADR-0022), so applying is `calibrate stage` plus `apply` on the
+// Settings tab -- one more deliberate act. `stage` and not `set ppm`: only the
+// server can say a number was measured, and only a measured one is saved.
 const CalibrationView = (function () {
   let els = null;
 
@@ -20,6 +21,14 @@ const CalibrationView = (function () {
         health: document.getElementById('cal-health'),
         notice: document.getElementById('cal-notice'),
         stop: document.getElementById('cal-stop'),
+        arfcn: document.getElementById('cal-arfcn'),
+        earfcn: document.getElementById('cal-earfcn'),
+        scanGsm: document.getElementById('cal-scan-gsm'),
+        scan: document.getElementById('cal-scan'),
+        bands: document.getElementById('cal-bands'),
+        cells: document.getElementById('cal-cells'),
+        stage: document.getElementById('cal-stage'),
+        staged: document.getElementById('cal-staged'),
       };
     }
     return els;
@@ -34,6 +43,9 @@ const CalibrationView = (function () {
   const MUTED = '#7e97a6';
   const LOCKED = '#63e4aa';
   const WAITING = '#fabe4a';
+  const CONTROL = 'background:#1b2836;color:' + CAPTION + ';border:1px solid '
+    + PANEL_EDGE + ';padding:4px 10px;font:inherit;cursor:pointer;'
+    + 'margin:0 8px 4px 0;';
 
   // The health indicator's own four states, arriving by name. Nothing here
   // dismisses itself on a timer: a correction is a standing fact about the
@@ -56,10 +68,51 @@ const CalibrationView = (function () {
     'weak-carrier': 'the carrier barely stands clear of its floor',
   };
 
-  let last = null;
-
   function send(line) {
     if (typeof sendCommand === 'function') sendCommand(line);
+  }
+
+  // The channels the GSM scan measured and the cells the LTE one found. Both
+  // come from those views' own streams, because it is the same scan.
+  let gsm = null;
+  function renderGsm(s) {
+    const e = elements();
+    gsm = s;
+    e.scan.style.display = s.have_scan || s.scanning ? '' : 'none';
+    if (e.scan.style.display === '') {
+      const box = measure(e.scan);
+      fitCanvas(e.scan, box.width, box.height);
+      drawChannelScan(e.scan, e.scan.getContext('2d'),
+        Object.assign({}, s, { arfcn: 0 }));
+    }
+  }
+
+  let listSig = null, found = [];
+  function renderLte(s) {
+    const e = elements();
+    const sig = s.bands.join() + '|' + s.found.map((f) => f.earfcn + ':'
+      + f.pci + ':' + f.pss.toFixed(2)).join();
+    if (sig === listSig) return;
+    listSig = sig;
+    e.bands.innerHTML = s.bands.map((b) => '<button data-band="' + b
+      + '" style="' + CONTROL + '">Scan band ' + b + '</button>').join('');
+    renderRows(e.cells, s.found.map((f) => [
+      '<td>EARFCN ' + f.earfcn + '</td>',
+      '<td>' + (f.hz / 1e6).toFixed(1) + ' MHz</td>',
+      '<td>cell ' + f.pci + '</td>',
+      '<td style="color:' + MUTED + '">PSS ' + f.pss.toFixed(2) + '</td>',
+    ]), () => 'cursor:pointer');
+    found = s.found;
+  }
+
+  let shownChannel = '';     // the last one put in its field
+
+  // One Stop for a measurement and for either scan.
+  let cal = null;
+  function renderStop() {
+    const busy = !!(cal && (cal.running || cal.scanning));
+    elements().stop.disabled = !busy;
+    elements().stop.style.opacity = busy ? '1' : '0.45';
   }
 
   function row(label, value, color) {
@@ -75,11 +128,11 @@ const CalibrationView = (function () {
 
   function renderState(s) {
     const e = elements();
-    last = s;
 
     e.head.textContent = s.locked
-      ? 'Locked — ' + signed(s.centre_ppm, 2) + ' ppm suggested'
-      : (s.running ? 'Measuring…' : 'Not measuring');
+      ? 'Locked — ' + signed(s.suggested_ppm, 0) + ' ppm suggested'
+      : (s.running ? 'Measuring…'
+        : s.scanning ? 'Scanning…' : 'Not measuring');
     e.head.style.color = s.locked ? LOCKED : (s.running ? WAITING : MUTED);
 
     // The overlay's own status line, verbatim, so a reader at the browser
@@ -130,33 +183,71 @@ const CalibrationView = (function () {
     e.health.style.color = HEALTH_COLOR[s.health] || MUTED;
     e.notice.textContent = s.notice || '';
 
-    e.stop.disabled = !s.running;
-    e.stop.style.opacity = s.running ? '1' : '0.45';
+    cal = s;
+    renderStop();
+    // The channel being measured, unless somebody is typing another.
+    const field = s.technology === 1 ? e.earfcn : e.arfcn;
+    if (s.running && s.channel !== shownChannel
+        && document.activeElement !== field) {
+      field.value = s.channel;
+      shownChannel = s.channel;
+    }
+    // Only a lock can be staged, the same rule as the window's Apply PPM.
+    e.stage.disabled = !s.locked;
+    e.stage.style.opacity = s.locked ? '1' : '0.45';
+    e.staged.textContent = s.staged_note || '';
   }
 
   function button(id, label) {
-    return '<button id="' + id + '" style="background:#1b2836;color:'
-      + CAPTION + ';border:1px solid ' + PANEL_EDGE
-      + ';padding:4px 10px;font:inherit;cursor:pointer">' + label
+    return '<button id="' + id + '" style="' + CONTROL + '">' + label
       + '</button>';
+  }
+
+  function channelField(id, label, value) {
+    return '<label for="' + id + '" style="color:' + LABEL
+      + ';display:inline-block;width:110px">' + label + '</label>'
+      + '<input id="' + id + '" size="6" value="' + value + '" style="'
+      + CONTROL + 'cursor:text;background:#0f1822"> ';
   }
 
   return {
     id: 'calibration',
     label: 'Calibration',
-    streams: ['cal_state'],
+    streams: ['cal_state', 'gsm_state', 'lte_state'],
     resize() { /* no canvas: nothing to fit */ },
     mounted() {
-      document.getElementById('cal-gsm').addEventListener('click',
-        () => send('calibrate gsm'));
-      document.getElementById('cal-lte').addEventListener('click',
-        () => send('calibrate lte'));
+      const e = elements();
+      const measureOn = (id, field, kind) => {
+        const go = () => {
+          field.blur();
+          send('calibrate ' + kind + ' ' + field.value.trim());
+        };
+        document.getElementById(id).addEventListener('click', go);
+        field.addEventListener('keydown', (ev) => {
+          if (ev.key === 'Enter') go();
+        });
+      };
+      measureOn('cal-gsm', e.arfcn, 'arfcn');
+      measureOn('cal-lte', e.earfcn, 'earfcn');
+      e.scanGsm.addEventListener('click', () => send('calibrate scan-gsm'));
+      e.scan.addEventListener('click', (ev) => {
+        const a = gsm && !gsm.scanning ? channelScanAt(e.scan, ev, gsm) : 0;
+        if (a) send('calibrate arfcn ' + a);
+      });
+      e.bands.addEventListener('click', (ev) => {
+        if (ev.target.dataset.band)
+          send('calibrate scan-lte ' + ev.target.dataset.band);
+      });
+      e.cells.addEventListener('click', (ev) => {
+        const tr = ev.target.closest('tr');
+        if (tr) send('calibrate earfcn ' + found[tr.sectionRowIndex].earfcn);
+      });
       elements().stop.addEventListener('click',
         () => send('calibrate stop'));
-      // Applying is deliberately not here: it is `set ppm` then `apply` on
-      // the Settings tab, and the button says where rather than doing it.
-      document.getElementById('cal-apply-hint').addEventListener('click',
-        () => last && send('set ppm ' + last.suggested_ppm));
+      // Applying is deliberately not here: it is `apply` on the Settings tab,
+      // and the button says where rather than doing it.
+      elements().stage.addEventListener('click',
+        () => send('calibrate stage'));
     },
     markup:
       '<div style="flex:0 0 auto;background:' + PANEL_FILL + ';border:1px solid '
@@ -164,29 +255,42 @@ const CalibrationView = (function () {
       + '<div id="cal-head" style="font-size:17px;margin-bottom:4px;color:'
       + CAPTION + '">awaiting cal_state...</div>'
       + '<div id="cal-status" style="font-size:13px;margin-bottom:12px;'
-      + 'color:' + MUTED + ';min-height:1.3em"></div>'
-      + '<div style="display:flex;gap:10px;margin-bottom:14px">'
-      + button('cal-gsm', 'Calibrate against GSM')
-      + button('cal-lte', 'Calibrate against LTE')
-      + button('cal-stop', 'Stop')
+      + 'color:' + MUTED + ';min-height:2.6em"></div>'
+      + '<div>' + channelField('cal-arfcn', 'GSM ARFCN', '113')
+      + button('cal-gsm', 'Measure')
+      + button('cal-scan-gsm', 'Scan GSM 900') + '</div>'
+      + '<canvas id="cal-scan" title="click a green channel to measure on it" '
+      + 'style="display:none;width:100%;height:90px;margin:2px 0 8px;'
+      + 'cursor:pointer"></canvas>'
+      + '<div>' + channelField('cal-earfcn', 'LTE EARFCN', '6200')
+      + button('cal-lte', 'Measure')
+      + '<span id="cal-bands"></span></div>'
+      + '<table style="margin:2px 0 8px"><tbody id="cal-cells"></tbody></table>'
+      + '<div style="margin-bottom:14px">' + button('cal-stop', 'Stop')
       + '</div>'
       + '<table style="margin-bottom:12px">'
       + '<tbody id="cal-rows"></tbody></table>'
       + '<div id="cal-refs" style="font-size:13px;color:' + LABEL + ';'
       + 'margin-bottom:10px"></div>'
       + '<div style="margin-bottom:10px">'
-      + button('cal-apply-hint', 'Stage the suggestion')
+      + button('cal-stage', 'Stage the suggestion')
       + '<span style="color:' + MUTED + ';font-size:12px;margin-left:10px">'
-      + 'then press Apply on the Settings tab — a calibration is a '
-      + 'standing fact about this receiver, so applying it is its own act'
+      + 'once locked, then press Apply on the Settings tab to use it and '
+      + 'save it, if this receiver and site are named'
       + '</span></div>'
+      + '<div id="cal-staged" style="font-size:13px;margin-bottom:10px;'
+      + 'color:' + LOCKED + ';min-height:1.3em"></div>'
       + '<div id="cal-health" style="font-size:13px"></div>'
       + '<div id="cal-notice" style="font-size:12px;color:' + MUTED + ';'
       + 'min-height:1.2em"></div>'
       + '</div>',
     render(msg) {
-      if (msg.kind === 'state' && msg.state.type === 'cal_state')
-        renderState(msg.state);
+      if (msg.kind !== 'state') return;
+      if (msg.state.type === 'cal_state') renderState(msg.state);
+      else if (msg.state.type === 'gsm_state') renderGsm(msg.state);
+      else if (msg.state.type === 'lte_state') renderLte(msg.state);
+      else if (msg.state.type === 'receiver_state')
+        elements().scanGsm.style.display = msg.state.live ? '' : 'none';
     },
   };
 })();

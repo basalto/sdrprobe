@@ -4,6 +4,8 @@
 #include <string.h>
 
 #include "runtime/signal_analysis.h"
+#include "core/device_profile.h"
+#include "core/sdr_dsp.h"
 #include "core/signal_findings.h"
 #include "core/signal_probe.h"
 #include "tech/srd_dsp.h"
@@ -127,4 +129,44 @@ int signal_analysis_run(const float *i_samples, const float *q_samples,
     }
 
     return 0;
+}
+
+int signal_analysis_snapshot(const struct iq_snapshot *snap, double signal_hz,
+                             const char *technology_hint,
+                             struct signal_analysis_result *out) {
+    float *i_s, *q_s, *mag;
+    size_t pairs = 0, skip = 0;
+    int rc = -1;
+
+    if (!out)
+        return -1;
+    memset(out, 0, sizeof(*out));
+    if (!snap || !snap->data || snap->pair_count == 0)
+        return -1;
+
+    /* A snapshot is a recording: its container is its own and it names no
+       receiver, which is what a capture's profile says. */
+    struct device_profile source =
+        device_profile_capture("snapshot", snap->format, snap->full_scale,
+                               (double)snap->frequency_hz, snap->sample_rate);
+
+    i_s = malloc(snap->pair_count * sizeof(float));
+    q_s = malloc(snap->pair_count * sizeof(float));
+    mag = malloc(snap->pair_count * sizeof(float));
+    if (i_s && q_s && mag)
+        pairs = sdr_dsp_convert_iq(&source, snap->data, snap->byte_count,
+                                   i_s, q_s, mag, snap->pair_count);
+    /* A receiver that has just been moved delivers nothing at all for some
+       tens of milliseconds, and the search for a carrier starts there. */
+    while (skip < pairs && i_s[skip] == 0.0f && q_s[skip] == 0.0f)
+        skip++;
+    if (pairs > skip)
+        rc = signal_analysis_run(i_s + skip, q_s + skip, pairs - skip,
+                                 (double)snap->sample_rate,
+                                 signal_hz - (double)snap->frequency_hz,
+                                 snap->full_scale, technology_hint, out);
+    free(i_s);
+    free(q_s);
+    free(mag);
+    return rc;
 }

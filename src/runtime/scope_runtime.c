@@ -15,6 +15,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "model/scope_charts.h"
 #include "runtime/app.h"
 #include "runtime/runtime.h"
 
@@ -80,20 +81,12 @@ void advance_scatter_history(struct app *app, double now, int insert) {
     if (insert && app->frame.pair_count > 0) {
         struct scatter_block *block =
             &app->sv.scatter_history[app->sv.scatter_history_head];
-        block->count = app->frame.pair_count < SCATTER_SAMPLES
-                           ? app->frame.pair_count
-                           : SCATTER_SAMPLES;
         block->time = now;
-        for (size_t n = 0; n < block->count; n++) {
-            size_t index = block->count == 1
-                               ? 0
-                               : n * (app->frame.pair_count - 1) /
-                                     (block->count - 1);
-            /* The scatter axes are in units of full scale, so a
-               constellation looks the same whatever the container. */
-            block->i[n] = app->frame.i_samples[index] / app->device.full_scale;
-            block->q[n] = app->frame.q_samples[index] / app->device.full_scale;
-        }
+        /* In units of full scale, so it looks the same whatever the
+           container. */
+        block->count = scope_scatter_points(
+            app->frame.i_samples, app->frame.q_samples, app->frame.pair_count,
+            app->device.full_scale, block->i, block->q, SCATTER_SAMPLES);
         app->sv.scatter_inserted = block->count;
         app->sv.scatter_history_head =
             (app->sv.scatter_history_head + 1) % SCATTER_HISTORY_BLOCKS;

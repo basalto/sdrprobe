@@ -71,6 +71,15 @@ struct receiver_applied {
 struct receiver_lifecycle {
     int (*stop)(void *ctx);
     int (*start)(void *ctx);
+    /*
+     * The samples after this belong to another tuning, or do not follow on
+     * from the ones before. Called before the device is written to and before
+     * the worker is stopped, on the live path as well, so a recording can end
+     * with everything in it at the tuning its sidecar names. May be NULL, and
+     * may be called twice in one transaction. `why` finishes the sentence
+     * "stopped early: ".
+     */
+    void (*samples_break)(void *ctx, const char *why);
     void *ctx;
 };
 

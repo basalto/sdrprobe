@@ -317,27 +317,24 @@ int sdrprobe_main(int argc, char **argv,
             int stored = 0;
             int had = installation_ppm(&app->installation, &stored);
 
-            if (installation_record_ppm(&app->installation,
-                                        app->options.ppm) == 0) {
-                if (installation_records_ppm(app->options.ppm_seen,
-                                             app->options.claim_calibration)) {
-                    if (installation_commit(&app->installation,
-                                            &app->config) == 0)
-                        fprintf(stderr,
-                                "Claimed %+d ppm for %s at \"%s\".\n",
-                                app->options.ppm, app->installation.receiver,
-                                app->installation.site);
-                } else if (had && stored != app->options.ppm) {
-                    /* The confusing case, and the only one worth a line: a
-                       stored calibration exists and this run is not using
-                       it. Silence here is what made the overwrite invisible. */
+            if (installation_take_ppm(&app->installation, app->options.ppm,
+                                      app->options.claim_calibration)) {
+                if (installation_commit(&app->installation,
+                                        &app->config) == 0)
                     fprintf(stderr,
-                            "Using %+d ppm for this run. %s at \"%s\" stays "
-                            "calibrated %+d ppm "
-                            "(--claim-calibration to replace it).\n",
+                            "Claimed %+d ppm for %s at \"%s\".\n",
                             app->options.ppm, app->installation.receiver,
-                            app->installation.site, stored);
-                }
+                            app->installation.site);
+            } else if (had && stored != app->options.ppm) {
+                /* The confusing case, and the only one worth a line: a
+                   stored calibration exists and this run is not using
+                   it. Silence here is what made the overwrite invisible. */
+                fprintf(stderr,
+                        "Using %+d ppm for this run. %s at \"%s\" stays "
+                        "calibrated %+d ppm "
+                        "(--claim-calibration to replace it).\n",
+                        app->options.ppm, app->installation.receiver,
+                        app->installation.site, stored);
             }
         } else if (installation_ppm(&app->installation, &profile)) {
             app->options.ppm = profile;
@@ -348,9 +345,8 @@ int sdrprobe_main(int argc, char **argv,
                     app->installation.receiver, app->installation.site);
         }
 
-        if (app->installation.site[0] &&
-            !installation_ppm(&app->installation, NULL) &&
-            installation_legacy_ppm(&app->installation, &legacy)) {
+        if (installation_mentions_legacy(&app->installation,
+                                         app->options.ppm_seen, &legacy)) {
             /*
              * ADR-0018 will not apply it: it cannot say whose crystal it
              * compensates. Saying so beats both applying it silently and

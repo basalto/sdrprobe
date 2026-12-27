@@ -90,8 +90,12 @@ void update_scan(struct app *app) {
             /* Nobody asked to go anywhere, so put the receiver back on the
                channel the GSM view was inspecting. It used to be left on the
                last step of the sweep, which is a frequency nobody chose. */
-            app->gsm.selected_arfcn = chosen;
+            if (!gsm_resume_inspecting(app))
+                app->gsm.selected_arfcn = chosen;
             receiver_return(app, &app->bandscan.lease_token);
+            if (app->cal.open)
+                snprintf(app->cal.status, sizeof(app->cal.status),
+                         "GSM 900 scanned; pick a channel with a tone");
         }
         return;
     }

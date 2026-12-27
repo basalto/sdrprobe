@@ -1,0 +1,297 @@
+#define _POSIX_C_SOURCE 200809L
+
+#include "check.h"
+
+#include "runtime/app.h"
+#include "runtime/runtime.h"
+
+#include <string.h>
+
+/*
+ * Where a selected candidate goes next, and where that leaves the receiver.
+ *
+ * The survey's own runtime and the real lease; the receiver, the tabs and the
+ * decoders are stood in for and write down what was asked of them, in order,
+ * because the order is half of what is being decided.
+ */
+
+/* Nine megabytes: never a stack local. */
+static struct app app;
+static char asked[512];
+static int refuse;
+
+static void note(const char *what, double value) {
+    size_t at = strlen(asked);
+
+    snprintf(asked + at, sizeof(asked) - at, "%s%s %.0f", at ? ", " : "",
+             what, value);
+}
+
+/* The receiver, as far as this needs one. */
+int retune_receiver(struct app *a, uint32_t frequency, int ppm) {
+    (void)ppm;
+    note("tune", (double)frequency);
+    if (refuse)
+        return -1;
+    a->applied.frequency_hz = frequency;
+    return 0;
+}
+
+int receiver_borrow(struct app *a, struct receiver_lease_token *token) {
+    struct receiver_tuning here = { a->applied.frequency_hz,
+                                    a->applied.sample_rate_hz };
+
+    return receiver_lease_acquire(&a->lease, here, token);
+}
+
+int receiver_borrow_at(struct app *a, struct receiver_lease_token *token,
+                       uint32_t frequency, uint32_t rate) {
+    (void)rate;
+    receiver_borrow(a, token);
+    return retune_receiver(a, frequency, 0);
+}
+
+int receiver_restore_held(struct app *a,
+                          const struct receiver_lease_token *token) {
+    struct receiver_tuning back;
+
+    if (receiver_lease_begin_return(&a->lease, token, &back) < 0)
+        return -1;
+    return retune_receiver(a, back.center_hz, 0);
+}
+
+int receiver_return(struct app *a, struct receiver_lease_token *token) {
+    struct receiver_tuning back;
+
+    if (!receiver_lease_token_active(token))
+        return 0;
+    if (receiver_lease_begin_return(&a->lease, token, &back) < 0)
+        return -1;
+    retune_receiver(a, back.center_hz, 0);
+    receiver_lease_finish_return(&a->lease, token);
+    return 0;
+}
+
+int receiver_commit(struct app *a, struct receiver_lease_token *token) {
+    return receiver_lease_commit(&a->lease, token);
+}
+
+void set_tab(struct app *a, int tab, double now) {
+    (void)now;
+    if (a->tab == TAB_SURVEY)
+        view_survey_leave(a);
+    a->tab = tab;
+    note("tab", tab);
+    /* What enter_gsm() does with no channel chosen. */
+    if (tab == TAB_DECODE && a->decode == DECODE_GSM &&
+        a->cal.gsm_arfcn <= 0 && a->gsm.selected_arfcn <= 0)
+        note("scan", 0.0);
+}
+
+void set_decode(struct app *a, int kind, double now) {
+    (void)now;
+    a->decode = kind;
+    note("decode", kind);
+}
+
+void gsm_tune_selected(struct app *a, int arfcn) {
+    (void)a;
+    note("arfcn", arfcn);
+}
+
+int fm_tune(struct app *a, double hz) {
+    (void)a;
+    note("fm", hz);
+    return 0;
+}
+
+/* A finished sweep of 88-108 MHz with one candidate selected, on a receiver
+   that was at 100 MHz before the survey borrowed it. */
+static void begin(void) {
+    struct survey_view *s = &app.survey;
+    struct survey_session *ss = &s->session;
+
+    memset(&app, 0, sizeof(app));
+    refuse = 0;
+    app.receiver_mode = 1;
+    app.applied.frequency_hz = 100000000;
+    app.applied.sample_rate_hz = 2000000;
+    app.device.tune_lower_hz = 24000000.0;
+    app.device.tune_upper_hz = 1766000000.0;
+    app.tab = TAB_SURVEY;
+    view_survey_defaults(&app);
+    snprintf(s->from, sizeof(s->from), "88M");
+    snprintf(s->to, sizeof(s->to), "108M");
+    survey_start(&app, 1.0);
+    survey_session_stop(ss, NULL);
+    ss->peak_count = 1;
+    ss->peaks[0].index = ss->bins / 2;
+    s->selected = 0;
+    asked[0] = '\0';
+}
+
+static void measured_at(double hz) {
+    app.survey.session.report_valid = 1;
+    app.survey.session.report.centre_hz = hz;
+}
+
+static void test_a_sweep_around_and_back(void) {
+    struct survey_view *s = &app.survey;
+    struct survey_session *ss = &s->session;
+
+    begin();
+    measured_at(94400000.0);
+    check_int("a sweep around it starts", survey_sweep_around(&app, 2.0), 0);
+    check_int("and is a sweep", survey_session_sweeping(ss), 1);
+    check_str("from two megahertz below", s->from, "92400K");
+    check_str("to two above", s->to, "96400K");
+    check_int("not a second one on top", survey_sweep_around(&app, 2.0), -1);
+    check_int("no going back while it walks", survey_sweep_back(&app), -1);
+    check_int("which leaves it walking", survey_session_sweeping(ss), 1);
+
+    survey_session_stop(ss, NULL);
+    check_int("then back", survey_sweep_back(&app), 0);
+    check_str("the range as it was typed", s->from, "88M");
+    check_str("both ends", s->to, "108M");
+    check_close("the sweep itself", ss->lower_hz, 88000000.0, 1.0);
+    check_int("with its candidates", ss->peak_count, 1);
+    check_int("none of them selected", s->selected, -1);
+    check_close("and all of it in view", s->view_upper_hz, 108000000.0, 1.0);
+    check_int("once", survey_sweep_back(&app), -1);
+
+    begin();
+    survey_sweep_around(&app, 2.0);
+    check_str("unmeasured, it goes by the sweep's bin", s->from, "96001221");
+
+    begin();
+    measured_at(1500000.0);
+    survey_sweep_around(&app, 2.0);
+    check_str("never below a megahertz", s->from, "1M");
+}
+
+static void test_the_waterfall_keeps_the_tuning(void) {
+    begin();
+    app.sv.waterfall_rows = 40;
+    measured_at(94400000.0);
+    check_int("it opens", survey_open_waterfall(&app, 2.0), 0);
+    check_int("on the Scope", app.tab, TAB_SCOPE);
+    check_int("showing the spectrum", app.view, VIEW_SPECTRUM);
+    check_int("with no rows from elsewhere", app.sv.waterfall_rows, 0);
+    check_int("clear of the DC spike, and left there",
+              (int)app.applied.frequency_hz, 94100000);
+    check_int("nothing owed", receiver_lease_depth(&app.lease), 0);
+
+    begin();
+    refuse = 1;
+    measured_at(94400000.0);
+    check_int("a refused tuning is a refusal",
+              survey_open_waterfall(&app, 2.0), -1);
+    check_int("still on the survey", app.tab, TAB_SURVEY);
+    check_int("which still holds the receiver",
+              receiver_lease_depth(&app.lease), 1);
+    check_str("and says so", app.survey.session.status,
+              "The receiver would not tune to 94.4000 MHz.");
+}
+
+/* What was asked for, in order, when a candidate measured at `hz` is opened
+   in its decoder. The survey gives the receiver back first, every time. */
+static const char *inspecting(double hz) {
+    begin();
+    measured_at(hz);
+    check_int("it opens", survey_inspect(&app, 2.0), 0);
+    check_int("in Decode", app.tab, TAB_DECODE);
+    check_int("with the survey's claim given up",
+              receiver_lease_depth(&app.lease), 0);
+    return asked;
+}
+
+static void test_each_decoder(void) {
+    char want[128];
+
+    snprintf(want, sizeof(want), "tune 100000000, decode %d, tab %d, arfcn 69",
+             DECODE_GSM, TAB_DECODE);
+    check_str("GSM takes the nearest channel, and scans for no other",
+              inspecting(948810000.0), want);
+    check_int("and opens on its bursts", app.gsm.analysis_mode, 1);
+
+    snprintf(want, sizeof(want),
+             "tune 100000000, decode %d, tab %d, tune 1090000000", DECODE_ADSB,
+             TAB_DECODE);
+    check_str("ADS-B has one frequency", inspecting(1090200000.0), want);
+
+    /* The channel's centre, not the middle of the maximum. */
+    snprintf(want, sizeof(want),
+             "tune 100000000, decode %d, tune 796000000, tab %d", DECODE_LTE,
+             TAB_DECODE);
+    check_str("LTE is snapped to the raster, before the tab",
+              inspecting(796037000.0), want);
+    {
+        int bands[LTE_BANDS_MAX];
+
+        view_lte_bands(&app, bands);
+        check_int("in the band the view will park in",
+                  bands[app.lte.scan.band], 20);
+        inspecting(760000000.0);
+        check_int("whichever band that is", bands[app.lte.scan.band], 28);
+    }
+
+    /* Tuned first: entering FM outside band II starts a scan. */
+    snprintf(want, sizeof(want),
+             "tune 100000000, decode %d, fm 94412000, tab %d", DECODE_FM,
+             TAB_DECODE);
+    check_str("FM is tuned before the tab", inspecting(94412000.0), want);
+    check_str("and its field says where", app.fm.frequency, "94.4");
+}
+
+static void test_what_is_refused(void) {
+    begin();
+    check_int("not before it is measured", survey_inspect(&app, 2.0), -1);
+    measured_at(75000000.0);
+    check_int("nor where nothing decodes", survey_inspect(&app, 2.0), -1);
+    check_str("and nothing was moved", asked, "");
+    check_int("from the survey", app.tab, TAB_SURVEY);
+
+    app.survey.selected = -1;
+    check_int("nothing selected, nothing opened",
+              survey_open_waterfall(&app, 2.0), -1);
+    app.survey.selected = 1;
+    check_int("nor a candidate that is not there",
+              survey_sweep_around(&app, 2.0), -1);
+
+    /* A pass has borrowed the receiver from inside the survey's claim. */
+    app.survey.selected = 0;
+    app.survey.session.confirm.running = 1;
+    app.survey.session.state = SURVEY_SESSION_CONFIRMING;
+    check_int("nor under a confirmation pass",
+              survey_open_waterfall(&app, 2.0), -1);
+    check_str("still nothing moved", asked, "");
+
+    /* A drift re-check has borrowed on top of the survey. */
+    {
+        struct receiver_lease_token drift = { 0 };
+
+        begin();
+        measured_at(94400000.0);
+        receiver_borrow(&app, &drift);
+        check_int("nor from under somebody else's loan",
+                  survey_open_waterfall(&app, 2.0), -1);
+        check_int("by either way out", survey_inspect(&app, 2.0), -1);
+        check_str("with nothing moved", asked, "");
+        check_int("until it is given back", receiver_return(&app, &drift), 0);
+        check_int("and then it opens", survey_open_waterfall(&app, 2.0), 0);
+    }
+
+    begin();
+    refuse = 1;
+    measured_at(1090200000.0);
+    check_int("a decoder that could not be tuned is a refusal",
+              survey_inspect(&app, 2.0), -1);
+}
+
+int main(void) {
+    test_a_sweep_around_and_back();
+    test_the_waterfall_keeps_the_tuning();
+    test_each_decoder();
+    test_what_is_refused();
+    return check_report("where a survey candidate goes next");
+}

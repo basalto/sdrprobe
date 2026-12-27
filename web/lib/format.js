@@ -18,3 +18,9 @@ function formatBitsPerSecond(bytesPerSecond) {
   if (bits >= 1e6) return (bits / 1e6).toFixed(2) + ' Mbps';
   return (bits / 1e3).toFixed(1) + ' Kbps';
 }
+
+// Text into markup.
+function escapeHtml(text) {
+  return String(text).replace(/&/g, '&amp;').replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}

@@ -25,9 +25,15 @@ const AdsbView = (function () {
         funnel: document.getElementById('adsb-funnel'),
         rows: document.getElementById('adsb-rows'),
         count: document.getElementById('adsb-count'),
+        hold: document.getElementById('adsb-hold'),
+        trace: document.getElementById('adsb-trace'),
       };
       els.wfCtx = els.wf.getContext('2d');
       els.charts.onclick = () => showCharts(!charting);
+      els.hold.onclick = () =>
+        sendCommand(holding ? 'adsb hold off' : 'adsb hold on');
+      els.record = createRecordButton(
+        document.getElementById('adsb-record'), () => 'adsb record');
       // Click a message row to select that aircraft -- the window's own
       // log-row and marker click (`selected_log`), a reader's cursor that
       // touches nothing on the air, so it stays in the browser. The rows
@@ -73,6 +79,7 @@ const AdsbView = (function () {
   /* The window's ADS-B marker colour, {80, 220, 240}. */
   const MARKER_COLOR = '#50dcf0';
   let charting = false;
+  let holding = false;        // the server's, from the last adsb_state
   // The received span and the centre from the last receiver_state -- the
   // aircraft dots all sit at the tuned centre (x), separated only by age (y).
   let lastLowerHz = 0, lastUpperHz = 0, centerHz = 0;
@@ -91,6 +98,8 @@ const AdsbView = (function () {
     e.wfWrap.style.display = on ? 'none' : 'flex';
     e.grid.hidden = !on;
     e.grid.style.display = on ? 'grid' : 'none';
+    e.hold.style.display = on ? '' : 'none';
+    e.trace.style.display = on ? '' : 'none';
     e.charts.textContent = on ? 'Show waterfall' : 'Show charts';
     const want = on ? CHART_STREAMS : SIGNAL_STREAMS;
     streams.length = 0;
@@ -269,6 +278,11 @@ const AdsbView = (function () {
   function renderState(s) {
     const e = elements();
 
+    holding = s.hold;
+    setSwitch(e.hold, holding);
+    e.trace.textContent = s.trace;
+    e.trace.style.color = s.trace_ok ? HEAD_COLOR : ROW_LABEL;
+
     // `ready` is the server's answer to "could Mode S even be here", and it
     // is the difference between a quiet sky and a receiver pointed
     // elsewhere -- which an empty table cannot tell a reader by itself.
@@ -286,6 +300,9 @@ const AdsbView = (function () {
         + s.frames + '   positions ' + s.positions;
       e.head.style.color = HEAD_COLOR;
     }
+    // Only when there is a receiver and it is somewhere else.
+    document.getElementById('adsb-home').style.display =
+      s.readiness === 'receiver-elsewhere' ? '' : 'none';
 
     // The funnel, in the window's own words and order: which stage stopped
     // is the diagnosis, so the arrow between them is the point.
@@ -328,6 +345,8 @@ const AdsbView = (function () {
     resize: resizeCanvases,
     mounted() {
       const e = elements();
+      document.getElementById('adsb-home').onclick =
+        () => sendCommand('adsb home');
       chart.mount({
         wfCanvas: e.wf,
         isActive: () => {
@@ -346,7 +365,14 @@ const AdsbView = (function () {
       '<div style="margin-bottom:8px;flex:0 0 auto">'
       + '<button id="adsb-charts" style="background:#16202c;color:#8291a0;'
       + 'border:1px solid #232f3b;font:14px monospace;padding:6px 16px;'
-      + 'cursor:pointer">Show charts</button></div>'
+      + 'cursor:pointer">Show charts</button>'
+      + '<button id="adsb-home" style="' + TOOL_BUTTON
+      + 'margin-left:16px;display:none">Retune to 1090 MHz</button>'
+      + recordButtonMarkup('adsb')
+      + '<button id="adsb-hold" style="' + TOOL_BUTTON
+      + 'margin-left:16px;display:none">Hold last good</button>'
+      + '<span id="adsb-trace" style="margin-left:16px;white-space:pre;'
+      + 'display:none"></span></div>'
       + '<div id="adsb-waterfall-wrap" style="flex:2 1 0;min-height:100px;'
       + 'position:relative;display:flex;flex-direction:column">'
       + '<canvas id="adsb-waterfall" style="flex:1 1 0;min-height:0;'
@@ -380,7 +406,7 @@ const AdsbView = (function () {
       if (msg.kind === 'waterfall_row') {
         // A new row is one row's worth of time; the dots step down with it,
         // positioning only (no rebuild), so a click in flight survives.
-        if (!charting) chart.renderRow(msg.row);
+        if (!charting) chart.renderRow(msg.row, msg.at);
       } else if (msg.kind === 'adsb_landscape') {
         if (charting) drawLine('land', msg.data, 0);
       } else if (msg.kind === 'adsb_confidence') {
@@ -391,7 +417,10 @@ const AdsbView = (function () {
         if (charting) drawScatter(msg.x, msg.y);
       } else if (msg.kind === 'state') {
         if (msg.state.type === 'adsb_state') renderState(msg.state);
-        else if (msg.state.type === 'receiver_state') renderAxis(msg.state);
+        else if (msg.state.type === 'receiver_state') {
+          elements().record.show(msg.state);
+          renderAxis(msg.state);
+        }
       }
     },
   };

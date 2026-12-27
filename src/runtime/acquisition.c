@@ -1,6 +1,7 @@
 #define _POSIX_C_SOURCE 200809L
 
 #include "runtime/acquisition.h"
+#include "core/capture_sidecar.h"
 
 #include <errno.h>
 #include <math.h>
@@ -16,12 +17,7 @@
    A failure here is reported but does not invalidate the .bin. */
 static void record_write_sidecar(struct acquisition *acq, double seconds) {
     char path[sizeof(acq->record_path) + 8];
-    size_t n = strlen(acq->record_path);
-    if (n > 4 && strcmp(acq->record_path + n - 4, ".bin") == 0)
-        snprintf(path, sizeof(path), "%.*s.json", (int)(n - 4),
-                 acq->record_path);
-    else
-        snprintf(path, sizeof(path), "%s.json", acq->record_path);
+    capture_sidecar_path(acq->record_path, path, sizeof(path));
 
     FILE *f = fopen(path, "w");
     if (!f) {
@@ -95,6 +91,7 @@ static void record_capture(struct acquisition *acq, const unsigned char *data,
     if (written != (size_t)len ||
         acq->record_bytes >= acq->record_limit_bytes) {
         int truncated = (written != (size_t)len);
+        int why = errno;        /* the sidecar below may set its own */
         uint64_t bytes = acq->record_bytes;
         uint64_t shorts = acq->record_short_blocks;
         char path[sizeof(acq->record_path)];
@@ -105,10 +102,17 @@ static void record_capture(struct acquisition *acq, const unsigned char *data,
         fclose(acq->record_file);
         acq->record_file = NULL;
         acq->recording = 0;
+        if (truncated)
+            snprintf(acq->record_error, sizeof(acq->record_error),
+                     "stopped short: %s", strerror(why));
+        else if (shorts)
+            snprintf(acq->record_error, sizeof(acq->record_error),
+                     "samples are missing: %llu block(s) arrived short",
+                     (unsigned long long)shorts);
         pthread_mutex_unlock(&acq->record_mutex);
         if (truncated)
             fprintf(stderr, "Recording %s truncated: %s\n", path,
-                    strerror(errno));
+                    strerror(why));
         else if (shorts)
             fprintf(stderr,
                     "Recorded %.1f MB to %s, but %llu block(s) were short: "
@@ -456,6 +460,7 @@ int acquisition_start_recording(struct acquisition *acq, const char *path,
     snprintf(acq->record_started_at, sizeof(acq->record_started_at), "%s", started);
     acq->record_file = file;
     acq->record_bytes = 0;
+    acq->record_error[0] = '\0';
     acq->record_short_blocks = 0;
     double seconds = req->seconds > 0.0 ? req->seconds
                                        : ACQUISITION_RECORD_BUTTON_SECONDS;
@@ -480,13 +485,60 @@ int acquisition_recording_status(struct acquisition *acq, uint64_t *bytes,
     return active;
 }
 
-/* Close an in-progress recording, writing its sidecar. Safe to call when
-   nothing is recording. */
-void acquisition_stop_recording(struct acquisition *acq) {
+void acquisition_recording_report(struct acquisition *acq,
+                                  struct acquisition_recording *out) {
+    double rate;
+
+    pthread_mutex_lock(&acq->record_mutex);
+    rate = (double)acq->record_sample_rate * (double)acq->record_bytes_per_pair;
+    out->active = acq->recording;
+    out->seconds = rate > 0.0 ? (double)acq->record_bytes / rate : 0.0;
+    snprintf(out->path, sizeof(out->path), "%s", acq->record_path);
+    snprintf(out->error, sizeof(out->error), "%s", acq->record_error);
+    pthread_mutex_unlock(&acq->record_mutex);
+}
+
+void acquisition_refuse_recording(struct acquisition *acq, const char *why) {
+    pthread_mutex_lock(&acq->record_mutex);
+    if (!acq->recording) {
+        acq->record_path[0] = '\0';
+        acq->record_bytes = 0;
+        snprintf(acq->record_error, sizeof(acq->record_error), "%s", why);
+    }
+    pthread_mutex_unlock(&acq->record_mutex);
+}
+
+int acquisition_recording_notice(const struct acquisition_recording *r,
+                                 char *out, size_t out_size) {
+    if (!out || out_size == 0)
+        return 0;
+    out[0] = '\0';
+    if (!r || r->active || !r->error[0])
+        return 0;
+    if (!r->path[0]) {
+        snprintf(out, out_size, "Not recording: %s", r->error);
+        return 1;
+    }
+    /* The path last: a narrow window cuts the end, and the reason matters
+       more. */
+    snprintf(out, out_size, "Recording %s   %.1f s   %s", r->error, r->seconds,
+             r->path);
+    return 1;
+}
+
+void acquisition_stop_recording(struct acquisition *acq, const char *why) {
     pthread_mutex_lock(&acq->record_mutex);
     if (acq->record_file) {
-        fprintf(stderr, "Recording %s stopped early at %.1f MB\n",
-                acq->record_path, acq->record_bytes / 1e6);
+        fprintf(stderr, "Recording %s stopped early at %.1f MB%s%s\n",
+                acq->record_path, acq->record_bytes / 1e6,
+                why ? ": " : "", why ? why : "");
+        if (why && acq->record_short_blocks)
+            snprintf(acq->record_error, sizeof(acq->record_error),
+                     "stopped early: %s; %llu block(s) arrived short", why,
+                     (unsigned long long)acq->record_short_blocks);
+        else if (why)
+            snprintf(acq->record_error, sizeof(acq->record_error),
+                     "stopped early: %s", why);
         record_write_sidecar(acq, (double)acq->record_bytes /
                                   ((double)acq->record_sample_rate *
                                    (double)acq->record_bytes_per_pair));
@@ -532,7 +584,7 @@ int acquisition_destroy(struct acquisition *acq) {
     int result = 0;
     int failed;
 
-    acquisition_stop_recording(acq);
+    acquisition_stop_recording(acq, NULL);
     iq_ring_free(&acq->ring);
     if (!acq->mutex_ready)
         return pthread_mutex_destroy(&acq->record_mutex);

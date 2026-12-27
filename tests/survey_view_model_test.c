@@ -1,3 +1,4 @@
+#include "runtime/config.h"
 #include "check.h"
 
 #include "runtime/survey_record.h"
@@ -416,6 +417,51 @@ static void test_detail_of_a_selected_candidate(void) {
                detail.line_count <= SURVEY_DETAIL_MAX_LINES);
 }
 
+/* The button is absent rather than dead where there is nowhere to go. */
+static void test_the_decoder_a_candidate_offers(void) {
+    static struct survey_session ss;
+    struct survey_record_tuning tuning;
+    struct survey_detail_view detail;
+
+    zero_sweep(&ss, &tuning);
+    set_minimal_sweep(&ss, &tuning);
+    ss.peak_count = 1;
+    ss.peaks[0].index = 50;
+
+    survey_detail_view_build(&ss, &tuning, 0, 100505000.0, &detail);
+    check_str("none before it is measured", detail.inspect_label, "");
+
+    ss.report_valid = 1;
+    ss.report.centre_hz = 100500000.0;
+    survey_detail_view_build(&ss, &tuning, 0, 100505000.0, &detail);
+    check_str("a broadcast station is listened to", detail.inspect_label,
+              "Listen in Decode > FM");
+
+    /* The ILS markers: allocated, and nothing here decodes them. */
+    ss.report.centre_hz = 75000000.0;
+    survey_detail_view_build(&ss, &tuning, 0, 75000000.0, &detail);
+    check_int("an allocation with no decoder is still a candidate",
+              detail.selected, 1);
+    check_str("and offers none", detail.inspect_label, "");
+}
+
+static void test_when_there_is_a_sweep_to_go_back_to(void) {
+    static struct survey_session ss;
+    struct survey_record_tuning tuning;
+    struct survey_view_model svm;
+
+    zero_sweep(&ss, &tuning);
+    set_minimal_sweep(&ss, &tuning);
+    survey_view_model_build(&ss, &tuning, &svm);
+    check_int("not when nothing was set aside", svm.can_go_back, 0);
+    survey_session_keep(&ss);
+    survey_view_model_build(&ss, &tuning, &svm);
+    check_int("once something was", svm.can_go_back, 1);
+    ss.state = SURVEY_SESSION_SWEEPING;
+    survey_view_model_build(&ss, &tuning, &svm);
+    check_int("but not while a sweep is walking", svm.can_go_back, 0);
+}
+
 static void test_bands_come_from_the_tuner_reach(void) {
     static struct survey_session ss;
     struct survey_record_tuning tuning;
@@ -441,7 +487,32 @@ static void test_bands_come_from_the_tuner_reach(void) {
     check_int("a source that reaches nowhere offers none", svm.band_count, 0);
 }
 
+/* The installation: what is in force and the names used before. */
+static void test_the_places_named_before(void) {
+    static struct config config;
+    static struct survey_view_model svm;
+
+    memset(&config, 0, sizeof(config));
+    snprintf(config.site, sizeof(config.site), "roof");
+    snprintf(config.antenna, sizeof(config.antenna), "whip");
+    config.site_count = 2;
+    snprintf(config.sites[0].label, sizeof(config.sites[0].label), "roof");
+    snprintf(config.sites[1].label, sizeof(config.sites[1].label), "desk");
+    config.antenna_count = 1;
+    snprintf(config.antennas[0], sizeof(config.antennas[0]), "whip");
+    survey_places_build(&config, &svm);
+    check_str("the site in force", svm.site, "roof");
+    check_str("the antenna in force", svm.antenna, "whip");
+    check_int("both sites", svm.site_count, 2);
+    check_str("in the order they are kept", svm.sites[1], "desk");
+    check_int("and the antenna", svm.antenna_count, 1);
+    check_str("by name", svm.antennas[0], "whip");
+}
+
 int main(void) {
+    test_the_places_named_before();
+    test_the_decoder_a_candidate_offers();
+    test_when_there_is_a_sweep_to_go_back_to();
     test_bands_come_from_the_tuner_reach();
     test_detail_is_empty_when_nothing_is_selected();
     test_detail_of_a_selected_candidate();

@@ -110,9 +110,9 @@ struct fm_view_model {
        playing. */
     int broadcast_stereo;
 
-    /* The sound, which is this machine's business and not the station's: a
-       remote reader cannot hear it, and says so rather than showing a
-       control it cannot work. `audio_error` is empty when there is none. */
+    /* The sound on this machine's own speakers, not a Viewer's: a Viewer
+       plays the sound stream by itself and knows whether it does.
+       `audio_error` is empty when there is none. */
     int playing;
     double audio_rate_hz;
     char audio_error[80];

@@ -1,6 +1,7 @@
 #define _POSIX_C_SOURCE 200809L
 
 #include "server/viewer_command.h"
+#include "tech/srd_record.h"
 
 #include <ctype.h>
 #include <errno.h>
@@ -68,6 +69,185 @@ static const struct {
     { "drift", VIEWER_SETTING_DRIFT,     0, 1, 1 }
 };
 
+/* The views' own controls, and what each takes after its name. */
+enum action_value {
+    ACTION_BARE,
+    ACTION_HZ,
+    ACTION_NUMBER,
+    ACTION_SWITCH,      /* on or off */
+    ACTION_SECONDS,     /* a recording's duration, or nothing for the default */
+    ACTION_ROW          /* a frequency, and the timestamp of a waterfall row */
+};
+
+static const struct {
+    const char *view;
+    const char *name;
+    enum viewer_action action;
+    enum action_value value;
+} viewer_actions[] = {
+    { "fm",   "tune", VIEWER_ACTION_FM_TUNE,   ACTION_HZ },
+    { "srd",  "tune", VIEWER_ACTION_SRD_TUNE,  ACTION_HZ },
+    { "srd",  "down", VIEWER_ACTION_SRD_DOWN,  ACTION_BARE },
+    { "srd",  "up",   VIEWER_ACTION_SRD_UP,    ACTION_BARE },
+    { "srd",  "home", VIEWER_ACTION_SRD_HOME,  ACTION_BARE },
+    { "adsb", "home", VIEWER_ACTION_ADSB_HOME, ACTION_BARE },
+    { "gsm",  "back", VIEWER_ACTION_GSM_BACK,  ACTION_BARE },
+    { "lte",  "band", VIEWER_ACTION_LTE_BAND,  ACTION_NUMBER },
+    { "gsm",  "record", VIEWER_ACTION_GSM_RECORD,  ACTION_BARE },
+    { "lte",  "record", VIEWER_ACTION_LTE_RECORD,  ACTION_BARE },
+    { "adsb", "record", VIEWER_ACTION_ADSB_RECORD, ACTION_BARE },
+    { "srd",  "record", VIEWER_ACTION_SRD_RECORD,  ACTION_SECONDS },
+    { "srd",  "autosave", VIEWER_ACTION_SRD_AUTOSAVE, ACTION_SWITCH },
+    { "signal", "open",   VIEWER_ACTION_SIGNAL_OPEN,   ACTION_ROW },
+    { "signal", "save",   VIEWER_ACTION_SIGNAL_SAVE,   ACTION_BARE },
+    { "signal", "report", VIEWER_ACTION_SIGNAL_REPORT, ACTION_BARE },
+    { "signal", "close",  VIEWER_ACTION_SIGNAL_CLOSE,  ACTION_BARE },
+    { "gsm",  "filter",  VIEWER_ACTION_GSM_FILTER,  ACTION_SWITCH },
+    { "gsm",  "fncfo",   VIEWER_ACTION_GSM_FNCFO,   ACTION_SWITCH },
+    { "gsm",  "trellis", VIEWER_ACTION_GSM_TRELLIS, ACTION_SWITCH },
+    { "adsb", "hold",    VIEWER_ACTION_ADSB_HOLD,   ACTION_SWITCH }
+};
+
+#define VIEWER_ACTION_ROWS \
+    (sizeof(viewer_actions) / sizeof(viewer_actions[0]))
+
+/* A frequency in whole hertz and nothing after it. strtoul() rather than
+   sscanf's %lu, whose overflow is undefined behaviour (C11 7.21.6.2p10), and
+   these bytes come from outside the process. */
+static int parse_hz(const char *text, uint32_t *out, char *error, size_t cap) {
+    char *end;
+    unsigned long value;
+
+    if (!isdigit((unsigned char)*text)) {
+        set_error(error, cap, "frequency must be a positive integer");
+        return -1;
+    }
+    errno = 0;
+    value = strtoul(text, &end, 10);
+    if (*end != '\0') {
+        set_error(error, cap, "unexpected trailing field");
+        return -1;
+    }
+    if (errno == ERANGE || value > UINT32_MAX) {
+        set_error(error, cap, "frequency out of range");
+        return -1;
+    }
+    *out = (uint32_t)value;
+    return 0;
+}
+
+/* A channel, a band or a row: a count, and nothing after it. */
+static int parse_number(const char *text, int *out, char *error, size_t cap) {
+    char *end;
+    long value;
+
+    errno = 0;
+    value = strtol(text, &end, 10);
+    if (end == text || value < 0 || value > 1000000 || errno == ERANGE) {
+        set_error(error, cap, "that takes a whole number");
+        return -1;
+    }
+    if (*end != '\0') {
+        set_error(error, cap, "unexpected trailing field");
+        return -1;
+    }
+    *out = (int)value;
+    return 0;
+}
+
+/* "<hz> <timestamp_ms>": where on a waterfall somebody clicked. */
+static int parse_row(const char *text, struct viewer_command *out,
+                     char *error, size_t cap) {
+    char hz[16];
+    char *end;
+    int consumed = 0;
+
+    if (sscanf(text, "%15s%n", hz, &consumed) != 1) {
+        set_error(error, cap, "that takes a frequency and a row");
+        return -1;
+    }
+    if (parse_hz(hz, &out->hz, error, cap) < 0)
+        return -1;
+    text += consumed;
+    while (*text == ' ' || *text == '\t')
+        text++;
+    if (!isdigit((unsigned char)*text)) {
+        set_error(error, cap, "that takes a frequency and a row");
+        return -1;
+    }
+    errno = 0;
+    out->row_ms = strtoull(text, &end, 10);
+    if (*end != '\0' || errno == ERANGE) {
+        set_error(error, cap, "a row is a timestamp in milliseconds");
+        return -1;
+    }
+    return 0;
+}
+
+/*
+ * One of a view's own controls. Returns 1 when the line is not one of these at
+ * all, so the caller carries on: a view's word may also be a command of its
+ * own.
+ */
+static int parse_action(const char *word, const char *rest,
+                        struct viewer_command *out, char *error, size_t cap) {
+    char name[16];
+    int consumed = 0, known = 0;
+    size_t i;
+
+    if (sscanf(rest, "%15s%n", name, &consumed) != 1)
+        name[0] = '\0';
+    rest += consumed;
+    while (*rest == ' ' || *rest == '\t')
+        rest++;
+    for (i = 0; i < VIEWER_ACTION_ROWS; i++) {
+        if (strcmp(word, viewer_actions[i].view) != 0)
+            continue;
+        known = 1;
+        if (strcmp(name, viewer_actions[i].name) != 0)
+            continue;
+        out->type = VIEWER_COMMAND_ACTION;
+        out->action = viewer_actions[i].action;
+        switch (viewer_actions[i].value) {
+        case ACTION_HZ:
+            if (*rest == '\0') {
+                set_error(error, cap, "tune requires one frequency in Hz");
+                return -1;
+            }
+            return parse_hz(rest, &out->hz, error, cap);
+        case ACTION_NUMBER:
+            return parse_number(rest, &out->value, error, cap);
+        case ACTION_SWITCH:
+            out->value = strcmp(rest, "on") == 0;
+            if (!out->value && strcmp(rest, "off") != 0) {
+                set_error(error, cap, "that takes on or off");
+                return -1;
+            }
+            return 0;
+        case ACTION_SECONDS:
+            if (srd_record_seconds(rest, &out->seconds) < 0) {
+                snprintf(error, cap, "a recording takes %.1f to %.0f seconds",
+                         SRD_RECORD_SECONDS_MIN, SRD_RECORD_SECONDS_MAX);
+                return -1;
+            }
+            return 0;
+        case ACTION_ROW:
+            return parse_row(rest, out, error, cap);
+        case ACTION_BARE:
+            break;
+        }
+        if (*rest != '\0') {
+            set_error(error, cap, "unexpected trailing field");
+            return -1;
+        }
+        return 0;
+    }
+    if (!known)
+        return 1;
+    set_error(error, cap, "that view has no such control");
+    return -1;
+}
+
 int viewer_command_parse(const char *line, size_t len, struct viewer_command *out,
                          char *error, size_t error_cap) {
     char buf[VIEWER_COMMAND_LINE_MAX];
@@ -76,8 +256,7 @@ int viewer_command_parse(const char *line, size_t len, struct viewer_command *ou
     size_t trimmed_len;
     size_t i;
     char *value_start;
-    char *value_end;
-    unsigned long value;
+    int parsed;
 
     /* Zero every field first, so a command carries only the fields it names and
        a reader never sees another command's leftovers (or stack garbage) in one
@@ -106,6 +285,9 @@ int viewer_command_parse(const char *line, size_t len, struct viewer_command *ou
         set_error(error, error_cap, "malformed command");
         return -1;
     }
+    parsed = parse_action(word, buf + word_consumed, out, error, error_cap);
+    if (parsed <= 0)
+        return parsed;
     if (strcmp(word, "view") == 0) {
         char screen[32];
         int screen_consumed = 0;
@@ -139,10 +321,16 @@ int viewer_command_parse(const char *line, size_t len, struct viewer_command *ou
         static const struct {
             const char *name;
             enum viewer_calibrate reference;
+            int numbered;
         } references[] = {
-            { "gsm",  VIEWER_CALIBRATE_GSM },
-            { "lte",  VIEWER_CALIBRATE_LTE },
-            { "stop", VIEWER_CALIBRATE_STOP }
+            { "gsm",      VIEWER_CALIBRATE_GSM,      0 },
+            { "lte",      VIEWER_CALIBRATE_LTE,      0 },
+            { "arfcn",    VIEWER_CALIBRATE_GSM,      1 },
+            { "earfcn",   VIEWER_CALIBRATE_LTE,      1 },
+            { "scan-gsm", VIEWER_CALIBRATE_SCAN_GSM, 0 },
+            { "scan-lte", VIEWER_CALIBRATE_SCAN_LTE, 1 },
+            { "stop",     VIEWER_CALIBRATE_STOP,     0 },
+            { "stage",    VIEWER_CALIBRATE_STAGE,    0 }
         };
         char which[32];
         int which_consumed = 0;
@@ -153,22 +341,37 @@ int viewer_command_parse(const char *line, size_t len, struct viewer_command *ou
             value_start++;
         if (sscanf(value_start, "%31s%n", which, &which_consumed) != 1) {
             set_error(error, error_cap,
-                      "calibrate requires gsm, lte or stop");
+                      "calibrate requires gsm, lte, a channel, a scan, stop "
+                      "or stage");
             return -1;
         }
-        for (i = 0; value_start[which_consumed + i] != '\0'; i++) {
-            if (!isspace((unsigned char)value_start[which_consumed + i])) {
+        value_start += which_consumed;
+        while (*value_start == ' ' || *value_start == '\t')
+            value_start++;
+        for (k = 0; k < sizeof(references) / sizeof(references[0]); k++) {
+            if (strcmp(which, references[k].name) != 0)
+                continue;
+            out->type = VIEWER_COMMAND_CALIBRATE;
+            out->reference = references[k].reference;
+            out->value = 0;
+            if (references[k].numbered) {
+                if (parse_number(value_start, &out->value, error,
+                                 error_cap) < 0)
+                    return -1;
+                if (out->value == 0) {
+                    set_error(error, error_cap, "that is not a channel");
+                    return -1;
+                }
+                return 0;
+            }
+            if (*value_start != '\0') {
                 set_error(error, error_cap, "unexpected trailing field");
                 return -1;
             }
+            return 0;
         }
-        for (k = 0; k < sizeof(references) / sizeof(references[0]); k++)
-            if (strcmp(which, references[k].name) == 0) {
-                out->type = VIEWER_COMMAND_CALIBRATE;
-                out->reference = references[k].reference;
-                return 0;
-            }
-        set_error(error, error_cap, "unrecognized reference");
+        snprintf(error, error_cap, "no calibration reference called %s",
+                 which);
         return -1;
     }
     if (strcmp(word, "apply") == 0) {
@@ -283,6 +486,7 @@ int viewer_command_parse(const char *line, size_t len, struct viewer_command *ou
         } targets[] = {
             { "fm",   VIEWER_SCAN_FM },
             { "lte",  VIEWER_SCAN_LTE },
+            { "gsm",  VIEWER_SCAN_GSM },
             { "stop", VIEWER_SCAN_STOP }
         };
         char which[32];
@@ -293,7 +497,7 @@ int viewer_command_parse(const char *line, size_t len, struct viewer_command *ou
         while (*value_start == ' ' || *value_start == '\t')
             value_start++;
         if (sscanf(value_start, "%31s%n", which, &which_consumed) != 1) {
-            set_error(error, error_cap, "scan requires fm, lte or stop");
+            set_error(error, error_cap, "scan requires fm, gsm, lte or stop");
             return -1;
         }
         for (i = 0; value_start[which_consumed + i] != '\0'; i++) {
@@ -352,25 +556,54 @@ int viewer_command_parse(const char *line, size_t len, struct viewer_command *ou
         return 0;
     }
     if (strcmp(word, "survey") == 0) {
+        /* The actions that are one word and carry nothing. */
+        static const struct {
+            const char *name;
+            enum viewer_survey_action action;
+        } plain[] = {
+            { "ask",       VIEWER_SURVEY_ASK },
+            { "save",      VIEWER_SURVEY_SAVE },
+            { "back",      VIEWER_SURVEY_BACK },
+            { "waterfall", VIEWER_SURVEY_WATERFALL },
+            { "inspect",   VIEWER_SURVEY_INSPECT }
+        };
         char action[16];
         int ac = 0;
+        size_t k;
 
         value_start = buf + word_consumed;
         while (*value_start == ' ' || *value_start == '\t')
             value_start++;
         if (sscanf(value_start, "%15s%n", action, &ac) != 1) {
             set_error(error, error_cap,
-                      "survey requires 'ask', 'watch' or 'watch stop'");
+                      "survey requires an action");
             return -1;
         }
-        if (strcmp(action, "ask") == 0) {
+        for (k = 0; k < sizeof(plain) / sizeof(plain[0]); k++) {
+            if (strcmp(action, plain[k].name) != 0)
+                continue;
             for (i = (size_t)ac; value_start[i] != '\0'; i++)
                 if (!isspace((unsigned char)value_start[i])) {
                     set_error(error, error_cap, "unexpected trailing field");
                     return -1;
                 }
             out->type = VIEWER_COMMAND_SURVEY;
-            out->survey_action = VIEWER_SURVEY_ASK;
+            out->survey_action = plain[k].action;
+            return 0;
+        }
+        if (strcmp(action, "around") == 0) {
+            /* The dwell in the page's field, as `sweep` carries it. */
+            int dc = 0;
+
+            if (sscanf(value_start + ac, "%11s%n", out->sweep_dwell, &dc) == 1)
+                ac += dc;
+            for (i = (size_t)ac; value_start[i] != '\0'; i++)
+                if (!isspace((unsigned char)value_start[i])) {
+                    set_error(error, error_cap, "unexpected trailing field");
+                    return -1;
+                }
+            out->type = VIEWER_COMMAND_SURVEY;
+            out->survey_action = VIEWER_SURVEY_AROUND;
             return 0;
         }
         if (strcmp(action, "watch") == 0) {
@@ -399,16 +632,6 @@ int viewer_command_parse(const char *line, size_t len, struct viewer_command *ou
             set_error(error, error_cap, "survey watch takes nothing or 'stop'");
             return -1;
         }
-        if (strcmp(action, "save") == 0) {
-            for (i = (size_t)ac; value_start[i] != '\0'; i++)
-                if (!isspace((unsigned char)value_start[i])) {
-                    set_error(error, error_cap, "unexpected trailing field");
-                    return -1;
-                }
-            out->type = VIEWER_COMMAND_SURVEY;
-            out->survey_action = VIEWER_SURVEY_SAVE;
-            return 0;
-        }
         if (strcmp(action, "site") == 0 || strcmp(action, "antenna") == 0) {
             char *rest = value_start + ac;
 
@@ -430,7 +653,8 @@ int viewer_command_parse(const char *line, size_t len, struct viewer_command *ou
             return 0;
         }
         set_error(error, error_cap,
-                  "survey takes ask, watch[ stop], save, site or antenna");
+                  "survey takes ask, watch[ stop], save, around, back, "
+                  "waterfall, inspect, site or antenna");
         return -1;
     }
     if (strcmp(word, "select") == 0) {
@@ -498,38 +722,8 @@ int viewer_command_parse(const char *line, size_t len, struct viewer_command *ou
         set_error(error, error_cap, "tune requires one frequency in Hz");
         return -1;
     }
-    if (!isdigit((unsigned char)*value_start)) {
-        set_error(error, error_cap, "frequency must be a positive integer");
+    if (parse_hz(value_start, &out->hz, error, error_cap) < 0)
         return -1;
-    }
-
-    /*
-     * strtoul() rather than sscanf's own %lu: a numeric conversion that
-     * overflows what it converts to is undefined behaviour in sscanf
-     * (C11 7.21.6.2p10), and this is parsing bytes an attacker-controlled
-     * Viewer sent over a socket -- the same posture CLAUDE.md states for
-     * every parser reading bytes from outside the process. strtoul()'s
-     * overflow behaviour is defined instead: it clamps to ULONG_MAX and
-     * sets errno.
-     */
-    errno = 0;
-    value = strtoul(value_start, &value_end, 10);
-    if (value_end == value_start) {
-        set_error(error, error_cap, "frequency must be a positive integer");
-        return -1;
-    }
-    for (i = 0; value_end[i] != '\0'; i++) {
-        if (!isspace((unsigned char)value_end[i])) {
-            set_error(error, error_cap, "unexpected trailing field");
-            return -1;
-        }
-    }
-    if (errno == ERANGE || value > UINT32_MAX) {
-        set_error(error, error_cap, "frequency out of range");
-        return -1;
-    }
-
     out->type = VIEWER_COMMAND_TUNE;
-    out->hz = (uint32_t)value;
     return 0;
 }

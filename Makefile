@@ -137,14 +137,16 @@ CORE_SRC=$(SRC)/runtime/installation.c $(SRC)/runtime/backend_rtlsdr.c $(SRC)/ru
 	$(SRC)/tech/lte_chain_analysis.c $(SRC)/core/signal_frame.c $(SRC)/runtime/receiver_runtime.c \
 	$(SRC)/runtime/frame_advance.c $(SRC)/runtime/app_runtime.c $(SRC)/app/app_main.c \
 	$(SRC)/app/headless_run.c $(SRC)/runtime/receiver_view_model.c $(SRC)/runtime/scope_view_model.c \
+	$(SRC)/runtime/scope_charts.c \
 	$(SRC)/runtime/survey_view_model.c $(SRC)/runtime/fm_view_model.c $(SRC)/runtime/gsm_view_model.c $(SRC)/runtime/adsb_view_model.c $(SRC)/runtime/tetra_view_model.c $(SRC)/runtime/srd_view_model.c $(SRC)/runtime/lte_view_model.c $(SRC)/runtime/settings_view_model.c $(SRC)/runtime/settings_runtime.c $(SRC)/runtime/calibration_view_model.c $(SRC)/server/websocket.c \
 	$(SRC)/server/viewer_link.c $(SRC)/server/viewer_session.c $(SRC)/runtime/fm_runtime.c \
 	$(SRC)/runtime/gsm_runtime.c $(SRC)/runtime/adsb_runtime.c $(SRC)/runtime/tetra_runtime.c \
 	$(SRC)/runtime/srd_runtime.c $(SRC)/runtime/lte_runtime.c $(SRC)/runtime/scope_runtime.c \
-	$(SRC)/runtime/scan_runtime.c $(SRC)/runtime/calibration_runtime.c $(SRC)/runtime/startup_runtime.c \
-	$(SRC)/runtime/survey_runtime.c \
-	$(SRC)/core/band_plan.c \
-	$(SRC)/runtime/signal_analysis.c \
+	$(SRC)/runtime/scan_runtime.c $(SRC)/runtime/calibration_runtime.c $(SRC)/runtime/calibration_reference.c $(SRC)/runtime/calibration_apply.c $(SRC)/runtime/startup_runtime.c \
+	$(SRC)/runtime/survey_runtime.c $(SRC)/runtime/survey_installation.c \
+	$(SRC)/runtime/survey_handoff.c $(SRC)/core/band_plan.c \
+	$(SRC)/runtime/decode_controls.c \
+	$(SRC)/runtime/signal_analysis.c $(SRC)/runtime/signal_pick.c \
 	$(SRC)/runtime/survey_report.c $(SRC)/runtime/survey_store.c $(SRC)/runtime/survey_session.c \
 	$(SRC)/runtime/startup_session.c \
 	$(SRC)/runtime/debug_log.c $(SRC)/server/process_cpu.c $(SRC)/server/viewer_command.c $(SRC)/server/browser.c
@@ -169,8 +171,8 @@ CORE_HDR=$(SRC)/runtime/options.h $(SRC)/runtime/config.h $(SRC)/core/reading_or
 	$(SRC)/core/clock_chain.h $(SRC)/tech/lte_chain_analysis.h $(SRC)/core/survey_carrier.h \
 	$(SRC)/core/survey_confirm.h $(SRC)/runtime/site_history.h $(SRC)/runtime/survey_store.h \
 	$(SRC)/runtime/survey_record.h $(SRC)/core/signal_frame.h $(SRC)/runtime/receiver_runtime.h \
-	$(SRC)/runtime/frame_advance.h $(SRC)/model/receiver_view_model.h $(SRC)/model/scope_view_model.h \
-	$(SRC)/model/survey_view_model.h $(SRC)/model/site_seen.h $(SRC)/model/survey_tuning.h \
+	$(SRC)/runtime/frame_advance.h $(SRC)/model/receiver_view_model.h $(SRC)/model/scope_view_model.h $(SRC)/model/scope_charts.h \
+	$(SRC)/model/survey_view_model.h $(SRC)/model/band_plan_view.h $(SRC)/model/site_seen.h $(SRC)/model/survey_tuning.h \
 	$(SRC)/model/fm_view_model.h $(SRC)/model/gsm_view_model.h $(SRC)/model/adsb_view_model.h $(SRC)/model/tetra_view_model.h $(SRC)/model/srd_view_model.h $(SRC)/model/lte_view_model.h $(SRC)/model/settings_view_model.h $(SRC)/model/calibration_view_model.h $(SRC)/runtime/runtime.h $(SRC)/server/websocket.h \
 	$(SRC)/server/viewer_link.h $(SRC)/server/viewer_session.h $(SRC)/server/process_cpu.h \
 	$(SRC)/server/viewer_command.h $(SRC)/tech/srd_session.h $(SRC)/server/browser.h \
@@ -180,7 +182,7 @@ CORE_HDR=$(SRC)/runtime/options.h $(SRC)/runtime/config.h $(SRC)/core/reading_or
 	$(SRC)/runtime/calibration_gate.h $(SRC)/runtime/scan_plan.h $(SRC)/tech/adsb_analysis.h \
 	$(SRC)/tech/gsm_continuity.h $(SRC)/runtime/input_route.h $(SRC)/runtime/view_input.h \
 	$(SRC)/tech/srd_log.h $(SRC)/runtime/debug_log.h $(SRC)/runtime/receiver_lease.h \
-	$(SRC)/core/device_profile.h $(SRC)/runtime/signal_analysis.h $(SRC)/runtime/installation.h \
+	$(SRC)/core/device_profile.h $(SRC)/runtime/signal_analysis.h $(SRC)/runtime/signal_pick.h $(SRC)/model/signal_report.h $(SRC)/runtime/installation.h \
 	$(SRC)/core/capture_sidecar.h $(SRC)/runtime/device_backend.h $(SRC)/runtime/app.h \
 	$(SRC)/runtime/version.h $(SRC)/tech/lte_stats.h $(SRC)/tech/lte_confirm.h \
 	$(SRC)/tech/lte_findings.h $(SRC)/runtime/chart_window.h
@@ -401,11 +403,14 @@ check-frame-advance: $(TESTS)/frame_advance_test.c $(TESTS)/check.h \
 # raylib itself. Ticket 02 of that spec splits it.
 check-scope-view-model: $(TESTS)/scope_view_model_test.c $(TESTS)/check.h \
 		$(SRC)/runtime/scope_view_model.c $(SRC)/model/scope_view_model.h \
+		$(SRC)/runtime/scope_charts.c $(SRC)/model/scope_charts.h \
+		$(SRC)/core/sdr_dsp.c $(SRC)/core/sdr_dsp.h \
 		$(SRC)/runtime/receiver_view_model.c $(SRC)/model/receiver_view_model.h $(SRC)/runtime/app.h
 	@mkdir -p $(BUILD)
 	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -I$(TESTS) \
 		-o $(BUILD)/scope_view_model_test \
 		$(TESTS)/scope_view_model_test.c $(SRC)/runtime/scope_view_model.c \
+		$(SRC)/runtime/scope_charts.c $(SRC)/core/sdr_dsp.c \
 		$(SRC)/runtime/receiver_view_model.c -lm
 	$(Q)./$(BUILD)/scope_view_model_test
 
@@ -426,7 +431,7 @@ check-receiver-view-model: $(TESTS)/receiver_view_model_test.c $(TESTS)/check.h 
 # replaces. --cflags raylib alone for app.h's types; no raylib call in it.
 check-survey-view-model: $(TESTS)/survey_view_model_test.c $(TESTS)/check.h \
 		$(SRC)/runtime/survey_view_model.c $(SRC)/model/survey_view_model.h \
-		$(SRC)/runtime/survey_session.c $(SRC)/runtime/survey_session.h \
+		$(SRC)/model/band_plan_view.h $(SRC)/runtime/survey_session.c $(SRC)/runtime/survey_session.h \
 		$(SRC)/runtime/site_history.c $(SRC)/core/band_plan.c \
 		$(SRC)/core/signal_probe.c $(SRC)/core/sdr_dsp.c
 	@mkdir -p $(BUILD)
@@ -466,6 +471,31 @@ check-settings-view-model: $(TESTS)/settings_view_model_test.c $(TESTS)/check.h 
 		$(TESTS)/settings_view_model_test.c \
 		$(SRC)/runtime/settings_view_model.c $(SRC)/core/sdr_dsp.c -lm
 	$(Q)./$(BUILD)/settings_view_model_test
+
+# Pressing Apply, from the staged set to the configuration on disk, over a
+# fake receiver and in a configuration directory of its own.
+#: [Checks] applying Settings: what is measured is saved and what is typed is not
+check-settings-apply: $(TESTS)/settings_apply_test.c $(TESTS)/check.h \
+		$(TESTS)/fake_backend.c $(TESTS)/fake_backend.h \
+		$(SRC)/runtime/settings_runtime.c $(SRC)/runtime/calibration_apply.c \
+		$(SRC)/runtime/receiver_runtime.c $(SRC)/runtime/installation.c \
+		$(SRC)/runtime/config.c $(SRC)/runtime/site_history.c \
+		$(SRC)/runtime/options.c $(SRC)/runtime/debug_log.c \
+		$(SRC)/core/signal_frame.c $(SRC)/core/sdr_dsp.c \
+		$(SRC)/tech/gsm_dsp.c $(SRC)/runtime/app.h $(SRC)/runtime/runtime.h \
+		$(SRC)/runtime/calibration_gate.h $(SRC)/model/settings_view_model.h \
+		$(SRC)/runtime/installation.h $(SRC)/runtime/config.h
+	@mkdir -p $(BUILD)
+	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -I$(TESTS) \
+		-o $(BUILD)/settings_apply_test \
+		$(TESTS)/settings_apply_test.c $(TESTS)/fake_backend.c \
+		$(SRC)/runtime/settings_runtime.c $(SRC)/runtime/calibration_apply.c \
+		$(SRC)/runtime/receiver_runtime.c $(SRC)/runtime/installation.c \
+		$(SRC)/runtime/config.c $(SRC)/runtime/site_history.c \
+		$(SRC)/runtime/options.c $(SRC)/runtime/debug_log.c \
+		$(SRC)/core/signal_frame.c $(SRC)/core/sdr_dsp.c \
+		$(SRC)/tech/gsm_dsp.c -lm
+	$(Q)./$(BUILD)/settings_apply_test
 
 #: [Checks] the LTE screen's cell, statistics, broadcast and findings
 check-lte-view-model: $(TESTS)/lte_view_model_test.c $(TESTS)/check.h \
@@ -665,7 +695,7 @@ check-survey-bands: $(TESTS)/survey_bands_test.c $(TESTS)/check.h \
 		$(TESTS)/survey_bands_test.c $(SRC)/core/band_plan.c -lm
 	$(Q)./$(BUILD)/survey_bands_test
 
-check-band-plan: $(TESTS)/band_plan_test.c $(TESTS)/check.h $(SRC)/core/band_plan.c $(SRC)/core/band_plan.h $(SRC)/gui/band_plan_view.h
+check-band-plan: $(TESTS)/band_plan_test.c $(TESTS)/check.h $(SRC)/core/band_plan.c $(SRC)/core/band_plan.h $(SRC)/model/band_plan_view.h
 	@mkdir -p $(BUILD)
 	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/band_plan_test \
 		$(TESTS)/band_plan_test.c $(SRC)/core/band_plan.c -lm
@@ -730,6 +760,7 @@ check-layout: $(TESTS)/layout_test.c $(TESTS)/check.h $(SRC)/gui/gsm_layout.h \
 # legacy site-only history is never opened, which nothing pure can assert. It
 # runs in a temporary directory of its own and never touches surveys/.
 check-installation: $(TESTS)/installation_test.c $(TESTS)/check.h \
+		$(SRC)/runtime/config.h \
 		$(SRC)/runtime/installation.h $(SRC)/runtime/installation.c $(SRC)/runtime/config.c \
 		$(SRC)/runtime/debug_log.c $(SRC)/runtime/debug_log.h \
 		$(SRC)/runtime/site_history.h $(SRC)/runtime/site_history.c
@@ -988,7 +1019,7 @@ check-scan: $(TESTS)/scan_plan_test.c $(TESTS)/check.h $(SRC)/runtime/scan_plan.
 # type only -- it never opens one.
 check-acquisition: $(TESTS)/acquisition_test.c $(TESTS)/check.h \
 		$(SRC)/runtime/acquisition.c $(SRC)/runtime/acquisition.h \
-		$(SRC)/core/iq_ring.c $(SRC)/core/iq_ring.h \
+		$(SRC)/core/iq_ring.c $(SRC)/core/iq_ring.h $(SRC)/core/capture_sidecar.h \
 		$(SRC)/core/device_profile.h
 	@mkdir -p $(BUILD)
 	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -pthread -o $(BUILD)/acquisition_test \
@@ -997,7 +1028,8 @@ check-acquisition: $(TESTS)/acquisition_test.c $(TESTS)/check.h \
 	$(Q)./$(BUILD)/acquisition_test
 
 check-iq-ring: $(TESTS)/iq_ring_test.c $(TESTS)/check.h \
-		$(SRC)/core/iq_ring.c $(SRC)/core/iq_ring.h $(SRC)/core/device_profile.h
+		$(SRC)/core/iq_ring.c $(SRC)/core/iq_ring.h \
+		$(SRC)/core/capture_sidecar.h $(SRC)/core/device_profile.h
 	@mkdir -p $(BUILD)
 	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -pthread -o $(BUILD)/iq_ring_test \
 		$(TESTS)/iq_ring_test.c $(SRC)/core/iq_ring.c -lm -pthread
@@ -1017,11 +1049,13 @@ check-signal-analysis: $(TESTS)/signal_analysis_test.c $(TESTS)/check.h \
 		$(SRC)/runtime/signal_analysis.c $(SRC)/runtime/signal_analysis.h \
 		$(SRC)/core/signal_probe.c $(SRC)/core/signal_probe.h \
 		$(SRC)/core/signal_findings.h $(SRC)/tech/srd_dsp.c $(SRC)/tech/srd_dsp.h \
-		$(SRC)/core/sdr_dsp.c $(SRC)/core/sdr_dsp.h $(SRC)/core/device_profile.h
+		$(SRC)/core/sdr_dsp.c $(SRC)/core/sdr_dsp.h $(SRC)/core/device_profile.h \
+		$(SRC)/core/iq_ring.c $(SRC)/core/iq_ring.h $(SRC)/core/capture_sidecar.h
 	@mkdir -p $(BUILD)
-	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/signal_analysis_test \
+	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -pthread -o $(BUILD)/signal_analysis_test \
 		$(TESTS)/signal_analysis_test.c $(SRC)/runtime/signal_analysis.c \
-		$(SRC)/core/signal_probe.c $(SRC)/tech/srd_dsp.c $(SRC)/core/sdr_dsp.c -lm
+		$(SRC)/core/signal_probe.c $(SRC)/tech/srd_dsp.c $(SRC)/core/sdr_dsp.c \
+		$(SRC)/core/iq_ring.c -lm -pthread
 	$(Q)./$(BUILD)/signal_analysis_test
 
 # The 16-bit corpus, and the gate every later device-model ticket is measured
@@ -1206,6 +1240,79 @@ check-survey-session: $(TESTS)/survey_session_test.c $(TESTS)/check.h \
 		$(SRC)/core/sdr_dsp.c -lm
 	$(Q)./$(BUILD)/survey_session_test
 
+check-survey-installation: $(TESTS)/survey_installation_test.c \
+		$(TESTS)/check.h $(SRC)/runtime/app.h $(SRC)/runtime/runtime.h \
+		$(SRC)/runtime/survey_session.h $(SRC)/runtime/installation.h \
+		$(SRC)/runtime/config.h $(SRC)/runtime/site_history.h \
+		$(SRC)/runtime/survey_installation.c $(SRC)/runtime/survey_session.c \
+		$(SRC)/runtime/installation.c $(SRC)/runtime/config.c \
+		$(SRC)/runtime/site_history.c $(SRC)/runtime/debug_log.c \
+		$(SRC)/core/band_plan.c $(SRC)/core/signal_probe.c \
+		$(SRC)/core/sdr_dsp.c
+	@mkdir -p $(BUILD)
+	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/survey_installation_test \
+		$(TESTS)/survey_installation_test.c \
+		$(SRC)/runtime/survey_installation.c $(SRC)/runtime/survey_session.c \
+		$(SRC)/runtime/installation.c $(SRC)/runtime/config.c \
+		$(SRC)/runtime/site_history.c $(SRC)/runtime/debug_log.c \
+		$(SRC)/core/band_plan.c $(SRC)/core/signal_probe.c \
+		$(SRC)/core/sdr_dsp.c -lm
+	$(Q)./$(BUILD)/survey_installation_test
+
+# What the survey's runtime stands on, short of the receiver and the tabs.
+HANDOFF_SRC=$(SRC)/runtime/survey_installation.c $(SRC)/runtime/survey_session.c \
+	$(SRC)/runtime/survey_view_model.c $(SRC)/runtime/survey_record.c \
+	$(SRC)/runtime/survey_store.c $(SRC)/runtime/installation.c \
+	$(SRC)/runtime/config.c $(SRC)/runtime/site_history.c \
+	$(SRC)/runtime/debug_log.c $(SRC)/runtime/options.c \
+	$(SRC)/core/band_plan.c $(SRC)/core/signal_probe.c $(SRC)/core/sdr_dsp.c \
+	$(SRC)/tech/gsm_dsp.c $(SRC)/tech/lte_dsp.c
+
+#: [Checks] the decode views' controls as a browser asks for them, and refusals
+check-decode-controls: $(TESTS)/decode_controls_test.c $(TESTS)/check.h \
+		$(SRC)/runtime/decode_controls.c $(CORE_HDR) $(DSP_HDR)
+	@mkdir -p $(BUILD)
+	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/decode_controls_test \
+		$(TESTS)/decode_controls_test.c $(SRC)/runtime/decode_controls.c -lm
+	$(Q)./$(BUILD)/decode_controls_test
+
+#: [Checks] a signal picked off a waterfall, held, saved and reported on
+check-signal-pick: $(TESTS)/signal_pick_test.c $(TESTS)/check.h \
+		$(SRC)/runtime/signal_pick.c $(SRC)/runtime/signal_pick.h \
+		$(SRC)/model/signal_report.h \
+		$(SRC)/runtime/signal_analysis.c $(SRC)/runtime/signal_analysis.h \
+		$(SRC)/core/signal_probe.c $(SRC)/core/signal_probe.h \
+		$(SRC)/tech/srd_dsp.c $(SRC)/tech/srd_dsp.h \
+		$(SRC)/core/sdr_dsp.c $(SRC)/core/sdr_dsp.h \
+		$(SRC)/core/iq_ring.c $(SRC)/core/iq_ring.h
+	@mkdir -p $(BUILD)
+	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -pthread -o $(BUILD)/signal_pick_test \
+		$(TESTS)/signal_pick_test.c $(SRC)/runtime/signal_pick.c \
+		$(SRC)/runtime/signal_analysis.c $(SRC)/core/signal_probe.c \
+		$(SRC)/tech/srd_dsp.c $(SRC)/core/sdr_dsp.c $(SRC)/core/iq_ring.c \
+		-lm -pthread
+	$(Q)./$(BUILD)/signal_pick_test
+
+#: [Checks] choosing what to calibrate against, and what it leaves behind
+check-calibration-reference: $(TESTS)/calibration_reference_test.c \
+		$(TESTS)/check.h $(SRC)/runtime/calibration_reference.c \
+		$(CORE_HDR) $(DSP_HDR)
+	@mkdir -p $(BUILD)
+	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/calibration_reference_test \
+		$(TESTS)/calibration_reference_test.c \
+		$(SRC)/runtime/calibration_reference.c -lm
+	$(Q)./$(BUILD)/calibration_reference_test
+
+#: [Checks] where a survey candidate goes next, and where that leaves the receiver
+check-survey-handoff: $(TESTS)/survey_handoff_test.c $(TESTS)/check.h \
+		$(SRC)/runtime/survey_handoff.c $(SRC)/runtime/survey_runtime.c \
+		$(HANDOFF_SRC) $(CORE_HDR) $(DSP_HDR)
+	@mkdir -p $(BUILD)
+	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/survey_handoff_test \
+		$(TESTS)/survey_handoff_test.c $(SRC)/runtime/survey_handoff.c \
+		$(SRC)/runtime/survey_runtime.c $(HANDOFF_SRC) -lm
+	$(Q)./$(BUILD)/survey_handoff_test
+
 # The band survey's window arithmetic: zoom, pan, and what Sweep would sweep.
 # No raylib, no receiver, no window -- which is the point. Every one of these
 # decisions previously had to be checked by building an instrumented binary and
@@ -1251,7 +1358,7 @@ check-receiver-lease: $(TESTS)/receiver_lease_test.c $(TESTS)/check.h \
 #
 #   for r in $(CHECK_UNITS); do /usr/bin/time -f "%e $$r" $(MAKE) $$r; done
 #
-CHECK_UNITS=check-signal-probe check-layers check-no-window-link check-no-raylib-headers check-signal-frame check-receiver-runtime check-frame-advance check-viewer-session check-scope-view-model check-receiver-view-model check-gsm-view-model check-adsb-view-model check-tetra-view-model check-srd-view-model check-lte-view-model check-settings-view-model check-calibration-view-model check-survey-view-model check-fm-view-model check-web-layout check-websocket check-viewer-link check-process-cpu check-viewer-command check-tetra-session check-lte-dsp \
+CHECK_UNITS=check-signal-probe check-layers check-no-window-link check-no-raylib-headers check-signal-frame check-receiver-runtime check-frame-advance check-viewer-session check-scope-view-model check-receiver-view-model check-gsm-view-model check-adsb-view-model check-tetra-view-model check-srd-view-model check-lte-view-model check-settings-view-model check-settings-apply check-calibration-view-model check-survey-view-model check-fm-view-model check-web-layout check-websocket check-viewer-link check-process-cpu check-viewer-command check-tetra-session check-lte-dsp \
 	check-fm-dsp check-lte-mib check-gsm-session check-fm-session \
 	check-lte-session check-survey-session check-startup-session \
 	check-gsm-dsp check-rds \
@@ -1260,7 +1367,7 @@ CHECK_UNITS=check-signal-probe check-layers check-no-window-link check-no-raylib
 	check-lte-transport check-lte-turbo check-options check-tetra-sync \
 	check-gsm-bcch check-adsb-dsp check-suspect check-acquisition check-iq-ring check-config \
 	check-signal-findings check-signal-analysis check-device-backend check-site-history \
-	check-installation check-calibration check-freq-window check-device-profile \
+	check-installation check-survey-installation check-survey-handoff check-decode-controls check-calibration-reference check-signal-pick check-calibration check-freq-window check-device-profile \
 	check-survey-carrier check-scan check-survey-sweep check-survey-bands \
 	check-lte-confirm check-lte-findings check-text-wrap check-capture-sidecar \
 	check-band-plan check-debug-log check-adsb-analysis check-input \

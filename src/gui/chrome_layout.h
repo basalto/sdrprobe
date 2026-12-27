@@ -66,6 +66,7 @@ struct chrome_layout {
      * else is drawn into it.
      */
     Rectangle footer;
+    Rectangle notice;       /* bottom left: a recording that ended badly */
 };
 
 /*
@@ -117,6 +118,8 @@ static inline struct chrome_layout chrome_layout_for(float width,
     /* Bottom right, inside the window margin. The drawing right-aligns into
        it, so the width only has to be enough for the longest signature. */
     l.footer = (Rectangle){ width - 16.0f - 260.0f, height - 22.0f, 260.0f,
+                            16.0f };
+    l.notice = (Rectangle){ 22.0f, l.footer.y, l.footer.x - 12.0f - 22.0f,
                             16.0f };
     return l;
 }

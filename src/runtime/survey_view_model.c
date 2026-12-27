@@ -3,7 +3,9 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "runtime/config.h"
 #include "model/survey_view_model.h"
+#include "model/band_plan_view.h"
 #include "runtime/survey_session.h"
 #include "core/survey_suspect.h"
 #include "core/signal_findings.h"
@@ -30,6 +32,9 @@ void survey_view_model_build(const struct survey_session *ss,
 
     out->sweeping = survey_session_sweeping(ss);
     out->watching = ss->watching;
+    out->can_go_back = survey_session_has_kept(ss) &&
+                       !survey_session_sweeping(ss) &&
+                       !survey_session_confirming(ss);
     snprintf(out->status, sizeof(out->status), "%s", ss->status);
     out->lower_hz = ss->lower_hz;
     out->upper_hz = ss->upper_hz;
@@ -220,6 +225,10 @@ void survey_detail_view_build(const struct survey_session *ss,
     {
         const struct band_plan_entry *entry = band_plan_lookup(shown_hz);
 
+        if (entry && ss->report_valid &&
+            band_plan_can_inspect(entry->decoder))
+            snprintf(out->inspect_label, sizeof(out->inspect_label), "%s",
+                     band_plan_inspect_label(entry->decoder));
         if (entry) {
             snprintf(text, sizeof(text), "band plan: %s", entry->name);
             detail_add(out, 0, SURVEY_DETAIL_INFO, text);
@@ -233,4 +242,23 @@ void survey_detail_view_build(const struct survey_session *ss,
                        "knows");
         }
     }
+}
+
+/* A list longer than the model holds would be cut without a word. */
+typedef char survey_places_fit[(CONFIG_SITES_MAX <= SURVEY_VIEW_MODEL_PLACES &&
+                                CONFIG_ANTENNAS_MAX <=
+                                    SURVEY_VIEW_MODEL_PLACES) ? 1 : -1];
+
+void survey_places_build(const struct config *config,
+                         struct survey_view_model *out) {
+    int i;
+
+    out->site = config->site;
+    out->antenna = config->antenna;
+    out->site_count = config->site_count;
+    for (i = 0; i < config->site_count; i++)
+        out->sites[i] = config->sites[i].label;
+    out->antenna_count = config->antenna_count;
+    for (i = 0; i < config->antenna_count; i++)
+        out->antennas[i] = config->antennas[i];
 }

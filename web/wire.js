@@ -43,6 +43,20 @@ const MSG_LTE_SSS = 21;
 const MSG_LTE_CHANNEL = 22;
 const MSG_LTE_PORTS = 23;
 const MSG_LTE_SCATTER = 24;
+// The Scope's magnitude (five figures, then the peaks) and scatter (i, q).
+const MSG_MAGNITUDE = 25;
+const MSG_SCATTER = 26;
+// Sound: frames of left and right, 16-bit, behind their rate.
+const MSG_FM_SOUND = 27;
+const MAGNITUDE_FIGURES = 5;
+
+function gsmCloud(data, bins, which) {
+  const n = bins / 3;
+  const x = 20, y = 20 + bins * 4;
+  return { x: new Float32Array(data, x + which * n * 4, n),
+           y: new Float32Array(data, y + which * n * 4, n),
+           bit: new Float32Array(data, (which ? y : x) + 2 * n * 4, n) };
+}
 
 // Decodes one WebSocket message and returns a plain object naming its
 // `kind`:
@@ -52,7 +66,7 @@ const MSG_LTE_SCATTER = 24;
 //                        (ADR-0027) -- the caller still has to count it as
 //                        declined, not silently drop it
 //   'spectrum'         -- `average`, `peak`: Float32Array
-//   'waterfall_row'    -- `row`: Float32Array
+//   'waterfall_row'    -- `row`: Float32Array, `at`: its timestamp
 //   'survey_spectrum'  -- `lowerHz`, `upperHz`, `power`: Float32Array
 //   'fm_spectrum'      -- the same three, the FM multiplex at baseband
 //   'unknown'          -- a binary message of a type this reader does not
@@ -80,7 +94,28 @@ function decodeMessage(ev, latestGeneration) {
     };
   }
   if (type === MSG_WATERFALL_ROW) {
-    return { kind: 'waterfall_row', bytes: bytes, row: new Float32Array(ev.data, 20, bins) };
+    // `at` is the server's own clock, for asking about this row later.
+    return { kind: 'waterfall_row', bytes: bytes,
+             at: Number(view.getBigUint64(8, true)),
+             row: new Float32Array(ev.data, 20, bins) };
+  }
+  if (type === MSG_MAGNITUDE) {
+    const f = new Float32Array(ev.data, 20, MAGNITUDE_FIGURES);
+    return { kind: 'magnitude', bytes: bytes,
+             min: f[0], mean: f[1], max: f[2], physicalMax: f[3],
+             durationMs: f[4],
+             peaks: new Float32Array(ev.data, 20 + MAGNITUDE_FIGURES * 4,
+                                     bins - MAGNITUDE_FIGURES) };
+  }
+  if (type === MSG_FM_SOUND) {
+    return { kind: 'fm_sound', bytes: bytes, generation,
+             rate: view.getFloat32(20, true),
+             pcm: new Int16Array(ev.data, 24, bins * 2) };
+  }
+  if (type === MSG_SCATTER) {
+    return { kind: 'scatter', bytes: bytes,
+             i: new Float32Array(ev.data, 20, bins),
+             q: new Float32Array(ev.data, 20 + bins * 4, bins) };
   }
   // The audio waveform: one float array on the base header, a time trace with
   // no frequency axis to carry.
@@ -155,8 +190,9 @@ function decodeMessage(ev, latestGeneration) {
   if (type === MSG_GSM_SCATTER) {
     return {
       kind: 'gsm_scatter', bytes: bytes,
-      x: new Float32Array(ev.data, 20, bins),
-      y: new Float32Array(ev.data, 20 + bins * 4, bins),
+      // Three runs in each array: differential, derotated, and their bits.
+      differential: gsmCloud(ev.data, bins, 0),
+      derotated: gsmCloud(ev.data, bins, 1),
     };
   }
   // The LTE analysis charts: four one-array charts and the PBCH constellation.

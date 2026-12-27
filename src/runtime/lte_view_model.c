@@ -28,6 +28,8 @@ void lte_view_model_build(const struct lte_view *lte,
     out->earfcn = lte->earfcn;
     out->centre_hz = (double)centre_hz;
     out->band = ctx->band_number;
+    out->band_count = ctx->band_count;
+    memcpy(out->bands, ctx->bands, sizeof(out->bands));
     out->tuned_band = ctx->tuned_band;
     snprintf(out->tuned_band_name, sizeof(out->tuned_band_name), "%s",
              ctx->tuned_band_name ? ctx->tuned_band_name : "unknown");

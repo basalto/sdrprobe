@@ -1,6 +1,7 @@
 #define _POSIX_C_SOURCE 200809L
 
 #include <math.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "model/gsm_view_model.h"
@@ -63,6 +64,48 @@ static enum gsm_bcch_reading bcch_reading(const struct gsm_view *gsm) {
     return GSM_BCCH_WAITING;
 }
 
+static int compare_float(const void *a, const void *b) {
+    float x = *(const float *)a, y = *(const float *)b;
+
+    return (x > y) - (x < y);
+}
+
+/*
+ * Scaled by a high percentile, not by the largest sample. The largest would
+ * sit on the edge of the box every frame and squeeze everything else inward by
+ * however extreme it happened to be; on a real burst it runs from 1.04 to 3.5
+ * times the median. Outliers stay visible at the rim.
+ */
+static void cloud_fill(struct gsm_symbol_cloud *cloud, const float *x,
+                       const float *y, float y_sign,
+                       const unsigned char *bits, int n) {
+    float magnitude[GSM_SCH_BURST_BITS];
+    float reference;
+    int i;
+
+    if (n <= 0)
+        return;
+    for (i = 0; i < n; i++)
+        magnitude[i] = sqrtf(x[i] * x[i] + y[i] * y[i]);
+    qsort(magnitude, (size_t)n, sizeof(*magnitude), compare_float);
+    reference = magnitude[(int)((double)(n - 1) * 0.9)];
+    if (reference < 1e-9f)
+        reference = 1e-9f;
+    for (i = 0; i < n; i++) {
+        float scaled;
+
+        cloud->x[i] = x[i] / reference;
+        cloud->y[i] = y_sign * y[i] / reference;
+        cloud->bit[i] = bits[i];
+        scaled = sqrtf(cloud->x[i] * cloud->x[i] +
+                       cloud->y[i] * cloud->y[i]);
+        if (scaled > 1.4f) {
+            cloud->x[i] *= 1.4f / scaled;
+            cloud->y[i] *= 1.4f / scaled;
+        }
+    }
+}
+
 void gsm_view_model_build(const struct gsm_view *gsm,
                           const struct band_scan *scan,
                           const struct sdr_signal_stats *stats,
@@ -76,6 +119,9 @@ void gsm_view_model_build(const struct gsm_view *gsm,
     out->selected_hz = gsm->selected_hz;
     out->sch = sch_reading(gsm, scan, recording, receiver_mode);
     out->bcch = bcch_reading(gsm);
+    out->filter = gsm_session_option(&gsm->session, GSM_OPT_FILTER);
+    out->fine_cfo = gsm_session_option(&gsm->session, GSM_OPT_FINECFO);
+    out->trellis = gsm_session_option(&gsm->session, GSM_OPT_TRELLIS);
 
     /*
      * The fields under each line are filled only when that line is the one
@@ -118,6 +164,7 @@ void gsm_view_model_build(const struct gsm_view *gsm,
     out->scanning = scan->running;
     out->step = scan->step;
     out->step_count = scan->plan.step_count;
+    out->bcch_min_confidence = SCAN_BCCH_MIN_CONF;
     for (arfcn = 0; arfcn < GSM_VIEW_MODEL_CHANNELS; arfcn++) {
         out->power[arfcn] = scan->power[arfcn];
         out->bcch_confidence[arfcn] = scan->bcch_conf[arfcn];
@@ -127,9 +174,8 @@ void gsm_view_model_build(const struct gsm_view *gsm,
 
     /*
      * The analysis charts: the SCH burst's correlation, soft magnitudes and
-     * phase, plus the constellation projected onto the unit circle the way the
-     * window's default view draws it (diff_im as x, -diff_re as y). All from
-     * the session's symbols, computed by the decode.
+     * phase, and its constellation. All from the session's symbols, computed
+     * by the decode.
      */
     out->sch_valid = gsm->session.sch_valid;
     if (gsm->session.sch_valid) {
@@ -145,15 +191,9 @@ void gsm_view_model_build(const struct gsm_view *gsm,
         memcpy(out->soft_mag, sym->soft_mag, sizeof(out->soft_mag));
         memcpy(out->phase, sym->phase, sizeof(out->phase));
         out->scatter_count = n;
-        for (arfcn = 0; arfcn < n; arfcn++) {
-            float x = sym->diff_im[arfcn];
-            float y = -sym->diff_re[arfcn];
-            float mag = sqrtf(x * x + y * y);
-
-            if (mag < 1e-9f)
-                mag = 1e-9f;
-            out->scatter_x[arfcn] = x / mag;
-            out->scatter_y[arfcn] = y / mag;
-        }
+        cloud_fill(&out->differential, sym->diff_im, sym->diff_re, -1.0f,
+                   sym->bit, n);
+        cloud_fill(&out->derotated, sym->rot_i, sym->rot_q, 1.0f, sym->chan,
+                   n);
     }
 }

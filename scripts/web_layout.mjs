@@ -244,6 +244,15 @@ async function run() {
 
   await sleep(2000);
 
+  const settled = async () => {
+    const deadline = Date.now() + 5000;
+    for (;;) {
+      if (await evaluate('pendingScreen === null')) return true;
+      if (Date.now() > deadline) return false;
+      await sleep(100);
+    }
+  };
+
   for (const size of SIZES) {
     // Resizing through CDP rather than relaunching: the page's own resize
     // handling is part of what is under test.
@@ -286,6 +295,16 @@ async function run() {
          (await evaluate(
             `(document.querySelector('#panels > div:not([hidden])')||{}).id || ''`))
              === `panel-${tab}`);
+      /*
+       * And the *server* agrees, which the panel alone cannot say: a click
+       * shows the panel at once whatever comes back. The overlays never
+       * closed, so after Calibration every tab looked right in the page
+       * while the server stayed on the overlay and ran no decoder
+       * (web-visualization/18). `pendingScreen` clears only when
+       * `receiver_state` names the screen asked for.
+       */
+      ok(`${size.w}x${size.h} ${tab}: and the server is on it too`,
+         await settled());
       /*
        * On FM, wait for the decode to actually name the station rather than
        * sleeping a fixed span and hoping. A programme service name is four
@@ -550,6 +569,504 @@ async function run() {
         `document.getElementById('health').style.paddingBottom = ''; true`);
       await sleep(200);
     }
+    /*
+     * The two halves of saving a calibration. A capture can never lock, so
+     * the states are put through the views' own render.
+     */
+    const calib = await evaluate(`(function(){
+      const cal={type:'cal_state',open:true,running:true,status:'',
+        source:'fcch',observed_ppm:-32,centre_ppm:-31.84,sem_ppm:0.1,
+        spread_ppm:0.4,measurements:80,residuals:64,locked:false,
+        unmet:'too-soon',suggested_ppm:32,applied_ppm:0,
+        staged_note:'STAGED',
+        gsm:{valid:false},lte:{valid:false},have_both:false,apart_ppm:0,
+        health:'unknown',notice:''};
+      const stage=document.getElementById('cal-stage');
+      CalibrationView.render({kind:'state',state:cal});
+      const early=stage.disabled;
+      CalibrationView.render({kind:'state',
+        state:Object.assign({},cal,{locked:true,unmet:''})});
+      const head=document.getElementById('cal-head').textContent;
+      const v={ppm:'32',ppm_note:'NOTE',gain:'a',fft:'f',fft_size:2048};
+      SettingsView.render({kind:'state',state:{type:'settings_state',
+        dirty:true,staged:v,applied:{ppm:32,gain:'a',fft_size:2048},
+        error:'',notice:'SAVED'}});
+      const text=(id)=>document.getElementById(id).textContent;
+      return {early:early,staged:text('cal-staged'),late:stage.disabled,head:head,
+        note:text('set-ppm-origin'),notice:text('set-error'),
+        apply:document.getElementById('set-apply').disabled};
+    })()`);
+    ok(`${size.w}x${size.h}: only a lock can be staged`,
+       calib.early && !calib.late, JSON.stringify(calib));
+    ok(`${size.w}x${size.h}: the headline is the correction, not the residual`,
+       /\+32 ppm/.test(calib.head), calib.head);
+    ok(`${size.w}x${size.h}: Settings says what Apply will do and what it did`,
+       calib.note === 'NOTE' && calib.notice === 'SAVED' && !calib.apply,
+       JSON.stringify(calib));
+    ok(`${size.w}x${size.h}: Calibration says a correction is staged`,
+       calib.staged === 'STAGED', JSON.stringify(calib));
+    /*
+     * The Survey's candidates, clicked in the chart with a real pointer. A
+     * capture is never swept, so the sweep is put through the view's own
+     * render, and what the page would have sent is written down instead. The
+     * server's own states are held off meanwhile: they say there is no sweep.
+     */
+    await evaluate(`document.getElementById('tab-survey').click(); true`);
+    await settled();
+    const survey = await evaluate(`(function(){
+      window.__sent=[]; window.__send=sendCommand;
+      sendCommand=(line)=>{ window.__sent.push(line); };
+      window.__render=SurveyView.render;
+      SurveyView.render=()=>{};
+      const at=(hz)=>({hz:hz,power_dbfs:-40,has_carrier:false,width_hz:0,
+        shape:'-',seen:'new',mark:'signal'});
+      const lines=[];
+      for(let i=0;i<24;i++) lines.push({text:'line '+i,indent:0,tone:'value'});
+      window.__state=(label,back)=>window.__render({kind:'state',state:{
+        type:'survey_state',sweeping:false,watching:false,can_go_back:back,
+        status:'',lower_hz:88000000,upper_hz:108000000,candidate_count:2,
+        candidates:[at(93000000),at(98000000)],bands:[],
+        detail:{selected:true,inspect_label:label,lines:lines}}});
+      window.__state('',false);
+      window.__render({kind:'survey_spectrum',lowerHz:88e6,upperHz:108e6,
+        power:new Float32Array(2048).fill(-90)});
+      const shown=(id)=>document.getElementById(id).offsetParent!==null;
+      const none=!shown('survey-inspect'), noBack=!shown('survey-back');
+      window.__state('Listen in Decode > FM',true);
+      const c=document.getElementById('survey-chart');
+      const r=c.getBoundingClientRect(), p=chartArea(c.width,c.height);
+      const box=(id)=>document.getElementById(id).getBoundingClientRect();
+      const panel=document.getElementById('panel-survey')
+        .getBoundingClientRect();
+      const label=box('survey-inspect');
+      return {none:none,noBack:noBack,back:shown('survey-back'),
+        offers:shown('survey-inspect')
+          &&document.getElementById('survey-inspect').textContent,
+        inside:label.bottom<=panel.bottom+1&&label.right<=panel.right+1,
+        from:document.getElementById('survey-from').value,
+        x:r.left+(p.x+p.width/2)*r.width/c.width, y:r.top+r.height/2,
+        scrolls:document.documentElement.scrollHeight
+          >document.documentElement.clientHeight};
+    })()`);
+    const at = `${size.w}x${size.h} survey`;
+    ok(`${at}: no decoder, no decoder button`, survey.none);
+    ok(`${at}: a decoder's button reads what the server said`,
+       survey.offers === 'Listen in Decode > FM', JSON.stringify(survey));
+    ok(`${at}: going back is offered only when there is somewhere to go`,
+       survey.noBack && survey.back, JSON.stringify(survey));
+    ok(`${at}: the buttons stay in the panel under a long reading`,
+       survey.inside && !survey.scrolls, JSON.stringify(survey));
+    ok(`${at}: the range fields follow the sweep`, survey.from === '88M',
+       survey.from);
+    const mouse = (type, x, buttons) => cdp.send('Input.dispatchMouseEvent',
+      { type, x, y: survey.y, button: type === 'mouseMoved' ? 'none' : 'left',
+        buttons, clickCount: type === 'mouseMoved' ? 0 : 1 });
+    const press = async (x0, x1) => {
+      await evaluate(`window.__sent=[]; true`);
+      await mouse('mousePressed', x0, 1);
+      await mouse('mouseMoved', x1, 1);
+      await mouse('mouseReleased', x1, 0);
+      return evaluate(`({sent: window.__sent.slice(),
+        lower: SurveyView.chartLowerHz()})`);
+    };
+    // The second candidate is in the middle of the range; three pixels off.
+    const hit = await press(survey.x + 3, survey.x + 5);
+    ok(`${at}: a click near a mark selects it`,
+       hit.sent.join() === 'select candidate 1', JSON.stringify(hit));
+    const miss = await press(survey.x + 40, survey.x + 40);
+    ok(`${at}: a click on nothing selects nothing`, miss.sent.length === 0,
+       JSON.stringify(miss));
+    await evaluate(`window.__sent=[]; true`);
+    for (const type of ['mousePressed', 'mouseReleased'])
+      await cdp.send('Input.dispatchMouseEvent', { type, x: survey.x,
+        y: survey.y, button: 'middle', clickCount: 1 });
+    ok(`${at}: only the left button selects`,
+       (await evaluate(`window.__sent.length`)) === 0);
+    // Zoomed in, so there is somewhere to pan to.
+    await cdp.send('Input.dispatchMouseEvent', { type: 'mouseWheel',
+      x: survey.x, y: survey.y, deltaX: 0, deltaY: -240 });
+    await sleep(200);
+    const before = await evaluate(`SurveyView.chartLowerHz()`);
+    const drag = await press(survey.x, survey.x + 60);
+    ok(`${at}: a drag from a mark pans and selects nothing`,
+       drag.sent.length === 0 && drag.lower < before && before > 88e6,
+       JSON.stringify({ before, drag }));
+    await evaluate(`window.__sent=[];
+      for (const id of ['around','waterfall','inspect','back'])
+        document.getElementById('survey-'+id).click(); true`);
+    const asked = await evaluate(`window.__sent.join()`);
+    ok(`${at}: each button asks for its own action`,
+       asked === 'survey around 0.10,survey waterfall,survey inspect,survey back',
+       asked);
+    await evaluate(`sendCommand=window.__send;
+      SurveyView.render=window.__render; true`);
+    // And over the real link: nothing is selected, and the server says so.
+    await evaluate(`sendCommand('survey inspect'); true`);
+    await sleep(500);
+    const nothing = await evaluate(
+      `document.getElementById('refusal').textContent`);
+    ok(`${at}: with nothing selected the server refuses`,
+       /Select a candidate first/.test(nothing), nothing);
+    /*
+     * The tuning controls. A capture offers none, so the states of a receiver
+     * are put through each view's own render.
+     */
+    const tuning = await evaluate(`(function(){
+      const sent=[], send=sendCommand;
+      sendCommand=(line)=>{ sent.push(line); };
+      const q=(id)=>document.getElementById(id);
+      const rx=(live)=>({kind:'state',state:{type:'receiver_state',live:live,
+        center_hz:434000000,sample_rate_hz:2000000}});
+      const on=(id)=>q(id).style.display!=='none';
+      const type=(id,text)=>{ q(id).value=text; q(id).dispatchEvent(
+        new KeyboardEvent('keydown',{key:'Enter'})); };
+      for (const v of [FmView, SrdView]) v.render(rx(false));
+      const capture=on('fm-tuning')||on('srd-tuning');
+      for (const v of [FmView, SrdView]) v.render(rx(true));
+      const live=on('fm-tuning')&&on('srd-tuning');
+      const field=q('srd-freq').value;
+      type('fm-freq','89.5'); type('fm-freq','89.5M'); type('fm-freq','9x');
+      type('srd-freq','433.92');
+      for (const id of ['srd-down','srd-up','srd-home','adsb-home'])
+        q(id).click();
+      type('scope-centre','948.4M');
+      sendCommand=send;
+      return {capture,live,field,sent:sent.join()};
+    })()`);
+    ok(`${size.w}x${size.h}: a capture offers no tuning, a receiver does`,
+       !tuning.capture && tuning.live && tuning.field === '434.0000',
+       JSON.stringify(tuning));
+    ok(`${size.w}x${size.h}: and each control asks for its own`,
+       tuning.sent === 'fm tune 89500000,fm tune 89500000,fm tune 9x,'
+         + 'srd tune 433920000,srd down,srd up,srd home,adsb home,'
+         + 'tune 948400000', tuning.sent);
+    /* The Scope's three views: each subscribes only to its own chart, and the
+       choice is still there after another tab. */
+    const views = await evaluate(`(async function(){
+      const q=(id)=>document.getElementById(id), was=activeView;
+      const lines=[], send=ws.send.bind(ws);
+      const wait=(ms)=>new Promise((r)=>setTimeout(r,ms));
+      ws.send=(line)=>{ lines.push(line); send(line); };
+      const last=()=>lines.filter((l)=>l.startsWith('subscribe'))
+        .pop().replace('subscribe receiver_state link_health ','');
+      const lit=(id)=>{ const c=q(id), d=c.getContext('2d')
+        .getImageData(0,0,c.width,c.height).data; let n=0;
+        for (let k=0;k<d.length;k+=4) if (d[k+1]>120&&d[k+2]<220) n++;
+        return n; };
+      const go=async(v)=>{ selectView(v,true); await wait(600); };
+      await go(ScopeView);
+      const out={};
+      for (const v of ['magnitude','scatter']) {
+        q('scope-view-'+v).click(); await wait(700);
+        out[v]=last(); out[v+'Lit']=lit('scope-'+v);
+      }
+      out.figures=q('scope-figures').textContent;
+      await go(FmView); out.away=last();
+      await go(ScopeView); out.back=last();
+      out.shown=q('scope-scatter-box').style.display;
+      q('scope-view-spectrum').click(); out.spectrum=last();
+      delete ws.send; await go(was);
+      return out; })()`);
+    ok(`${size.w}x${size.h}: the Scope subscribes to the chart it shows`,
+       views.magnitude === 'magnitude' && views.scatter === 'scatter'
+         && views.spectrum === 'spectrum waterfall'
+         && !/magnitude|scatter/.test(views.away.replace('fm_scatter', '')),
+       JSON.stringify(views));
+    ok(`${size.w}x${size.h}: both charts draw, and the choice outlives a tab`,
+       views.magnitudeLit > 50 && views.scatterLit > 50
+         && /maximum \d/.test(views.figures) && views.back === 'scatter'
+         && views.shown === 'flex', JSON.stringify(views));
+    const scans = await evaluate(`(function(){
+      const sent=[], send=sendCommand;
+      sendCommand=(line)=>{ sent.push(line); };
+      const q=(id)=>document.getElementById(id);
+      const on=(id)=>q(id).style.display!=='none';
+      const rx=(live)=>({kind:'state',state:{type:'receiver_state',live:live,
+        center_hz:948000000,sample_rate_hz:2000000}});
+      const gsm=(over)=>GsmView.render({kind:'state',state:Object.assign(
+        {type:'gsm_state',sch:'idle',bcch:'none',neighbours:[],arfcn:0,
+         have_scan:false,scanning:false,step:1,step_count:9},over)});
+      GsmView.render(rx(false));
+      const capture=on('gsm-rescan')||q('lte-bands').children.length>0;
+      GsmView.render(rx(true));
+      gsm({}); q('gsm-rescan').click();
+      gsm({scanning:true}); q('gsm-rescan').click();
+      const hidden=!on('gsm-back');
+      gsm({arfcn:69}); q('gsm-back').click();
+      const shown=on('gsm-back');
+      sendCommand=send;
+      return {capture,hidden,shown,sent:sent.join()};
+    })()`);
+    ok(`${size.w}x${size.h}: GSM scans, stops and goes back to its scan`,
+       !scans.capture && scans.hidden && scans.shown
+         && scans.sent === 'scan gsm,scan stop,gsm back',
+       JSON.stringify(scans));
+    // The player against an audio clock that is moved by hand.
+    const sound = await evaluate(`(function(){
+      const opened=[]; let ctx;
+      const s=createSound((rate)=>{
+        ctx={ rate, currentTime:0, destination:{}, closed:false, started:[],
+          resume(){}, close(){ this.closed=true; },
+          createBuffer:(ch,n)=>{ const d=[new Float32Array(n),
+            new Float32Array(n)]; return { n, getChannelData:(c)=>d[c] }; },
+          createBufferSource(){ const me=this, src={ connect(){},
+            start(at){ this.at=at; me.started.push(this); },
+            stop(){ this.stopped=true; } }; return src; } };
+        opened.push(ctx); return ctx; });
+      const piece=(generation,rate)=>{ const pcm=new Int16Array(5000*2);
+        for (let k=0;k<5000;k++) { pcm[2*k]=16384; pcm[2*k+1]=-16384; }
+        return { pcm, rate:rate||50000, generation }; };
+      const r={};
+      s.push(piece(1)); r.unasked=opened.length;
+      s.play();
+      // Ten seconds, arriving on time but for one that is 200 ms late.
+      let holes=0, end=0;
+      for (let k=0;k<100;k++) {
+        ctx.currentTime=k*0.1+(k===50?0.2:0);
+        s.push(piece(1));
+        const at=ctx.started[k].at;
+        if (k && Math.abs(at-end)>1e-9) holes++;
+        end=at+ctx.started[k].buffer.n/50000;
+      }
+      r.first=ctx.started[0].at; r.holes=holes; r.waiting=s.waiting();
+      const b=ctx.started[99].buffer;
+      r.left=b.getChannelData(0)[100]; r.right=b.getChannelData(1)[100];
+      // The receiver's clock 200 ppm fast for an hour: the delay holds.
+      let worst=0;
+      for (let k=100;k<36100;k++) {
+        ctx.currentTime+=0.1*(1-200e-6); s.push(piece(1));
+        worst=Math.max(worst,Math.abs(s.waiting()-0.4));
+      }
+      r.drift=worst;
+      // A retune silences what was scheduled.
+      const before=ctx.started.slice(-3);
+      s.push(piece(2));
+      r.retuned=before.every((x)=>x.stopped);
+      // A stall delivered at once does not become a longer delay for good.
+      for (let k=0;k<30;k++) s.push(piece(2));
+      r.burst=s.waiting();
+      s.push(piece(2,48000)); r.reopened=opened.length===2&&opened[0].closed;
+      s.stop(); r.stopped=opened[1].closed&&!s.wanted();
+      s.push(piece(2)); r.after=opened.length;
+      return r; })()`);
+    ok(`${size.w}x${size.h}: sound plays without a hole, and one late piece `
+       + 'does not make one', sound.first === 0.3 && sound.holes === 0
+         && sound.left === 0.5 && sound.right === -0.5, JSON.stringify(sound));
+    ok(`${size.w}x${size.h}: two clocks that disagree do not move the delay`,
+       sound.drift < 0.05 && sound.burst < 1.5, JSON.stringify(sound));
+    ok(`${size.w}x${size.h}: a retune or a stop leaves nothing playing`,
+       sound.unasked === 0 && sound.retuned && sound.reopened && sound.stopped
+         && sound.after === 2, JSON.stringify(sound));
+    const help = await evaluate(`(function(){
+      const sent=[], send=sendCommand, bad=[];
+      sendCommand=(line)=>{ sent.push(line); };
+      const q=(id)=>document.getElementById(id);
+      const before=activeView;
+      for (const v of VIEWS) {
+        const entries=(HELP[v.id]||[]).flatMap((s)=>s[1]);
+        const named=new Set();
+        for (const [name,,ids] of entries)
+          for (const id of (ids||'').split(' ').filter(Boolean)) {
+            const e=q(id);
+            named.add(id);
+            if (!e) { bad.push(id+' is not on the page'); continue; }
+            const label=e.tagName==='BUTTON' ? e.textContent.trim() : '';
+            if (label && !name.includes(label) &&
+                !/^(set-|survey-inspect)/.test(id))
+              bad.push(name+' does not name '+label);
+          }
+        for (const e of q('panel-'+v.id).querySelectorAll(
+               'button[id],input[id],select[id]'))
+          if (!named.has(e.id)) bad.push(e.id+' has no help');
+      }
+      q('help-open').click();
+      const up=!q('help').hidden, box=q('help-box').getBoundingClientRect();
+      const inside=box.top>=0 && box.bottom<=innerHeight &&
+                   box.left>=0 && box.right<=innerWidth;
+      const press=(key)=>q('help-box').dispatchEvent(
+        new KeyboardEvent('keydown',{key,bubbles:true,cancelable:true}));
+      for (let i=0;i<9;i++) press('ArrowLeft');
+      press('Escape');
+      sendCommand=send;
+      return {bad,up,inside,closed:q('help').hidden,sent,
+              same:before===activeView}; })()`);
+    ok(`${size.w}x${size.h}: the help names every control and no other`,
+       help.bad.length === 0, JSON.stringify(help.bad));
+    ok(`${size.w}x${size.h}: and opens and closes without a command sent`,
+       help.up && help.inside && help.closed && help.same
+         && help.sent.length === 0, JSON.stringify(help));
+    const places = await evaluate(`(function(){
+      const sent=[], send=sendCommand;
+      sendCommand=(line)=>{ sent.push(line); };
+      const q=(id)=>document.getElementById(id);
+      const st=(site,sites)=>window.__render.call(SurveyView,{kind:'state',
+        state:{type:'survey_state',status:'',candidate_count:0,candidates:[],
+        bands:[],installation:[site,'whip'],sites,antennas:['whip']}});
+      const odd='<img src=x onerror=alert(1)>';
+      st('desk',['desk',odd]);
+      const shown=q('survey-site').value, m=q('survey-site-menu');
+      const names=[...m.options].map((o)=>o.value), html=m.querySelector('img');
+      m.value=odd; m.dispatchEvent(new Event('change'));
+      const picked=q('survey-site').value;
+      q('survey-site').value='roof';
+      q('survey-site').dispatchEvent(new Event('change'));
+      st('roof',['roof','desk',odd]);
+      sendCommand=send;
+      return {shown,names,html:!!html,picked,sent,odd,
+              grown:[...m.options].map((o)=>o.value)[1]}; })()`);
+    ok(`${size.w}x${size.h}: a site can be picked, or a new one typed`,
+       places.shown === 'desk' && places.names[2] === places.odd
+         && places.picked === places.odd && !places.html
+         && places.sent.join('|') ===
+              'survey site ' + places.odd + '|survey site roof'
+         && places.grown === 'roof', JSON.stringify(places));
+    const options = await evaluate(`(function(){
+      const sent=[], send=sendCommand;
+      sendCommand=(line)=>{ sent.push(line); };
+      const q=(id)=>document.getElementById(id);
+      const gsm=(over)=>GsmView.render({kind:'state',state:Object.assign(
+        {type:'gsm_state',sch:'idle',bcch:'none',neighbours:[],arfcn:0,
+         have_scan:false,scanning:false,step:1,step_count:9},over)});
+      const adsb=(hold)=>AdsbView.render({kind:'state',state:{type:'adsb_state',
+        ready:true,readiness:'ready',log:[],hold,trace:'x',trace_ok:true}});
+      gsm({filter:true,fncfo:false,trellis:true});
+      const pressed=(id)=>q(id).getAttribute('aria-pressed');
+      const state=['filter','fncfo','trellis'].map((n)=>pressed('gsm-'+n));
+      for (const n of ['filter','fncfo','trellis']) q('gsm-'+n).click();
+      adsb(false); q('adsb-hold').click(); adsb(true); q('adsb-hold').click();
+      q('gsm-amp').click(); const amp=pressed('gsm-amp'); q('gsm-amp').click();
+      q('gsm-derot').click(); const derot=pressed('gsm-derot');
+      q('gsm-derot').click();
+      sendCommand=send;
+      return {state:state.join(),amp,derot,sent:sent.join()}; })()`);
+    ok(`${size.w}x${size.h}: the decode switches show and ask the server`,
+       options.state === 'true,false,true' && options.sent === 'gsm filter off,'
+         + 'gsm fncfo on,gsm trellis off,adsb hold on,adsb hold off',
+       JSON.stringify(options));
+    ok(`${size.w}x${size.h}: and Amp and Derot are the page's own`,
+       options.amp === 'false' && options.derot === 'true',
+       JSON.stringify(options));
+    const refs = await evaluate(`(function(){
+      const sent=[], send=sendCommand;
+      sendCommand=(line)=>{ sent.push(line); };
+      const q=(id)=>document.getElementById(id);
+      const st=(o)=>CalibrationView.render({kind:'state',state:o});
+      // Shown for the click, which needs a laid-out canvas.
+      const p=q('panel-calibration'), was=p.hidden;
+      p.hidden=false;
+      const power=new Array(125).fill(-300), conf=new Array(125).fill(0);
+      for (let a=1;a<125;a++) power[a]=-90+a%7;
+      const gsm=(scanning)=>st({type:'gsm_state',arfcn:0,have_scan:true,
+        scanning,power,bcch_confidence:conf,
+        bcch_min_confidence:0.85});
+      const lte=(found)=>st({type:'lte_state',bands:[20,8],found});
+      st({type:'receiver_state',live:true});
+      q('cal-arfcn').value='69'; q('cal-gsm').click();
+      q('cal-earfcn').value='3625'; q('cal-lte').click();
+      q('cal-scan-gsm').click();
+      gsm(true); const stops=!q('cal-stop').disabled; q('cal-stop').click();
+      gsm(false);
+      const c=q('cal-scan'), r=c.getBoundingClientRect();
+      c.dispatchEvent(new MouseEvent('click',{bubbles:true,
+        clientX:r.left+r.width*72.5/124,clientY:r.top+9}));
+      lte([{earfcn:6200,hz:796e6,pci:28,pss:0.8}]);
+      q('cal-bands').querySelector('[data-band="8"]').click();
+      q('cal-cells').querySelector('td').click();
+      lte([]);
+      p.hidden=was;
+      sendCommand=send;
+      return {stops,sent:sent.join()};
+    })()`);
+    ok(`${size.w}x${size.h}: Calibration names, scans for and picks a reference`,
+       refs.stops && refs.sent === 'calibrate arfcn 69,calibrate earfcn 3625,'
+         + 'calibrate scan-gsm,calibrate stop,calibrate arfcn 73,'
+         + 'calibrate scan-lte 8,calibrate earfcn 6200', JSON.stringify(refs));
+    const rec = await evaluate(`(function(){
+      const sent=[], send=sendCommand;
+      sendCommand=(line)=>{ sent.push(line); };
+      const q=(id)=>document.getElementById(id);
+      const views={gsm:GsmView,lte:LteView,adsb:AdsbView,srd:SrdView};
+      const rx=(active)=>({kind:'state',state:{type:'receiver_state',live:true,
+        center_hz:434000000,sample_rate_hz:2000000,recording:{active,
+        seconds:0.4,path:'captures/x.bin',error:''}}});
+      q('srd-seconds').value='0.5';
+      let busy=true;
+      for (const v in views) {
+        views[v].render(rx(false)); q(v+'-record').click();
+        views[v].render(rx(true)); busy=busy&&q(v+'-record').disabled;
+        views[v].render(rx(false));
+      }
+      const auto=q('srd-autosave'); auto.click();
+      sendCommand=send;
+      const r=rx(false).state.recording;
+      return {busy,sent:sent.join(),none:recordingText({path:''}),
+        done:recordingText(r),bad:recordingText(Object.assign(r,
+          {error:'stopped short'}))};
+    })()`);
+    ok(`${size.w}x${size.h}: four views record, and the page says how it went`,
+       rec.busy && rec.none === '' && /^saved captures/.test(rec.done)
+         && /stopped short/.test(rec.bad)
+         && rec.sent === 'gsm record,lte record,adsb record,srd record 0.5,'
+           + 'srd autosave on', JSON.stringify(rec));
+    // Over the real link: a capture has no lock, so this is refused.
+    await evaluate(`sendCommand('calibrate stage'); true`);
+    await sleep(500);
+    const refused = await evaluate(
+      `document.getElementById('refusal').textContent`);
+    ok(`${size.w}x${size.h}: a refused command says why`,
+       /no stable lock/.test(refused), refused);
+    // Calibration is last above, so this is the way out of it.
+    await evaluate(`document.getElementById('tab-scope').click(); true`);
+    ok(`${size.w}x${size.h}: leaving Calibration leaves it on the server`,
+       await settled());
+    await sleep(1000);
+    // The signal menu: opened off a row, kept to the page that asked, and the
+    // report drawn from what the server says.
+    const pick = await evaluate(`(function(){
+      const sent=[], send=sendCommand;
+      sendCommand=(line)=>{ sent.push(line); };
+      const q=(id)=>document.getElementById(id);
+      const c=q('waterfall');
+      const out={};
+      try {
+        const box=c.getBoundingClientRect();
+        const at=(x,y)=>c.dispatchEvent(new MouseEvent('contextmenu',
+          {bubbles:true,cancelable:true,button:2,clientX:box.left+x,
+           clientY:box.top+y}));
+        at(2,2);
+        out.gutter=q('signal-menu').hidden;
+        at(box.width/2,3);
+        out.menu=!q('signal-menu').hidden;
+        const open=sent[0].split(' '), hz=+open[2];
+        out.asked=open.slice(0,2).join(' ')+' '+(hz>0)+' '+(+open[3]>0);
+        renderSignal({hz:hz,report:null});
+        q('signal-run').click();
+        out.gone=q('signal-menu').hidden;
+        renderSignal({hz:hz,report:[{label:'Modulation',text:'<b>x',
+          tone:'verdict'}]});
+        out.report=!q('signal-report').hidden
+          && q('signal-box').textContent.includes('Modulation<b>x');
+        q('signal-keep').click();
+        renderSignal({hz:hz+1,report:null});
+        out.replaced=q('signal-report').hidden;
+        at(box.width/2,3);
+        signalAnswered({ok:false,command:'signal open 1 1'});
+        out.refused=q('signal-menu').hidden;
+        at(box.width/2,3);
+        window.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape'}));
+        out.escaped=q('signal-menu').hidden;
+        out.sent=sent.map((l)=>l.split(' ')[1]).join();
+      } catch (e) { out.error=String(e); }
+      sendCommand=send;
+      return out;
+    })()`);
+    ok(`${size.w}x${size.h}: a waterfall row opens the signal menu`,
+       pick.gutter && pick.menu && pick.asked === 'signal open true true'
+         && pick.gone, JSON.stringify(pick));
+    ok(`${size.w}x${size.h}: and the report, until another is picked`,
+       pick.report && pick.replaced && pick.refused && pick.escaped
+         && pick.sent === 'open,report,save,open,open,close',
+       JSON.stringify(pick));
   }
 
   if (PNG) {

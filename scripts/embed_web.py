@@ -54,7 +54,13 @@ JS_ORDER = [
     "lib/freqwindow.js",
     "lib/waterfall.js",
     "lib/freqchart.js",
+    "lib/scopecharts.js",
     "lib/table.js",
+    "lib/scanchart.js",
+    "lib/tunefield.js",
+    "lib/record.js",
+    "lib/sound.js",
+    "lib/signalmenu.js",
     "wire.js",
     "views/scope.js",
     "views/survey.js",
@@ -66,6 +72,7 @@ JS_ORDER = [
     "views/lte.js",
     "views/settings.js",
     "views/calibration.js",
+    "help.js",
     "viewer.js",
 ]
 

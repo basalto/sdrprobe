@@ -384,13 +384,15 @@ int run_headless(struct app *app) {
     int result = 0;
     double started;
 
-    /* Nothing is watching a headless run, so playing a capture at the speed of
-       a receiver buys nothing and costs blocks: the idle poll below is longer
-       than the 65.5 ms a block covers, so the slot overwrites and the same
+    /* Nothing is watching a headless report, so playing a capture at the
+       speed of a receiver buys nothing and costs blocks: the idle poll below is
+       longer than the 65.5 ms a block covers, so the slot overwrites and the same
        capture decodes a different number of messages each run. Read it whole
        instead, as fast as this loop can take it. A live receiver keeps the
-       overwriteable slot -- it cannot be asked to wait. */
-    if (app->options.file_path)
+       overwriteable slot -- it cannot be asked to wait -- and so does a
+       served capture, which somebody is watching: unpaced it played a third
+       faster than real time. */
+    if (app->options.file_path && !app->options.serve)
         acquisition_set_lossless(&app->acq, 1);
 
     if (start_acquisition(app) < 0) {
