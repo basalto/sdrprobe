@@ -299,11 +299,13 @@ static int viewer_session_handle_command(void *ctx, const struct viewer_command 
             }
             return 0;
         }
-        if (!app->cal.open)
-            open_calibration(app);
-        calibration_select_technology(app,
-                                      cmd->reference == VIEWER_CALIBRATE_LTE);
-        if (start_calibration(app) < 0) {
+        if ((cmd->reference == VIEWER_CALIBRATE_SCAN_GSM
+                 ? calibration_scan_gsm(app)
+             : cmd->reference == VIEWER_CALIBRATE_SCAN_LTE
+                 ? calibration_scan_lte(app, cmd->value)
+                 : calibration_measure_on(
+                       app, cmd->reference == VIEWER_CALIBRATE_LTE,
+                       cmd->value)) < 0) {
             /* The overlay's own status line, quoted rather than reworded --
                the same sentence a reader at the window would see. */
             snprintf(error, error_cap, "%s",

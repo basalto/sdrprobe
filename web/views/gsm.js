@@ -45,14 +45,8 @@ const GsmView = (function () {
       // maps an ARFCN to a pixel; only a channel the scan actually measured is
       // sent, so a click on empty band does nothing (as the window's does).
       els.scan.onclick = (ev) => {
-        const s = lastState;
-        if (!s || !s.have_scan) return;
-        const span = LAST_ARFCN - FIRST_ARFCN + 1;
-        const frac = ev.offsetX / (els.scan.clientWidth || els.scan.width);
-        let a = FIRST_ARFCN + Math.floor(frac * span);
-        if (a < FIRST_ARFCN) a = FIRST_ARFCN;
-        if (a > LAST_ARFCN) a = LAST_ARFCN;
-        if (s.power[a] > SENTINEL) sendCommand('select arfcn ' + a);
+        const a = channelScanAt(els.scan, ev, lastState);
+        if (a) sendCommand('select arfcn ' + a);
       };
     }
     return els;
@@ -175,14 +169,6 @@ const GsmView = (function () {
   const CELL_COLOR = '#99ebb2';    /* 153, 235, 178 */
   const QUIET_COLOR = '#7e97a6';   /* what the window uses for "not yet" */
   const RECORDING_COLOR = '#ffca69'; /* 255, 202, 105 */
-  const BCCH_BAR = '#63e4aa';      /* a channel carrying an FCCH tone */
-  const PLAIN_BAR = '#e08a4a';
-
-  // GSM 900 downlink: ARFCN 1..124 on a 200 kHz raster. The *mapping* is the
-  // server's (gsm_view_model.h mirrors the bound and asserts it at compile
-  // time); these are only the axis this chart draws over.
-  const FIRST_ARFCN = 1;
-  const LAST_ARFCN = 124;
 
   /* The window's marker colour for the inspected channel, {100, 220, 140}. */
   const MARKER_COLOR = '#64dc8c';
@@ -275,63 +261,17 @@ const GsmView = (function () {
     return { text, color: CELL_COLOR };
   }
 
-  // The Channel Power Scan: one bar per ARFCN, green where the FCCH tone
-  // detector is confident enough to call it a broadcast carrier -- the
-  // threshold is the server's, carried as a confidence rather than as a
-  // colour, so the window and this cannot come to disagree about it.
-  const BCCH_CONFIDENT = 0.5;
-  const SENTINEL = -300.0;
-
   function drawScan(s) {
     const { scan, scanCtx, scanCaption } = elements();
-    const w = scan.width, h = scan.height;
+    const range = drawChannelScan(scan, scanCtx, s);
 
-    scanCtx.fillStyle = '#0a0f16';
-    scanCtx.fillRect(0, 0, w, h);
-
-    if (!s || !s.have_scan) {
-      scanCtx.fillStyle = ROW_LABEL;
-      scanCtx.font = '14px monospace';
-      scanCtx.fillText(s && s.scanning ? 'scanning...'
-        : 'a band scan needs a live receiver', 12, Math.round(h / 2));
-      scanCaption.textContent = s && s.scanning
+    scanCaption.textContent = range
+      ? 'Channel Power Scan   ' + range.lo.toFixed(0) + ' to '
+        + range.hi.toFixed(0) + ' dBFS'
+        + (s.arfcn > 0 ? '   inspecting ARFCN ' + s.arfcn : '')
+      : s && s.scanning
         ? 'Channel Power Scan -- step ' + s.step + ' / ' + s.step_count
         : 'Channel Power Scan';
-      return;
-    }
-
-    // The floor is the weakest channel actually visited, not the sentinel:
-    // scaling to -300 dBFS would squash every real bar into one pixel.
-    let lo = Infinity, hi = -Infinity;
-    for (let a = FIRST_ARFCN; a <= LAST_ARFCN; a++) {
-      const p = s.power[a];
-      if (p <= SENTINEL) continue;
-      if (p < lo) lo = p;
-      if (p > hi) hi = p;
-    }
-    if (!isFinite(lo)) return;
-    if (hi - lo < 1) hi = lo + 1;
-
-    const span = LAST_ARFCN - FIRST_ARFCN + 1;
-    for (let a = FIRST_ARFCN; a <= LAST_ARFCN; a++) {
-      const p = s.power[a];
-      if (p <= SENTINEL) continue;
-      const x = Math.round(w * (a - FIRST_ARFCN) / span);
-      const bw = Math.max(1, Math.round(w / span) - 1);
-      const y = Math.round(h * (1 - (p - lo) / (hi - lo)));
-      scanCtx.fillStyle = s.bcch_confidence[a] >= BCCH_CONFIDENT
-        ? BCCH_BAR : PLAIN_BAR;
-      scanCtx.fillRect(x, y, bw, h - y);
-    }
-    // And the channel being inspected, marked the way the window marks it.
-    if (s.arfcn > 0) {
-      const x = Math.round(w * (s.arfcn - FIRST_ARFCN) / span);
-      scanCtx.fillStyle = '#ffca69';
-      scanCtx.fillRect(x, 0, 2, h);
-    }
-    scanCaption.textContent = 'Channel Power Scan   '
-      + lo.toFixed(0) + ' to ' + hi.toFixed(0) + ' dBFS'
-      + (s.arfcn > 0 ? '   inspecting ARFCN ' + s.arfcn : '');
   }
 
   function renderState(s) {

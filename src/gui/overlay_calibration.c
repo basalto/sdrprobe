@@ -82,34 +82,9 @@ void handle_calibration_input(struct app *app) {
                 inputs_changed = 1;
             }
         if (clicked(cl.lte_scan) && !app->cal.lte_scanning) {
-            const struct lte_band *band =
-                cal_selected_band(app);
-            if (!app->receiver_mode) {
-                snprintf(app->cal.status,
-                         sizeof(app->cal.status),
-                         "A band scan needs a live receiver");
-            } else {
-                /* The scan runs on LTE's own grid, like everything else that
-                   looks for a cell (ADR-0014). */
-                int acquired;
-                if (calibration_borrow(app, &acquired) == 0 &&
-                    retune_receiver_at_rate(app, app->applied.frequency_hz,
-                                            LTE_SAMPLE_RATE_HZ,
-                                            app->applied.ppm) == 0 &&
-                    band &&
-                    lte_scan_begin(app, band->band, monotonic_seconds()) == 0) {
-                    app->cal.lte_scanning = 1;
-                    snprintf(app->cal.status,
-                             sizeof(app->cal.status),
-                             "Scanning band %d, about %.0f s for the first "
-                             "pass", band->band,
-                             lte_scan_first_pass_seconds(band));
-                } else {
-                    snprintf(app->cal.status,
-                             sizeof(app->cal.status),
-                             "Could not start the band scan");
-                }
-            }
+            const struct lte_band *band = cal_selected_band(app);
+
+            calibration_scan_lte(app, band ? band->band : 0);
             return;
         }
         if (!app->cal.lte_scanning && app->lte.scan.found_count > 0) {
@@ -170,10 +145,10 @@ void handle_calibration_input(struct app *app) {
         if (app->cal.running)
             snprintf(app->cal.status,
                      sizeof(app->cal.status),
-                     "Editing target ARFCN; press Start to retune");
+                     "Editing the channel; press Start to retune");
     }
     if ((clicked(start) || IsKeyPressed(KEY_ENTER)) &&
-        app->cal.technology == 0)
+        app->cal.technology <= 1)
         start_calibration(app);
     if (clicked(scan) && app->cal.technology == 0)
         start_scan(app);
@@ -351,7 +326,7 @@ void draw_calibration(struct app *app) {
                           : "N/A",
                       app->cal.technology <= 1);
     draw_button(start, app->cal.running ? "Retune" : "Start",
-                app->cal.technology == 0);
+                app->cal.technology <= 1);
     draw_button(apply_ppm, "Apply PPM", app->cal.track.stable);
     /*
      * Only when there is one to claim, and only when it fits. An unassigned

@@ -456,6 +456,22 @@ static void test_calibrate_names_its_reference(void) {
     check_int("which carries no number of its own",
               parse("calibrate stage 32", &cmd, error), -1);
 
+    check_int("a channel", parse("calibrate arfcn 69", &cmd, error), 0);
+    check_int("is GSM's", cmd.reference, VIEWER_CALIBRATE_GSM);
+    check_int("by number", cmd.value, 69);
+    check_int("a cell's", parse("calibrate earfcn 6200", &cmd, error), 0);
+    check_int("is LTE's", cmd.reference, VIEWER_CALIBRATE_LTE);
+    check_int("by number too", cmd.value, 6200);
+    check_int("no channel", parse("calibrate arfcn", &cmd, error), -1);
+    check_int("channel zero", parse("calibrate arfcn 0", &cmd, error), -1);
+    check_int("a scan", parse("calibrate scan-gsm", &cmd, error), 0);
+    check_int("of GSM", cmd.reference, VIEWER_CALIBRATE_SCAN_GSM);
+    check_int("a band", parse("calibrate scan-lte 20", &cmd, error), 0);
+    check_int("of LTE", cmd.reference, VIEWER_CALIBRATE_SCAN_LTE);
+    check_int("by its number", cmd.value, 20);
+    check_int("a scan with no band",
+              parse("calibrate scan-lte", &cmd, error), -1);
+
     check_int("a reference nobody has",
               parse("calibrate nmr", &cmd, error), -1);
     check_true("is named as such", strstr(error, "reference") != NULL);

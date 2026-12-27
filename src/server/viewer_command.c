@@ -255,11 +255,16 @@ int viewer_command_parse(const char *line, size_t len, struct viewer_command *ou
         static const struct {
             const char *name;
             enum viewer_calibrate reference;
+            int numbered;
         } references[] = {
-            { "gsm",  VIEWER_CALIBRATE_GSM },
-            { "lte",  VIEWER_CALIBRATE_LTE },
-            { "stop", VIEWER_CALIBRATE_STOP },
-            { "stage", VIEWER_CALIBRATE_STAGE }
+            { "gsm",      VIEWER_CALIBRATE_GSM,      0 },
+            { "lte",      VIEWER_CALIBRATE_LTE,      0 },
+            { "arfcn",    VIEWER_CALIBRATE_GSM,      1 },
+            { "earfcn",   VIEWER_CALIBRATE_LTE,      1 },
+            { "scan-gsm", VIEWER_CALIBRATE_SCAN_GSM, 0 },
+            { "scan-lte", VIEWER_CALIBRATE_SCAN_LTE, 1 },
+            { "stop",     VIEWER_CALIBRATE_STOP,     0 },
+            { "stage",    VIEWER_CALIBRATE_STAGE,    0 }
         };
         char which[32];
         int which_consumed = 0;
@@ -270,22 +275,37 @@ int viewer_command_parse(const char *line, size_t len, struct viewer_command *ou
             value_start++;
         if (sscanf(value_start, "%31s%n", which, &which_consumed) != 1) {
             set_error(error, error_cap,
-                      "calibrate requires gsm, lte, stop or stage");
+                      "calibrate requires gsm, lte, a channel, a scan, stop "
+                      "or stage");
             return -1;
         }
-        for (i = 0; value_start[which_consumed + i] != '\0'; i++) {
-            if (!isspace((unsigned char)value_start[which_consumed + i])) {
+        value_start += which_consumed;
+        while (*value_start == ' ' || *value_start == '\t')
+            value_start++;
+        for (k = 0; k < sizeof(references) / sizeof(references[0]); k++) {
+            if (strcmp(which, references[k].name) != 0)
+                continue;
+            out->type = VIEWER_COMMAND_CALIBRATE;
+            out->reference = references[k].reference;
+            out->value = 0;
+            if (references[k].numbered) {
+                if (parse_number(value_start, &out->value, error,
+                                 error_cap) < 0)
+                    return -1;
+                if (out->value == 0) {
+                    set_error(error, error_cap, "that is not a channel");
+                    return -1;
+                }
+                return 0;
+            }
+            if (*value_start != '\0') {
                 set_error(error, error_cap, "unexpected trailing field");
                 return -1;
             }
+            return 0;
         }
-        for (k = 0; k < sizeof(references) / sizeof(references[0]); k++)
-            if (strcmp(which, references[k].name) == 0) {
-                out->type = VIEWER_COMMAND_CALIBRATE;
-                out->reference = references[k].reference;
-                return 0;
-            }
-        set_error(error, error_cap, "unrecognized reference");
+        snprintf(error, error_cap, "no calibration reference called %s",
+                 which);
         return -1;
     }
     if (strcmp(word, "apply") == 0) {

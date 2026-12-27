@@ -765,6 +765,40 @@ async function run() {
        !scans.capture && scans.hidden && scans.shown
          && scans.sent === 'scan gsm,scan stop,gsm back',
        JSON.stringify(scans));
+    const refs = await evaluate(`(function(){
+      const sent=[], send=sendCommand;
+      sendCommand=(line)=>{ sent.push(line); };
+      const q=(id)=>document.getElementById(id);
+      const st=(o)=>CalibrationView.render({kind:'state',state:o});
+      // Shown for the click, which needs a laid-out canvas.
+      const p=q('panel-calibration'), was=p.hidden;
+      p.hidden=false;
+      const power=new Array(125).fill(-300), conf=new Array(125).fill(0);
+      for (let a=1;a<125;a++) power[a]=-90+a%7;
+      const gsm=(scanning)=>st({type:'gsm_state',arfcn:0,have_scan:true,
+        scanning,power,bcch_confidence:conf});
+      const lte=(found)=>st({type:'lte_state',bands:[20,8],found});
+      st({type:'receiver_state',live:true});
+      q('cal-arfcn').value='69'; q('cal-gsm').click();
+      q('cal-earfcn').value='3625'; q('cal-lte').click();
+      q('cal-scan-gsm').click();
+      gsm(true); const stops=!q('cal-stop').disabled; q('cal-stop').click();
+      gsm(false);
+      const c=q('cal-scan'), r=c.getBoundingClientRect();
+      c.dispatchEvent(new MouseEvent('click',{bubbles:true,
+        clientX:r.left+r.width*72.5/124,clientY:r.top+9}));
+      lte([{earfcn:6200,hz:796e6,pci:28,pss:0.8}]);
+      q('cal-bands').querySelector('[data-band="8"]').click();
+      q('cal-cells').querySelector('td').click();
+      lte([]);
+      p.hidden=was;
+      sendCommand=send;
+      return {stops,sent:sent.join()};
+    })()`);
+    ok(`${size.w}x${size.h}: Calibration names, scans for and picks a reference`,
+       refs.stops && refs.sent === 'calibrate arfcn 69,calibrate earfcn 3625,'
+         + 'calibrate scan-gsm,calibrate stop,calibrate arfcn 73,'
+         + 'calibrate scan-lte 8,calibrate earfcn 6200', JSON.stringify(refs));
     // Over the real link: a capture has no lock, so this is refused.
     await evaluate(`sendCommand('calibrate stage'); true`);
     await sleep(500);

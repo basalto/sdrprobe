@@ -141,7 +141,7 @@ CORE_SRC=$(SRC)/runtime/installation.c $(SRC)/runtime/backend_rtlsdr.c $(SRC)/ru
 	$(SRC)/server/viewer_link.c $(SRC)/server/viewer_session.c $(SRC)/runtime/fm_runtime.c \
 	$(SRC)/runtime/gsm_runtime.c $(SRC)/runtime/adsb_runtime.c $(SRC)/runtime/tetra_runtime.c \
 	$(SRC)/runtime/srd_runtime.c $(SRC)/runtime/lte_runtime.c $(SRC)/runtime/scope_runtime.c \
-	$(SRC)/runtime/scan_runtime.c $(SRC)/runtime/calibration_runtime.c $(SRC)/runtime/calibration_apply.c $(SRC)/runtime/startup_runtime.c \
+	$(SRC)/runtime/scan_runtime.c $(SRC)/runtime/calibration_runtime.c $(SRC)/runtime/calibration_reference.c $(SRC)/runtime/calibration_apply.c $(SRC)/runtime/startup_runtime.c \
 	$(SRC)/runtime/survey_runtime.c $(SRC)/runtime/survey_installation.c \
 	$(SRC)/runtime/survey_handoff.c $(SRC)/core/band_plan.c \
 	$(SRC)/runtime/decode_controls.c \
@@ -1272,6 +1272,16 @@ check-decode-controls: $(TESTS)/decode_controls_test.c $(TESTS)/check.h \
 		$(TESTS)/decode_controls_test.c $(SRC)/runtime/decode_controls.c -lm
 	$(Q)./$(BUILD)/decode_controls_test
 
+#: [Checks] choosing what to calibrate against, and what it leaves behind
+check-calibration-reference: $(TESTS)/calibration_reference_test.c \
+		$(TESTS)/check.h $(SRC)/runtime/calibration_reference.c \
+		$(CORE_HDR) $(DSP_HDR)
+	@mkdir -p $(BUILD)
+	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/calibration_reference_test \
+		$(TESTS)/calibration_reference_test.c \
+		$(SRC)/runtime/calibration_reference.c -lm
+	$(Q)./$(BUILD)/calibration_reference_test
+
 #: [Checks] where a survey candidate goes next, and where that leaves the receiver
 check-survey-handoff: $(TESTS)/survey_handoff_test.c $(TESTS)/check.h \
 		$(SRC)/runtime/survey_handoff.c $(SRC)/runtime/survey_runtime.c \
@@ -1336,7 +1346,7 @@ CHECK_UNITS=check-signal-probe check-layers check-no-window-link check-no-raylib
 	check-lte-transport check-lte-turbo check-options check-tetra-sync \
 	check-gsm-bcch check-adsb-dsp check-suspect check-acquisition check-iq-ring check-config \
 	check-signal-findings check-signal-analysis check-device-backend check-site-history \
-	check-installation check-survey-installation check-survey-handoff check-decode-controls check-calibration check-freq-window check-device-profile \
+	check-installation check-survey-installation check-survey-handoff check-decode-controls check-calibration-reference check-calibration check-freq-window check-device-profile \
 	check-survey-carrier check-scan check-survey-sweep check-survey-bands \
 	check-lte-confirm check-lte-findings check-text-wrap check-capture-sidecar \
 	check-band-plan check-debug-log check-adsb-analysis check-input \

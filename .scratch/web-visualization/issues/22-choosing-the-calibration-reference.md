@@ -1,6 +1,6 @@
 # 22 - Choosing what to calibrate against, in the browser
 
-Status: ready-for-agent
+Status: resolved, 2026-12-27
 Blocked by: 21
 Raised 2026-12-26, comparing the window's controls with the browser's.
 
@@ -27,10 +27,29 @@ may not live in `src/gui/` (ADR-0028).
 
 ## Acceptance criteria
 
-- [ ] A channel can be typed and the measurement starts on that channel.
-- [ ] GSM and LTE reference scans run from the Calibration tab.
-- [ ] Clicking a found cell starts a measurement on its EARFCN.
-- [ ] Changing the reference empties the residual buffer.
-- [ ] Leaving the tab returns the rate and tuning that were borrowed.
+- [x] A channel can be typed and the measurement starts on that channel.
+- [x] GSM and LTE reference scans run from the Calibration tab.
+- [x] Clicking a found cell starts a measurement on its EARFCN.
+- [x] Changing the reference empties the residual buffer.
+- [x] Leaving the tab returns the rate and tuning that were borrowed.
 
 ## Comments
+
+**2026-12-27, resolved.** The Calibration tab has an ARFCN field, an EARFCN field, a GSM 900 scan and one
+scan button per LTE band this receiver reaches. A click on the scan chart or on
+a found cell measures on that channel, and one Stop ends whichever is running.
+
+Commands: `calibrate arfcn <n>`, `calibrate earfcn <n>`, `calibrate scan-gsm`,
+`calibrate scan-lte <band>`. No new stream: the tab also subscribes to
+`gsm_state` and `lte_state`, which already carry the scan results, the found
+cells and the bands.
+
+`src/runtime/calibration_reference.c` holds the choosing, with the LTE scan's
+setup out of the overlay, and `check-calibration-reference` covers it. Whatever
+was running ends first and the residuals are emptied. Two window faults went
+with it: leaving during an LTE scan left the scan marked as running, and Start
+did nothing on 4G although the panel says to type an EARFCN and press it.
+
+Run on the B210: a GSM scan, a measurement on ARFCN 113, a band 20 scan that
+found cells 28, 59 and 402, a measurement on EARFCN 6200, and the Scope back at
+1090 MHz and 2 MS/s after leaving.

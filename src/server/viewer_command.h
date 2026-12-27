@@ -150,11 +150,14 @@ enum viewer_select {
     VIEWER_SELECT_CANDIDATE
 };
 
-/* Which reference a `calibrate` names, or that it is asking for a stop or
-   for the locked suggestion to be staged. */
+/* What a `calibrate` asks for: a measurement on a channel (its number in
+   `value`, or 0 for the default), a scan for one (an LTE band in `value`), a
+   stop, or the locked suggestion staged. */
 enum viewer_calibrate {
     VIEWER_CALIBRATE_GSM = 0,
     VIEWER_CALIBRATE_LTE,
+    VIEWER_CALIBRATE_SCAN_GSM,
+    VIEWER_CALIBRATE_SCAN_LTE,
     VIEWER_CALIBRATE_STOP,
     VIEWER_CALIBRATE_STAGE
 };

@@ -274,7 +274,16 @@ void calibration_restart_residuals(struct app *app);
 void open_calibration(struct app *app);
 void close_calibration(struct app *app);
 int start_calibration(struct app *app);
+/* Ends a measurement or either reference scan, and returns the tuning and the
+   rate that were borrowed for it. */
 int calibration_stop_measuring(struct app *app);
+/* Choosing the reference (calibration_reference.c). Each drops what was being
+   measured, opens calibration if it is not open, and returns -1 with the
+   reason in `cal.status`. `technology` is 0 for GSM and 1 for LTE; a channel
+   of 0 is that technology's default. */
+int calibration_measure_on(struct app *app, int technology, int channel);
+int calibration_scan_gsm(struct app *app);
+int calibration_scan_lte(struct app *app, int band_number);
 void calibration_select_technology(struct app *app, int technology);
 void calibration_select_channel(struct app *app, int arfcn);
 /* How many 4G bands this receiver can reach, and the receiver-borrow the
