@@ -68,6 +68,7 @@ const SrdView = (function () {
   const TRACE = '#5adcc8';
   const BAR = '#a9c5d6';
   let charting = false;
+  let tuneField = null;
   // The received span, from the last receiver_state -- the transmission marks
   // are positioned against it.
   let lastLowerHz = 0, lastUpperHz = 0;
@@ -236,6 +237,9 @@ const SrdView = (function () {
       e.head.style.color = HEAD_COLOR;
     }
 
+    // Only when there is a receiver and it is somewhere else.
+    document.getElementById('srd-home').style.display =
+      s.readiness === 'receiver-elsewhere' ? '' : 'none';
     renderParams(s);
     lastLog = s.log || [];
     e.count.textContent = lastLog.length;
@@ -404,6 +408,13 @@ const SrdView = (function () {
     resize: resizeCanvases,
     mounted() {
       const e = elements();
+      tuneField = createTuneField({
+        input: document.getElementById('srd-freq'),
+        button: document.getElementById('srd-tune'),
+        onTune: (text) => sendCommand('srd tune ' + text) });
+      for (const name of ['down', 'up', 'home'])
+        document.getElementById('srd-' + name).onclick =
+          () => sendCommand('srd ' + name);
       chart.mount({
         wfCanvas: e.wf,
         isActive: () => {
@@ -422,7 +433,14 @@ const SrdView = (function () {
       '<div style="margin-bottom:8px;flex:0 0 auto">'
       + '<button id="srd-charts" style="background:#16202c;color:#8291a0;'
       + 'border:1px solid #232f3b;font:14px monospace;padding:6px 16px;'
-      + 'cursor:pointer">Show charts</button></div>'
+      + 'cursor:pointer">Show charts</button>'
+      + tuneFieldMarkup('srd',
+          '<button id="srd-down" title="half a span down" style="'
+            + TOOL_BUTTON + 'padding:6px 10px">&lt;</button> ',
+          '<button id="srd-up" title="half a span up" style="'
+            + TOOL_BUTTON + 'padding:6px 10px">&gt;</button>')
+      + '<button id="srd-home" style="' + TOOL_BUTTON
+      + 'margin-left:16px;display:none">Retune to 434 MHz</button></div>'
       + '<div id="srd-waterfall-wrap" style="flex:2 1 0;min-height:100px;'
       + 'position:relative;display:flex;flex-direction:column">'
       + '<canvas id="srd-waterfall" style="flex:1 1 0;min-height:0;'
@@ -478,7 +496,12 @@ const SrdView = (function () {
         if (charting) drawChips(msg.chips);
       } else if (msg.kind === 'state') {
         if (msg.state.type === 'srd_state') renderState(msg.state);
-        else if (msg.state.type === 'receiver_state') renderAxis(msg.state);
+        else if (msg.state.type === 'receiver_state') {
+          tuneField.show(msg.state.center_hz);
+          document.getElementById('srd-tuning').style.display =
+            msg.state.live ? '' : 'none';
+          renderAxis(msg.state);
+        }
       }
     },
   };

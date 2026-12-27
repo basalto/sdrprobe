@@ -99,9 +99,10 @@ void gsm_tune_selected(struct app *a, int arfcn) {
     note("arfcn", arfcn);
 }
 
-void fm_tune(struct app *a, double hz) {
+int fm_tune(struct app *a, double hz) {
     (void)a;
     note("fm", hz);
+    return 0;
 }
 
 /* A finished sweep of 88-108 MHz with one candidate selected, on a receiver

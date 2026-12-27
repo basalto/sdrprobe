@@ -248,9 +248,9 @@ int fm_editing(const struct app *app) {
  * across a retune would put the last station's name over the new one's signal
  * for as long as the window took to empty.
  */
-void fm_tune(struct app *app, double hz) {
+int fm_tune(struct app *app, double hz) {
     if (retune_receiver(app, (uint32_t)llround(hz), app->applied.ppm) < 0)
-        return;
+        return -1;
     app->fm.session.soft_count = 0;
     app->fm.session.bit_count = 0;
     app->fm.session.bb_consumed = 0;
@@ -269,6 +269,7 @@ void fm_tune(struct app *app, double hz) {
      * of the band look stereo.
      */
     fm_audio_init(&app->fm.audio, (double)app->applied.sample_rate_hz);
+    return 0;
 }
 
 /*

@@ -707,6 +707,39 @@ async function run() {
       `document.getElementById('refusal').textContent`);
     ok(`${at}: with nothing selected the server refuses`,
        /Select a candidate first/.test(nothing), nothing);
+    /*
+     * The tuning controls. A capture offers none, so the states of a receiver
+     * are put through each view's own render.
+     */
+    const tuning = await evaluate(`(function(){
+      const sent=[], send=sendCommand;
+      sendCommand=(line)=>{ sent.push(line); };
+      const q=(id)=>document.getElementById(id);
+      const rx=(live)=>({kind:'state',state:{type:'receiver_state',live:live,
+        center_hz:434000000,sample_rate_hz:2000000}});
+      const on=(id)=>q(id).style.display!=='none';
+      const type=(id,text)=>{ q(id).value=text; q(id).dispatchEvent(
+        new KeyboardEvent('keydown',{key:'Enter'})); };
+      for (const v of [FmView, SrdView]) v.render(rx(false));
+      const capture=on('fm-tuning')||on('srd-tuning');
+      for (const v of [FmView, SrdView]) v.render(rx(true));
+      const live=on('fm-tuning')&&on('srd-tuning');
+      const field=q('srd-freq').value;
+      type('fm-freq','89.5'); type('fm-freq','89.5M'); type('fm-freq','9x');
+      type('srd-freq','433.92');
+      for (const id of ['srd-down','srd-up','srd-home','adsb-home'])
+        q(id).click();
+      type('scope-centre','948.4M');
+      sendCommand=send;
+      return {capture,live,field,sent:sent.join()};
+    })()`);
+    ok(`${size.w}x${size.h}: a capture offers no tuning, a receiver does`,
+       !tuning.capture && tuning.live && tuning.field === '434.0000',
+       JSON.stringify(tuning));
+    ok(`${size.w}x${size.h}: and each control asks for its own`,
+       tuning.sent === 'fm tune 89500000,fm tune 89500000,fm tune 9x,'
+         + 'srd tune 433920000,srd down,srd up,srd home,adsb home,'
+         + 'tune 948400000', tuning.sent);
     // Over the real link: a capture has no lock, so this is refused.
     await evaluate(`sendCommand('calibrate stage'); true`);
     await sleep(500);

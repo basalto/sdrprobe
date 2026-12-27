@@ -68,6 +68,97 @@ static const struct {
     { "drift", VIEWER_SETTING_DRIFT,     0, 1, 1 }
 };
 
+/* The views' own controls, and what each takes after its name. */
+enum action_value { ACTION_BARE, ACTION_HZ };
+
+static const struct {
+    const char *view;
+    const char *name;
+    enum viewer_action action;
+    enum action_value value;
+} viewer_actions[] = {
+    { "fm",   "tune", VIEWER_ACTION_FM_TUNE,   ACTION_HZ },
+    { "srd",  "tune", VIEWER_ACTION_SRD_TUNE,  ACTION_HZ },
+    { "srd",  "down", VIEWER_ACTION_SRD_DOWN,  ACTION_BARE },
+    { "srd",  "up",   VIEWER_ACTION_SRD_UP,    ACTION_BARE },
+    { "srd",  "home", VIEWER_ACTION_SRD_HOME,  ACTION_BARE },
+    { "adsb", "home", VIEWER_ACTION_ADSB_HOME, ACTION_BARE }
+};
+
+#define VIEWER_ACTION_ROWS \
+    (sizeof(viewer_actions) / sizeof(viewer_actions[0]))
+
+/* A frequency in whole hertz and nothing after it. strtoul() rather than
+   sscanf's %lu, whose overflow is undefined behaviour (C11 7.21.6.2p10), and
+   these bytes come from outside the process. */
+static int parse_hz(const char *text, uint32_t *out, char *error, size_t cap) {
+    char *end;
+    unsigned long value;
+
+    if (!isdigit((unsigned char)*text)) {
+        set_error(error, cap, "frequency must be a positive integer");
+        return -1;
+    }
+    errno = 0;
+    value = strtoul(text, &end, 10);
+    if (*end != '\0') {
+        set_error(error, cap, "unexpected trailing field");
+        return -1;
+    }
+    if (errno == ERANGE || value > UINT32_MAX) {
+        set_error(error, cap, "frequency out of range");
+        return -1;
+    }
+    *out = (uint32_t)value;
+    return 0;
+}
+
+/*
+ * One of a view's own controls. Returns 1 when the line is not one of these at
+ * all, so the caller carries on: a view's word may also be a command of its
+ * own.
+ */
+static int parse_action(const char *word, const char *rest,
+                        struct viewer_command *out, char *error, size_t cap) {
+    char name[16];
+    int consumed = 0, known = 0;
+    size_t i;
+
+    if (sscanf(rest, "%15s%n", name, &consumed) != 1)
+        name[0] = '\0';
+    rest += consumed;
+    while (*rest == ' ' || *rest == '\t')
+        rest++;
+    for (i = 0; i < VIEWER_ACTION_ROWS; i++) {
+        if (strcmp(word, viewer_actions[i].view) != 0)
+            continue;
+        known = 1;
+        if (strcmp(name, viewer_actions[i].name) != 0)
+            continue;
+        out->type = VIEWER_COMMAND_ACTION;
+        out->action = viewer_actions[i].action;
+        switch (viewer_actions[i].value) {
+        case ACTION_HZ:
+            if (*rest == '\0') {
+                set_error(error, cap, "tune requires one frequency in Hz");
+                return -1;
+            }
+            return parse_hz(rest, &out->hz, error, cap);
+        case ACTION_BARE:
+            break;
+        }
+        if (*rest != '\0') {
+            set_error(error, cap, "unexpected trailing field");
+            return -1;
+        }
+        return 0;
+    }
+    if (!known)
+        return 1;
+    set_error(error, cap, "that view has no such control");
+    return -1;
+}
+
 int viewer_command_parse(const char *line, size_t len, struct viewer_command *out,
                          char *error, size_t error_cap) {
     char buf[VIEWER_COMMAND_LINE_MAX];
@@ -76,8 +167,7 @@ int viewer_command_parse(const char *line, size_t len, struct viewer_command *ou
     size_t trimmed_len;
     size_t i;
     char *value_start;
-    char *value_end;
-    unsigned long value;
+    int parsed;
 
     /* Zero every field first, so a command carries only the fields it names and
        a reader never sees another command's leftovers (or stack garbage) in one
@@ -106,6 +196,9 @@ int viewer_command_parse(const char *line, size_t len, struct viewer_command *ou
         set_error(error, error_cap, "malformed command");
         return -1;
     }
+    parsed = parse_action(word, buf + word_consumed, out, error, error_cap);
+    if (parsed <= 0)
+        return parsed;
     if (strcmp(word, "view") == 0) {
         char screen[32];
         int screen_consumed = 0;
@@ -519,38 +612,8 @@ int viewer_command_parse(const char *line, size_t len, struct viewer_command *ou
         set_error(error, error_cap, "tune requires one frequency in Hz");
         return -1;
     }
-    if (!isdigit((unsigned char)*value_start)) {
-        set_error(error, error_cap, "frequency must be a positive integer");
+    if (parse_hz(value_start, &out->hz, error, error_cap) < 0)
         return -1;
-    }
-
-    /*
-     * strtoul() rather than sscanf's own %lu: a numeric conversion that
-     * overflows what it converts to is undefined behaviour in sscanf
-     * (C11 7.21.6.2p10), and this is parsing bytes an attacker-controlled
-     * Viewer sent over a socket -- the same posture CLAUDE.md states for
-     * every parser reading bytes from outside the process. strtoul()'s
-     * overflow behaviour is defined instead: it clamps to ULONG_MAX and
-     * sets errno.
-     */
-    errno = 0;
-    value = strtoul(value_start, &value_end, 10);
-    if (value_end == value_start) {
-        set_error(error, error_cap, "frequency must be a positive integer");
-        return -1;
-    }
-    for (i = 0; value_end[i] != '\0'; i++) {
-        if (!isspace((unsigned char)value_end[i])) {
-            set_error(error, error_cap, "unexpected trailing field");
-            return -1;
-        }
-    }
-    if (errno == ERANGE || value > UINT32_MAX) {
-        set_error(error, error_cap, "frequency out of range");
-        return -1;
-    }
-
     out->type = VIEWER_COMMAND_TUNE;
-    out->hz = (uint32_t)value;
     return 0;
 }

@@ -185,6 +185,13 @@ void srd_freq_show(struct app *app) {
              (double)app->applied.frequency_hz / 1e6);
 }
 
+int srd_tune(struct app *app, uint32_t hz) {
+    int moved = retune_receiver(app, hz, app->applied.ppm);
+
+    srd_freq_show(app);
+    return moved;
+}
+
 /* Returns 1 when the receiver moved. */
 int srd_freq_commit(struct app *app) {
     struct srd_view *s = &app->srd;
@@ -204,21 +211,21 @@ int srd_freq_commit(struct app *app) {
          * reports on rather than guessing about.
          */
         if (hz > 0.0 && hz < 4e9 &&
-            retune_receiver(app, (uint32_t)llround(hz), app->applied.ppm) == 0)
+            srd_tune(app, (uint32_t)llround(hz)) == 0)
             moved = 1;
     }
     srd_freq_show(app);
     return moved;
 }
 
-void srd_tune_arrow(struct app *app, int direction) {
+int srd_tune_arrow(struct app *app, int direction) {
     uint32_t target;
 
     if (!app->receiver_mode)
-        return;
+        return -1;
     target = srd_tune_step(app->applied.frequency_hz,
                            app->applied.sample_rate_hz, direction);
     if (target != app->applied.frequency_hz)
-        retune_receiver(app, target, app->applied.ppm);
-    srd_freq_show(app);
+        return srd_tune(app, target);
+    return 0;   /* at the edge of the allocation already */
 }

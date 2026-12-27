@@ -144,6 +144,7 @@ CORE_SRC=$(SRC)/runtime/installation.c $(SRC)/runtime/backend_rtlsdr.c $(SRC)/ru
 	$(SRC)/runtime/scan_runtime.c $(SRC)/runtime/calibration_runtime.c $(SRC)/runtime/calibration_apply.c $(SRC)/runtime/startup_runtime.c \
 	$(SRC)/runtime/survey_runtime.c $(SRC)/runtime/survey_installation.c \
 	$(SRC)/runtime/survey_handoff.c $(SRC)/core/band_plan.c \
+	$(SRC)/runtime/decode_controls.c \
 	$(SRC)/runtime/signal_analysis.c \
 	$(SRC)/runtime/survey_report.c $(SRC)/runtime/survey_store.c $(SRC)/runtime/survey_session.c \
 	$(SRC)/runtime/startup_session.c \
@@ -1263,6 +1264,14 @@ HANDOFF_SRC=$(SRC)/runtime/survey_installation.c $(SRC)/runtime/survey_session.c
 	$(SRC)/core/band_plan.c $(SRC)/core/signal_probe.c $(SRC)/core/sdr_dsp.c \
 	$(SRC)/tech/gsm_dsp.c $(SRC)/tech/lte_dsp.c
 
+#: [Checks] the decode views' controls as a browser asks for them, and refusals
+check-decode-controls: $(TESTS)/decode_controls_test.c $(TESTS)/check.h \
+		$(SRC)/runtime/decode_controls.c $(CORE_HDR) $(DSP_HDR)
+	@mkdir -p $(BUILD)
+	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/decode_controls_test \
+		$(TESTS)/decode_controls_test.c $(SRC)/runtime/decode_controls.c -lm
+	$(Q)./$(BUILD)/decode_controls_test
+
 #: [Checks] where a survey candidate goes next, and where that leaves the receiver
 check-survey-handoff: $(TESTS)/survey_handoff_test.c $(TESTS)/check.h \
 		$(SRC)/runtime/survey_handoff.c $(SRC)/runtime/survey_runtime.c \
@@ -1327,7 +1336,7 @@ CHECK_UNITS=check-signal-probe check-layers check-no-window-link check-no-raylib
 	check-lte-transport check-lte-turbo check-options check-tetra-sync \
 	check-gsm-bcch check-adsb-dsp check-suspect check-acquisition check-iq-ring check-config \
 	check-signal-findings check-signal-analysis check-device-backend check-site-history \
-	check-installation check-survey-installation check-survey-handoff check-calibration check-freq-window check-device-profile \
+	check-installation check-survey-installation check-survey-handoff check-decode-controls check-calibration check-freq-window check-device-profile \
 	check-survey-carrier check-scan check-survey-sweep check-survey-bands \
 	check-lte-confirm check-lte-findings check-text-wrap check-capture-sidecar \
 	check-band-plan check-debug-log check-adsb-analysis check-input \

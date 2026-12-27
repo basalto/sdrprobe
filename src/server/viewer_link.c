@@ -2348,18 +2348,20 @@ void viewer_link_publish_srd_state(struct viewer_link *link,
 void viewer_link_publish_receiver_state(struct viewer_link *link,
                                         const struct receiver_view_model *rvm,
                                         uint64_t now_ms) {
-    char json[256];
+    char json[1024];
     int json_len;
     int i;
 
     json_len = snprintf(json, sizeof(json),
                         "{\"type\":\"receiver_state\",\"screen\":\"%s\","
+                        "\"live\":%s,"
                         "\"center_hz\":%u,"
                         "\"sample_rate_hz\":%u,\"ppm\":%d,"
                         "\"tuning_generation\":%u,\"full_scale\":%g,"
                         "\"fft_size\":%d,\"version\":\"%s\","
                         "\"timestamp_ms\":%llu}",
-                        rvm->screen, rvm->center_hz,
+                        rvm->screen, rvm->live ? "true" : "false",
+                        rvm->center_hz,
                         rvm->sample_rate_hz,
                         rvm->ppm, rvm->tuning_generation,
                         (double)rvm->full_scale,

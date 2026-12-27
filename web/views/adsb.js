@@ -286,6 +286,9 @@ const AdsbView = (function () {
         + s.frames + '   positions ' + s.positions;
       e.head.style.color = HEAD_COLOR;
     }
+    // Only when there is a receiver and it is somewhere else.
+    document.getElementById('adsb-home').style.display =
+      s.readiness === 'receiver-elsewhere' ? '' : 'none';
 
     // The funnel, in the window's own words and order: which stage stopped
     // is the diagnosis, so the arrow between them is the point.
@@ -328,6 +331,8 @@ const AdsbView = (function () {
     resize: resizeCanvases,
     mounted() {
       const e = elements();
+      document.getElementById('adsb-home').onclick =
+        () => sendCommand('adsb home');
       chart.mount({
         wfCanvas: e.wf,
         isActive: () => {
@@ -346,7 +351,9 @@ const AdsbView = (function () {
       '<div style="margin-bottom:8px;flex:0 0 auto">'
       + '<button id="adsb-charts" style="background:#16202c;color:#8291a0;'
       + 'border:1px solid #232f3b;font:14px monospace;padding:6px 16px;'
-      + 'cursor:pointer">Show charts</button></div>'
+      + 'cursor:pointer">Show charts</button>'
+      + '<button id="adsb-home" style="' + TOOL_BUTTON
+      + 'margin-left:16px;display:none">Retune to 1090 MHz</button></div>'
       + '<div id="adsb-waterfall-wrap" style="flex:2 1 0;min-height:100px;'
       + 'position:relative;display:flex;flex-direction:column">'
       + '<canvas id="adsb-waterfall" style="flex:1 1 0;min-height:0;'

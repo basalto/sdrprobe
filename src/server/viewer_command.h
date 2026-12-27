@@ -102,7 +102,24 @@ enum viewer_command_type {
      * writes nothing. The size rides in `value`; the session refuses one the
      * program does not offer, the same way `set fft` does.
      */
-    VIEWER_COMMAND_FFT
+    VIEWER_COMMAND_FFT,
+    /*
+     * `<view> <action> [value]`: one of a view's own controls, such as
+     * `srd up` or `fm tune 89500000`. Which ones there are is a table in
+     * viewer_command.c, one row each.
+     */
+    VIEWER_COMMAND_ACTION
+};
+
+enum viewer_action {
+    /* FM's own tune rather than `tune`, which moves the receiver and leaves
+       the last station's name, bits and audio behind. */
+    VIEWER_ACTION_FM_TUNE = 0,
+    VIEWER_ACTION_SRD_TUNE,
+    VIEWER_ACTION_SRD_DOWN,
+    VIEWER_ACTION_SRD_UP,
+    VIEWER_ACTION_SRD_HOME,
+    VIEWER_ACTION_ADSB_HOME
 };
 
 /* Which survey action a `survey` command names. SITE and ANTENNA carry their
@@ -194,7 +211,8 @@ enum viewer_screen {
 
 struct viewer_command {
     enum viewer_command_type type;
-    uint32_t hz;               /* VIEWER_COMMAND_TUNE */
+    enum viewer_action action; /* VIEWER_COMMAND_ACTION */
+    uint32_t hz;               /* VIEWER_COMMAND_TUNE, and an action's */
     enum viewer_screen screen; /* VIEWER_COMMAND_VIEW */
     enum viewer_setting setting; /* VIEWER_COMMAND_SET */
     enum viewer_calibrate reference; /* VIEWER_COMMAND_CALIBRATE */

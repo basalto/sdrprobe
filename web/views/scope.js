@@ -55,28 +55,7 @@ const ScopeView = (function () {
     if (typeof sendCommand === 'function') sendCommand(line);
   }
 
-  // The centre field is spelled in MHz, the way the window's Scope header field
-  // is -- "948.4" or "948.4M", both 948.4 MHz. `tune` wants a positive integer
-  // in Hz (the server refuses anything else), so the conversion is this file's:
-  // parse the MHz, round to the nearest hertz, and send that.
-  function parseMHz(text) {
-    let t = text.trim();
-    if (!t) return null;
-    if (/[Mm]$/.test(t)) t = t.slice(0, -1);
-    const mhz = parseFloat(t);
-    if (!Number.isFinite(mhz) || mhz <= 0) return null;
-    return Math.round(mhz * 1e6);
-  }
-
-  function tuneToField() {
-    const hz = parseMHz(elements().centre.value);
-    // A bad spelling is left for the operator to fix rather than sent.
-    if (hz !== null) send('tune ' + hz);
-  }
-
-  // The last centre the receiver reported, so the field can be kept in step
-  // without clobbering a half-typed entry (prefilled only while unfocused).
-  let lastCentreHz = null;
+  let centreField = null;
   // The transform size the receiver reports in use, so the stepper steps from
   // the server's truth rather than guessing.
   let lastFftSize = null;
@@ -120,10 +99,8 @@ const ScopeView = (function () {
     },
     mounted() {
       const e = elements();
-      e.tune.addEventListener('click', tuneToField);
-      e.centre.addEventListener('keydown', (ev) => {
-        if (ev.key === 'Enter') tuneToField();
-      });
+      centreField = createTuneField({ input: e.centre, button: e.tune,
+        onTune: (text) => send('tune ' + text) });
       e.fftDown.addEventListener('click', () => stepFft(-1));
       e.fftUp.addEventListener('click', () => stepFft(1));
       e.scaleDown.addEventListener('click', () => chart.scaleDown());
@@ -175,9 +152,7 @@ const ScopeView = (function () {
       else if (msg.kind === 'state' && msg.state.type === 'receiver_state') {
         const e = elements();
         const hz = msg.state.center_hz;
-        if (hz !== lastCentreHz && document.activeElement !== e.centre)
-          e.centre.value = (hz / 1e6).toFixed(4);
-        lastCentreHz = hz;
+        centreField.show(hz);
         const fft = msg.state.fft_size;
         if (fft && fft !== lastFftSize) {
           e.fftValue.textContent = fft;

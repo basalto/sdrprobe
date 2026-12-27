@@ -58,6 +58,27 @@
  */
 static double viewer_session_started_at;
 
+/* One of a view's own controls. Each says why it refused in `error`. */
+static int handle_action(struct app *app, const struct viewer_command *cmd,
+                         char *error, size_t cap) {
+    switch (cmd->action) {
+    case VIEWER_ACTION_FM_TUNE:
+        return decode_fm_tune(app, cmd->hz, error, cap);
+    case VIEWER_ACTION_SRD_TUNE:
+        return decode_srd_tune(app, cmd->hz, error, cap);
+    case VIEWER_ACTION_SRD_DOWN:
+        return decode_srd_step(app, -1, error, cap);
+    case VIEWER_ACTION_SRD_UP:
+        return decode_srd_step(app, +1, error, cap);
+    case VIEWER_ACTION_SRD_HOME:
+        return decode_srd_home(app, error, cap);
+    case VIEWER_ACTION_ADSB_HOME:
+        return decode_adsb_home(app, error, cap);
+    }
+    snprintf(error, cap, "unimplemented control");
+    return -1;
+}
+
 /*
  * Ticket 06's inbound half, wired to the same path every other retune
  * caller uses -- `retune_receiver()` and the transaction in
@@ -90,6 +111,8 @@ static int viewer_session_handle_command(void *ctx, const struct viewer_command 
             return -1;
         }
         return 0;
+    case VIEWER_COMMAND_ACTION:
+        return handle_action(app, cmd, error, error_cap);
     case VIEWER_COMMAND_FFT: {
         /*
          * This run only, mirroring the Scope header's stepper (view_scope.c):
@@ -776,6 +799,7 @@ int viewer_session_run(struct app *app) {
     in.decode = (int)app->decode;
     in.settings_open = app->set.open;
     in.calibration_open = app->cal.open;
+    in.live = app->receiver_mode;
     scope_view_model_build(&in, &svm);
 }
         /* The shell's half of what a Viewer is told -- the screen, the

@@ -43,6 +43,7 @@ static struct scope_view_model_input zero_input(void) {
 static void test_measurements_pass_through(void) {
     struct scope_view_model_input in = zero_input();
     in.tab = TAB_SCOPE;
+    in.live = 1;
     frame.have_samples = 1;
     frame.pair_count = 131072;
     frame.magnitude_min = 1.0f;
@@ -71,6 +72,7 @@ static void test_measurements_pass_through(void) {
        receiver's model, embedded -- check-receiver-view-model owns their
        arithmetic; what this asserts is that the Scope's builder delegates
        to it rather than filling them a second way. */
+    check_int("and whether there is a receiver at all", svm.receiver.live, 1);
     check_int("the embedded receiver model carries the applied frequency",
               (long)svm.receiver.center_hz, 948400000);
     check_int("the embedded receiver model carries the applied rate",

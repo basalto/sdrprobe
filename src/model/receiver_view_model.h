@@ -73,6 +73,10 @@ struct receiver_view_model {
        (persisted) both change it. */
     int fft_size;
 
+    /* Whether there is a receiver to move. A capture holds one tuning, so a
+       page offers no control that would ask for another. */
+    int live;
+
     /* The build's version, "v<major>.<minor>.<patch>" -- what the window
        draws in its own corner (SDRPROBE_SIGNATURE), so a Viewer's footer can
        say which program it is a view of. A constant rather than a measurement,

@@ -134,6 +134,8 @@ struct scope_view_model_input {
        because that is what the window is showing (ADR-0008). */
     int settings_open;
     int calibration_open;
+    /* `app->receiver_mode`: a receiver rather than a capture. */
+    int live;
 };
 
 void scope_view_model_build(const struct scope_view_model_input *in,

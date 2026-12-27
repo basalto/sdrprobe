@@ -614,7 +614,40 @@ static void test_survey_actions(void) {
               parse("survey save now", &cmd, error), -1);
 }
 
+static void test_a_view_has_its_own_controls(void) {
+    struct viewer_command cmd;
+    char error[64];
+
+    check_int("fm tune", parse("fm tune 89500000", &cmd, error), 0);
+    check_int("is an action", cmd.type, VIEWER_COMMAND_ACTION);
+    check_int("FM's own", cmd.action, VIEWER_ACTION_FM_TUNE);
+    check_true("with its frequency", cmd.hz == 89500000u);
+    check_int("srd tune", parse("srd tune 434000000", &cmd, error), 0);
+    check_int("SRD's own", cmd.action, VIEWER_ACTION_SRD_TUNE);
+    check_int("srd down", parse("srd down", &cmd, error), 0);
+    check_int("goes down", cmd.action, VIEWER_ACTION_SRD_DOWN);
+    check_int("srd up", parse("srd up", &cmd, error), 0);
+    check_int("goes up", cmd.action, VIEWER_ACTION_SRD_UP);
+    check_int("srd home", parse("srd home", &cmd, error), 0);
+    check_int("goes home", cmd.action, VIEWER_ACTION_SRD_HOME);
+    check_int("adsb home", parse("adsb home", &cmd, error), 0);
+    check_int("goes home too", cmd.action, VIEWER_ACTION_ADSB_HOME);
+
+    check_int("no frequency", parse("fm tune", &cmd, error), -1);
+    check_true("it says why", strstr(error, "requires") != NULL);
+    check_int("words for a frequency", parse("fm tune abc", &cmd, error), -1);
+    check_int("a unit", parse("srd tune 434M", &cmd, error), -1);
+    check_int("two frequencies", parse("fm tune 1 2", &cmd, error), -1);
+    check_int("past 32 bits",
+              parse("fm tune 99999999999999999999999", &cmd, error), -1);
+    check_int("an arrow takes nothing", parse("srd up 2", &cmd, error), -1);
+    check_int("a control nobody has", parse("adsb up", &cmd, error), -1);
+    check_true("it says why", strstr(error, "no such control") != NULL);
+    check_int("none at all", parse("srd", &cmd, error), -1);
+}
+
 int main(void) {
+    test_a_view_has_its_own_controls();
     test_calibrate_names_its_reference();
     test_scan_names_its_target();
     test_sweep_carries_the_range();

@@ -49,6 +49,7 @@ make check-device-backend # the contract a receiver has to satisfy
 make check-installation # what a measurement belongs to
 make check-survey-installation # a change of site takes the installation with it
 make check-survey-handoff # where a survey candidate goes next
+make check-decode-controls # the decode views' controls as a browser asks for them
 make check-add-argument # the refactoring tool below, against its own traps
 make check-make-help  # every target is listed, and says what it is
 make check-gsm-session  # a GSM decode, block by block, no window

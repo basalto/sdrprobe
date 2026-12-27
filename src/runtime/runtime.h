@@ -130,7 +130,9 @@ void leave_srd(struct app *app);
    input handler drives and which no drawing decides. */
 void srd_freq_show(struct app *app);
 int srd_freq_commit(struct app *app);
-void srd_tune_arrow(struct app *app, int direction);
+/* Both return -1 when the receiver would not move. */
+int srd_tune(struct app *app, uint32_t hz);
+int srd_tune_arrow(struct app *app, int direction);
 
 /*
  * The bands this receiver can sweep, for whichever panel is drawing the row.
@@ -151,6 +153,19 @@ static inline int view_lte_bands(const struct app *app, int *out) {
                                app->device.tune_upper_hz, out,
                                LTE_BANDS_MAX);
 }
+
+/*
+ * The decode views' own controls, as a browser asks for them
+ * (decode_controls.c). Each returns 0, or -1 with the reason in `error`; none
+ * of them acts unless its view is the screen that is up, because they move a
+ * receiver that view has borrowed. `now` is the serve loop's clock.
+ */
+int decode_fm_tune(struct app *app, uint32_t hz, char *error, size_t cap);
+int decode_srd_tune(struct app *app, uint32_t hz, char *error, size_t cap);
+int decode_srd_step(struct app *app, int direction, char *error, size_t cap);
+/* The "Retune to 434 MHz" and "Retune to 1090 MHz" buttons. */
+int decode_srd_home(struct app *app, char *error, size_t cap);
+int decode_adsb_home(struct app *app, char *error, size_t cap);
 
 /* --- LTE: the 1.92 MS/s grid, the band scan, one block's cell search --- */
 
@@ -455,8 +470,9 @@ void update_fm(struct app *app, double now);
    chunk. */
 void update_fm_flush(struct app *app, double now, int flush);
 void view_fm_defaults(struct app *app);
-/* Retune and start over: everything in the view belongs to one carrier. */
-void fm_tune(struct app *app, double hz);
+/* Retune and start over: everything in the view belongs to one carrier.
+   Returns -1 when the receiver would not move. */
+int fm_tune(struct app *app, double hz);
 /* Whether the FM view's frequency field has focus. Asked by the view itself;
    the frame loop reads the raw field and lets view_input.h decide what it
    means, which is where survey_editing() and srd_editing() went. */

@@ -998,6 +998,7 @@ static int run_gui(struct app *app) {
             in.decode = (int)app->decode;
     in.settings_open = app->set.open;
     in.calibration_open = app->cal.open;
+    in.live = app->receiver_mode;
             scope_view_model_build(&in, &svm);
         }
                 draw_base_hud(app, &snapshot);
