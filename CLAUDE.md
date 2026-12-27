@@ -12,7 +12,7 @@ need the detail.
 ```sh
 make                  # every target and what it is for; the default goal
 make sdrprobe         # build the program (needs librtlsdr, pkg-config, Python 3)
-make check            # everything below, ~150 s warm, no receiver
+make check            # everything below, ~130 s warm, no receiver
 make check-touched    # only the suites covering what git says changed
 make check-dsp        # the four DSP checks below
 make check-sdr-dsp    # one check in isolation — generic core
@@ -100,7 +100,10 @@ live beside what draws. A decision goes in a session, an area's `*_runtime.c`
 or a view model, and `web/` draws what it was sent. "The window" in `web/`'s
 comments, and in the history below, is that desktop window.
 
-**~150 s warm, measured 2026-12-27 on 89 suites and 14 769 checks.** Removing
+**~130 s warm, measured once 2026-12-27 on 91 suites and 15 199 checks.**
+`check-signal-probe` was the pole at about 35 s and is under 3 now that the
+carrier search's coarse grid is one transform (`signal_coarse_lines()`), so
+what is said below about it as the pole is history. Before that, removing
 the window took seven suites and 12 000 checks of its geometry, and about a
 third off the time.
 

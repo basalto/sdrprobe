@@ -137,6 +137,55 @@ static double constant_fraction(const float *i_samples, const float *q_samples,
     return ratio_sum / (double)segments;
 }
 
+void signal_coarse_lines(const float *i_samples, const float *q_samples,
+                         double low_hz, double sample_rate, double *re,
+                         double *im) {
+    static double cosine[SIGNAL_COARSE_PAIRS / 2];
+    static double sine[SIGNAL_COARSE_PAIRS / 2];
+    static int ready;
+    const size_t size = SIGNAL_COARSE_PAIRS;
+    double w = -2.0 * M_PI * low_hz / sample_rate;
+    size_t n, reversed = 0, half, start;
+
+    if (!ready) {
+        for (n = 0; n < size / 2; n++) {
+            cosine[n] = cos(2.0 * M_PI * (double)n / (double)size);
+            sine[n] = -sin(2.0 * M_PI * (double)n / (double)size);
+        }
+        ready = 1;
+    }
+    /* `low_hz` to zero, so that bin k is low_hz + k steps; written in
+       bit-reversed order, which is what the butterflies start from. */
+    for (n = 0; n < size; n++) {
+        double c = cos(w * (double)n), s = sin(w * (double)n);
+        size_t bit = size >> 1;
+
+        re[reversed] = (double)i_samples[n] * c - (double)q_samples[n] * s;
+        im[reversed] = (double)i_samples[n] * s + (double)q_samples[n] * c;
+        while (bit && (reversed & bit)) {
+            reversed ^= bit;
+            bit >>= 1;
+        }
+        reversed |= bit;
+    }
+    for (half = 1; half < size; half <<= 1) {
+        size_t stride = size / (2 * half);
+
+        for (start = 0; start < size; start += 2 * half) {
+            for (n = 0; n < half; n++) {
+                size_t a = start + n, b = a + half, t = n * stride;
+                double r = re[b] * cosine[t] - im[b] * sine[t];
+                double m = re[b] * sine[t] + im[b] * cosine[t];
+
+                re[b] = re[a] - r;
+                im[b] = im[a] - m;
+                re[a] += r;
+                im[a] += m;
+            }
+        }
+    }
+}
+
 int signal_find_carrier(const float *i_samples, const float *q_samples,
                         size_t pair_count, double sample_rate,
                         double low_hz, double high_hz, double guard_hz,
@@ -173,13 +222,25 @@ int signal_find_carrier(const float *i_samples, const float *q_samples,
      */
     size_t coarse = probe < SIGNAL_COARSE_PAIRS ? probe : SIGNAL_COARSE_PAIRS;
     double coarse_spacing = sample_rate / (double)coarse;
+    static double re[SIGNAL_COARSE_PAIRS], im[SIGNAL_COARSE_PAIRS];
+    /* The grid is a transform's own bins, unless the look is short or the
+       step was clamped; those are asked one frequency at a time. */
+    int transformed = coarse == SIGNAL_COARSE_PAIRS && coarse_spacing >= 1.0;
+    size_t bin = 0;
 
     if (coarse_spacing < 1.0)
         coarse_spacing = 1.0;
-    for (hz = low_hz; hz <= high_hz; hz += coarse_spacing) {
+    if (transformed)
+        signal_coarse_lines(i_samples, q_samples, low_hz, sample_rate, re, im);
+    for (hz = low_hz; hz <= high_hz; hz += coarse_spacing, bin++) {
+        size_t k = bin % SIGNAL_COARSE_PAIRS;
+
         if (fabs(hz) < guard_hz)
             continue;
-        line = line_magnitude(i_samples, q_samples, coarse, hz, sample_rate);
+        line = transformed
+                   ? sqrt(re[k] * re[k] + im[k] * im[k]) / (double)coarse
+                   : line_magnitude(i_samples, q_samples, coarse, hz,
+                                    sample_rate);
         if (line > best) { best = line; carrier = hz; }
     }
     if (best <= 0.0)
