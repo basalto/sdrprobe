@@ -40,8 +40,9 @@ function createFreqChart(opts) {
   // spectrum -- the window's INPUT_SCALE_WATERFALL).
   let specTop = 0, specBottom = -120;
   let wfFloor = -100, wfTop = -10;
-  // The range last given by setWaterfallRange(), so a repeat of it is not news.
+  // The range the program last gave, so a repeat of it is not news.
   let givenFloor = null, givenTop = null;
+  let captionEl = null, captionText = '';
   const SCALE_STEP_DB = 6, FLOOR_MIN = -170, FLOOR_MAX = -20;
 
   const wf = createWaterfall();
@@ -106,8 +107,16 @@ function createFreqChart(opts) {
     drawFreqAxis(x, plot, c.height, fw.viewLowerHz, fw.viewUpperHz, false);
   }
 
+  function drawCaption() {
+    if (!captionEl) return;
+    const text = captionText + '   color ' + wfFloor.toFixed(0) + '..'
+      + wfTop.toFixed(0) + ' dBFS';
+    if (captionEl.textContent !== text) captionEl.textContent = text;
+  }
+
   function redrawWaterfall() {
     if (!ref.wfCanvas) return;
+    drawCaption();
     const c = ref.wfCanvas, x = ref.wfCtx;
     const plot = chartArea(c.width, c.height);
     const [lo, hi] = fracs();
@@ -367,22 +376,27 @@ function createFreqChart(opts) {
       if (span <= 0) return 0;
       return 100 * plot.width * widthHz / span / c.width;
     },
-    // Colour the waterfall over a given dBFS range (and recolour the history
-    // to match). The program's range rides receiver_state, four times a
-    // second, so it is taken only when it *changes*: applying every repeat
-    // would undo the reader's own +/- a quarter second after the key.
-    setWaterfallRange(floor, top) {
-      if (!(top > floor)) return false;
-      if (floor === givenFloor && top === givenTop) return false;
-      givenFloor = floor;
-      givenTop = top;
-      wfFloor = floor;
-      wfTop = top;
-      redrawWaterfall();
-      return true;
+    // A receiver_state: the program's colour range and the tuning. The range
+    // is the one the window draws over, so one colour means one level in both.
+    // It arrives four times a second and is taken only when it *changes*:
+    // applying every repeat would undo the reader's own +/- a quarter second
+    // after the key.
+    onReceiver(state) {
+      const floor = state.waterfall_floor_dbfs, top = state.waterfall_top_dbfs;
+      if (top > floor && (floor !== givenFloor || top !== givenTop)) {
+        givenFloor = wfFloor = floor;
+        givenTop = wfTop = top;
+        redrawWaterfall();
+      }
+      return this.onTuning(state.center_hz, state.sample_rate_hz);
     },
-    // The range in use, the reader's own +/- included: what a caption says.
-    waterfallRange() { return { floor: wfFloor, top: wfTop }; },
+    // The line under the waterfall: the view's own text, then the range in
+    // use as the window words it, kept true through a + or a -.
+    setCaption(el, text) {
+      captionEl = el;
+      captionText = text;
+      drawCaption();
+    },
     plotHeightFraction() {
       const c = ref.wfCanvas;
       if (!c) return 1;

@@ -160,9 +160,9 @@ const TetraView = (function () {
     lastLowerHz = state.center_hz - state.sample_rate_hz / 2;
     lastUpperHz = state.center_hz + state.sample_rate_hz / 2;
     markerHz = state.center_hz;
-    axis.textContent = (lastLowerHz / 1e6).toFixed(3) + ' - '
-      + (lastUpperHz / 1e6).toFixed(3) + ' MHz   (newest at top)';
-    chart.onTuning(state.center_hz, state.sample_rate_hz);
+    chart.setCaption(axis, (lastLowerHz / 1e6).toFixed(3) + ' - '
+      + (lastUpperHz / 1e6).toFixed(3) + ' MHz   (newest at top)');
+    chart.onReceiver(state);
     renderMarkers();
   }
 
@@ -287,7 +287,7 @@ const TetraView = (function () {
       + '<button id="tetra-charts" style="background:#16202c;color:#8291a0;'
       + 'border:1px solid #232f3b;font:14px monospace;padding:6px 16px;'
       + 'cursor:pointer">Show charts</button></div>'
-      + '<div id="tetra-waterfall-wrap" style="flex:3 1 0;min-height:100px;'
+      + '<div id="tetra-waterfall-wrap" style="flex:3 1 0;min-height:34%;'
       + 'position:relative;display:flex;flex-direction:column">'
       + '<canvas id="tetra-waterfall" style="flex:1 1 0;min-height:0;'
       + 'width:100%"></canvas>'
@@ -298,7 +298,7 @@ const TetraView = (function () {
       // The analysis charts, two across, taking the waterfall's room when it
       // is hidden.
       + '<div id="tetra-charts-grid" hidden style="display:none;flex:3 1 0;'
-      + 'min-height:100px;grid-template-columns:repeat(2,1fr);gap:10px">'
+      + 'min-height:34%;grid-template-columns:repeat(2,1fr);gap:10px">'
       + '<div style="min-width:0;min-height:0;display:flex;'
       + 'flex-direction:column"><div class="label">Phase steps</div>'
       + '<canvas id="tetra-c-phase" style="flex:1 1 0;min-height:0;'

@@ -199,9 +199,9 @@ const SrdView = (function () {
     const { axis } = elements();
     lastLowerHz = state.center_hz - state.sample_rate_hz / 2;
     lastUpperHz = state.center_hz + state.sample_rate_hz / 2;
-    axis.textContent = (lastLowerHz / 1e6).toFixed(3) + ' - '
-      + (lastUpperHz / 1e6).toFixed(3) + ' MHz   (newest at top)';
-    chart.onTuning(state.center_hz, state.sample_rate_hz);
+    chart.setCaption(axis, (lastLowerHz / 1e6).toFixed(3) + ' - '
+      + (lastUpperHz / 1e6).toFixed(3) + ' MHz   (newest at top)');
+    chart.onReceiver(state);
     // The span moved, so the transmission marks move with it without waiting
     // for the next srd_state.
     renderMarkers();
@@ -454,7 +454,7 @@ const SrdView = (function () {
       + '<button id="srd-autosave" title="save each undecoded burst to '
       + 'captures/staging as it is heard" style="' + TOOL_BUTTON
       + 'margin-left:8px">Auto-save</button></div>'
-      + '<div id="srd-waterfall-wrap" style="flex:2 1 0;min-height:100px;'
+      + '<div id="srd-waterfall-wrap" style="flex:2 1 0;min-height:34%;'
       + 'position:relative;display:flex;flex-direction:column">'
       + '<canvas id="srd-waterfall" style="flex:1 1 0;min-height:0;'
       + 'width:100%"></canvas>'
@@ -465,7 +465,7 @@ const SrdView = (function () {
       // The analysis charts, two across, taking the waterfall's room when it
       // is hidden: the demodulated envelope and the discretised chips.
       + '<div id="srd-charts-grid" hidden style="display:none;flex:2 1 0;'
-      + 'min-height:100px;grid-template-columns:repeat(2,1fr);gap:10px">'
+      + 'min-height:34%;grid-template-columns:repeat(2,1fr);gap:10px">'
       + '<div style="min-width:0;min-height:0;display:flex;'
       + 'flex-direction:column"><div class="label">Demodulated envelope '
       + '(work rate)</div><canvas id="srd-c-env" style="flex:1 1 0;'

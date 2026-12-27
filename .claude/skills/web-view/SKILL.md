@@ -470,10 +470,18 @@ that is usually blank is not owed half the screen.
 **Both floors are gated**, and measured across four viewports rather than
 picked: the panel is at least 65% of the viewport, and the biggest chart at
 least 25% of the panel -- rising to 40% wherever the panel is 500px or more,
-which is where there is actually room to divide. GSM at 1024x600 is the
-bottom of that range at 33%, and inherently: its two readout lines and two
-information panels cost about 200 fixed pixels of a 434-pixel panel whatever
-the chart does.
+which is where there is actually room to divide. The
+gate runs 1400x900 *and* 1024x600: weights divide only what the fixed rows
+leave, so on a short page a waterfall came out at 20% of its panel. Each
+decode waterfall therefore has a `min-height` of 34% of the panel as well as
+its weight (GSM up to 45%, since its two panels scroll), and a form is
+`flex:0 1 auto; overflow:auto` so its last controls stay reachable.
+
+**Feed `receiver_state` to a waterfall through `chart.onReceiver(state)` and
+caption it with `chart.setCaption(el, text)`.** Together they put it on the
+program's own colour range, say which, and keep a reader's `+`/`-`; a view
+that calls `onTuning()` itself gets a private range and no caption, and the
+gate fails it.
 
 **65% and not 70 for the first floor**, because the health footer is one
 line or two depending on whether any stream has dropped yet, and at 1024x600

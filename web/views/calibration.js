@@ -250,7 +250,9 @@ const CalibrationView = (function () {
         () => send('calibrate stage'));
     },
     markup:
-      '<div style="flex:0 0 auto;background:' + PANEL_FILL + ';border:1px solid '
+      // Shrinks and scrolls inside itself on a page too short for it.
+      '<div style="flex:0 1 auto;min-height:0;overflow:auto;background:'
+      + PANEL_FILL + ';border:1px solid '
       + PANEL_EDGE + ';padding:14px 16px 16px;max-width:760px">'
       + '<div id="cal-head" style="font-size:17px;margin-bottom:4px;color:'
       + CAPTION + '">awaiting cal_state...</div>'

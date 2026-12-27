@@ -379,6 +379,28 @@ async function run() {
 
       if (!isForm)
         ok(`${at}: has a canvas`, m.canvases.length > 0);
+      // A form on a short page scrolls inside its own panel, so every control
+      // can be brought into view. Not scrolling is not enough: the page clips.
+      if (isForm) {
+        const lost = await evaluate(`[...document.querySelectorAll(
+          '#panel-${tab} button, #panel-${tab} input')]
+          .filter((c)=>c.offsetParent).filter((c)=>{
+            c.scrollIntoView({block:'nearest'});
+            const r=c.getBoundingClientRect(), h=document
+              .getElementById('panel-${tab}').getBoundingClientRect();
+            return r.top<h.top-1||r.bottom>h.bottom+1; })
+          .map((c)=>c.id).join()`);
+        ok(`${at}: every control can be reached`, lost === '', lost);
+      }
+      // Every waterfall is on the program's colours and says which.
+      const captionId = { scope: 'scope-waterfall-caption' }[tab]
+        || `${tab}-axis`;
+      if (!isForm && tab !== 'survey') {
+        const said = await evaluate(
+          `document.getElementById('${captionId}').textContent`);
+        ok(`${at}: the waterfall names the program's colour range`,
+           /color -120\.\.6 dBFS$/.test(said), said);
+      }
       /*
        * The charts are what a reader is here for, and the text around them
        * had been taking the room. Measured at 1400x900 before this was
@@ -613,6 +635,9 @@ async function run() {
      */
     await evaluate(`document.getElementById('tab-survey').click(); true`);
     await settled();
+    // The size before this one left the chart zoomed.
+    await evaluate(`window.dispatchEvent(
+      new KeyboardEvent('keydown',{key:'0'})); true`);
     const survey = await evaluate(`(function(){
       window.__sent=[]; window.__send=sendCommand;
       sendCommand=(line)=>{ window.__sent.push(line); };
@@ -791,7 +816,7 @@ async function run() {
       out.zoomed=near.sides.every((d)=>box(d).left>=left-1
         &&box(d).right<=right+1);
       out.near=near.sides.length;
-      key('0');
+      key('0'); rx(98000000,-120);
       FmView.render=render;
       return out;
     })()`);

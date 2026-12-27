@@ -217,9 +217,9 @@ const LteView = (function () {
     const { axis } = elements();
     lastLowerHz = state.center_hz - state.sample_rate_hz / 2;
     lastUpperHz = state.center_hz + state.sample_rate_hz / 2;
-    axis.textContent = (lastLowerHz / 1e6).toFixed(3) + ' - '
-      + (lastUpperHz / 1e6).toFixed(3) + ' MHz   (newest at top)';
-    chart.onTuning(state.center_hz, state.sample_rate_hz);
+    chart.setCaption(axis, (lastLowerHz / 1e6).toFixed(3) + ' - '
+      + (lastUpperHz / 1e6).toFixed(3) + ' MHz   (newest at top)');
+    chart.onReceiver(state);
     // The span moved, so the cell mark moves with it without waiting for the
     // next lte_state.
     renderMarkers();
@@ -474,7 +474,7 @@ const LteView = (function () {
       + 'border:1px solid #232f3b;font:14px monospace;padding:6px 16px;'
       + 'cursor:pointer">Show charts</button>'
       + recordButtonMarkup('lte') + '</div>'
-      + '<div id="lte-waterfall-wrap" style="flex:2 1 0;min-height:90px;'
+      + '<div id="lte-waterfall-wrap" style="flex:2 1 0;min-height:34%;'
       + 'position:relative;display:flex;flex-direction:column">'
       + '<canvas id="lte-waterfall" style="flex:1 1 0;min-height:0;'
       + 'width:100%"></canvas>'
@@ -487,7 +487,7 @@ const LteView = (function () {
       // over 72 subcarriers, the antenna-port coherence and the PBCH
       // constellation.
       + '<div id="lte-charts-grid" hidden style="display:none;flex:2 1 0;'
-      + 'min-height:90px;grid-template-columns:repeat(3,1fr);'
+      + 'min-height:34%;grid-template-columns:repeat(3,1fr);'
       + 'grid-template-rows:repeat(2,1fr);gap:10px">'
       + lteChartCell('lte-c-pss', 'PSS correlation')
       + lteChartCell('lte-c-sss', 'SSS candidate scores (168 N_ID_1)')

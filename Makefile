@@ -218,10 +218,11 @@ WEB_SRC=$(shell python3 scripts/embed_web.py --list $(WEB_HTML))
 # that reaches `viewer_link.c`.
 WEB_CFLAGS=-I$(BUILD)
 
-# Viewport sizes check-web-layout measures the browser page at. One by
-# default so the gate stays quick; pass a comma-separated list to sweep
-# (WEB_SIZES=1920x1080,1400x900,1024x600) when a layout change needs it.
-WEB_SIZES?=1400x900
+# Viewport sizes check-web-layout measures the browser page at: an ordinary
+# one, and a short one, which is where a view runs out of room -- Calibration
+# lost its last controls at 600 pixels and only the ordinary size was looked
+# at. Pass a comma-separated list to sweep more.
+WEB_SIZES?=1400x900,1024x600
 
 # A real prerequisite, not a convention -- CLAUDE.md records `version.h`
 # sitting outside APP_HDR as the shape of fault this guards against: "the

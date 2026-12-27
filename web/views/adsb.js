@@ -197,9 +197,9 @@ const AdsbView = (function () {
     lastLowerHz = state.center_hz - state.sample_rate_hz / 2;
     lastUpperHz = state.center_hz + state.sample_rate_hz / 2;
     centerHz = state.center_hz;
-    axis.textContent = (lastLowerHz / 1e6).toFixed(3) + ' - '
-      + (lastUpperHz / 1e6).toFixed(3) + ' MHz   (newest at top)';
-    chart.onTuning(state.center_hz, state.sample_rate_hz);
+    chart.setCaption(axis, (lastLowerHz / 1e6).toFixed(3) + ' - '
+      + (lastUpperHz / 1e6).toFixed(3) + ' MHz   (newest at top)');
+    chart.onReceiver(state);
     positionMarkers();
   }
 
@@ -373,7 +373,7 @@ const AdsbView = (function () {
       + 'margin-left:16px;display:none">Hold last good</button>'
       + '<span id="adsb-trace" style="margin-left:16px;white-space:pre;'
       + 'display:none"></span></div>'
-      + '<div id="adsb-waterfall-wrap" style="flex:2 1 0;min-height:100px;'
+      + '<div id="adsb-waterfall-wrap" style="flex:2 1 0;min-height:34%;'
       + 'position:relative;display:flex;flex-direction:column">'
       + '<canvas id="adsb-waterfall" style="flex:1 1 0;min-height:0;'
       + 'width:100%"></canvas>'
@@ -385,7 +385,7 @@ const AdsbView = (function () {
       // hidden: the preamble-score landscape and the frame envelope (lines),
       // the pulse-position bit confidence (bars), and the bit-decision scatter.
       + '<div id="adsb-charts-grid" hidden style="display:none;flex:2 1 0;'
-      + 'min-height:100px;grid-template-columns:repeat(2,1fr);'
+      + 'min-height:34%;grid-template-columns:repeat(2,1fr);'
       + 'grid-template-rows:repeat(2,1fr);gap:10px">'
       + chartCell('adsb-c-land', 'Preamble score landscape')
       + chartCell('adsb-c-conf', 'Pulse-position bit confidence')
