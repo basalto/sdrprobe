@@ -102,6 +102,20 @@ static int handle_action(struct app *app, const struct viewer_command *cmd,
     case VIEWER_ACTION_SIGNAL_CLOSE:
         signal_pick_close(&app->signal);
         return 0;
+    case VIEWER_ACTION_GSM_FILTER:
+        gsm_session_set_option(&app->gsm.session, GSM_OPT_FILTER, cmd->value);
+        return 0;
+    case VIEWER_ACTION_GSM_FNCFO:
+        gsm_session_set_option(&app->gsm.session, GSM_OPT_FINECFO,
+                               cmd->value);
+        return 0;
+    case VIEWER_ACTION_GSM_TRELLIS:
+        gsm_session_set_option(&app->gsm.session, GSM_OPT_TRELLIS,
+                               cmd->value);
+        return 0;
+    case VIEWER_ACTION_ADSB_HOLD:
+        app->adsb.hold_last_good = cmd->value;
+        return 0;
     }
     snprintf(error, cap, "unimplemented control");
     return -1;

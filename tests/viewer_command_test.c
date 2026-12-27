@@ -673,6 +673,16 @@ static void test_a_view_has_its_own_controls(void) {
     check_true("says the bound", strstr(error, "0.1 to 30") != NULL);
     check_int("no time at all", parse("srd record 0", &cmd, error), -1);
     check_int("not a time", parse("srd record ../x", &cmd, error), -1);
+    check_int("a decode refinement", parse("gsm trellis off", &cmd, error), 0);
+    check_int("by name", cmd.action, VIEWER_ACTION_GSM_TRELLIS);
+    check_int("off", cmd.value, 0);
+    check_int("another", parse("gsm filter on", &cmd, error), 0);
+    check_int("is another", cmd.action, VIEWER_ACTION_GSM_FILTER);
+    check_int("and the third", parse("gsm fncfo on", &cmd, error), 0);
+    check_int("is the third", cmd.action, VIEWER_ACTION_GSM_FNCFO);
+    check_int("one with no setting", parse("gsm filter", &cmd, error), -1);
+    check_int("the held frame", parse("adsb hold on", &cmd, error), 0);
+    check_int("is ADS-B's", cmd.action, VIEWER_ACTION_ADSB_HOLD);
     check_int("auto-save", parse("srd autosave on", &cmd, error), 0);
     check_int("on", cmd.value, 1);
     check_int("and off", parse("srd autosave off", &cmd, error), 0);

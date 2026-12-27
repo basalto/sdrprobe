@@ -101,7 +101,11 @@ static const struct {
     { "signal", "open",   VIEWER_ACTION_SIGNAL_OPEN,   ACTION_ROW },
     { "signal", "save",   VIEWER_ACTION_SIGNAL_SAVE,   ACTION_BARE },
     { "signal", "report", VIEWER_ACTION_SIGNAL_REPORT, ACTION_BARE },
-    { "signal", "close",  VIEWER_ACTION_SIGNAL_CLOSE,  ACTION_BARE }
+    { "signal", "close",  VIEWER_ACTION_SIGNAL_CLOSE,  ACTION_BARE },
+    { "gsm",  "filter",  VIEWER_ACTION_GSM_FILTER,  ACTION_SWITCH },
+    { "gsm",  "fncfo",   VIEWER_ACTION_GSM_FNCFO,   ACTION_SWITCH },
+    { "gsm",  "trellis", VIEWER_ACTION_GSM_TRELLIS, ACTION_SWITCH },
+    { "adsb", "hold",    VIEWER_ACTION_ADSB_HOLD,   ACTION_SWITCH }
 };
 
 #define VIEWER_ACTION_ROWS \

@@ -48,6 +48,14 @@ const MSG_MAGNITUDE = 25;
 const MSG_SCATTER = 26;
 const MAGNITUDE_FIGURES = 5;
 
+function gsmCloud(data, bins, which) {
+  const n = bins / 3;
+  const x = 20, y = 20 + bins * 4;
+  return { x: new Float32Array(data, x + which * n * 4, n),
+           y: new Float32Array(data, y + which * n * 4, n),
+           bit: new Float32Array(data, (which ? y : x) + 2 * n * 4, n) };
+}
+
 // Decodes one WebSocket message and returns a plain object naming its
 // `kind`:
 //   'state'           -- a JSON message, already parsed (`state`)
@@ -175,8 +183,9 @@ function decodeMessage(ev, latestGeneration) {
   if (type === MSG_GSM_SCATTER) {
     return {
       kind: 'gsm_scatter', bytes: bytes,
-      x: new Float32Array(ev.data, 20, bins),
-      y: new Float32Array(ev.data, 20 + bins * 4, bins),
+      // Three runs in each array: differential, derotated, and their bits.
+      differential: gsmCloud(ev.data, bins, 0),
+      derotated: gsmCloud(ev.data, bins, 1),
     };
   }
   // The LTE analysis charts: four one-array charts and the PBCH constellation.

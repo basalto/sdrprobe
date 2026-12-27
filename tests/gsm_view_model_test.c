@@ -262,7 +262,15 @@ static void test_the_analysis_charts_are_carried(void) {
         gsm.session.sch_symbols.phase[i] = (float)i * 0.1f;
         gsm.session.sch_symbols.diff_im[i] = 3.0f;   /* x */
         gsm.session.sch_symbols.diff_re[i] = 0.0f;   /* -> y 0 */
+        gsm.session.sch_symbols.rot_q[i] = 2.0f;
+        gsm.session.sch_symbols.chan[i] = 1;
     }
+    /* One far outlier, and one of half the size with the opposite sign. */
+    gsm.session.sch_symbols.diff_im[5] = 30.0f;
+    gsm.session.sch_symbols.diff_im[6] = 0.0f;
+    gsm.session.sch_symbols.diff_re[6] = 1.5f;
+    gsm.session.sch_symbols.bit[6] = 1;
+    gsm.session.options = GSM_OPT_FILTER | GSM_OPT_TRELLIS;
 
     m = build(0, 0, 1);
 
@@ -272,9 +280,18 @@ static void test_the_analysis_charts_are_carried(void) {
     check_close("the soft magnitude is carried", m.soft_mag[0], 2.0, 1e-6);
     check_close("the phase is carried", m.phase[10], 1.0, 1e-5);
     check_int("the constellation has a point per symbol", m.scatter_count, 60);
-    check_close("projected onto the unit circle: x is +1",
-                m.scatter_x[0], 1.0, 1e-6);
-    check_close("and y is 0", m.scatter_y[0], 0.0, 1e-6);
+    check_close("an ordinary symbol is at 1", m.differential.x[0], 1.0, 1e-6);
+    check_close("with y 0", m.differential.y[0], 0.0, 1e-6);
+    check_close("an outlier stops at the rim", m.differential.x[5], 1.4, 1e-6);
+    check_close("a weak one keeps its size, and re is down",
+                m.differential.y[6], -0.5, 1e-6);
+    check_int("with its own bit", m.differential.bit[6], 1);
+    check_close("the derotated cloud is scaled by itself",
+                m.derotated.y[0], 1.0, 1e-6);
+    check_int("and coloured by the channel bit", m.derotated.bit[0], 1);
+    check_int("the filter is on", m.filter, 1);
+    check_int("the fine correction is not", m.fine_cfo, 0);
+    check_int("the trellis is", m.trellis, 1);
 }
 
 int main(void) {

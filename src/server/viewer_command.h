@@ -135,7 +135,13 @@ enum viewer_action {
     VIEWER_ACTION_SIGNAL_OPEN,
     VIEWER_ACTION_SIGNAL_SAVE,
     VIEWER_ACTION_SIGNAL_REPORT,
-    VIEWER_ACTION_SIGNAL_CLOSE
+    VIEWER_ACTION_SIGNAL_CLOSE,
+    /* The refinements the synchronisation decode uses, and keeping the last
+       good Mode S frame on the charts. */
+    VIEWER_ACTION_GSM_FILTER,
+    VIEWER_ACTION_GSM_FNCFO,
+    VIEWER_ACTION_GSM_TRELLIS,
+    VIEWER_ACTION_ADSB_HOLD
 };
 
 /* Which survey action a `survey` command names. SITE and ANTENNA carry their

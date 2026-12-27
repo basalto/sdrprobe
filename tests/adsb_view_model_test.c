@@ -251,8 +251,39 @@ static void test_the_analysis_charts_are_carried(void) {
                 m.scatter_y[0], 0.0, 1e-6);
 }
 
+/* "Hold last good" changes which frame the charts show, and the line over
+   them says so. */
+static void test_the_held_frame(void) {
+    struct adsb_view_model m;
+    struct adsb_frame_trace *latest = &adsb.session.trace;
+    struct adsb_frame_trace *good = &adsb.session.good_trace;
+
+    blank();
+    check_str("nothing yet", (build(1090000000u, 2000000u)).trace_text,
+              "No Mode S frame traced yet");
+    latest->valid = good->valid = good->crc_ok = 1;
+    latest->downlink_format = 11;
+    latest->bit_count = 56;
+    good->downlink_format = 17;
+    good->bit_count = 112;
+    good->icao = 0x4951ce;
+
+    m = build(1090000000u, 2000000u);
+    check_int("the latest frame", m.trace_bits, 56);
+    check_str("is named as it is", m.trace_text,
+              "Last frame   DF11   56 bits   CRC FAILED   no address");
+    check_int("and is not a good one", m.trace_crc_ok, 0);
+    adsb.hold_last_good = 1;
+    m = build(1090000000u, 2000000u);
+    check_int("held, the last good one", m.trace_bits, 112);
+    check_int("the button's state goes with it", m.hold, 1);
+    check_str("and the line says so", m.trace_text,
+              "Last frame   DF17   112 bits   CRC valid   ICAO 4951CE   [held]");
+}
+
 int main(void) {
     test_not_ready_says_whose_problem_it_is();
+    test_the_held_frame();
     test_the_analysis_charts_are_carried();
     test_frames_arriving_and_none_decoding_is_its_own_answer();
     test_an_empty_log_says_which_kind_of_empty();

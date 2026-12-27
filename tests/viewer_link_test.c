@@ -1198,6 +1198,7 @@ static void test_gsm_chart_wire_format(void) {
     const uint8_t *payload;
     size_t len;
     uint32_t bins;
+    float value;
     int i;
 
     memset(&gvm, 0, sizeof(gvm));
@@ -1208,8 +1209,9 @@ static void test_gsm_chart_wire_format(void) {
         gvm.corr[i] = (float)i;
         gvm.soft_mag[i] = 1.0f;
         gvm.phase[i] = (float)i * 0.1f;
-        gvm.scatter_x[i] = (i % 2) ? 1.0f : -1.0f;
-        gvm.scatter_y[i] = 0.0f;
+        gvm.differential.x[i] = (i % 2) ? 1.0f : -1.0f;
+        gvm.derotated.y[i] = 0.5f;
+        gvm.derotated.bit[i] = 1;
     }
 
     client_connect(&tc, port);
@@ -1242,8 +1244,50 @@ static void test_gsm_chart_wire_format(void) {
               client_next_frame(&tc, &opcode, &payload, &len));
     check_int("the type is gsm_scatter (19)", payload[1], 19);
     memcpy(&bins, payload + 16, 4);
-    check_size("it carries both arrays", len, 20 + 2 * 60 * 4);
+    check_size("two clouds and their bits", len, 20 + 2 * 3 * 60 * 4);
+    memcpy(&value, payload + 20 + (180 + 60) * 4, 4);
+    check_close("the derotated cloud is the second run", value, 0.5, 1e-6);
+    memcpy(&value, payload + 20 + (180 + 120) * 4, 4);
+    check_close("and its bits the third", value, 1.0, 1e-6);
 
+    client_close_conn(&tc);
+    viewer_link_close(&vlink);
+}
+
+/* The switches of the two decode views, as the page is told them. */
+static void test_the_decode_switches_travel(void) {
+    static struct gsm_view_model gvm;
+    static struct adsb_view_model avm;
+    uint16_t port = open_test_link();
+    struct test_client tc;
+    int opcode;
+    const uint8_t *payload;
+    size_t len;
+
+    gvm.fine_cfo = 1;
+    avm.hold = 1;
+    snprintf(avm.trace_text, sizeof(avm.trace_text), "Last frame   DF17");
+    client_connect(&tc, port);
+    client_pump(&tc, 10);
+    client_handshake(&tc);
+    client_send_text(&tc, "subscribe gsm_state");
+    client_pump(&tc, 10);
+    viewer_link_publish_gsm_state(&vlink, &gvm, 9);
+    client_pump(&tc, 10);
+    check_true("a gsm_state arrived",
+              client_next_frame(&tc, &opcode, &payload, &len));
+    check_true("naming each refinement",
+              contains(payload, len,
+                       "\"filter\":false,\"fncfo\":true,\"trellis\":false"));
+    client_send_text(&tc, "subscribe adsb_state");
+    client_pump(&tc, 10);
+    viewer_link_publish_adsb_state(&vlink, &avm, 1.0, 9);
+    client_pump(&tc, 10);
+    check_true("an adsb_state arrived",
+              client_next_frame(&tc, &opcode, &payload, &len));
+    check_true("with the hold and the frame it shows",
+              contains(payload, len, "\"hold\":true,"
+                       "\"trace\":\"Last frame   DF17\",\"trace_ok\":false"));
     client_close_conn(&tc);
     viewer_link_close(&vlink);
 }
@@ -2369,6 +2413,7 @@ int main(void) {
     test_fm_audio_spectrum_wire_format();
     test_fm_scatter_wire_format();
     test_scope_chart_wire_format();
+    test_the_decode_switches_travel();
     test_tetra_chart_wire_format();
     test_srd_chart_wire_format();
     test_adsb_chart_wire_format();

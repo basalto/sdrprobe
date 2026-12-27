@@ -1352,12 +1352,23 @@ void viewer_link_publish_gsm_scatter(struct viewer_link *link,
                                      const struct gsm_view_model *gvm,
                                      uint32_t tuning_generation,
                                      uint64_t now_ms) {
-    if (!gvm->sch_valid || gvm->scatter_count <= 0 ||
-        gvm->scatter_count > GSM_SCH_BURST_BITS)
+    /* Three runs in each array: the differential cloud, the derotated one,
+       and the bit each colours its points by. */
+    float a[3 * GSM_SCH_BURST_BITS], b[3 * GSM_SCH_BURST_BITS];
+    int n = gvm->scatter_count, i;
+
+    if (!gvm->sch_valid || n <= 0 || n > GSM_SCH_BURST_BITS)
         return;
+    for (i = 0; i < n; i++) {
+        a[i] = gvm->differential.x[i];
+        b[i] = gvm->differential.y[i];
+        a[n + i] = gvm->derotated.x[i];
+        b[n + i] = gvm->derotated.y[i];
+        a[2 * n + i] = gvm->differential.bit[i];
+        b[2 * n + i] = gvm->derotated.bit[i];
+    }
     publish_binary(link, VIEWER_STREAM_GSM_SCATTER, VIEWER_MESSAGE_GSM_SCATTER,
-                   tuning_generation, now_ms, (uint32_t)gvm->scatter_count,
-                   gvm->scatter_x, gvm->scatter_y);
+                   tuning_generation, now_ms, (uint32_t)(3 * n), a, b);
 }
 
 /*
@@ -1741,7 +1752,8 @@ void viewer_link_publish_gsm_state(struct viewer_link *link,
                     "\"snr_db\":%.1f,\"clipping_percent\":%.4f,"
                     "\"headroom_db\":%.1f,"
                     "\"scanning\":%s,\"step\":%d,\"step_count\":%d,"
-                    "\"have_scan\":%s",
+                    "\"have_scan\":%s,"
+                    "\"filter\":%s,\"fncfo\":%s,\"trellis\":%s",
                     (unsigned long long)now_ms,
                     gvm->selected_arfcn, gvm->selected_hz,
                     gsm_sch_reading_name(gvm->sch),
@@ -1760,7 +1772,10 @@ void viewer_link_publish_gsm_state(struct viewer_link *link,
                     (double)gvm->signal_stats.headroom_db,
                     gvm->scanning ? "true" : "false",
                     gvm->step, gvm->step_count,
-                    gvm->have_scan ? "true" : "false");
+                    gvm->have_scan ? "true" : "false",
+                    gvm->filter ? "true" : "false",
+                    gvm->fine_cfo ? "true" : "false",
+                    gvm->trellis ? "true" : "false");
     if (used <= 0 || (size_t)used >= sizeof(json))
         return;
 
@@ -1832,6 +1847,7 @@ void viewer_link_publish_adsb_state(struct viewer_link *link,
                     "\"now_seconds\":%.3f,"
                     "\"ready\":%s,\"readiness\":\"%s\","
                     "\"funnel_warn\":%s,\"have_samples\":%s,"
+                    "\"hold\":%s,\"trace\":\"%s\",\"trace_ok\":%s,"
                     "\"frames\":%llu,\"positions\":%llu,"
                     "\"preambles\":%llu,\"shaped\":%llu,"
                     "\"crc_failed\":%llu,\"decoded\":%llu,"
@@ -1843,6 +1859,8 @@ void viewer_link_publish_adsb_state(struct viewer_link *link,
                     adsb_readiness_name(avm->readiness),
                     avm->funnel_warn ? "true" : "false",
                     avm->have_samples ? "true" : "false",
+                    avm->hold ? "true" : "false", avm->trace_text,
+                    avm->trace_crc_ok ? "true" : "false",
                     (unsigned long long)avm->frames_total,
                     (unsigned long long)avm->positions_total,
                     (unsigned long long)avm->totals.preambles,

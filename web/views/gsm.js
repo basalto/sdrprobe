@@ -33,6 +33,9 @@ const GsmView = (function () {
         scanCaption: document.getElementById('gsm-scan-caption'),
         signalRows: document.getElementById('gsm-signal-rows'),
         cellRows: document.getElementById('gsm-cell-rows'),
+        drawing: document.getElementById('gsm-drawing'),
+        amp: document.getElementById('gsm-amp'),
+        derot: document.getElementById('gsm-derot'),
       };
       els.wfCtx = els.wf.getContext('2d');
       els.scanCtx = els.scan.getContext('2d');
@@ -42,6 +45,15 @@ const GsmView = (function () {
       els.rescan.onclick = () => sendCommand(
         lastState && lastState.scanning ? 'scan stop' : 'scan gsm');
       els.back.onclick = () => sendCommand('gsm back');
+      // The decode's own refinements. The button shows what the server says is
+      // in use, not what was pressed.
+      for (const name of OPTIONS)
+        document.getElementById('gsm-' + name).onclick = () => sendCommand(
+          'gsm ' + name + (lastState && lastState[name] ? ' off' : ' on'));
+      // How the symbols are drawn. The message carries both representations,
+      // so these are this page's and need no command.
+      els.amp.onclick = () => { amplitude = !amplitude; drawScatter(); };
+      els.derot.onclick = () => { derotated = !derotated; drawScatter(); };
       // Click a channel bar to inspect that ARFCN -- the window's own "click
       // a channel to inspect it". The pixel maps to an ARFCN the way drawScan
       // maps an ARFCN to a pixel; only a channel the scan actually measured is
@@ -56,7 +68,11 @@ const GsmView = (function () {
 
   const TRACE = '#5adcc8';
   const GSMBAR = '#a9c5d6';
+  const OPTIONS = ['filter', 'fncfo', 'trellis'];
   let charting = false;
+  // The window's own starting choice (view_gsm_defaults()).
+  let amplitude = true, derotated = false;
+  let lastSymbols = null;
   // The stream set, swapped on the toggle. gsm_state is in both, so the
   // readouts and scan are always fed; the four chart streams and not the
   // waterfall are the charts view's. Mutated in place.
@@ -72,6 +88,7 @@ const GsmView = (function () {
     e.wfWrap.style.display = on ? 'none' : 'flex';
     e.grid.hidden = !on;
     e.grid.style.display = on ? 'grid' : 'none';
+    e.drawing.style.display = on ? '' : 'none';
     e.charts.textContent = on ? 'Show waterfall' : 'Show burst charts';
     const want = on ? CHART_STREAMS : SIGNAL_STREAMS;
     streams.length = 0;
@@ -94,6 +111,7 @@ const GsmView = (function () {
       const b = measure(g.c);
       fitCanvas(g.c, b.width, b.height);
     }
+    if (charting) drawScatter();
   }
 
   function clearChart(x, w, h) {
@@ -140,22 +158,28 @@ const GsmView = (function () {
     }
   }
 
-  // The SCH constellation: points already on the unit circle (projected by the
-  // server), two clusters meaning a clean differential decode.
-  function drawScatter(px, py) {
-    const g = elements().cc.scatter, w = g.c.width, h = g.c.height;
+  // The SCH constellation. The points come scaled for amplitude; with Amp off
+  // each goes onto the unit circle, which leaves only its phase. Coloured by
+  // the bit it carries, as sdrgui_constellation() does.
+  function drawScatter() {
+    const e = elements();
+    const g = e.cc.scatter, w = g.c.width, h = g.c.height;
+    setSwitch(e.amp, amplitude);
+    setSwitch(e.derot, derotated);
     clearChart(g.x, w, h);
     g.x.strokeStyle = '#1b2531';
     g.x.beginPath();
     g.x.moveTo(w / 2 + 0.5, 0); g.x.lineTo(w / 2 + 0.5, h);
     g.x.moveTo(0, h / 2 + 0.5); g.x.lineTo(w, h / 2 + 0.5);
     g.x.stroke();
-    const half = 0.46 * Math.min(w, h);
-    g.x.fillStyle = TRACE;
-    for (let k = 0; k < px.length; k++) {
-      const x = w / 2 + px[k] * half;
-      const y = h / 2 - py[k] * half;
-      g.x.fillRect(x - 1, y - 1, 2, 2);
+    if (!lastSymbols) return;
+    const c = derotated ? lastSymbols.derotated : lastSymbols.differential;
+    const half = 0.46 * Math.min(w, h) / 1.4;
+    for (let k = 0; k < c.x.length; k++) {
+      const r = amplitude ? 1 : Math.max(1e-9, Math.hypot(c.x[k], c.y[k]));
+      g.x.fillStyle = c.bit[k] ? '#ffaa5a' : '#78dcaa';
+      g.x.fillRect(w / 2 + c.x[k] / r * half - 1.5,
+                   h / 2 - c.y[k] / r * half - 1.5, 3, 3);
     }
   }
 
@@ -282,6 +306,8 @@ const GsmView = (function () {
     e.rescan.textContent = s.scanning ? 'Stop'
       : (s.have_scan ? 'Rescan' : 'Scan');
     e.back.style.display = s.arfcn > 0 && !s.scanning ? '' : 'none';
+    for (const name of OPTIONS)
+      setSwitch(document.getElementById('gsm-' + name), s[name]);
 
     // The inspected-channel mark: its frequency and a label chosen the way the
     // window chooses it -- BSIC once the SCH has decoded, ARFCN until then.
@@ -331,6 +357,11 @@ const GsmView = (function () {
       + 'width:100%"></canvas></div>';
   }
 
+  function switchButton(id, label) {
+    return '<button id="' + id + '" style="' + TOOL_BUTTON
+      + 'margin-left:8px">' + label + '</button>';
+  }
+
   function panel(caption, bodyHtml) {
     return '<div style="flex:1 1 0;min-width:0;background:' + PANEL_FILL
       + ';border:1px solid ' + PANEL_EDGE
@@ -372,7 +403,14 @@ const GsmView = (function () {
       + 'margin-left:16px;display:none">Scan</button>'
       + '<button id="gsm-back" style="' + TOOL_BUTTON
       + 'margin-left:8px;display:none">Back to scan</button>'
-      + recordButtonMarkup('gsm') + '</div>'
+      + recordButtonMarkup('gsm')
+      + '<span style="margin-left:16px;color:' + ROW_LABEL + '">decode with</span>'
+      + switchButton('gsm-filter', 'Filter') + switchButton('gsm-fncfo', 'FnCFO')
+      + switchButton('gsm-trellis', 'Trellis')
+      + '<span id="gsm-drawing" style="display:none"><span style="'
+      + 'margin-left:16px;color:' + ROW_LABEL + '">symbols</span>'
+      + switchButton('gsm-amp', 'Amp') + switchButton('gsm-derot', 'Derot')
+      + '</span></div>'
       // The waterfall is what a reader watches; the channel scan is a
       // reference beside it, and on a capture it says only "needs a live
       // receiver". Weighted 3 to 1 -- measured at 1400x900, that is 381px
@@ -418,7 +456,8 @@ const GsmView = (function () {
       } else if (msg.kind === 'gsm_phase') {
         if (charting) drawCorr('phase', msg.data);
       } else if (msg.kind === 'gsm_scatter') {
-        if (charting) drawScatter(msg.x, msg.y);
+        lastSymbols = msg;
+        if (charting) drawScatter();
       } else if (msg.kind === 'state') {
         if (msg.state.type === 'gsm_state') renderState(msg.state);
         else if (msg.state.type === 'receiver_state') {

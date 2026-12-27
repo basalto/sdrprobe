@@ -801,6 +801,32 @@ async function run() {
        !scans.capture && scans.hidden && scans.shown
          && scans.sent === 'scan gsm,scan stop,gsm back',
        JSON.stringify(scans));
+    const options = await evaluate(`(function(){
+      const sent=[], send=sendCommand;
+      sendCommand=(line)=>{ sent.push(line); };
+      const q=(id)=>document.getElementById(id);
+      const gsm=(over)=>GsmView.render({kind:'state',state:Object.assign(
+        {type:'gsm_state',sch:'idle',bcch:'none',neighbours:[],arfcn:0,
+         have_scan:false,scanning:false,step:1,step_count:9},over)});
+      const adsb=(hold)=>AdsbView.render({kind:'state',state:{type:'adsb_state',
+        ready:true,readiness:'ready',log:[],hold,trace:'x',trace_ok:true}});
+      gsm({filter:true,fncfo:false,trellis:true});
+      const pressed=(id)=>q(id).getAttribute('aria-pressed');
+      const state=['filter','fncfo','trellis'].map((n)=>pressed('gsm-'+n));
+      for (const n of ['filter','fncfo','trellis']) q('gsm-'+n).click();
+      adsb(false); q('adsb-hold').click(); adsb(true); q('adsb-hold').click();
+      q('gsm-amp').click(); const amp=pressed('gsm-amp'); q('gsm-amp').click();
+      q('gsm-derot').click(); const derot=pressed('gsm-derot');
+      q('gsm-derot').click();
+      sendCommand=send;
+      return {state:state.join(),amp,derot,sent:sent.join()}; })()`);
+    ok(`${size.w}x${size.h}: the decode switches show and ask the server`,
+       options.state === 'true,false,true' && options.sent === 'gsm filter off,'
+         + 'gsm fncfo on,gsm trellis off,adsb hold on,adsb hold off',
+       JSON.stringify(options));
+    ok(`${size.w}x${size.h}: and Amp and Derot are the page's own`,
+       options.amp === 'false' && options.derot === 'true',
+       JSON.stringify(options));
     const refs = await evaluate(`(function(){
       const sent=[], send=sendCommand;
       sendCommand=(line)=>{ sent.push(line); };

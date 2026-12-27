@@ -106,6 +106,11 @@ struct adsb_view_model {
           the shown trace being the latest attempt or the last good frame when
           "Hold" is on. Empty until a frame. -- */
     int trace_valid;
+    /* Whether the reader asked to keep the last frame that passed its parity,
+       and the line over the charts saying which frame they show. */
+    int hold;
+    int trace_crc_ok;
+    char trace_text[96];
     int trace_bits;             /* bit_count: confidence and scatter length */
     int landscape_count;
     float landscape[ADSB_TRACE_LANDSCAPE];

@@ -48,3 +48,9 @@ function tuneFieldMarkup(id, before, after) {
     + '<button id="' + id + '-tune" style="' + TOOL_BUTTON + 'margin-left:6px">'
     + 'Tune</button></span>';
 }
+
+// A button that is on or off, as the window's option buttons are.
+function setSwitch(button, on) {
+  button.setAttribute('aria-pressed', on);
+  button.style.color = on ? '#63e4aa' : '#8291a0';
+}

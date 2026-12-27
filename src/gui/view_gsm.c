@@ -403,65 +403,27 @@ void draw_gsm(struct app *app) {
 
     /* Decode constellation on bottom right */
     Rectangle cst = gsm_constellation_rect();
-    const struct gsm_sch_symbols *sym_c = &app->gsm.session.sch_symbols;
-    int n = app->gsm.session.sch_valid ? sym_c->count : 0;
+    static struct gsm_view_model model;
+    gsm_view_model_build(&app->gsm, &app->bandscan, &app->frame.signal_stats,
+                         app->frame.signal_stats_ready, rec_active,
+                         app->receiver_mode, &model);
+    const struct gsm_symbol_cloud *cloud =
+        app->gsm.const_derotated ? &model.derotated : &model.differential;
+    int n = model.scatter_count;
     float cx[GSM_SCH_BURST_BITS];
     float cy[GSM_SCH_BURST_BITS];
-    if (n > GSM_SCH_BURST_BITS)
-        n = GSM_SCH_BURST_BITS;
-    const unsigned char *color_bits =
-        app->gsm.const_derotated ? sym_c->chan : sym_c->bit;
-    /* Raw display coords per representation. */
-    double cmag[GSM_SCH_BURST_BITS];
     for (int i = 0; i < n; i++) {
-        float rx, ry;
-        if (app->gsm.const_derotated) {
-            rx = sym_c->rot_i[i];
-            ry = sym_c->rot_q[i];
-        } else {
-            rx = sym_c->diff_im[i];  /* map so bit 0 (im>0) sits on the right */
-            ry = -sym_c->diff_re[i];
-        }
-        cx[i] = rx;
-        cy[i] = ry;
-        cmag[i] = sqrt((double)rx * rx + (double)ry * ry);
-    }
-    /* Scale the cloud by a high percentile, not by the largest sample. Scaling
-       by the maximum puts that one sample on the box edge every frame by
-       construction and squeezes everything else inward by however extreme it
-       happens to be, which reads as a symbol that is permanently off on its
-       own. On a real burst the largest magnitude runs from 1.04x the median to
-       3.5x, so the effect is not rare. */
-    double reference = 1e-9;
-    if (n > 0) {
-        double sorted[GSM_SCH_BURST_BITS];
-        memcpy(sorted, cmag, (size_t)n * sizeof(*sorted));
-        qsort(sorted, (size_t)n, sizeof(*sorted), compare_double);
-        reference = sorted[(int)((double)(n - 1) * 0.9)];
-        if (reference < 1e-9)
-            reference = 1e-9;
-    }
-    for (int i = 0; i < n; i++) {
-        if (app->gsm.const_amplitude) {
-            cx[i] = (float)(cx[i] / reference);
-            cy[i] = (float)(cy[i] / reference);
-            /* Genuine outliers stay visible at the rim instead of drawing
-               outside the box. */
-            float mag = sqrtf(cx[i] * cx[i] + cy[i] * cy[i]);
-            if (mag > 1.4f) {
-                cx[i] *= 1.4f / mag;
-                cy[i] *= 1.4f / mag;
-            }
-        } else {
-            float mag = sqrtf(cx[i] * cx[i] + cy[i] * cy[i]);
-            if (mag < 1e-9f)
-                mag = 1e-9f;
-            cx[i] /= mag; /* project onto the unit circle */
+        cx[i] = cloud->x[i];
+        cy[i] = cloud->y[i];
+        if (!app->gsm.const_amplitude) {
+            /* Onto the unit circle. */
+            float mag = fmaxf(hypotf(cx[i], cy[i]), 1e-9f);
+            cx[i] /= mag;
             cy[i] /= mag;
         }
     }
     struct sdrgui_constellation_params cparams = {
-        cst, cx, cy, color_bits, n, "SCH decoded symbols",
+        cst, cx, cy, cloud->bit, n, "SCH decoded symbols",
         app->gsm.selected_arfcn > 0 ? "waiting for a synchronisation burst..."
                                      : "select a channel to inspect"
     };

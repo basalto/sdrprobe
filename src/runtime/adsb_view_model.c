@@ -1,5 +1,6 @@
 #define _POSIX_C_SOURCE 200809L
 
+#include <stdio.h>
 #include <string.h>
 
 #include "model/adsb_view_model.h"
@@ -68,7 +69,26 @@ void adsb_view_model_build(const struct adsb_view *adsb,
         const struct adsb_frame_trace *t =
             adsb_trace_shown(&adsb->session.trace, &adsb->session.good_trace,
                              adsb->hold_last_good);
+        const char *held = adsb->hold_last_good &&
+                                   adsb->session.good_trace.valid
+                               ? "   [held]" : "";
+
+        out->hold = adsb->hold_last_good;
         out->trace_valid = t->valid;
+        out->trace_crc_ok = t->valid && t->crc_ok;
+        /* A frame that failed its parity has no address to print: those bits
+           are noise that landed in the address field. */
+        if (!t->valid)
+            snprintf(out->trace_text, sizeof(out->trace_text),
+                     "No Mode S frame traced yet");
+        else if (t->crc_ok)
+            snprintf(out->trace_text, sizeof(out->trace_text),
+                     "Last frame   DF%d   %d bits   CRC valid   ICAO %06X%s",
+                     t->downlink_format, t->bit_count, t->icao, held);
+        else
+            snprintf(out->trace_text, sizeof(out->trace_text),
+                     "Last frame   DF%d   %d bits   CRC FAILED   no address%s",
+                     t->downlink_format, t->bit_count, held);
         if (t->valid) {
             int bits = t->bit_count;
 
