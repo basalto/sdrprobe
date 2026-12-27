@@ -105,6 +105,9 @@ const HELP = {
       ['MHz, Tune', 'the station to receive.', 'fm-freq fm-tune'],
       ['Scan band', 'walks band II and lists the stations. Click a row to tune '
         + 'to it. The button stops a scan that is running.', 'fm-scan'],
+      ['Marks on the waterfall', 'the stations a scan found: a bracket 150 kHz '
+        + 'wide, which is what a station is given rather than what it was '
+        + 'measured to use, and its name. The one tuned to is amber.'],
       ['Play', 'the station, on this computer, about a third of a second '
         + 'late. It stops when you leave the tab.', 'fm-play'],
       ['Show charts', 'swaps the table and the waterfall for the charts of the '

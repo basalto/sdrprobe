@@ -5,6 +5,7 @@
 
 #include "model/receiver_view_model.h"
 #include "runtime/app.h"
+#include "runtime/acquisition.h"   /* SPECTRUM_TOP_DBFS */
 #include "runtime/version.h"
 #include "core/device_profile.h"
 
@@ -64,6 +65,7 @@ void receiver_view_model_build(const struct receiver_applied *applied,
                                const struct device_profile *device,
                                int tab, int decode, int settings_open,
                                int calibration_open, int fft_size,
+                               float waterfall_floor_dbfs,
                                struct receiver_view_model *out) {
     memset(out, 0, sizeof(*out));
 
@@ -77,6 +79,11 @@ void receiver_view_model_build(const struct receiver_applied *applied,
 
     out->full_scale = device->full_scale;
     out->fft_size = fft_size;
+
+    /* The floor is the receiver's (the overlay moves it); the top is the one
+       constant the window's waterfall ever uses for it. */
+    out->waterfall_floor_dbfs = waterfall_floor_dbfs;
+    out->waterfall_top_dbfs = SPECTRUM_TOP_DBFS;
 
     snprintf(out->version, sizeof(out->version), "%s", SDRPROBE_VERSION);
 }

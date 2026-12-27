@@ -2625,6 +2625,8 @@ void viewer_link_publish_receiver_state(struct viewer_link *link,
                         "\"sample_rate_hz\":%u,\"ppm\":%d,"
                         "\"tuning_generation\":%u,\"full_scale\":%g,"
                         "\"fft_size\":%d,\"version\":\"%s\","
+                        "\"waterfall_floor_dbfs\":%.1f,"
+                        "\"waterfall_top_dbfs\":%.1f,"
                         "\"timestamp_ms\":%llu}",
                         rvm->screen, rvm->live ? "true" : "false",
                         rvm->recording ? "true" : "false",
@@ -2635,6 +2637,8 @@ void viewer_link_publish_receiver_state(struct viewer_link *link,
                         rvm->ppm, rvm->tuning_generation,
                         (double)rvm->full_scale,
                         rvm->fft_size, rvm->version,
+                        (double)rvm->waterfall_floor_dbfs,
+                        (double)rvm->waterfall_top_dbfs,
                         (unsigned long long)now_ms);
     if (json_len <= 0 || (size_t)json_len >= sizeof(json))
         return;

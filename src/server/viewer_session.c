@@ -845,6 +845,7 @@ int viewer_session_run(struct app *app) {
             in.settings_open = app->set.open;
             in.calibration_open = app->cal.open;
             in.live = app->receiver_mode;
+            in.waterfall_floor_dbfs = app->waterfall_lower_dbfs;
             acquisition_recording_report(&app->acq, &recording);
             in.recording = &recording;
             signal_view_model_build(&app->signal, monotonic_seconds(),

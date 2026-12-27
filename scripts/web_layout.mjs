@@ -740,6 +740,79 @@ async function run() {
        tuning.sent === 'fm tune 89500000,fm tune 89500000,fm tune 9x,'
          + 'srd tune 433920000,srd down,srd up,srd home,adsb home,'
          + 'tune 948400000', tuning.sent);
+    /*
+     * The FM waterfall's marks and its colour scale. A capture is never
+     * scanned, so the stations go through the view's own render, with the
+     * server's held off as above.
+     */
+    await evaluate(`document.getElementById('tab-fm').click(); true`);
+    await settled();
+    const fm = await evaluate(`(function(){
+      const render=FmView.render; FmView.render=()=>{};
+      const q=(id)=>document.getElementById(id);
+      const rx=(hz,floor)=>render({kind:'state',state:{type:'receiver_state',
+        live:true,center_hz:hz,sample_rate_hz:2000000,
+        waterfall_floor_dbfs:floor,waterfall_top_dbfs:6}});
+      const st=(mhz,name)=>({hz:mhz*1e6,name:name,dbfs:-40,stereo:true,rds:true,
+        pi:0,pi_valid:false});
+      const key=(k)=>window.dispatchEvent(new KeyboardEvent('keydown',{key:k}));
+      const range=()=>/color (\\S+) dBFS/.exec(q('fm-axis').textContent)[1];
+      const box=(el)=>el.getBoundingClientRect();
+      const marks=()=>{ const all=[...q('fm-markers').children];
+        return {names:all.filter((d)=>d.textContent),
+          sides:all.filter((d)=>!d.textContent&&box(d).height>8),
+          bold:all.filter((d)=>d.innerHTML.includes('<')).length}; };
+      rx(98000000,-120);
+      render({kind:'state',state:{type:'fm_state',pilot_coherence:0,
+        stations:[st(97.9,'STATION1'),st(98.0,'STATION2'),st(98.1,'STATION3'),
+          st(98.9,'LASTEDGE'),st(98.5,'<b>X</b>'),st(105,'AWAY')]}});
+      const out={}, m=marks(), wrap=box(q('fm-waterfall'));
+      const plot=chartArea(q('fm-waterfall').width,q('fm-waterfall').height);
+      const left=wrap.left+plot.x, right=left+plot.width;
+      out.names=m.names.map((d)=>d.textContent).join();
+      out.escaped=m.bold===0;
+      out.sides=m.sides.length;
+      // 150 kHz of 2 MHz, or the least a bracket is drawn at.
+      out.wide=box(m.sides[1]).right-box(m.sides[0]).left;
+      out.expect=Math.max(20,plot.width*0.075);
+      const b=m.names.map(box);
+      out.inside=b.every((r)=>r.left>=left-1&&r.right<=right+1);
+      out.apart=b.every((r,i)=>b.every((o,j)=>i===j||r.right<=o.left
+        ||o.right<=r.left||r.bottom<=o.top||o.bottom<=r.top));
+      out.amber=m.names.filter((d)=>getComputedStyle(d).color
+        ==='rgb(255, 202, 105)').map((d)=>d.textContent).join();
+      out.start=range();
+      key('+'); out.raised=range();
+      rx(98000000,-120); out.kept=range();
+      rx(98000000,-110); out.moved=range();
+      // Zoomed until a bracket is wider than the plot: neither side is drawn.
+      for (let k=0;k<12;k++) key('ArrowUp');
+      const near=marks();
+      out.zoomed=near.sides.every((d)=>box(d).left>=left-1
+        &&box(d).right<=right+1);
+      out.near=near.sides.length;
+      key('0');
+      FmView.render=render;
+      return out;
+    })()`);
+    const fmAt = `${size.w}x${size.h} fm`;
+    ok(`${fmAt}: a mark for each station in the span, its name as text`,
+       fm.names === 'STATION1,STATION2,STATION3,LASTEDGE,<b>X</b>'
+         && fm.escaped && fm.sides === 10, JSON.stringify(fm));
+    ok(`${fmAt}: a bracket is a station's 150 kHz`,
+       Math.abs(fm.wide - fm.expect) < 2, JSON.stringify(fm));
+    ok(`${fmAt}: the names neither overlap nor leave the plot`,
+       fm.inside && fm.apart, JSON.stringify(fm));
+    ok(`${fmAt}: only the station tuned to is amber`,
+       fm.amber === 'STATION2', fm.amber);
+    ok(`${fmAt}: a bracket pushed off the plot by a zoom is not drawn`,
+       fm.zoomed && fm.near < 10, JSON.stringify(fm));
+    ok(`${fmAt}: the colours start on the program's range and say so`,
+       fm.start === '-120..6', fm.start);
+    ok(`${fmAt}: + is kept when the same range arrives again`,
+       fm.raised === '-114..6' && fm.kept === fm.raised, JSON.stringify(fm));
+    ok(`${fmAt}: a range that changed is followed`,
+       fm.moved === '-110..6', fm.moved);
     /* The Scope's three views: each subscribes only to its own chart, and the
        choice is still there after another tab. */
     const views = await evaluate(`(async function(){

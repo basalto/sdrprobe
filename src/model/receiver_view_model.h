@@ -97,6 +97,16 @@ struct receiver_view_model {
        the program rather than a technology, and the builder is the one place
        version.h is already in hand. */
     char version[16];
+
+    /* The waterfall's colour range in dBFS: the floor the calibration
+       overlay's +/- moves (app->waterfall_lower_dbfs) and the fixed top
+       (SPECTRUM_TOP_DBFS). Carried here because the window colours and
+       captions its waterfall over exactly this range, and a Viewer drawing
+       the same rows has to colour them the same way and say so -- otherwise
+       the browser's waterfall and the window's disagree on what a colour
+       means. The floor is mutable receiver state; the top is a constant. */
+    float waterfall_floor_dbfs;
+    float waterfall_top_dbfs;
 };
 
 /*
@@ -118,6 +128,7 @@ void receiver_view_model_build(const struct receiver_applied *applied,
                                const struct device_profile *device,
                                int tab, int decode, int settings_open,
                                int calibration_open, int fft_size,
+                               float waterfall_floor_dbfs,
                                struct receiver_view_model *out);
 
 #endif

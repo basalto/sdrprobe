@@ -40,6 +40,8 @@ function createFreqChart(opts) {
   // spectrum -- the window's INPUT_SCALE_WATERFALL).
   let specTop = 0, specBottom = -120;
   let wfFloor = -100, wfTop = -10;
+  // The range last given by setWaterfallRange(), so a repeat of it is not news.
+  let givenFloor = null, givenTop = null;
   const SCALE_STEP_DB = 6, FLOOR_MIN = -170, FLOOR_MAX = -20;
 
   const wf = createWaterfall();
@@ -353,6 +355,34 @@ function createFreqChart(opts) {
       if (span <= 0 || hz < fw.viewLowerHz || hz > fw.viewUpperHz) return null;
       return 100 * (plot.x + plot.width * (hz - fw.viewLowerHz) / span) / c.width;
     },
+    // How wide a `widthHz` span is as a percent of the waterfall canvas's
+    // width (the same basis markerPercent maps a frequency onto), so a view
+    // can draw an extent bracket around a mark. Follows a zoom, since the
+    // visible span is fw's, not the receiver's.
+    markerExtentPercent(widthHz) {
+      const c = ref.wfCanvas;
+      if (!c) return 0;
+      const plot = chartArea(c.width, c.height);
+      const span = fw.viewUpperHz - fw.viewLowerHz;
+      if (span <= 0) return 0;
+      return 100 * plot.width * widthHz / span / c.width;
+    },
+    // Colour the waterfall over a given dBFS range (and recolour the history
+    // to match). The program's range rides receiver_state, four times a
+    // second, so it is taken only when it *changes*: applying every repeat
+    // would undo the reader's own +/- a quarter second after the key.
+    setWaterfallRange(floor, top) {
+      if (!(top > floor)) return false;
+      if (floor === givenFloor && top === givenTop) return false;
+      givenFloor = floor;
+      givenTop = top;
+      wfFloor = floor;
+      wfTop = top;
+      redrawWaterfall();
+      return true;
+    },
+    // The range in use, the reader's own +/- included: what a caption says.
+    waterfallRange() { return { floor: wfFloor, top: wfTop }; },
     plotHeightFraction() {
       const c = ref.wfCanvas;
       if (!c) return 1;
