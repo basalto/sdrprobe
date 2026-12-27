@@ -14,7 +14,7 @@ const helpFrequency = (drag) => ['A chart with a frequency axis', [
   ['+ and - keys', 'raise and lower the bottom of the scale: the level axis of '
     + 'a spectrum, the colours of a waterfall. Raise it to pick a carrier out '
     + 'of the noise.'],
-  ['0 key', 'goes back to the whole span.'],
+  ['0 key', 'goes back to the whole span and the starting scale.'],
 ]];
 const HELP_FREQUENCY = helpFrequency('pans. A drag past the edge of what is '
   + 'being received retunes, where there is a receiver to move.');

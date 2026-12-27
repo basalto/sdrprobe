@@ -809,14 +809,15 @@ async function run() {
       out.start=range();
       key('+'); out.raised=range();
       rx(98000000,-120); out.kept=range();
-      rx(98000000,-110); out.moved=range();
+      rx(98000000,-110); out.moved=range(); key('+');
       // Zoomed until a bracket is wider than the plot: neither side is drawn.
       for (let k=0;k<12;k++) key('ArrowUp');
       const near=marks();
       out.zoomed=near.sides.every((d)=>box(d).left>=left-1
         &&box(d).right<=right+1);
       out.near=near.sides.length;
-      key('0'); rx(98000000,-120);
+      key('0'); out.reset=range();
+      rx(98000000,-120);
       FmView.render=render;
       return out;
     })()`);
@@ -836,6 +837,8 @@ async function run() {
        fm.start === '-120..6', fm.start);
     ok(`${fmAt}: + is kept when the same range arrives again`,
        fm.raised === '-114..6' && fm.kept === fm.raised, JSON.stringify(fm));
+    ok(`${fmAt}: 0 goes back to the program's range`,
+       fm.reset === '-110..6', fm.reset);
     ok(`${fmAt}: a range that changed is followed`,
        fm.moved === '-110..6', fm.moved);
     /* The Scope's three views: each subscribes only to its own chart, and the
@@ -874,6 +877,27 @@ async function run() {
        views.magnitudeLit > 50 && views.scatterLit > 50
          && /maximum \d/.test(views.figures) && views.back === 'scatter'
          && views.shown === 'flex', JSON.stringify(views));
+    // Reset zoom, on the spectrum and the waterfall it shares a scale with.
+    const scope = await evaluate(`(async function(){
+      const q=(id)=>document.getElementById(id), was=activeView, out={};
+      const wait=(ms)=>new Promise((r)=>setTimeout(r,ms));
+      const range=()=>/color (\\S+) dBFS/
+        .exec(q('scope-waterfall-caption').textContent)[1];
+      // The axis labels, which nothing but the scale moves.
+      const axis=()=>{ const c=q('spectrum'), p=chartArea(c.width,c.height);
+        return c.getContext('2d').getImageData(0,0,p.x-6,p.height).data
+          .join(); };
+      selectView(ScopeView,true); await wait(800);
+      const start=axis(); out.start=range();
+      q('scope-scale-up').click(); q('scope-scale-up').click();
+      out.raised=range(); out.moved=axis()!==start;
+      q('scope-reset').click();
+      out.reset=range(); out.same=axis()===start;
+      selectView(was,true); await wait(600);
+      return out; })()`);
+    ok(`${size.w}x${size.h}: Reset zoom puts both of the Scope's scales back`,
+       scope.start === '-120..6' && scope.raised === '-108..6' && scope.moved
+         && scope.reset === scope.start && scope.same, JSON.stringify(scope));
     const scans = await evaluate(`(function(){
       const sent=[], send=sendCommand;
       sendCommand=(line)=>{ sent.push(line); };
