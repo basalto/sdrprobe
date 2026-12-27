@@ -217,10 +217,10 @@ const struct device_backend *device_backend_capture(void) {
  * Open a capture by path, which is the way a capture is actually named.
  *
  * The sidecar decides the container and the full scale, exactly as
- * `open_capture()` in sdrprobe.c does -- a capture that says nothing is the
- * house 8-bit convention. The length is rounded down to whole pairs *of this
- * container*, which is why the sidecar has to be read first: rounding to an
- * even byte count is a two-byte format's answer.
+ * `open_capture()` does -- a capture that says nothing is the house 8-bit
+ * convention. The length is rounded down to whole pairs *of this container*,
+ * which is why the sidecar has to be read first: rounding to an even byte
+ * count is a two-byte format's answer.
  */
 int device_backend_capture_open(struct device_session *s, const char *path,
                                 uint32_t frequency_hz, uint32_t sample_rate_hz,

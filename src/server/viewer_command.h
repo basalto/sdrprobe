@@ -18,10 +18,9 @@ enum viewer_command_type {
     VIEWER_COMMAND_TUNE = 0,
     VIEWER_COMMAND_VIEW,
     /*
-     * `set <field> <value>` stages one Settings field, and `apply` commits
-     * the staged set -- which is the window's own shape, not an invention:
-     * `handle_settings_input()` only stages and `apply_settings()` validates
-     * and applies the whole set at once (`web-visualization/17`).
+     * `set <field> <value>` stages one Settings field, and `apply` commits the
+     * staged set -- so the whole set is validated and applied at once
+     * (`web-visualization/17`).
      *
      * They are two commands rather than one because that is load-bearing.
      * One click on a stepper must not restart acquisition, and
@@ -46,14 +45,12 @@ enum viewer_command_type {
     VIEWER_COMMAND_CALIBRATE,
     /*
      * `scan fm` starts the FM band-II walk, `scan lte` the LTE band walk, and
-     * `scan stop` ends whichever is running -- the window's "Scan band"
-     * button, which the browser needs because in `web` mode there is no
-     * window to press it: the FM Band II table (and its station marks) and
-     * the LTE scan list stay empty until a scan has run, and a scan takes a
-     * live receiver (`fm_scan_begin()`/`scan_start()` say so when there is
-     * none). Unlike `calibrate`, a scan applies nothing and takes no standing
-     * decision -- it only fills a list -- so it needs no second deliberate
-     * act to be safe.
+     * `scan stop` ends whichever is running -- the "Scan band" button: the FM
+     * Band II table (and its station marks) and the LTE scan list stay empty
+     * until a scan has run, and a scan takes a live receiver
+     * (`fm_scan_begin()`/`scan_start()` say so when there is none). Unlike
+     * `calibrate`, a scan applies nothing and takes no standing decision -- it
+     * only fills a list -- so it needs no second deliberate act to be safe.
      */
     VIEWER_COMMAND_SCAN,
     /*
@@ -61,31 +58,26 @@ enum viewer_command_type {
      * `tune` is a click on FM's Band II table: it chooses what the receiver
      * inspects. `select arfcn <n>` inspects a GSM channel, `select cell <n>`
      * parks on an LTE scan row, `select candidate <n>` inspects a survey
-     * candidate -- each the window's own click handler, reached from the
-     * browser. The value is bounded by the runtime function it calls
+     * candidate . The value is bounded by the runtime function it calls
      * (`gsm_tune_selected`, `scan_select`, `survey_select`), which refuses an
      * out-of-range index rather than this parser.
      */
     VIEWER_COMMAND_SELECT,
     /*
      * `sweep <from> <to> <dwell>` starts a survey sweep over that range, and
-     * `sweep stop` ends one. The window's own Sweep button, which the browser
-     * needs because in `web` mode there is no window to press it -- the survey
-     * is otherwise read-only, able to watch a sweep but never start one. The
-     * three fields travel as *text*, not parsed Hz, so the server runs them
-     * through the same `parse_frequency`/`parse_seconds` the window's fields do
-     * ("24M", "948.4M", "0.10") rather than a second parser that could drift.
-     * Like `scan`, a sweep applies nothing and takes no standing decision, so
-     * it needs no second deliberate act.
+     * `sweep stop` ends one. The three fields travel as *text*, not parsed Hz,
+     * so the server runs them through the same
+     * `parse_frequency`/`parse_seconds` `--survey-range` does ("24M",
+     * "948.4M", "0.10") rather than a second parser that could drift. Like
+     * `scan`, a sweep applies nothing and takes no standing decision, so it
+     * needs no second deliberate act.
      */
     VIEWER_COMMAND_SWEEP,
     /*
-     * `survey ask` runs the confirmation pass over what changed, `survey watch`
-     * starts a watch and `survey watch stop` ends it -- the window's "Ask
-     * again" and "Watch" buttons, which the browser needs because in `web` mode
-     * there is no window to press them. Each is the window's own handler reached
-     * from the browser; the session refuses with its own words (no receiver,
-     * nothing to ask about, no site) where the window would.
+     * `survey ask` runs the confirmation pass over what changed, `survey
+     * watch` starts a watch and `survey watch stop` ends it -- the "Ask again"
+     * and "Watch" buttons. The session refuses with its own words (no
+     * receiver, nothing to ask about, no site).
      *
      * `survey around [dwell]`, `back`, `waterfall` and `inspect` are where the
      * selected candidate goes next (survey_handoff.c).
@@ -93,14 +85,14 @@ enum viewer_command_type {
     VIEWER_COMMAND_SURVEY,
     /*
      * `fft <size>` sets the Scope's transform size for this run only -- the
-     * window's Scope-header stepper (view_scope.c), which is deliberately
-     * *not* `set fft` + `apply`. The Settings panel persists a resolution to
-     * the config because reaching it takes an overlay and an Apply; one step
-     * against the chart in front of you, easily an accidental click, must not
-     * decide what the program opens with tomorrow. So this changes
-     * `app->sv.fft_size` (and the panel's working copy, which follows) and
-     * writes nothing. The size rides in `value`; the session refuses one the
-     * program does not offer, the same way `set fft` does.
+     * Scope header's stepper, which is deliberately *not* `set fft` + `apply`.
+     * The Settings panel persists a resolution to the config because reaching
+     * it takes an overlay and an Apply; one step against the chart in front of
+     * you, easily an accidental click, must not decide what the program opens
+     * with tomorrow. So this changes `app->sv.fft_size` (and the panel's
+     * working copy, which follows) and writes nothing. The size rides in
+     * `value`; the session refuses one the program does not offer, the same
+     * way `set fft` does.
      */
     VIEWER_COMMAND_FFT,
     /*
@@ -213,8 +205,7 @@ enum viewer_setting {
  * This said "a third is one more name and one more `set_tab()` branch", and
  * the third turned out not to be. FM is not a tab: it is the Decode tab with
  * `DECODE_FM` chosen, so reaching it is a `set_decode()` *and* a `set_tab()`,
- * in that order -- the order sdrprobe.c's own startup sequence already
- * explains, since switching the tab first enters whichever decode kind is
+ * in that order since switching the tab first enters whichever decode kind is
  * already recorded and leaves it again on the way past. A screen name here is
  * therefore a name for a *destination*, not for a member of `enum active_tab`,
  * and the four decode views still to come (ticket 07) are each one more name
@@ -230,9 +221,9 @@ enum viewer_screen {
     VIEWER_SCREEN_SRD,
     VIEWER_SCREEN_LTE,
     /* The two overlays. They are screens here for the same reason
-       `receiver_state.screen` names them: the window shows a full-screen
-       modal, so "which screen is up" is the overlay, not the tab
-       underneath (`web-visualization/17`). */
+       `receiver_state.screen` names them: each is a full-screen modal, so
+       "which screen is up" is the overlay, not the tab underneath
+       (`web-visualization/17`). */
     VIEWER_SCREEN_SETTINGS,
     VIEWER_SCREEN_CALIBRATION
 };
@@ -261,10 +252,10 @@ struct viewer_command {
 
     /*
      * VIEWER_COMMAND_SWEEP. The range and dwell as the operator typed them,
-     * left as text so the server parses them exactly as the window's fields do
-     * -- `parse_frequency` takes "24M"/"948.4M"/plain Hz, `parse_seconds` the
-     * dwell. `sweep_stop` is the `sweep stop` form, where the three are unused.
-     * Sized like the survey view's own fields (survey_view in app.h).
+     * left as text so the server parses them exactly as `--survey-range` is --
+     * `parse_frequency` takes "24M"/"948.4M"/plain Hz, `parse_seconds` the
+     * dwell. `sweep_stop` is the `sweep stop` form, where the three are
+     * unused. Sized like the survey view's own fields (survey_view in app.h).
      */
     char sweep_from[24];
     char sweep_to[24];

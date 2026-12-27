@@ -11,7 +11,7 @@
  * it. Choosing wrongly does not look like an error; it looks like a quiet
  * neighbourhood. Nothing else in the program would say otherwise.
  *
- * Plain arrays and doubles, no raylib and no receiver (ADR-0012), checked by
+ * Plain arrays and doubles, no receiver (ADR-0012), checked by
  * tests/scan_plan_test.c.
  */
 

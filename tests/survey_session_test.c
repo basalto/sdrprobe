@@ -6,9 +6,9 @@
  * `survey_session.{c,h}` is the part of the survey that *decides*: when a step
  * is over, which block is stale, what a confirmation pass asks about, what it
  * concludes from six looks, and what a watch reports as appeared and gone.
- * Every one of those used to sit in `view_survey.c` beside the drawing, with a
- * second copy in `survey_report.c`, and the only way to reach any of them was
- * to run the built program against a dongle (ADR-0012).
+ * Every one of those used to sit beside a drawing, with a second copy in
+ * `survey_report.c`, and the only way to reach any of them was to run the
+ * built program against a dongle (ADR-0012).
  *
  * `check-pipelines` stays and is not replaced: it proves the session is wired
  * into the program, which this cannot. What this proves is that the machine is

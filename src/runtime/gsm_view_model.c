@@ -24,11 +24,10 @@ typedef char gsm_view_model_channels_match
 /*
  * Which of four things the SCH line says.
  *
- * The order is the window's own `if` chain and the precedence matters: a
- * recording in progress replaces the readout entirely, which is why it sits
- * above "searching" rather than beside it. Nothing is said at all until a
- * channel has been chosen and any scan has finished -- the chart underneath
- * is the scan's while it runs.
+ * The precedence matters: a recording in progress replaces the readout
+ * entirely, which is why it sits above "searching" rather than beside it.
+ * Nothing is said at all until a channel has been chosen and any scan has
+ * finished -- the chart underneath is the scan's while it runs.
  */
 static enum gsm_sch_reading sch_reading(const struct gsm_view *gsm,
                                         const struct band_scan *scan,

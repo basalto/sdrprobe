@@ -19,7 +19,7 @@
  * everything when the identity changes, so what is on screen always belongs
  * to the cell named above it.
  *
- * Pure arithmetic -- no window, no receiver, no samples (ADR-0012).
+ * Pure arithmetic -- no receiver, no samples (ADR-0012).
  */
 
 struct lte_stat {

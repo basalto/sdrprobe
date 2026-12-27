@@ -355,23 +355,27 @@ _Avoid_: Demodulation, decode
 
 ### Presentation
 
+**View**:
+One tab of the Viewer, showing one activity or one technology.
+_Avoid_: Screen, page, window
+
+**View model**:
+What a view shows, as plain data decided before anything is drawn. It carries the sentences and verdicts as well as the numbers, so a view arranges them and concludes nothing of its own.
+_Avoid_: Display list, view state
+
 **SDR visual component**:
-A reusable piece of the display that renders one kind of signal information (a plot, the waterfall, the scan chart, the health circle) from plain data and geometry, without knowing the application's state.
+A reusable piece of a view that renders one kind of signal information (a plot, the waterfall, the scan chart, the health circle) from plain data, without knowing where the data came from.
 _Avoid_: Widget, panel
 
 **Widget**:
 A generic interface control with no signal meaning of its own, such as a button, checkbox, toggle, or text field.
 _Avoid_: Component, view
 
-**HUD composition**:
-Assembling a screen from SDR visual components and widgets, keeping the arrangement separate from both the rendering of each piece and the application logic behind it.
-_Avoid_: Layout engine, scene graph
-
-### Remote viewing
+### Viewing
 
 **Viewer**:
-A browser client watching one running receiver. It draws measurements the native process has already made; it never acquires samples, runs DSP, or owns any state of its own beyond what it has been sent.
-_Avoid_: Publisher, subscriber, dashboard, remote GUI
+A browser client watching and steering one running receiver, and the only live presentation there is. It draws measurements the native process has already made; it never acquires samples, runs DSP, or owns any state of its own beyond what it has been sent.
+_Avoid_: Publisher, subscriber, dashboard, GUI, window
 
 **Viewer link**:
 The loopback connection carrying state out to a Viewer and commands back in. Its address is the authorization boundary: reaching it already requires an account on the machine, which is why a Viewer command needs no credential of its own.

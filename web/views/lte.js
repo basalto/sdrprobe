@@ -44,8 +44,7 @@ const LteView = (function () {
       els.charts.onclick = () => showCharts(!charting);
       els.record = createRecordButton(
         document.getElementById('lte-record'), () => 'lte record');
-      // The window's "Scan band" button, which the browser needs because in
-      // `web` mode there is no window to press it: the scan list is empty
+      // The scan list is empty
       // until a walk runs, and a walk takes a live receiver (the server says
       // so if there is none). It toggles on what the last lte_state reported,
       // so the same button stops a sweep. `scan lte`/`scan stop` are commands

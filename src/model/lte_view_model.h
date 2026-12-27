@@ -10,8 +10,8 @@
 #include "tech/lte_stats.h"
 
 /*
- * What the LTE screen says, as plain data -- no raylib type anywhere
- * (`web-visualization/07`). The last and the largest of the decode views.
+ * What the LTE screen says, as plain data (`web-visualization/07`). The last
+ * and the largest of the decode views.
  *
  * Three things on that screen are decisions rather than readings, and all
  * three travel as values:
@@ -79,9 +79,9 @@ struct lte_view_model {
        when the tuning is not on the raster at all. */
     int earfcn;
     double centre_hz;
-    /* The band the *picker* has selected, which is what the window's header
-       names -- not the band the tuning falls in. 0 when none is selected,
-       which is the ordinary case on a capture. */
+    /* The band the *picker* has selected, which is what the header names --
+       not the band the tuning falls in. 0 when none is selected, which is the
+       ordinary case on a capture. */
     int band;
     /* What the picker offers. */
     int bands[LTE_BANDS_MAX];
@@ -198,7 +198,7 @@ struct lte_view_model {
 
 struct lte_view;
 
-/* Fills `out`. Reads plain fields only -- no I/O, no raylib call. */
+/* Fills `out`. Reads plain fields only -- no I/O. */
 void lte_view_model_build(const struct lte_view *lte,
                           const struct lte_view_context *ctx,
                           struct lte_view_model *out);

@@ -9,12 +9,12 @@
 #include "tech/gsm_dsp.h"
 
 /*
- * A GSM decode, block by block, with no window and no receiver.
+ * A GSM decode, block by block, with no receiver.
  *
- * `.scratch/deepening/issues/02-decode-sessions.md`. Per-block orchestration --
- * feed the block, latch what was read, fold a message into what the cell has
- * said so far, keep the continuity -- was written once for the window and once
- * for `run_headless` in every technology **except** GSM, where
+ * `.scratch/deepening/issues/02-decode-sessions.md`. Per-block orchestration
+ * -- feed the block, latch what was read, fold a message into what the cell
+ * has said so far, keep the continuity -- was written once for the screen and
+ * once for `run_headless` in every technology **except** GSM, where
  * `update_gsm_sch()` was already called from both. That made GSM the shape to
  * copy and the safest one to move first: if this changes an answer, the
  * extraction is wrong rather than the design.
@@ -98,12 +98,6 @@ static inline void gsm_session_set_option(struct gsm_session *s, uint32_t bit,
         s->options |= bit;
     else
         s->options &= ~bit;
-}
-
-static inline void gsm_session_toggle_option(struct gsm_session *s,
-                                             uint32_t bit) {
-    if (s)
-        s->options ^= bit;
 }
 
 /* Start again: a different channel is a different cell, and carrying one

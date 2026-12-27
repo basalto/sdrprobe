@@ -4,8 +4,7 @@
 #include <stdint.h>
 
 /*
- * What the Calibration overlay says, as plain data -- no raylib type
- * anywhere (`web-visualization/17`).
+ * What Calibration says, as plain data (`web-visualization/17`).
  *
  * The screen is a staged reference, a residual buffer filling, and a verdict.
  * Three things on it are decisions rather than readings:
@@ -120,10 +119,10 @@ struct calibration_view_model {
 struct calibration;
 struct calibration_lock;
 
-/* Fills `out`. Reads plain fields only -- no I/O, no raylib call.
-   `now` and `applied_ppm` are the caller's: the elapsed time the gate
-   measures against, and what the receiver is actually corrected by. `staged`
-   is the Settings panel's staged lock. */
+/* Fills `out`. Reads plain fields only -- no I/O. `now` and `applied_ppm` are
+   the caller's: the elapsed time the gate measures against, and what the
+   receiver is actually corrected by. `staged` is the Settings panel's staged
+   lock. */
 void calibration_view_model_build(const struct calibration *cal, double now,
                                   int applied_ppm, int gsm_scanning,
                                   const struct calibration_lock *staged,

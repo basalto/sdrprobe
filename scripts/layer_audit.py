@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Folders are link boundaries: a layer may include only what is beneath it.
 
-`src/` is seven directories and the order below is the whole rule. It is
+`src/` is six directories and the order below is the whole rule. It is
 checked rather than described because the alternative is a list kept by hand,
 and this repository already knows what those cost: `check-signal-probe`
 existed, passed and was never run by the gate; `link_health` named three
@@ -10,16 +10,8 @@ reporting 104 false positives the moment the files moved, because it grepped
 `$(SRC)/<file>` and the paths had grown a folder.
 
 **What this catches that the linker cannot.** A file may include a header and
-call nothing from it -- which is how `viewer_session.c` and `survey_report.c`
-came to include `view.h`, and so `<raylib.h>`, while
-`check-no-window-link` passed and every symbol resolved
-(`.scratch/layer-boundaries/issues/04-*`). An include is a compile-time
-dependency whether or not it is used, and only reading the includes finds it.
-
-`check-no-raylib-headers` is the same idea aimed at one library; this is the
-general form, and the two are kept separate deliberately: that one names the
-*symptom* a reader on a headless box actually hits, and would survive this
-being deleted.
+call nothing from it, and an include is a compile-time dependency whether or
+not it is used. Only reading the includes finds it.
 """
 
 import os
@@ -41,7 +33,7 @@ import sys
 # `site_history.h`, which reads a file) and `struct survey_record_tuning`
 # (out of `survey_record.h`), both of which cross the wire and neither of
 # which needs the machinery that produces it.
-LAYERS = ["core", "tech", "model", "runtime", "server", "gui", "app"]
+LAYERS = ["core", "tech", "model", "runtime", "server", "app"]
 
 # Either `"core/sdr_dsp.h"` or a bare `"sdr_dsp.h"`. Both are read, and the
 # difference matters: since ADR-0028's second half there is one `-I`, so a
@@ -73,7 +65,7 @@ def violations(root):
             with open(os.path.join(directory, name)) as handle:
                 text = handle.read()
             for spelled, header in INCLUDE.findall(text):
-                # A header from vendor/ or the system is not ours to rank.
+                # A header from the system is not ours to rank.
                 if header not in home:
                     continue
                 target = home[header]

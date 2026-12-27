@@ -17,7 +17,7 @@
  * none; a cyclic-prefix autocorrelation needs none; a Zadoff-Chu correlation
  * needs the sequence and stays in lte_dsp.
  *
- * No window, no receiver, no samples beyond the ones handed in (ADR-0012).
+ * No receiver, no samples beyond the ones handed in (ADR-0012).
  */
 
 /*

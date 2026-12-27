@@ -2,7 +2,7 @@
 
 ## Status
 
-accepted
+accepted; amended 2026-12-27 by ADR-0029
 
 ## Context and decision
 
@@ -138,3 +138,10 @@ app`) outward from `sdrgui` to runtime, models and server, and gives
 **ADR-0012** (every decision reachable without a window) a boundary the build
 enforces rather than a convention a reviewer maintains. It does not change
 what any layer does; it makes where a thing belongs answerable by looking.
+
+## Amendment, 2026-12-27 -- six layers
+
+`gui/` is gone: `core -> tech -> model -> runtime -> server -> app`. The two
+checks that kept raylib out of the server are now `check-no-graphics`, which
+asks the shipped binary what it links. `view_input.h` and `input_route.h` went
+too; the part of them that was not about keys is `runtime/screen.h`.

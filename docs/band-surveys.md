@@ -8,11 +8,10 @@ baseline. This file is the format; the sweeps are yours.
 A single survey says what is transmitting; a series says what changed, which is
 the more useful question and the only one that needs the files to accumulate.
 
-## From the survey window
+## From the Survey tab
 
-The survey is where the application opens, and **Survey** is a top-level tab
-beside Scope and Decode. It is not a fifth numbered Scope view: the four Scope
-views draw whatever the receiver is pointed at, while Survey walks the receiver
+The survey is a tab of its own beside Scope (`--view survey` opens on it): Scope's charts
+draw whatever the receiver is pointed at, while Survey walks the receiver
 across a band (ADR-0020).
 
 The view carries the same thing as the command line: a **site** and an
@@ -22,7 +21,7 @@ naming the site here is the same act as `--site` and lasts as long.
 
 Save refuses while the site is empty and puts the cursor in the field, rather
 than writing a sweep labelled nothing. It writes the same JSON the script
-ingests, so a sweep saved from the window and one piped from a headless run are
+ingests, so a sweep saved from the page and one piped from a headless run are
 interchangeable, and one reporting tool reads both.
 
 The site and the antenna are both **combos**: type a new one, or pick one this
@@ -36,7 +35,7 @@ name in the list. It compensates one receiver's crystal, but is measured
 against whatever reference the site offers and it drifts -- so neither another
 receiver at the same place nor the same receiver carried elsewhere inherits
 it. Picking a site applies the correction recorded for that receiver there,
-and `Apply PPM` in the calibration overlay records a new one against both.
+and applying one on the Calibration tab records a new one against both.
 `--ppm` still wins for one run, until the site is changed;
 `--claim-calibration` is the explicit act that stores it. Unclaimed, it is the
 correction in force and never the crystal's error, which stays whatever was
@@ -183,18 +182,18 @@ large one means either a lopsided carrier or the search finding a stronger
 neighbour; nothing here tells those apart yet, and printing both is what makes
 the question askable.
 
-**Both callers print that record through one function.** The window's pass and
+**Both callers print that record through one function.** The Viewer's pass and
 the headless sweep's each had their own `printf` loop, and the two had already
 drifted: the headless header line promised five fields where its rows carried
-seven, and the window printed no `kind` line at all. One spelling, or a saved
+seven, and the other printed no `kind` line at all. One spelling, or a saved
 survey and a screen come to disagree about the same signal.
 
 The second line is why the pass exists at all -- the sweep called that
 frequency missing and a proper look found it 47.8 dB above the floor -- and
 the third is why it needed a third answer.
 
-**The window and a script ask about different things, deliberately.** The
-window has a site history to lean on, so it revisits only what changed -- what
+**The Viewer and a script ask about different things, deliberately.** The
+Viewer has a site history to lean on, so it revisits only what changed -- what
 this site has never heard, and what it has heard and did not this time. A
 headless sweep may be the first this site has ever taken, and its output *is*
 the report, so `headless --survey ... --survey-confirm` revisits **every
@@ -289,10 +288,10 @@ ADR-0022, because a change of antenna is not a change on air -- a small
 line-oriented summary of everything that setup has ever heard: each frequency,
 the level it was last heard at, how many sweeps it has appeared in, and which
 sweep it last appeared in. The JSON files are the archive; this is what the
-window reads, and it is deliberately simple enough to edit or delete by hand --
+Survey tab reads, and it is deliberately simple enough to edit or delete by hand --
 delete it and it rebuilds from the next sweep you save.
 
-With a history the survey window annotates the sweep in front of you:
+With a history the Survey tab annotates the sweep in front of you:
 
 - a **green tick** under a candidate this site has never heard before;
 - a **hollow mark** where something it has heard is absent this time, drawn
@@ -320,7 +319,7 @@ that placed it, and the better placement wins when they merge.
     --survey-save
 ```
 
-`--survey-save` does what the window's Save button does -- writes the JSON and
+`--survey-save` does what the Save button does -- writes the JSON and
 folds the sweep into what the site has heard -- and prints where it went:
 
 ```
@@ -414,15 +413,15 @@ standing share of 0.000 is lower than anything the statistic reports for a
 real modulated signal, and a burst count of zero reads as "continuous", so a
 zero would be a claim rather than a gap.
 
-**Both writers produce the same shape.** The window and `--survey-save` write
+**Both writers produce the same shape.** The page and `--survey-save` write
 through `survey_store.c`; a script writes through `survey_tool.py ingest`; and
 the two used to differ -- the C side alone recorded `confirmed` on each
 candidate and carrier, the script alone recorded `extent_hz`, `resolved` and
 the `targets` array. That was not academic: `report` reads `resolved`, so of a
-file written by the window it said the sweep "predates the extent being
+file written by the C side it said the sweep "predates the extent being
 recorded", which blamed the sweep for the writer's omission about a sweep
 taken that morning. The only field one has and the other cannot is `note`,
-which is an argument to `ingest` and has no equivalent when a window saves.
+which is an argument to `ingest` and has no equivalent on the page.
 
 `report` calls out any carrier with nothing riding it, and `diff` reports a
 **change of kind** on its own line. That is the comparison this archive exists

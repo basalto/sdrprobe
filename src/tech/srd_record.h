@@ -11,8 +11,8 @@
  * anything touches the receiver or a file.
  *
  * Header-only and pure, the way calibration_gate.h is, so the one thing this
- * view lets an operator type is reachable by a check with no window
- * (ADR-0012) rather than only by clicking Record and reading what happened.
+ * view lets an operator type is reachable by a check (ADR-0012) rather than
+ * only by clicking Record and reading what happened.
  */
 
 /* Below one sample block (65.5 ms at 2 MS/s) a capture would hold nothing

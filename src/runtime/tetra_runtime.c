@@ -2,8 +2,6 @@
  * TETRA's runtime: one block of a 25 kHz carrier down to a network
  * identity, and the remembering of what it read.
  *
- * Out of `view_tetra.c` by `.scratch/layer-boundaries/issues/02-*`. The
- * drawing and the input stayed behind. No raylib here.
  */
 
 #include <math.h>
@@ -73,7 +71,6 @@ void update_tetra(struct app *app, double now) {
     for (k = 0; k < t->point_count; k++) {
         t->point_x[k] = (float)cos((double)t->session.symbols.step[k]);
         t->point_y[k] = (float)sin((double)t->session.symbols.step[k]);
-        t->point_bit[k] = t->session.symbols.dibit[k];
     }
     if (t->session.sync_valid) {
         memcpy(t->profile, t->session.sync.profile, sizeof(t->profile));

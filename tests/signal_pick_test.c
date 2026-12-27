@@ -66,7 +66,6 @@ static void test_a_row_the_ring_has_lost_is_refused(void) {
                                sizeof(error)), -1);
     check_str("and it says how far back it goes", error,
               "that row is 9.0 s old and the samples kept go back 4.0 s");
-    check_int("with no menu", pick.menu_open, 0);
     check_int("and nothing to save",
               signal_pick_save(&pick, 1.0, error, sizeof(error)), -1);
     check_int("or report on",
@@ -83,11 +82,9 @@ static void test_what_was_clicked_survives_a_retune(void) {
     push(4.0, 1);
     check_int("picked", signal_pick_open(&pick, &ring, TUNED + TONE, 2.0,
                                          "srd", error, sizeof(error)), 0);
-    check_int("the menu opens", pick.menu_open, 1);
     configure(200000000u);
     push(4.0, 0);
     check_int("reported", signal_pick_report(&pick, error, sizeof(error)), 0);
-    check_int("the menu gives way", pick.menu_open, 0);
     signal_view_model_build(&pick, 1.0, &m);
     check_int("to the report", m.reported, 1);
     check_str("at the frequency it was heard on", text_of(&m, "Frequency"),

@@ -1,10 +1,7 @@
 #include "check.h"
 
 #include "model/scope_view_model.h"
-#include "model/survey_mark.h"  /* SURVEY_MARK_* and the mark's own name function --
-                         the model layer now, not sdrgui.h, which is what lets
-                         this suite build with no raylib at all
-                         (layer-boundaries ticket 03). */
+#include "model/survey_mark.h"
 #include "model/survey_view_model.h"
 #include "server/viewer_link.h"
 #include "server/websocket.h"
@@ -281,7 +278,7 @@ static long index_of(const uint8_t *haystack, size_t haystack_len,
 }
 
 static struct scope_view_model a_view_model(void) {
-    static float average[2048], peak[2048], waterfall_row[2048];
+    static float average[2048], peak[2048];
     struct scope_view_model svm;
     int i;
 
@@ -289,15 +286,12 @@ static struct scope_view_model a_view_model(void) {
     for (i = 0; i < 2048; i++) {
         average[i] = -50.0f - (float)(i % 10);
         peak[i] = -30.0f - (float)(i % 7);
-        waterfall_row[i] = -45.0f - (float)(i % 5);
     }
     svm.spectrum_ready = 1;
     svm.spectrum_bins = 2048;
     svm.spectrum_windows = 4;
     svm.spectrum_average = average;
     svm.spectrum_peak = peak;
-    svm.waterfall_ready = 1;
-    svm.waterfall_row = waterfall_row;
     /* The tuning is the embedded receiver model's, which is also what
        viewer_link_publish_receiver_state() is handed -- see
        `.scratch/layer-boundaries/issues/03-*` item 4. */
@@ -524,9 +518,9 @@ static void test_survey_marks_travel_by_name(void) {
     const uint8_t *payload;
     size_t len;
 
-    /* Two candidates: receiver-like by frequency, and empty by a
-       confirmation pass. SURVEY_MARK_FLAG_RECEIVER (0x1) and
-       SURVEY_MARK_FLAG_EMPTY (0x8), from sdrgui.h. */
+    /* Two candidates: receiver-like by frequency, and empty by a confirmation
+       pass. SURVEY_MARK_FLAG_RECEIVER (0x1) and SURVEY_MARK_FLAG_EMPTY (0x8),
+       from survey_mark.h. */
     svm.candidate_count = 2;
     svm.candidates[0].hz = 100000000.0;
     svm.candidates[0].power_dbfs = -20.0f;
@@ -566,11 +560,12 @@ static void test_survey_marks_travel_by_name(void) {
               "candidates were ordered",
               index_of(payload, len, "\"mark\":\"receiver\"") <
               index_of(payload, len, "\"mark\":\"empty\""));
-    /* And confirm the two names are what sdrgui.h itself would say, so this
-       cannot pass against a name function that has drifted from the enum. */
-    check_str("receiver is the name sdrgui gives its mark",
+    /* And confirm the two names are what survey_mark.h itself would say, so
+       this cannot pass against a name function that has drifted from the enum.
+       */
+    check_str("receiver is the name of its mark",
              survey_mark_name(SURVEY_MARK_RECEIVER), "receiver");
-    check_str("empty is the name sdrgui gives its mark",
+    check_str("empty is the name of its mark",
              survey_mark_name(SURVEY_MARK_EMPTY), "empty");
 
     client_close_conn(&tc);
@@ -1796,7 +1791,7 @@ static void test_waterfall_wire_format(void) {
     check_int("the message type is waterfall_row (2)", payload[1], 2);
     memcpy(&first_row, payload + 20, 4);
     check_close("the row's first bin matches what was published", first_row,
-               -45.0, 1e-6);
+               -50.0, 1e-6);
 
     client_close_conn(&tc);
     viewer_link_close(&vlink);

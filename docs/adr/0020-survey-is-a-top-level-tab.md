@@ -2,7 +2,7 @@
 
 ## Status
 
-accepted
+accepted; amended 2026-12-27 by ADR-0029
 
 ## Context and decision
 
@@ -31,3 +31,10 @@ placement organizes workflows and does not define a bounded context.
 - Survey owns its range, site, antenna, history, and repeated-sweep workflow
   without inheriting Scope view controls.
 - Calibration and Settings remain global overlays as decided by ADR-0008.
+
+## Amendment, 2026-12-27 -- the opening tab
+
+Survey is still a tab of its own. The Viewer has always opened on Scope, with
+Survey second, and removing the window did not change that; `--view survey` or
+`--survey-range` opens on Survey. Calibration and Settings are tabs beside them
+rather than overlays.

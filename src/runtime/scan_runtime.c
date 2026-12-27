@@ -1,9 +1,8 @@
 /*
- * The GSM band scan's per-block step, out of the overlay that draws it.
+ * The GSM band scan's per-block step.
  *
  * `.scratch/layer-boundaries/issues/02-*`: `frame_advance()` calls this on
- * every path, including the two with no window. The overlay keeps the chart,
- * the channel list and the clicks. No raylib here.
+ * every path.
  */
 
 #include <stdio.h>
@@ -80,7 +79,6 @@ void update_scan(struct app *app) {
             app->tab == TAB_DECODE && app->decode == DECODE_GSM &&
             !app->cal.open) {
             app->bandscan.autoselect = 0;
-            app->gsm.analysis_mode = 1;     /* Default to Burst mode after scan */
             gsm_tune_selected(app, chosen); /* show the best channel above */
             /* Keeping this channel is the point of having scanned, so the
                claim is given up rather than returned -- the same shape as the
@@ -108,16 +106,7 @@ void update_scan(struct app *app) {
     app->bandscan.step_started_at = monotonic_seconds();
 }
 
-/*
- * Starting a scan, and giving the receiver back, came out of
- * `overlay_scan.c` by ticket 04 of `.scratch/layer-boundaries/`: neither
- * draws anything, both are already called from `gsm_runtime.c`, and a
- * server built without the window could not link because of them.
- *
- * The two `scan_strongest_*` selectors stay where they are deliberately --
- * nothing outside the window asks either, so moving them would be tidying
- * rather than a boundary.
- */
+/* Starting a scan, and giving the receiver back. */
 int start_scan(struct app *app) {
     if (!app->receiver_mode) {
         snprintf(app->receiver_error, sizeof(app->receiver_error),
@@ -155,7 +144,6 @@ int start_scan(struct app *app) {
     }
     app->bandscan.step_started_at = monotonic_seconds();
     app->bandscan.running = 1;
-    app->bandscan.open = 1;
     debug_log_write("gsm-scan", "begin, %d steps, %.1f s",
                     app->bandscan.plan.step_count,
                     app->bandscan.plan.step_count *

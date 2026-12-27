@@ -44,9 +44,7 @@ void survey_history_refresh(struct app *app) {
 void survey_load_installation(struct app *app) {
     struct survey_view *s = &app->survey;
     snprintf(s->site, sizeof(s->site), "%s", app->config.site);
-    s->site_length = (int)strlen(s->site);
     snprintf(s->antenna, sizeof(s->antenna), "%s", app->config.antenna);
-    s->antenna_length = (int)strlen(s->antenna);
 }
 
 /*

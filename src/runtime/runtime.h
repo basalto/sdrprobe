@@ -12,21 +12,9 @@
 /*
  * What the per-block step calls, for every frontend.
  *
- * `view.h` declares 146 things -- the drawing, the input handling and the
- * runtime all in one header, included by twenty files, and it includes
- * `<raylib.h>` itself for the rectangles half of them take. So a file that
- * only wants to advance a decode gets the declarations for drawing every
- * screen, and compiles against raylib to do it.
- *
- * This is the half that does not draw: what `frame_advance()` dispatches to,
- * and what a technology's runtime exposes to it. No raylib, no rectangle, no
- * input. `.scratch/layer-boundaries/issues/02-*` is moving the rest here one
- * technology at a time; FM is the first, so for now this holds FM's and
- * `view.h` still holds everything else.
- *
- * The rule for what belongs: if it draws, reads a key or a mouse, or takes a
- * `Rectangle`, it is `view.h`'s. If the shared per-block step calls it, or it
- * advances a decode, it is this header's.
+ * What `frame_advance()` dispatches to, and what a technology's runtime exposes
+ * to it. If the shared per-block step calls it, or it advances a decode, it
+ * belongs here.
  */
 
 struct app;
@@ -35,11 +23,8 @@ struct receiver_lease_token;
 /*
  * Moving the receiver, and borrowing it.
  *
- * Declared here rather than in `view.h` because none of it draws and FM's
- * runtime needs all three: a scan borrows the receiver, walks it across band
- * II and gives it back. The definitions are still in `sdrprobe.c`; ticket 02
- * moves those in its own commit, and the declarations move first so the
- * technologies can come out ahead of them.
+ * A scan borrows the receiver, walks it across band II and gives it back.
+ * Defined in `app_runtime.c`.
  *
  * `receiver_lease.h` is the rule the borrow functions enforce and says why.
  * All of them are no-ops that report success in file mode, because a capture
@@ -62,17 +47,12 @@ int receiver_return(struct app *app, struct receiver_lease_token *token);
 /* Give up the claim and keep the tuning: the survey's "Open waterfall". */
 int receiver_commit(struct app *app, struct receiver_lease_token *token);
 
-/* The clock every runtime path uses. Never raylib's `GetTime()`, which is
-   exactly 0.0 before `InitWindow()` -- see `fm_scan_begin()` for what that
-   costs when it leaks into a step with no window. */
+/* The clock every runtime path uses. */
 double monotonic_seconds(void);
 
 
 /*
- * The band scan and the recorder, both shared between technologies and
- * neither a drawing. Defined in `overlay_scan.c` and `sdrprobe.c` for now --
- * their declarations move first so a technology's runtime can come out ahead
- * of them, the same way the receiver functions above did.
+ * The band scan and the recorder, both shared between technologies.
  */
 int start_scan(struct app *app);
 /* Give the receiver back if a scan is holding it. A no-op otherwise. */
@@ -108,9 +88,6 @@ int adsb_tuned(const struct app *app);
 void enter_adsb(struct app *app);
 void leave_adsb(struct app *app);
 void view_adsb_defaults(struct app *app);
-/* Whether the ADS-B view is on its charts rather than its log. A question
-   about state, asked by the drawing. */
-int adsb_analysis_showing(const struct app *app);
 
 /* --- TETRA: one carrier, one block, to a network identity --- */
 
@@ -131,12 +108,6 @@ int srd_tuned(const struct app *app);
    place. leave_srd() gives the borrowed tuning back. */
 void enter_srd(struct app *app);
 void leave_srd(struct app *app);
-/* The SRD header's tuning group: the typed centre frequency shown, committed,
-   and stepped by half a span. `srd_tune_step()` is the arithmetic and
-   `srd_dsp.h` owns it; these three are the state around the field, which the
-   input handler drives and which no drawing decides. */
-void srd_freq_show(struct app *app);
-int srd_freq_commit(struct app *app);
 /* Both return -1 when the receiver would not move. */
 int srd_tune(struct app *app, uint32_t hz);
 int srd_tune_arrow(struct app *app, int direction);
@@ -212,7 +183,6 @@ void view_lte_defaults(struct app *app);
 /* The Scope's and the survey's starting numbers. Set by `main()` before any
    window exists, so they cannot live beside a drawing. */
 void view_scope_defaults(struct app *app);
-void scope_release_history(struct app *app);
 void view_survey_defaults(struct app *app);
 /* The ppm correction, applied to whatever device is open. */
 int set_frequency_correction(struct device_session *source, int ppm);
@@ -224,8 +194,7 @@ void leave_lte(struct app *app);
    most of its time is spent waiting for the tuner. */
 void update_lte_scan(struct app *app, double now, int have_block);
 /* Start one, by band number rather than by button. Returns 0 when it began.
-   Shared with the headless scan, which is the only way to see what a scan
-   found without a window and somebody to click it (ADR-0012). */
+   Shared with the headless scan (ADR-0012). */
 int lte_scan_begin(struct app *app, int band_number, double now);
 int lte_scan_running(const struct app *app);
 /* Whether the receiver is on LTE's 1.92 MS/s grid, which is the one thing
@@ -237,11 +206,7 @@ int lte_on_grid(const struct app *app);
  * applied, and commit it.
  *
  * `settings_apply()` returns 0, or -1 with the reason in `app->set.error` --
- * the same sentence the panel's own line shows, so a Viewer's `apply` and
- * the window report the failure identically. `clear_waterfall_out` carries
- * the one fact a caller's drawing needs and cannot recompute afterwards:
- * whether a gain changed, since `app->applied_gain_*` has by then been
- * overwritten with what was wanted (`web-visualization/17`).
+ * the same sentence the panel's own line shows.
  */
 /*
  * The receiver transaction over this application's state, built one way.
@@ -260,10 +225,6 @@ void settings_stage_ppm(struct app *app, int ppm);
    Returns -1 and stages nothing when no lock stands. */
 int settings_stage_lock(struct app *app);
 
-/* The window's PPM field, a key at a time. Editing it makes the number typed
-   rather than measured, wherever it came from. */
-void settings_type_ppm(struct app *app, int character);
-void settings_backspace_ppm(struct app *app);
 
 /*
  * Whether a locked calibration's correction was written down once the
@@ -283,8 +244,8 @@ int calibration_lock_take(const struct app *app,
                           struct calibration_lock *out);
 /* Everything that follows a receiver taking `lock->ppm`: the log line, which
    reference is now valid, the health indicator, the residuals started over,
-   and the correction recorded for this receiver and site. The window's Apply
-   PPM and the browser's Apply both end here. `was` is what it replaced. */
+   and the correction recorded for this receiver and site. Applying in Settings
+   ends here. `was` is what it replaced. */
 enum calibration_save_result calibration_lock_applied(
     struct app *app, const struct calibration_lock *lock, int was);
 /* Start the residuals over, because the correction they were measured
@@ -315,9 +276,8 @@ void calibration_select_channel(struct app *app, int arfcn);
 /* How many 4G bands this receiver can reach, and the receiver-borrow the
    measurement and the band scan looking for one share -- both read by the
    overlay's drawing as well as by the machine, so neither is static. */
-int cal_band_count(const struct app *app);
 int calibration_borrow(struct app *app, int *acquired);
-int settings_apply(struct app *app, int *clear_waterfall_out);
+int settings_apply(struct app *app);
 /* Put both overlays away, giving back a receiver a measurement had. Returns
    -1 when it would not come back, and leaves the calibration open. */
 int close_overlays(struct app *app);
@@ -334,8 +294,7 @@ void scan_select(struct app *app, int row);
 /*
  * One block: convert it, measure it, and say whether a spectrum came out.
  * `fft_size` is the caller's choice -- see `frame_advance.h`. Defined in
- * `sdrprobe.c` for now; ticket 02 has not moved it, the application layer
- * being arguably its home.
+ * `app_runtime.c`.
  */
 int process_block(struct app *app, double now, int fft_size);
 /* What size the screen wants the spectrum measured at -- the Scope's
@@ -345,26 +304,10 @@ int process_block(struct app *app, double now, int fft_size);
 int scope_requested_fft_size(const struct app *app);
 /* The one global the program has, read through a function so it stays one. */
 int stop_requested(void);
-/* The band survey with no window: sweep, then print the candidates to
+/* The band survey as a script sees it: sweep, then print the candidates to
    stdout, one per line. src/runtime/survey_report.c. */
 int survey_report_run(struct app *app);
-/*
- * The window, to whichever binary has one.
- *
- * `sdrprobe` fills this in with its frame loop and its teardown;
- * `sdrprobe` passes NULL, is built with no raylib at all, and refuses
- * a windowed mode by naming the build (`.scratch/layer-boundaries/issues/04-*`).
- * Everything else about the two runs -- the flags, the subcommands, the
- * messages -- is `app_main.c` and identical.
- */
-struct app_window {
-    int (*run)(struct app *app);        /* the frame loop */
-    void (*release)(struct app *app);   /* textures, audio, the window */
-};
-
-int sdrprobe_main(int argc, char **argv, const struct app_window *window);
-
-/* Every run with no window -- `headless` and `server` both. src/app/headless_run.c. */
+/* The run itself, `headless` and `web` both. src/app/headless_run.c. */
 int run_headless(struct app *app);
 /* The receivers this machine has, as the backend enumerates them. */
 int list_devices(void);
@@ -372,22 +315,8 @@ int list_devices(void);
 void cli_record_labels(const struct options *options, const char **basename,
                        const char **technology);
 
-/* --- The Scope's per-block data: the peak's decay, the two histories --- */
+/* --- The Scope's per-block data: the peak's decay --- */
 
-/*
- * `advance_waterfall_row` and `advance_scatter_history` are the data halves
- * of what `update_waterfall` and `update_scatter` used to be: plain float
- * maintenance with no GL context. `render_waterfall` and `render_scatter`
- * are the GPU halves and stay in `view.h`; the window's frame loop calls
- * each pair in sequence.
- *
- * `allocate_waterfall_history` sizes the dBFS rows and is how `server` gets
- * a waterfall with no texture behind it (ADR-0027 has the Viewer build its
- * own history from the rows it is sent).
- */
-int allocate_waterfall_history(struct app *app, int rows);
-void advance_waterfall_row(struct app *app);
-void advance_scatter_history(struct app *app, double now, int insert);
 void decay_spectrum_peak(struct app *app, double now);
 
 /* --- The GSM band scan's per-block step --- */
@@ -441,10 +370,9 @@ int receiver_restore_held(struct app *app,
  * applied` is then always zero.
  */
 struct reading_clock survey_reading_clock(const struct app *app);
-/* The four facts a candidate needs, read out of `struct app` once. This is
-   the adapter between the application and the survey's contract, so it lives
-   here and not in `survey_view_model.c`, which now takes plain state and
-   compiles without raylib (layer-boundaries ticket 03). */
+/* The four facts a candidate needs, read out of `struct app` once. This is the
+   adapter between the application and the survey's contract, so it lives here
+   and not in `survey_view_model.c`, which takes plain state. */
 void survey_tuning_from(struct survey_record_tuning *out,
                         const struct app *app);
 /* What a scripted sweep prints about a confirmation pass. */
@@ -455,23 +383,15 @@ void survey_print_confirm_summary(const struct survey_session *ss);
    and the step share. */
 void survey_format_hz(char *text, size_t size, uint32_t hz);
 void survey_history_refresh(struct app *app);
-int survey_peak_visible(const struct survey_view *s, int index);
 double survey_bin_hz(const struct survey_view *s, int bin);
-void survey_clamp_view(struct survey_view *s);
-/* The receiver's own lifecycle, called by `main()` in either binary: open
-   and configure the device or the capture, and install the handlers that
-   stop a long run. They were `static` beside `run_gui()`. */
-struct view_input;
-struct input_state;
-struct view_input view_input_now(const struct app *app);
-struct input_state input_state_now(const struct app *app);
+/* The receiver's own lifecycle, called by `main()`: open and configure the
+   device or the capture, and install the handlers that stop a long run. */
 /* Whether the receiver's worker is still inside a read, and whether it has
    finished -- what a shutdown waits on. */
 int worker_is_reading(struct app *app, int *done);
 /* Switching screens. Both retune -- leaving the GSM view restores the tuning
    it borrowed, entering the survey borrows the receiver -- so they are
-   application layer, not drawing, and `web` reaches them from a Viewer
-   command with no window anywhere. */
+   application layer, and a Viewer command reaches them. */
 void set_tab(struct app *app, int new_tab, double now);
 void set_decode(struct app *app, int kind, double now);
 int configure_receiver(struct app *app);
@@ -481,31 +401,28 @@ int open_capture(struct app *app);
 int install_signal_handlers(struct app *app);
 
 /* Arriving on the survey tab and leaving it. Called by `set_tab()`, which is
-   application layer, so neither may live beside the drawing -- and neither
-   draws. The four below were `static` in `view_survey.c` and are named here
-   because its own buttons still call them. */
+   application layer. */
 void view_survey_enter(struct app *app, double now);
 void view_survey_leave(struct app *app);
 int survey_start(struct app *app, double now);
 /* Write the finished sweep to surveys/ and fold it into the site history, and
-   commit the site/antenna fields to the config. Actions, not drawing, so both
-   the window's buttons and the browser's `survey save`/`site`/`antenna`
-   commands reach the one copy (ADR-0012). */
+   commit the site/antenna fields to the config. The browser's `survey
+   save`/`site`/`antenna` commands and a scripted `--survey-save` reach the one
+   copy (ADR-0012). */
 void survey_save_sweep(struct app *app);
 void survey_commit_installation(struct app *app);
 void survey_clear(struct survey_view *s);
-void survey_reset_view(struct survey_view *s);
 void survey_load_installation(struct app *app);
 struct survey_block survey_block_of(struct app *app);
 void survey_obey(struct app *app, const struct survey_session_event *event,
                  double now);
 void survey_confirm_if_asked(struct app *app, double now);
-int survey_strongest_visible(const struct survey_view *s, int rank);
+int survey_strongest(const struct survey_view *s, int rank);
 void survey_select(struct app *app, int index, double now);
 /*
- * Where a selected candidate goes next (survey_handoff.c). The window's
- * buttons and the browser's `survey around|back|waterfall|inspect` both end
- * here; -1 means it was not done, and the session's status line says why.
+ * Where a selected candidate goes next (survey_handoff.c). The browser's
+ * `survey around|back|waterfall|inspect` end here; -1 means it was not done,
+ * and the session's status line says why.
  */
 int survey_sweep_around(struct app *app, double now);
 int survey_sweep_back(struct app *app);
@@ -517,7 +434,6 @@ void survey_keep_current(struct survey_view *s);
 /* Point the range fields at a span and sweep it. */
 int survey_sweep_span(struct app *app, double from, double to, double now);
 /* Re-anchor the frequency window on the range fields, when they changed. */
-void survey_refresh_fields(struct survey_view *s);
 void update_survey(struct app *app, double now, int spectrum_updated);
 
 /* --- FM: the discriminator, the RDS chain, the band scan, the tuning --- */
@@ -531,21 +447,14 @@ void view_fm_defaults(struct app *app);
 /* Retune and start over: everything in the view belongs to one carrier.
    Returns -1 when the receiver would not move. */
 int fm_tune(struct app *app, double hz);
-/* Whether the FM view's frequency field has focus. Asked by the view itself;
-   the frame loop reads the raw field and lets view_input.h decide what it
-   means, which is where survey_editing() and srd_editing() went. */
-int fm_editing(const struct app *app);
 /*
  * Walking band II: a coarse sweep, then the carriers it found.
  *
- * `now` is the caller's clock and never raylib's `GetTime()`, which is
- * exactly 0.0 before `InitWindow()` -- and this is reachable with no window,
- * through a Viewer's `view fm`. See `fm_scan_begin()`'s own comment.
+ * `now` is the caller's clock. See `fm_scan_begin()`'s own comment.
  */
 void fm_scan_begin(struct app *app, double now);
 void fm_scan_stop(struct app *app);
 void update_fm_scan(struct app *app, double now, int have_block);
-int fm_scan_showing(const struct app *app);
 /* Put the receiver in band II when the view is opened. Takes `now` for the
    same reason `fm_scan_begin()` does -- it is one of its callers. */
 void enter_fm(struct app *app, double now);

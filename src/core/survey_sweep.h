@@ -5,14 +5,12 @@
 
 /*
  * What a sweep is, step by step, and what a measurement of one candidate adds
- * up to. Plain doubles: no raylib, no receiver, no clock.
+ * up to. Plain doubles: no receiver, no clock.
  *
- * The window arithmetic next door in freq_window.h was extracted after two
- * of its decisions shipped wrong. This is the other half of the same view, and
- * the same argument applies with more force, because none of it is visible
- * even when it is wrong: a step plan that leaves a gap between steps hides
- * whatever transmits in the gap, and the chart looks exactly as it should. The
- * only way to see that is to check the arithmetic (ADR-0012).
+ * None of it is visible even when it is wrong: a step plan that leaves a gap
+ * between steps hides whatever transmits in the gap, and the chart looks
+ * exactly as it should. The only way to see that is to check the arithmetic
+ * (ADR-0012).
  *
  * Constants live here rather than in app.h so the checks can reach them; app.h
  * includes this header.
@@ -132,8 +130,8 @@ static inline int survey_blocks_in(double dwell_seconds) {
  * How far either side of that offset the carrier search looks, and the
  * narrowest channel it will judge one against.
  *
- * Here rather than beside either caller because the window's measurement and
- * the confirmation pass both need them and they must agree: two searches of
+ * Here rather than beside either caller because the measurement and the
+ * confirmation pass both need them and they must agree: two searches of
  * different widths would report different carriers for the same signal, and
  * the saved survey would hold whichever ran last.
  *

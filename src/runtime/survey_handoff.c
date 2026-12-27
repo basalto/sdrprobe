@@ -2,10 +2,8 @@
  * Where a selected candidate goes next: into its decoder, into the waterfall,
  * into a sweep of its own neighbourhood -- and back from that sweep.
  *
- * All four were branches of `handle_survey_input()`, so a browser had no way
- * to ask for them (`web-visualization/19`). They decide and they move the
- * receiver; none of them draws. The window's buttons and the browser's
- * `survey` commands both end here. Each returns -1 when it did not do what was
+ * They decide and they move the receiver; none of them draws. The browser's
+ * `survey` commands end here. Each returns -1 when it did not do what was
  * asked, with the reason in the session's status line.
  */
 
@@ -16,7 +14,6 @@
 #include "core/band_plan.h"
 #include "runtime/app.h"
 #include "runtime/runtime.h"
-#include "runtime/survey_window.h"
 #include "tech/gsm_dsp.h"
 #include "tech/lte_dsp.h"
 
@@ -28,9 +25,8 @@ static int refuse(struct survey_session *ss, const char *why) {
 /*
  * A candidate to act on and no confirmation pass running, or a refusal.
  *
- * A pass borrows from inside the survey's own claim, so giving
- * that claim up from under it is a return out of order. The window never gets
- * that far -- it waits on a pass -- but a command can arrive at any time.
+ * A pass borrows from inside the survey's own claim, so giving that claim up
+ * from under it is a return out of order. A command can arrive at any time.
  */
 static int require_candidate(struct survey_view *s) {
     struct survey_session *ss = &s->session;
@@ -67,30 +63,6 @@ static double candidate_hz(const struct survey_view *s) {
                             : survey_bin_hz(s, ss->peaks[s->selected].index);
 }
 
-void survey_refresh_fields(struct survey_view *s) {
-    uint32_t from_hz;
-    uint32_t to_hz;
-    double lower;
-    double upper;
-
-    if (parse_frequency(s->from, &from_hz) < 0 ||
-        parse_frequency(s->to, &to_hz) < 0 || to_hz <= from_hz)
-        return;
-    lower = (double)from_hz;
-    upper = (double)to_hz;
-    if (lower == s->field_lower_hz && upper == s->field_upper_hz)
-        return;
-    s->field_lower_hz = lower;
-    s->field_upper_hz = upper;
-    /* Typing a range means wanting that range, so the window follows the
-       fields. Without this a zoomed window and an edited field would disagree
-       about what the one Sweep button is going to sweep. */
-    s->view_lower_hz = lower;
-    s->view_upper_hz = upper;
-    if (s->session.bins > 0)
-        survey_clamp_view(s);
-}
-
 /*
  * The measurements are the session's to keep; the spelling of the range is
  * the view's, because it is what someone typed.
@@ -107,9 +79,7 @@ int survey_sweep_span(struct app *app, double from, double to, double now) {
     struct survey_view *s = &app->survey;
 
     survey_format_hz(s->from, sizeof(s->from), (uint32_t)llround(from));
-    s->from_length = (int)strlen(s->from);
     survey_format_hz(s->to, sizeof(s->to), (uint32_t)llround(to));
-    s->to_length = (int)strlen(s->to);
     return survey_start(app, now);
 }
 
@@ -154,14 +124,8 @@ int survey_sweep_back(struct app *app) {
     if (survey_session_restore(ss) < 0)
         return refuse(ss, "There is no earlier sweep to go back to.");
     snprintf(s->from, sizeof(s->from), "%s", s->kept_from);
-    s->from_length = (int)strlen(s->from);
     snprintf(s->to, sizeof(s->to), "%s", s->kept_to);
-    s->to_length = (int)strlen(s->to);
     s->selected = -1;
-    s->hover = -1;
-    s->list_scroll = 0;
-    survey_refresh_fields(s);
-    survey_reset_view(s);
     snprintf(ss->status, sizeof(ss->status),
              "Back to the sweep of %.3f - %.3f MHz; %d candidates.",
              ss->lower_hz / 1e6, ss->upper_hz / 1e6, ss->peak_count);
@@ -198,11 +162,6 @@ int survey_open_waterfall(struct app *app, double now) {
      * whose `view_survey_leave()` would otherwise return the borrowed tuning.
      */
     receiver_commit(app, &s->lease_token);
-    app->sv.waterfall_rows = 0;
-    /* The tab as well as the view: the survey is a tab of its own and the
-       Scope views are behind theirs, so the view alone is one nobody is
-       looking at. */
-    app->view = VIEW_SPECTRUM;
     set_tab(app, TAB_SCOPE, now);
     return 0;
 }
@@ -251,7 +210,6 @@ int survey_inspect(struct app *app, double now) {
         set_tab(app, TAB_DECODE, now);
         if (arfcn > 0)
             gsm_tune_selected(app, arfcn);
-        app->gsm.analysis_mode = 1;
         return 0;
     }
     case BAND_PLAN_ADSB:
@@ -298,9 +256,6 @@ int survey_inspect(struct app *app, double now) {
          */
         view_survey_leave(app);
         set_decode(app, DECODE_FM, now);
-        snprintf(app->fm.frequency, sizeof(app->fm.frequency), "%.1f",
-                 hz / 1e6);
-        app->fm.frequency_length = (int)strlen(app->fm.frequency);
         fm_tune(app, hz);
         set_tab(app, TAB_DECODE, now);
         return 0;

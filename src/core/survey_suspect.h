@@ -751,25 +751,6 @@ static inline int survey_suspect_warns(unsigned flags) {
 }
 
 /*
- * Whether the flags say a real signal is here despite one of those warnings.
- *
- * Kept out of `survey_suspect_warns()` on purpose, and the consequence is
- * accepted rather than hidden: a candidate on the comb that reads displaced
- * **still counts as suspicious**. On band II, where one channel in sixteen
- * falls on the fine comb, that means a caption can say "mostly the receiver"
- * about a band where the program has positive evidence the loudest thing is a
- * station.
- *
- * That is the price of not suppressing, and if it misleads in practice the
- * fix is to report both numbers -- `survey_suspect_contested_count()` is
- * here for exactly that -- and not to start clearing marks.
- */
-static inline int survey_suspect_contested(unsigned flags) {
-    return (flags & SURVEY_SUSPECT_DISPLACED) != 0 &&
-           survey_suspect_warns(flags);
-}
-
-/*
  * Whether the flags say there is nothing here at all.
  *
  * Kept apart from survey_suspect_warns() because the two say different things
@@ -780,29 +761,6 @@ static inline int survey_suspect_contested(unsigned flags) {
  */
 static inline int survey_suspect_empty(unsigned flags) {
     return (flags & SURVEY_SUSPECT_NO_CARRIER) != 0;
-}
-
-/*
- * How many of a sweep's candidates warn. Shown beside the candidate count, so
- * a sweep that is mostly the receiver talking to itself says so before anyone
- * clicks into it.
- */
-static inline int survey_suspect_count(const struct survey_plan *plan,
-                                      double reference_hz,
-                                       const struct sdr_peak *peaks, int count,
-                                       double sample_rate, int fft_size,
-                                       int dc_filtered) {
-    int suspicious = 0;
-
-    for (int i = 0; i < count; i++) {
-        double hz = survey_plan_bin_centre(plan, peaks[i].index);
-
-        if (survey_suspect_warns(survey_suspect(plan, reference_hz, hz, 0.0,
-                                                sample_rate,
-                                                fft_size, dc_filtered)))
-            suspicious++;
-    }
-    return suspicious;
 }
 
 /*

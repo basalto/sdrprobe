@@ -20,25 +20,14 @@
 #include "runtime/frame_advance.h"
 #include "runtime/options.h"
 #include "runtime/runtime.h"
-#include "runtime/view_input.h"
 #include "core/sdr_dsp.h"
 
 /*
  * The application layer: the clock, the receiver, the retune transaction,
  * the lease, the tabs and the per-block step.
  *
- * It was the first eight hundred lines of `sdrprobe.c`, beside `run_gui()`
- * and `InitWindow()`, and that is the whole of why a server could not be
- * built without the window -- fourteen symbols, every one of them reached
- * from a runtime file that draws nothing
- * (`.scratch/layer-boundaries/issues/04-*`, and ticket 02 called this its
- * own remainder). Nothing here draws or reads input; nothing here includes
- * raylib.
- *
- * What is *not* here is as deliberate. `run_gui()` and the tab chrome stay
- * in `sdrprobe.c` with the window; `run_headless()` is `headless_run.c`;
- * and `main()`'s shared setup is `app_main.c`, so the two binaries differ
- * by which `run_window` they hand it and nothing else.
+ * Nothing here draws or reads input. `run_headless()` is `headless_run.c` and
+ * `main()` is `app_main.c`.
  */
 
 static volatile sig_atomic_t signal_stop_requested = 0;
@@ -57,8 +46,6 @@ static void on_signal(int signal_number) {
     (void)signal_number;
     signal_stop_requested = 1;
 }
-
-
 
 /*
  * What the source currently reports, or 0 when it will not say. The `get_`
@@ -92,10 +79,6 @@ int set_frequency_correction(struct device_session *source, int ppm) {
         return 0;
     return device_set_ppm(source, ppm);
 }
-
-
-
-
 
 /* Every gain the source offers, in the unit the source uses -- tenths of a dB
    from a tuner, dB or a gain-table index from a device with a range. The
@@ -428,126 +411,20 @@ int open_capture(struct app *app) {
  * than no test vector.
  */
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 /*
- * What size the screen wants the spectrum measured at.
- *
  * The Scope's resolution stepper only applies while the Scope owns the
- * spectrum -- the survey, both band scans and the calibration overlay read
- * the same array and their floors were chosen against 977 Hz bins
- * (CLAUDE.md). That is a question about presentation, so it is asked here,
- * in the layer that has a screen, and the answer is handed to
- * `process_block()` rather than looked up inside it.
- *
- * Asked every block rather than remembered across a screen change, which is
- * the distinction `input_route.h` explains.
+ * spectrum. Asked every block rather than remembered across a screen change.
  */
-/*
- * Which screen is up, as the flags `input_route.h` reads -- and it is here
- * rather than beside the drawing because `scope_requested_fft_size()` asks
- * it every block, on every path, window or not. `view_input_now()` reads
- * `struct app`'s fields and calls nothing; neither touches raylib.
- */
-/*
- * What each view is doing, read out of `struct app` and nowhere decided.
- *
- * Every field here is a copy. What any of them *means* -- whether a focus
- * counts as typing, which lists suppress Escape, what the whole of it makes
- * of the routing -- is view_input.h's, where a check with no window can reach
- * it. This function used to compose thirteen fields out of predicates living
- * in raylib-linked files, so neither they nor the composition was reachable
- * and a typing surface left out of one of them went silent rather than wrong
- * (`.scratch/testability/issues/09-*`).
- */
-struct view_input view_input_now(const struct app *app) {
-    struct view_input v;
-
-    memset(&v, 0, sizeof(v));
-    v.help_open = app->help.open;
-    v.startup_open = app->startup.open;
-    v.settings_open = app->set.open;
-    v.calibration_open = app->cal.open;
-    v.scan_open = app->bandscan.open;
-
-    v.tab = app->tab;
-    v.view = (int)app->view;
-    v.decode = (int)app->decode;
-
-    /*
-     * What each view holds, in the view's own spelling -- the raw field, not
-     * a predicate over it, because deciding what a focus *means* is
-     * view_input.h's and that is the whole point of the split.
-     *
-     * survey_editing() and srd_editing() are gone: they existed to answer
-     * this one question, this is where it was asked, and a predicate with no
-     * caller is the deletion test answering itself. fm_editing() survives
-     * because the FM view asks it of itself.
-     */
-    v.survey_focused_field = app->survey.focus;
-    v.scope_focused_field = app->sv.field_focus;
-    v.fm_typing = app->fm.typing;
-    v.srd_typing = app->srd.typing;
-    v.srd_freq_typing = app->srd.freq_typing;
-
-    v.survey_site_menu_open = app->survey.site_menu_open;
-    v.survey_antenna_menu_open = app->survey.antenna_menu_open;
-    v.survey_band_menu_open = app->survey.band_menu_open;
-    v.startup_site_menu_open = app->startup.site_menu_open;
-    v.startup_antenna_menu_open = app->startup.antenna_menu_open;
-    v.waterfall_menu_open = app->signal.menu_open;
-    v.waterfall_report_open = app->signal.report_open;
-
-    v.scope_zoomed = app->tab == TAB_SCOPE &&
-                     app->view == VIEW_SPECTRUM &&
-                     freq_window_zoomed(&app->sv.window.freq);
-    return v;
-}
-
-/* The flags the precedence chain in input_route.h reads, and nothing else. */
-struct input_state input_state_now(const struct app *app) {
-    struct view_input v = view_input_now(app);
-
-    return view_input_state(&v);
-}
-
 int scope_requested_fft_size(const struct app *app) {
-    struct input_state screen = input_state_now(app);
-
-    return input_scope_owns_spectrum(&screen) &&
+    return screen_scope_owns_spectrum((int)app->tab, app->cal.open) &&
            sdr_dsp_fft_size_valid(app->sv.fft_size)
                ? app->sv.fft_size : SDR_DSP_FFT_SIZE;
 }
 
 int process_block(struct app *app, double now, int fft_size) {
     struct signal_frame_input in;
-    int geometry_changed = 0, produced;
+    int geometry_changed = 0;
 
-    /*
-     * The frame does the measuring; this decides what a changed geometry
-     * means on screen.
-     *
-     * The transform size is now a *parameter*. It was worked out here from
-     * `input_scope_owns_spectrum()`, which made this shared per-block step
-     * ask what was on screen -- on `headless` and `server` runs too, where
-     * there is no screen to ask. The caller decides and this obeys, falling
-     * back to the default for a size it cannot use (layer-boundaries ticket
-     * 02, item 2). `scope_requested_fft_size()` below is where the screen is
-     * still asked, in the layer allowed to.
-     */
     memset(&in, 0, sizeof(in));
     in.profile = &app->device;
     in.bytes = app->acq.raw;
@@ -557,42 +434,8 @@ int process_block(struct app *app, double now, int fft_size) {
     in.fft_size = sdr_dsp_fft_size_valid(fft_size) ? fft_size
                                                    : SDR_DSP_FFT_SIZE;
 
-    produced = signal_frame_process(&app->frame, &in, &geometry_changed);
-    /*
-     * The magnitude chart's reduction is *not* done here any more. Its
-     * output -- `sv.magnitude_peaks` and `magnitude_bin_count` -- is read by
-     * exactly one function, `draw_magnitude()`, and the reduction is to the
-     * plot's pixel width, so it is drawing preparation. Computing it in the
-     * step `headless` and `server` share meant reducing every block to a
-     * capacity of 1 that nothing read, and it was the last thing here
-     * reaching into the window (layer-boundaries ticket 02).
-     *
-     * `run_gui()` does it now, gated on the same block arriving.
-     */
-    /*
-     * A different number of bins is a different chart. The frame threw its own
-     * peak hold away; the waterfall's rows are the Scope's and are thrown away
-     * here, because the frame is not allowed to reach into a view to do it.
-     */
-    if (geometry_changed)
-        app->sv.waterfall_rows = 0;
-    return produced;
+    return signal_frame_process(&app->frame, &in, &geometry_changed);
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 int install_signal_handlers(struct app *app) {
     struct sigaction action;
@@ -737,8 +580,6 @@ int start_acquisition(struct app *app) {
     }
     return 0;
 }
-
-
 
 /*
  * Retune, and optionally change the sample rate with it.
@@ -972,20 +813,12 @@ int retune_receiver(struct app *app, uint32_t frequency, int ppm) {
     /*
      * Every spectrum was measured across a different span and is now
      * meaningless, whether the move took or was rolled back. The waterfall's
-     * history is in the same position, but rebuilding it is drawing and this
-     * runs on paths with no window: `view_scope_resize_if_needed()` notices.
+     * history is in the same position, but that is the browser's, which starts
+     * it again on a new generation.
      */
     if (app->receiver_mode)
         signal_frame_invalidate(&app->frame);
     return result;
-}
-
-
-
-int compare_double(const void *left, const void *right) {
-    double a = *(const double *)left;
-    double b = *(const double *)right;
-    return (a > b) - (a < b);
 }
 
 /* Switch tabs. The GSM decode view retunes the receiver, so leaving the Decode

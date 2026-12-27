@@ -124,12 +124,6 @@ double survey_session_bin_hz(const struct survey_session *s, int bin) {
                (double)s->bins;
 }
 
-double survey_session_bin_width_hz(const struct survey_session *s) {
-    if (!s || s->bins <= 0)
-        return 0.0;
-    return (s->upper_hz - s->lower_hz) / (double)s->bins;
-}
-
 const struct survey_carrier *
 survey_session_carrier_at(const struct survey_session *s, double hz) {
     int i;

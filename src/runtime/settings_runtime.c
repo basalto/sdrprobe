@@ -14,18 +14,14 @@
 /*
  * Opening the Settings panel, and committing what it staged.
  *
- * Neither draws. `open_settings()` seeds the staged set from what is
- * applied, and `settings_apply()` validates the set as a whole and moves the
- * receiver through the one retune transaction. They were in
- * `gui/overlay_settings.c` beside the drawing until a Viewer needed to press
- * Apply, and the server links no window (ADR-0028,
- * `web-visualization/17`).
+ * Neither draws. `open_settings()` seeds the staged set from what is applied,
+ * and `settings_apply()` validates the set as a whole and moves the receiver
+ * through the one retune transaction.
  */
 
 /* A whole number into the PPM field, as text. */
 static void put_ppm(struct app *app, int ppm) {
     snprintf(app->set.ppm, sizeof(app->set.ppm), "%d", ppm);
-    app->set.ppm_length = (int)strlen(app->set.ppm);
 }
 
 /* Every field from what is applied, so Apply on an untouched panel changes
@@ -65,23 +61,6 @@ void open_settings(struct app *app) {
 
 void settings_stage_ppm(struct app *app, int ppm) {
     put_ppm(app, ppm);
-    app->set.staged_lock.valid = 0;
-}
-
-void settings_type_ppm(struct app *app, int character) {
-    if (!((character >= '0' && character <= '9') ||
-          (character == '-' && app->set.ppm_length == 0)) ||
-        app->set.ppm_length >= (int)sizeof(app->set.ppm) - 1)
-        return;
-    app->set.ppm[app->set.ppm_length++] = (char)character;
-    app->set.ppm[app->set.ppm_length] = '\0';
-    app->set.staged_lock.valid = 0;
-}
-
-void settings_backspace_ppm(struct app *app) {
-    if (app->set.ppm_length <= 0)
-        return;
-    app->set.ppm[--app->set.ppm_length] = '\0';
     app->set.staged_lock.valid = 0;
 }
 
@@ -135,20 +114,12 @@ static void ppm_applied(struct app *app, int was) {
 /*
  * The Settings panel's transaction, without the drawing.
  *
- * Split out of `apply_settings()` (`web-visualization/17`) because a Viewer
- * has to be able to press Apply and the server links no window: everything
- * here decides -- it validates the staged set, moves the receiver through
- * `receiver_runtime_apply()`, persists a transform size -- and the one thing
- * that draws, recreating the waterfall texture, stays with the panel. The
- * comment on that call already identified the seam: "Drawing, and after the
- * transaction rather than inside it."
+ * Everything here decides: it validates the staged set, moves the receiver
+ * through `receiver_runtime_apply()` and persists a transform size.
  *
- * Returns 0, or -1 with the reason in `app->set.error`. `clear_waterfall_out`
- * carries the one fact the caller's drawing needs and cannot recompute --
- * whether a gain changed -- because by the time it runs, `app->applied_gain_*`
- * has been overwritten with what was wanted.
+ * Returns 0, or -1 with the reason in `app->set.error`.
  */
-int settings_apply(struct app *app, int *clear_waterfall_out) {
+int settings_apply(struct app *app) {
     /*
      * Where the receiver already is. This panel no longer moves it -- the
      * Scope header does -- but the retune below still has to name a
@@ -203,14 +174,6 @@ int settings_apply(struct app *app, int *clear_waterfall_out) {
         app->remove_dc = app->set.remove_dc;
         signal_frame_invalidate(&app->frame);
         ppm_applied(app, was);
-        /*
-         * A capture has no gain to change (the panel shows "capture, not
-         * adjustable"), and PPM and DC removal are both cases
-         * `sdr_dsp_gain_change_clears_waterfall()` answers "no" to on their
-         * own -- so passing it the same value on both sides says exactly
-         * that, rather than a bare 0 a reader has to take on faith.
-         */
-        *clear_waterfall_out = sdr_dsp_gain_change_clears_waterfall(0, 0, 0, 0);
         return 0;
     }
 
@@ -255,23 +218,6 @@ int settings_apply(struct app *app, int *clear_waterfall_out) {
                                           "settings");
         return -1;
     }
-
-    /*
-     * Whether this Apply clears the waterfall or leaves it standing.
-     *
-     * Computed from `had`/`want` before they are overwritten below -- of
-     * everything this panel can change, only a gain change answers yes
-     * (`sdr_dsp_gain_change_clears_waterfall()`). A PPM change moves the true
-     * tuning by well under one bin at any setting this panel accepts, which
-     * the *existing* per-frame shift already resolves to zero on its own
-     * (`app->applied.frequency_hz` itself does not move for a PPM-only
-     * apply, so there is nothing here to shift); DC removal touches one bin.
-     * This panel used to clear on every Apply, which is what took **7 rows**
-     * of waterfall history down to nothing on a plain PPM or DC-removal
-     * change, for no reason connected to what actually moved.
-     */
-    *clear_waterfall_out = sdr_dsp_gain_change_clears_waterfall(
-        had.manual, had.tenths, want.manual, want.tenths);
 
     app->applied_manual_gain = want.manual;
     app->applied_gain_tenths = want.tenths;

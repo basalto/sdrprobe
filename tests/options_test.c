@@ -69,7 +69,7 @@ static void test_defaults(void) {
     expect(options.gain_kind == GAIN_REQUEST_DEFAULT,
            "gain does not default to the nearest supported step");
     expect(options.remove_dc == 1, "the DC-spike filter does not default on");
-    expect(!options.file_path && !options.headless && !options.decode &&
+    expect(!options.file_path && !options.decode &&
                !options.list_devices && !options.play_once,
            "a flag defaulted to on");
     expect(!options.arfcn && !options.survey_seen &&
@@ -131,7 +131,7 @@ static void test_named_values(void) {
 
     expect(parse_view("survey", &view) >= 0 && view == START_VIEW_SURVEY,
            "--view survey did not parse");
-    expect(parse_view("waterfall", &view) >= 0 && view == START_VIEW_SPECTRUM,
+    expect(parse_view("waterfall", &view) >= 0 && view == START_VIEW_SCOPE,
            "--view waterfall did not parse");
     expect(parse_view("nope", &view) != 0, "an unknown view name parsed");
 
@@ -158,10 +158,10 @@ static void test_conflicting_flags(void) {
        recorded at. */
     rejects("--file testfiles/adsb_modes1.bin --gain 30");
     rejects("--file testfiles/adsb_modes1.bin --device 1");
-    /* A screen has no meaning without a window. */
+    /* A headless run has no screen. */
     rejects("headless --view adsb");
     rejects("headless --survey-range 88M:108M");
-    /* Decoding needs a window-free run and something to decode. */
+    /* Decoding needs a headless run and something to decode. */
     rejects("--decode");
     rejects("--decode --technology adsb");
     rejects("headless --decode");
@@ -185,11 +185,6 @@ static void test_conflicting_flags(void) {
     rejects("headless --lte-scan 3");             /* out of a dongle's reach */
     rejects("headless --lte-scan 0");
     rejects("headless --lte-scan 20 --technology gsm");
-    /* A picture of a frame needs a frame, and a run that never ends never
-       takes one -- which would read as a hang rather than a refusal. */
-    rejects("--screenshot shot.png");
-    rejects("headless --screenshot shot.png --duration 5");
-    rejects("--view lte --screenshot");
     rejects("--arfcn 73 --technology adsb");
     rejects("--arfcn 0");
     rejects("--arfcn 125");
@@ -212,7 +207,7 @@ static void test_conflicting_flags(void) {
     rejects("--not-a-flag");
 
     /* A headless survey prints candidates; the rules around it. */
-    rejects("--survey");                       /* needs a window-free run */
+    rejects("--survey");                       /* needs headless */
     rejects("headless --survey");              /* nothing said about what */
     rejects("headless --survey --decode --technology adsb");
     rejects("headless --survey --survey --survey-range 88M:108M");
@@ -220,8 +215,8 @@ static void test_conflicting_flags(void) {
        is; naming another would be asking it for samples it does not hold. */
     rejects("headless --file testfiles/gsm_arfcn_69.bin --survey"
             " --survey-range 88M:108M");
-    /* Without --survey, a range still means the survey view, which needs a
-       window. */
+    /* Without --survey, a range means the Survey tab, which a headless
+       run does not have. */
     rejects("headless --survey-range 88M:108M");
 
     /* And the combinations that must keep working. */
@@ -237,7 +232,7 @@ static void test_conflicting_flags(void) {
             "--file testfiles/lte_b20_pci28.bin");
     accepts("--earfcn 6200 --sample-rate 1920000");
     accepts("headless --lte-scan 20");
-    accepts("--view spectrum --duration 5 --screenshot shot.png");
+    accepts("--view spectrum --duration 5");
     accepts("headless --lte-scan 28 --gain max");
     accepts("headless --technology lte --record-seconds 2");
     accepts("--survey-range 88M:108M --survey-dwell 0.5");
@@ -406,42 +401,48 @@ static void test_watching_needs_a_sweep(void) {
  */
 static void test_headless_calibration(void) {
     struct options options;
-    const char *gsm[] = { "sdrprobe", "--calibrate", "gsm", "--arfcn", "113" };
-    const char *gsm_bare[] = { "sdrprobe", "--calibrate", "gsm" };
-    const char *lte[] = { "sdrprobe", "--calibrate", "lte", "--earfcn", "6200" };
-    const char *band[] = { "sdrprobe", "--calibrate", "lte",
+    const char *gsm[] = { "sdrprobe", "headless", "--calibrate",
+                         "gsm", "--arfcn", "113" };
+    const char *gsm_bare[] = { "sdrprobe", "headless", "--calibrate", "gsm" };
+    const char *lte[] = { "sdrprobe", "headless", "--calibrate",
+                         "lte", "--earfcn", "6200" };
+    const char *band[] = { "sdrprobe", "headless", "--calibrate", "lte",
                            "--calibrate-band", "20" };
-    const char *both[] = { "sdrprobe", "--calibrate", "lte", "--earfcn",
+    const char *both[] = { "sdrprobe", "headless", "--calibrate",
+                          "lte", "--earfcn",
                            "6200", "--calibrate-band", "20" };
-    const char *nonsense[] = { "sdrprobe", "--calibrate", "5g" };
-    const char *stray[] = { "sdrprobe", "--calibrate-band", "20" };
-    const char *clash[] = { "sdrprobe", "--calibrate", "gsm", "--arfcn", "113",
+    const char *nonsense[] = { "sdrprobe", "headless", "--calibrate", "5g" };
+    const char *stray[] = { "sdrprobe", "headless", "--calibrate-band", "20" };
+    const char *clash[] = { "sdrprobe", "headless", "--calibrate",
+                           "gsm", "--arfcn", "113",
                             "--survey-range", "88M:108M" };
 
-    check_int("GSM with a channel", parse_options(5, (char **)gsm, &options), 0);
+    check_int("GSM with a channel",
+              parse_options(6, (char **)gsm, &options), 0);
     check_int("names the technology", options.calibrate, 1);
     /* Without one there is nothing to point at, and guessing a channel would
        calibrate against whatever happened to be there. */
     check_true("GSM without one is refused",
-               parse_options(3, (char **)gsm_bare, &options) < 0);
+               parse_options(4, (char **)gsm_bare, &options) < 0);
 
-    check_int("LTE with an EARFCN", parse_options(5, (char **)lte, &options), 0);
+    check_int("LTE with an EARFCN",
+              parse_options(6, (char **)lte, &options), 0);
     check_int("LTE with a band to search",
-              parse_options(5, (char **)band, &options), 0);
+              parse_options(6, (char **)band, &options), 0);
     check_int("which it remembers", options.calibrate_band, 20);
     check_true("but not both, which is two answers to one question",
-               parse_options(7, (char **)both, &options) < 0);
+               parse_options(8, (char **)both, &options) < 0);
 
     check_true("an unknown technology is refused",
-               parse_options(3, (char **)nonsense, &options) < 0);
+               parse_options(4, (char **)nonsense, &options) < 0);
     check_true("a band with nothing to calibrate is refused",
-               parse_options(3, (char **)stray, &options) < 0);
+               parse_options(4, (char **)stray, &options) < 0);
     /* It is a run of its own: sharing the block loop with a sweep would have
        the receiver in two places at once. */
     check_true("calibrating and sweeping together are refused",
-               parse_options(7, (char **)clash, &options) < 0);
+               parse_options(8, (char **)clash, &options) < 0);
     check_int("and it is off unless asked for",
-              parse_options(1, (char **)gsm, &options) == 0
+              parse_options(2, (char **)gsm, &options) == 0
                   ? options.calibrate : -1, 0);
 }
 
@@ -454,31 +455,35 @@ static void test_headless_calibration(void) {
  */
 static void test_headless_lte_chain(void) {
     struct options options;
-    const char *earfcn[] = { "sdrprobe", "--lte-chain", "--earfcn", "6200" };
-    const char *band[] = { "sdrprobe", "--lte-chain", "--lte-chain-band", "20" };
-    const char *bare[] = { "sdrprobe", "--lte-chain" };
-    const char *both[] = { "sdrprobe", "--lte-chain", "--earfcn", "6200",
+    const char *earfcn[] = { "sdrprobe", "headless", "--lte-chain",
+                            "--earfcn", "6200" };
+    const char *band[] = { "sdrprobe", "headless", "--lte-chain",
+                          "--lte-chain-band", "20" };
+    const char *bare[] = { "sdrprobe", "headless", "--lte-chain" };
+    const char *both[] = { "sdrprobe", "headless", "--lte-chain",
+                          "--earfcn", "6200",
                            "--lte-chain-band", "20" };
-    const char *stray[] = { "sdrprobe", "--lte-chain-band", "20" };
-    const char *clash[] = { "sdrprobe", "--lte-chain", "--earfcn", "6200",
+    const char *stray[] = { "sdrprobe", "headless", "--lte-chain-band", "20" };
+    const char *clash[] = { "sdrprobe", "headless", "--lte-chain",
+                           "--earfcn", "6200",
                             "--calibrate", "lte" };
 
-    check_int("with an EARFCN", parse_options(4, (char **)earfcn, &options), 0);
+    check_int("with an EARFCN", parse_options(5, (char **)earfcn, &options), 0);
     check_int("or with a band to find one in",
-              parse_options(4, (char **)band, &options), 0);
+              parse_options(5, (char **)band, &options), 0);
     check_int("which it remembers", options.lte_chain_band, 20);
     /* Without either there is no cell to walk, and picking one at random
        would report a chain over whatever happened to be tuned. */
     check_true("with neither it is refused",
-               parse_options(2, (char **)bare, &options) < 0);
+               parse_options(3, (char **)bare, &options) < 0);
     check_true("and with both, which is two answers to one question",
-               parse_options(6, (char **)both, &options) < 0);
+               parse_options(7, (char **)both, &options) < 0);
     check_true("a band with no chain to walk is refused",
-               parse_options(3, (char **)stray, &options) < 0);
+               parse_options(4, (char **)stray, &options) < 0);
     /* One receiver: a chain and a calibration together would have it in two
        places at once. */
     check_true("walking and calibrating together are refused",
-               parse_options(6, (char **)clash, &options) < 0);
+               parse_options(7, (char **)clash, &options) < 0);
 }
 
 static void test_saving_a_scripted_sweep(void) {
@@ -500,118 +505,63 @@ static void test_saving_a_scripted_sweep(void) {
 }
 
 /*
- * Every screen is reachable from the command line.
- *
- * This is the enforceable half of the screenshot rule: a screen nobody can
- * open without clicking is a screen nobody looks at, and the LTE calibration
- * panel shipped with three overlapping regions for exactly that reason. The
- * looking itself needs a display and cannot live in `make check`; that a
- * screen can be *asked for* does not.
+ * Every tab of the Viewer can be asked for by name, and no two names open the
+ * same one but the Scope's three: spectrum and waterfall are one view.
  */
 static void test_every_screen_is_reachable(void) {
-    static const char *screens[] = {
-        "magnitude", "spectrum", "scatter", "waterfall", "survey",
-        "gsm", "adsb", "lte", "calibration", "settings", "help"
+    static const char *const screens[] = {
+        "scope", "survey", "gsm", "adsb", "lte", "fm", "tetra", "srd",
+        "calibration", "settings"
     };
+    enum { COUNT = sizeof(screens) / sizeof(screens[0]) };
+    enum start_view seen[COUNT];
+    enum start_view view;
+    struct options options;
+    char line[64];
+    int i, j;
+
+    for (i = 0; i < COUNT; i++) {
+        snprintf(line, sizeof(line), "web --view %s", screens[i]);
+        check_msg(parse_line(line, &options) == 0, "%s is refused\n", line);
+        seen[i] = options.view;
+        check_msg(seen[i] != START_VIEW_DEFAULT,
+                  "--view %s parses to the default\n", screens[i]);
+        for (j = 0; j < i; j++)
+            check_msg(seen[i] != seen[j],
+                      "--view %s and --view %s name the same screen\n",
+                      screens[i], screens[j]);
+    }
+    check_int("spectrum", parse_view("spectrum", &view), 0);
+    check_int("is the Scope", (int)view, (int)START_VIEW_SCOPE);
+    check_int("waterfall", parse_view("waterfall", &view), 0);
+    check_int("is the Scope", (int)view, (int)START_VIEW_SCOPE);
+    check_true("and a screen that does not exist is refused",
+               parse_view("nonsense", &view) < 0);
+}
+
+/*
+ * Flags that went with the desktop window say so, instead of reading as a
+ * typo: they are what somebody will type from memory.
+ */
+static void test_the_windows_flags_are_refused_by_name(void) {
+    static const char *const gone[] = {
+        "--screenshot", "--analysis", "--zoom", "--fm-play", "--fm-scan",
+        "--survey-band", "--survey-bands", "--startup", "--no-startup"
+    };
+    struct options options;
+    char line[64];
     unsigned i;
 
-    for (i = 0; i < sizeof(screens) / sizeof(screens[0]); i++) {
-        enum start_view view = START_VIEW_DEFAULT;
-        check_msg(parse_view(screens[i], &view) == 0,
-                  "--view %s is not accepted\n", screens[i]);
-        check_msg(view != START_VIEW_DEFAULT,
-                  "--view %s parses to the default\n", screens[i]);
+    for (i = 0; i < sizeof(gone) / sizeof(gone[0]); i++) {
+        snprintf(line, sizeof(line), "web %s x", gone[i]);
+        options.gone_option = NULL;
+        check_msg(parse_line(line, &options) < 0, "%s is accepted\n", gone[i]);
+        check_msg(options.gone_option &&
+                      strcmp(options.gone_option, gone[i]) == 0,
+                  "%s is not refused by name\n", gone[i]);
     }
-    /* And the overlays specifically, which are the ones that were only ever
-       reachable by a key or a button. */
-    {
-        enum start_view view = START_VIEW_DEFAULT;
-        check_int("the calibration overlay",
-                  parse_view("calibration", &view), 0);
-        check_int("names itself", (int)view, (int)START_VIEW_CALIBRATION);
-        check_int("settings", parse_view("settings", &view), 0);
-        check_int("names itself", (int)view, (int)START_VIEW_SETTINGS);
-        check_int("help", parse_view("help", &view), 0);
-        check_int("names itself", (int)view, (int)START_VIEW_HELP);
-    }
-    check_true("and a screen that does not exist is refused",
-               parse_view("nonsense", &(enum start_view){ 0 }) < 0);
-
-    /*
-     * Both arrangements of every decode view, which is a screen count of its
-     * own: four views that each draw their data or their charts, reached by
-     * --view with and without --analysis.
-     *
-     * GSM was the one that could not be. Entering that view with a channel
-     * already chosen turns the analysis arrangement on -- right when a reader
-     * inspects a channel from the scan, and wrong on the way in from the
-     * command line, where it made --analysis a no-op and left the ARFCN
-     * waterfall unreachable without a window. The option is assigned at
-     * startup now rather than only set, so a flag that is absent means
-     * something.
-     */
-    {
-        static const char *decoders[] = { "gsm", "adsb", "lte", "fm" };
-        unsigned d;
-
-        for (d = 0; d < sizeof(decoders) / sizeof(decoders[0]); d++) {
-            struct options plain, charts;
-            const char *a[] = { "sdrprobe", "--view", decoders[d] };
-            const char *b[] = { "sdrprobe", "--view", decoders[d],
-                                "--analysis" };
-
-            check_msg(parse_options(3, (char **)a, &plain) == 0,
-                      "--view %s is refused\n", decoders[d]);
-            check_msg(parse_options(4, (char **)b, &charts) == 0,
-                      "--view %s --analysis is refused\n", decoders[d]);
-            check_msg(plain.analysis == 0,
-                      "--view %s asks for charts without being told to\n",
-                      decoders[d]);
-            check_msg(charts.analysis == 1,
-                      "--view %s --analysis does not ask for charts\n",
-                      decoders[d]);
-            check_msg(plain.view == charts.view,
-                      "--analysis changes which view %s opens\n",
-                      decoders[d]);
-        }
-    }
-
-    /*
-     * Every one of them names a different screen, but one pair is now an
-     * intentional exception: "waterfall" is kept as an alias for "spectrum"
-     * rather than its own screen, since the Scope's spectrum and waterfall
-     * are one combined view (spectrum on top, waterfall below) and not two.
-     *
-     * The other collisions this guards against are real bugs. It stopped
-     * catching them when the survey became a tab: the four Scope views set
-     * app->view and nothing set the tab, so with the survey as the default
-     * tab all four of them opened the survey. Nothing failed -- the flags
-     * parsed, the program ran, and four screenshots came out identical,
-     * which is how it was noticed.
-     */
-    {
-        enum start_view seen[16];
-        unsigned a, b, count = 0;
-
-        for (i = 0; i < (int)(sizeof(screens) / sizeof(screens[0])); i++) {
-            enum start_view view = START_VIEW_DEFAULT;
-            if (parse_view(screens[i], &view) == 0)
-                seen[count++] = view;
-        }
-        for (a = 0; a < count; a++)
-            for (b = a + 1; b < count; b++) {
-                int is_the_known_alias =
-                    (strcmp(screens[a], "spectrum") == 0 &&
-                     strcmp(screens[b], "waterfall") == 0) ||
-                    (strcmp(screens[a], "waterfall") == 0 &&
-                     strcmp(screens[b], "spectrum") == 0);
-                if (is_the_known_alias)
-                    continue;
-                check_msg(seen[a] != seen[b],
-                          "--view %s and --view %s name the same screen\n",
-                          screens[a], screens[b]);
-            }
-    }
+    check_true("a plain typo", parse_line("--not-a-flag", &options) < 0);
+    check_true("is not blamed on the window", options.gone_option == NULL);
 }
 
 /* --version, which is how a script asks which build it is looking at. */
@@ -659,21 +609,10 @@ static void test_receiver_identity_flags(void) {
 
 /* ------------------------------------------------------------------ */
 
-/*
- * The startup form's bypass: who sees it, who does not, and how the
- * environment says so.
- *
- * The negative half is what matters most. `check-pipelines`, every screenshot
- * recipe and every --duration check run the program with a window or without
- * one and expect it to get on with the job; a form in front of any of them
- * would break all of them at once, so the skip conditions are a list here
- * rather than a condition spread over main().
- */
+/* The environment, for a launcher that cannot reach the command line. */
 static const char *g_env_site;
 static const char *g_env_antenna;
 static const char *g_env_label;
-static const char *g_env_no_startup;
-static const char *g_env_startup;
 static const char *g_env_no_browser;
 /* Not SDRPROBE_* -- browser_wanted() reads these two directly, the way the
    real environment names them, since they say whether there is anywhere to
@@ -688,10 +627,6 @@ static const char *fake_env(const char *name) {
         return g_env_antenna;
     if (strcmp(name, "SDRPROBE_RECEIVER_LABEL") == 0)
         return g_env_label;
-    if (strcmp(name, "SDRPROBE_NO_STARTUP") == 0)
-        return g_env_no_startup;
-    if (strcmp(name, "SDRPROBE_STARTUP") == 0)
-        return g_env_startup;
     if (strcmp(name, "SDRPROBE_NO_BROWSER") == 0)
         return g_env_no_browser;
     if (strcmp(name, "DISPLAY") == 0)
@@ -705,104 +640,9 @@ static void clear_env(void) {
     g_env_site = NULL;
     g_env_antenna = NULL;
     g_env_label = NULL;
-    g_env_no_startup = NULL;
-    g_env_startup = NULL;
     g_env_no_browser = NULL;
     g_env_display = NULL;
     g_env_wayland_display = NULL;
-}
-
-/*
- * Who sees the startup form, now that it is asked for rather than assumed.
- *
- * The old rule opened it on any plain windowed launch and kept it out of
- * scripted runs with seven refusals -- so a scripted run was safe only while
- * every one of them was right. Opt-in makes that safety structural: nothing
- * asked, so nothing opens, and the refusals that remain are the ones that are
- * about something other than inference.
- */
-static void test_who_sees_the_startup_form(void) {
-    struct options options;
-
-    check_int("a plain windowed receiver launch parses",
-              parse_line("", &options), 0);
-    check_int("and is no longer asked -- a cold launch reaches a view",
-              startup_form_wanted(&options), 0);
-
-    check_int("--startup parses", parse_line("--startup", &options), 0);
-    check_int("and is what opens the form", startup_form_wanted(&options), 1);
-    check_int("twice is a mistake",
-              parse_line("--startup --startup", &options), -1);
-
-    /* The two impossibility refusals, which outrank the request: there is no
-       window to draw the form in, and a capture has no crystal to measure. */
-    check_int("--startup with headless parses",
-              parse_line("headless --startup", &options), 0);
-    check_int("and is never asked -- no window, and nobody to answer",
-              startup_form_wanted(&options), 0);
-
-    check_int("--startup over a capture parses",
-              parse_line("--startup --file testfiles/gsm_arfcn_69.bin",
-                         &options), 0);
-    check_int("and is never asked -- its correction is in its samples",
-              startup_form_wanted(&options), 0);
-
-    /*
-     * And the provenance guard, which is not an inference: a measured
-     * correction offering to overwrite a stated one is the confusion that
-     * cost a measured +32 twice in one afternoon.
-     */
-    check_int("--startup --ppm 32 parses",
-              parse_line("--startup --ppm 32", &options), 0);
-    check_int("and is not asked -- measuring one would offer to overwrite it",
-              startup_form_wanted(&options), 0);
-    check_int("--startup --ppm 0 parses",
-              parse_line("--startup --ppm 0", &options), 0);
-    check_int("and is not asked either", startup_form_wanted(&options), 0);
-
-    /*
-     * The three that no longer refuse. Each existed to keep the form away
-     * from a run that had not asked for it; a run that says `--startup` has.
-     */
-    check_int("--startup --duration 20 parses",
-              parse_line("--startup --duration 20", &options), 0);
-    check_int("and is asked -- the timer no longer implies a refusal",
-              startup_form_wanted(&options), 1);
-
-    check_int("--startup --view gsm parses",
-              parse_line("--startup --view gsm", &options), 0);
-    check_int("and is asked", startup_form_wanted(&options), 1);
-
-    check_int("--startup --site roof parses",
-              parse_line("--startup --site roof", &options), 0);
-    check_int("and is asked -- the site pre-fills rather than refusing",
-              startup_form_wanted(&options), 1);
-
-    /*
-     * An explicit refusal beats an explicit request, in either order, so the
-     * pair never resolves by argument position.
-     */
-    check_int("--no-startup still parses", parse_line("--no-startup", &options),
-              0);
-    check_int("and still refuses", startup_form_wanted(&options), 0);
-    check_int("twice is still a mistake",
-              parse_line("--no-startup --no-startup", &options), -1);
-    check_int("--no-startup --startup parses",
-              parse_line("--no-startup --startup", &options), 0);
-    check_int("and the refusal wins", startup_form_wanted(&options), 0);
-    check_int("--startup --no-startup parses",
-              parse_line("--startup --no-startup", &options), 0);
-    check_int("and the refusal wins whichever order they came in",
-              startup_form_wanted(&options), 0);
-
-    check_int("--view startup names the form itself",
-              parse_line("--view startup", &options), 0);
-    check_int("and it is reachable from the command line",
-              (int)options.view, (int)START_VIEW_STARTUP);
-    /* That route is START_VIEW_STARTUP's and not this rule's, which is what
-       keeps the form screenshottable without any flag at all. */
-    check_int("without needing --startup to say so",
-              startup_form_wanted(&options), 0);
 }
 
 static void test_the_environment_answers_the_same_questions(void) {
@@ -812,37 +652,6 @@ static void test_the_environment_answers_the_same_questions(void) {
     parse_line("", &options);
     check_int("an empty environment changes nothing",
               options_apply_environment(&options, fake_env), 0);
-    check_int("and the form stays shut", startup_form_wanted(&options), 0);
-
-    /* The request, for a launcher that cannot reach the command line. */
-    clear_env();
-    g_env_startup = "1";
-    parse_line("", &options);
-    check_int("the request is applied",
-              options_apply_environment(&options, fake_env), 1);
-    check_int("and the form opens", startup_form_wanted(&options), 1);
-
-    clear_env();
-    g_env_startup = "";
-    parse_line("", &options);
-    check_int("an empty request is no request",
-              options_apply_environment(&options, fake_env), 0);
-    check_int("and the form stays shut", startup_form_wanted(&options), 0);
-
-    /* A refusal from either route beats a request from either route. */
-    clear_env();
-    g_env_startup = "1";
-    parse_line("--no-startup", &options);
-    options_apply_environment(&options, fake_env);
-    check_int("the environment cannot ask past a refusing flag",
-              startup_form_wanted(&options), 0);
-
-    clear_env();
-    g_env_no_startup = "1";
-    parse_line("--startup", &options);
-    options_apply_environment(&options, fake_env);
-    check_int("nor can a flag ask past a refusing variable",
-              startup_form_wanted(&options), 0);
 
     clear_env();
     g_env_site = "field-hut";
@@ -854,8 +663,6 @@ static void test_the_environment_answers_the_same_questions(void) {
     check_str("the site", options.site, "field-hut");
     check_str("the antenna, commas and all", options.antenna, "discone, roof");
     check_str("the label", options.receiver_label, "dongle-a");
-    check_int("and nothing asked for the form", startup_form_wanted(&options),
-              0);
 
     /* A flag beats a variable. One rule, in one direction. */
     clear_env();
@@ -867,9 +674,7 @@ static void test_the_environment_answers_the_same_questions(void) {
 
     /*
      * An empty variable is not a value. A unit file that forgot to fill one
-     * in must leave the config alone and must **not** suppress the form --
-     * the alternative files every sweep under whatever site was last used,
-     * which is silent and permanent.
+     * in must leave the config alone.
      */
     clear_env();
     g_env_site = "";
@@ -878,33 +683,18 @@ static void test_the_environment_answers_the_same_questions(void) {
               options_apply_environment(&options, fake_env), 0);
     check_true("and leaves the site unset", options.site == NULL);
 
-    clear_env();
-    g_env_no_startup = "1";
-    parse_line("--startup", &options);
-    check_int("the refusal is applied",
-              options_apply_environment(&options, fake_env), 1);
-    check_int("and the form does not open", startup_form_wanted(&options), 0);
-
-    clear_env();
-    g_env_no_startup = "";
-    parse_line("--startup", &options);
-    check_int("an empty refusal is no refusal",
-              options_apply_environment(&options, fake_env), 0);
-    check_int("so the form still opens", startup_form_wanted(&options), 1);
-
     check_int("a null lookup is survivable",
               options_apply_environment(&options, NULL), 0);
     clear_env();
 }
 
 /*
- * The command word: `sdrprobe`, `sdrprobe web`, and `server` for the
- * spelling that word replaced.
+ * The command word: none, `web` or `headless`.
  *
- * A command names the frontend and nothing else -- window, browser, socket
+ * A command names who is looking and nothing else -- a browser, or a script
  * -- so this checks that it sets exactly the flags a caller could have set
  * directly, that it is recognised only at argv[1], and that everything the
- * Viewer link cannot honour (a different screen, a different headless mode)
+ * Viewer link cannot honour (a different headless mode)
  * is refused rather than silently dropped.
  */
 /*
@@ -931,19 +721,15 @@ static void test_the_browser(void) {
     check_int("Wayland alone is also somewhere to draw",
               browser_wanted(&options, fake_env), 1);
 
-    /* The default: neither the window nor `server` ever wants one, whatever
-       the display says -- the plain window is not a serving command. */
+    /* No command at all is the same run. */
     clear_env();
     g_env_display = ":0";
     parse_line("", &options);
-    check_int("the window never wants one",
-              browser_wanted(&options, fake_env), 0);
-
-    /* And `server`, which was the word for exactly this, is not a command
-       any more -- it is the flag. A word that silently became something
-       else would be worse than one that refuses. */
-    check_true("server is no longer a command",
-               parse_line("server", &options) < 0);
+    check_int("a bare run wants one too", browser_wanted(&options, fake_env),
+              1);
+    parse_line("headless", &options);
+    check_int("a headless one never does", browser_wanted(&options, fake_env),
+              0);
 
     /* No display, either variable: skipped, not attempted. */
     clear_env();
@@ -982,7 +768,6 @@ static void test_the_browser(void) {
     /*
      * What the flag has to keep doing now that it is the only spelling:
      * suppress the browser without touching anything else about `web`.
-     * `server` used to be the other half of this pair and is gone.
      */
     clear_env();
     g_env_display = ":0";
@@ -994,26 +779,22 @@ static void test_the_browser(void) {
         check_int("web wants a browser", browser_wanted(&plain, fake_env), 1);
         check_int("with the flag it does not",
                   browser_wanted(&suppressed, fake_env), 0);
-        check_int("and the flag changes nothing else about headless",
-                  plain.headless, suppressed.headless);
-        check_int("nor about serve", plain.serve, suppressed.serve);
+        check_int("and the flag changes nothing about serve",
+                  plain.serve, suppressed.serve);
         check_int("nor the port", plain.serve_port, suppressed.serve_port);
     }
 }
 
 static void test_the_command_word(void) {
     struct options options;
-    const char *window[] = { "sdrprobe" };
-    const char *window_flag[] = { "sdrprobe", "--frequency", "100M" };
+    const char *bare[] = { "sdrprobe" };
+    const char *bare_flag[] = { "sdrprobe", "--frequency", "100M" };
     const char *web[] = { "sdrprobe", "web" };
     const char *headless[] = { "sdrprobe", "headless" };
     const char *bad[] = { "sdrprobe", "serv" };
     const char *second[] = { "sdrprobe", "--duration", "1", "web" };
     const char *with_port[] = { "sdrprobe", "web", "--serve-port", "9000" };
     const char *serve_view[] = { "sdrprobe", "web", "--view", "lte" };
-    const char *serve_shot[] = { "sdrprobe", "web", "--screenshot",
-                                 "x.png", "--duration", "1" };
-    const char *serve_analysis[] = { "sdrprobe", "web", "--analysis" };
     const char *serve_calibrate[] = { "sdrprobe", "web", "--calibrate",
                                       "gsm", "--arfcn", "113" };
     const char *serve_survey[] = { "sdrprobe", "web", "--survey" };
@@ -1025,37 +806,27 @@ static void test_the_command_word(void) {
                                       "--earfcn", "6200" };
     /* Ticket 07: a range no longer refuses alongside a serving command --
        it seeds the Survey tab's own sweep the moment `view survey` selects
-       it, through the same view_survey_enter() every windowed launch
-       already goes through. */
+       it. */
     const char *serve_survey_range[] = { "sdrprobe", "web",
                                          "--survey-range", "88M:108M" };
 
-    check_int("no command reaches the window",
-              parse_options(1, (char **)window, &options), 0);
-    check_int("COMMAND_WINDOW is the default", options.command,
-              COMMAND_WINDOW);
-    check_int("and headless is off", options.headless, 0);
-    check_int("and serve is off", options.serve, 0);
+    /* No command is the default one: a browser is the live interface
+       (ADR-0029). */
+    check_int("no command", parse_options(1, (char **)bare, &options), 0);
+    check_int("is web", options.command, COMMAND_WEB);
+    check_int("and serves", options.serve, 1);
+    check_int("on this machine only", options.serve_bind_kind,
+              SERVE_BIND_LOOPBACK);
 
     check_int("a flag with no command is unaffected",
-              parse_options(3, (char **)window_flag, &options), 0);
-    check_int("still the window", options.command, COMMAND_WINDOW);
+              parse_options(3, (char **)bare_flag, &options), 0);
+    check_int("still web", options.command, COMMAND_WEB);
 
     check_int("web parses", parse_options(2, (char **)web, &options), 0);
     check_int("as COMMAND_WEB", options.command, COMMAND_WEB);
-    check_int("headless follows", options.headless, 1);
-    check_int("and serve follows", options.serve, 1);
+    check_int("serve follows", options.serve, 1);
     check_int("and it wants a browser", options.no_browser, 0);
 
-    /*
-     * `server` and `web` were two commands for one command and a flag, and
-     * `browser_wanted()` said so in a comment while the enum pretended
-     * otherwise. There is one serving command now, and `server` *is* its
-     * flag: the word sets `no_browser` at the point it is read, so nothing
-     * downstream can tell which spelling asked. That is what these assert
-     * -- not that `server` is accepted, which a lookup table would give,
-     * but that it lands on the same command with the flag already set.
-     */
     /*
      * `server` was a second word for `web --no-browser` and is gone --
      * refused by name, like any other unknown word, rather than quietly
@@ -1070,20 +841,10 @@ static void test_the_command_word(void) {
                              &options) < 0);
     check_str("and it says so by name", options.unknown_command, "server");
 
-    /*
-     * `headless` is the third command word, and the one that draws the
-     * line `server`/`web` don't need to: no window, and nothing further
-     * implied. `--headless` and `--serve` were flags once, implying each
-     * other in whichever order they were written; a command word has
-     * exactly one answer and no ordering question to have -- there is
-     * nothing left here for a "the flag pair parses the same as a
-     * command" check to be about.
-     */
     check_int("headless parses", parse_options(2, (char **)headless,
                                                &options), 0);
     check_int("as COMMAND_HEADLESS", options.command, COMMAND_HEADLESS);
-    check_int("headless follows", options.headless, 1);
-    check_int("but serve does not -- headless alone opens no Viewer link",
+    check_int("serve does not -- headless alone opens no Viewer link",
              options.serve, 0);
 
     /* An unrecognised word at argv[1] is refused, and names itself so a
@@ -1107,13 +868,9 @@ static void test_the_command_word(void) {
               parse_options(4, (char **)with_port, &options), 0);
     check_int("the port", options.serve_port, 9000);
 
-    /* What the Viewer link cannot honour is refused, not silently kept. */
-    check_true("a serving command refuses a chosen view",
-               parse_options(4, (char **)serve_view, &options) < 0);
-    check_true("and a screenshot",
-               parse_options(6, (char **)serve_shot, &options) < 0);
-    check_true("and the analysis arrangement",
-               parse_options(3, (char **)serve_analysis, &options) < 0);
+    check_int("and a tab to open on",
+              parse_options(4, (char **)serve_view, &options), 0);
+    check_int("which it remembers", (int)options.view, (int)START_VIEW_LTE);
 
     /* Serving is its own run, like the calibration and the survey already
        are of each other. */
@@ -1287,7 +1044,7 @@ static void test_no_token(void) {
 static void test_driver_selects_the_backend(void) {
     struct options options;
 
-    /* Default is AUTO: a plain line leaves it zero, the same way COMMAND_WINDOW
+    /* Default is AUTO: a plain line leaves it zero, the same way COMMAND_WEB
        and SERVE_BIND_LOOPBACK default (options.h). AUTO prefers RTL and falls
        back to SoapySDR, which is what makes a bare launch find a B210. */
     parse_line("", &options);
@@ -1338,9 +1095,10 @@ int main(void) {
 
     test_every_screen_is_reachable();
 
+    test_the_windows_flags_are_refused_by_name();
+
     test_version_flag();
 
-    test_who_sees_the_startup_form();
     test_the_environment_answers_the_same_questions();
 
     test_the_command_word();

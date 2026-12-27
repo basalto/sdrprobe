@@ -21,8 +21,8 @@ struct app;
  * the capture ends.
  *
  * Does not start or stop acquisition -- like `survey_report_run()`, that is
- * the caller's (`run_headless()`, src/app/sdrprobe.c) to do around this call,
- * so a failure here still gets a clean shutdown from the one place that
+ * the caller's (`run_headless()`, src/app/headless_run.c) to do around this
+ * call, so a failure here still gets a clean shutdown from the one place that
  * already knows how.
  */
 int viewer_session_run(struct app *app);
@@ -247,14 +247,13 @@ static inline int viewer_publish_due(enum viewer_stream stream,
  * caller needing its own guard first.
  *
  * Out here for the same reason `viewer_update_due()` is: it is a decision
- * (ADR-0012), not a loop, and the loop it belongs to takes `struct app`.
- * The one caller, `viewer_session_run()`, had this inline as a bare
- * comparison until a live test for a separate ticket sat past its own
- * `--duration` and kept running -- `sdrprobe.c`'s *other* headless loop
- * (decode/playback) has always checked its duration; this one, added
- * afterwards, checked only `stop_requested()` (SIGINT/SIGTERM) and never
- * this. Pulled out and pinned here so it cannot regress unnoticed a
- * second time.
+ * (ADR-0012), not a loop, and the loop it belongs to takes `struct app`. The
+ * one caller, `viewer_session_run()`, had this inline as a bare comparison
+ * until a live test for a separate ticket sat past its own `--duration` and
+ * kept running -- the *other* loop in `headless_run.c` (decode/playback) has
+ * always checked its duration; this one, added afterwards, checked only
+ * `stop_requested()` (SIGINT/SIGTERM) and never this. Pulled out and pinned
+ * here so it cannot regress unnoticed a second time.
  */
 static inline int viewer_duration_elapsed(double now, double duration_seconds) {
     return duration_seconds > 0.0 && now >= duration_seconds;

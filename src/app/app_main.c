@@ -22,15 +22,9 @@
 #include "runtime/version.h"
 
 /*
- * Everything both binaries do before and after the run: parse the command
- * line, read the environment, load the installation, open the receiver or
- * the capture, install the signal handlers, and shut the worker down.
- *
- * `run_window` is the only difference between them. `sdrprobe` passes
- * `run_gui`; `sdrprobe` passes NULL and is built with no raylib at
- * all (`.scratch/layer-boundaries/issues/04-*`). Same flags, same
- * subcommands, same messages -- so there is no second set of command words
- * to learn, which was the objection to shipping a second binary.
+ * The program: parse the command line, read the environment, load the
+ * installation, open the receiver or the capture, install the signal
+ * handlers, run, and shut the worker down.
  */
 
 /* Filled in by main before the app is built, and copied into it. */
@@ -43,16 +37,14 @@ static const char *environment(const char *name) {
     return getenv(name);
 }
 
-int sdrprobe_main(int argc, char **argv,
-                  const struct app_window *window) {
+int main(int argc, char **argv) {
     struct app *app;
     int result = 1;
-    int gui_result;
 
     struct options options;
     if (parse_options(argc, argv, &options) < 0) {
         /*
-         * Two refusals that can say what the reader meant: every other
+         * The refusals that can say what the reader meant: every other
          * parse failure is a bad flag or a bad combination, and the usage
          * text is the whole answer there. `serve_bind_error` joined
          * `unknown_command` here rather than getting its own dump-free
@@ -66,9 +58,16 @@ int sdrprobe_main(int argc, char **argv,
         if (options.unknown_command)
             fprintf(stderr, "%s: unknown command \"%s\"\n\n", argv[0],
                     options.unknown_command);
-        else if (options.serve_bind_error[0])
+        else if (options.gone_option) {
+            fprintf(stderr,
+                    "%s: %s went with the desktop window (0.70.0). The "
+                    "browser is the live interface now; v0.69.0 is the last "
+                    "version with the window.\n",
+                    argv[0], options.gone_option);
+            return 1;
+        } else if (options.serve_bind_error[0])
             fprintf(stderr, "%s: %s\n\n", argv[0], options.serve_bind_error);
-        usage(argv[0], window != NULL);
+        usage(argv[0]);
         return 1;
     }
     /*
@@ -84,37 +83,6 @@ int sdrprobe_main(int argc, char **argv,
     }
     if (options.list_devices)
         return list_devices();
-
-    /*
-     * Which binary this is, and what it can do -- asked here, before
-     * anything opens a receiver or a file, so a refusal costs nothing and
-     * touches nothing.
-     *
-     * The two builds have *different command surfaces*, which is unusual
-     * enough to say why. `sdrprobe` has no window to open: raylib is not
-     * linked into it at all, so the refusal is a fact about the build
-     * rather than a policy. `sdrprobe-gui` could run `headless` -- it
-     * links the same `CORE_SRC` -- and declines anyway, so that each
-     * binary does one job and a script cannot land on the wrong one and
-     * quietly work. The pair of messages each name the *other* binary,
-     * because "wrong build" is only useful to a reader who is told which
-     * one is right.
-     */
-    if (!window && options.command == COMMAND_WINDOW) {
-        fprintf(stderr,
-                "%s has no window: it is built without raylib.\n"
-                "Use `%s headless` or `%s web`, or sdrprobe-gui for the "
-                "window.\n\n", argv[0], argv[0], argv[0]);
-        usage(argv[0], 0);
-        return 1;
-    }
-    if (window && options.command != COMMAND_WINDOW) {
-        fprintf(stderr,
-                "%s only opens the window. Use `sdrprobe %s` instead.\n",
-                argv[0], options.command == COMMAND_HEADLESS ? "headless"
-                                                             : "web");
-        return 1;
-    }
 
     /*
      * The installation: antenna and site. Loaded before anything measures,
@@ -384,24 +352,7 @@ int sdrprobe_main(int argc, char **argv,
     if (install_signal_handlers(app) < 0)
         goto cleanup;
 
-    if (options.headless) {
-        result = run_headless(app) == 0 ? 0 : 1;
-        goto cleanup;
-    }
-    /*
-     * The one place the two binaries differ. `sdrprobe` hands its `run_gui`
-     * in; `sdrprobe` hands NULL, because it is built without raylib and
-     * has no window to open.
-     */
-    if (!window) {
-        fprintf(stderr,
-                "%s is built without a window: use `headless` or `server`.\n",
-                argv[0]);
-        result = 1;
-        goto cleanup;
-    }
-    gui_result = window->run(app);
-    result = gui_result == 0 ? 0 : 1;
+    result = run_headless(app) == 0 ? 0 : 1;
 
 cleanup:
     request_worker_stop(&app->acq);
@@ -459,12 +410,6 @@ cleanup:
     if (device_session_open(&app->source)) {
         device_close(&app->source);
     }
-    /* The window's own teardown -- textures, the audio device, the window
-       itself -- and then the rows every run allocates whether or not one was
-       ever drawn. NULL here is `sdrprobe`, which has neither. */
-    if (window && window->release)
-        window->release(app);
-    scope_release_history(app);
     if (app->signals_ready) {
         if (sigaction(SIGTERM, &app->old_sigterm, NULL) != 0 ||
             sigaction(SIGINT, &app->old_sigint, NULL) != 0) {

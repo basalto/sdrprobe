@@ -7,14 +7,14 @@
 #include <string.h>
 
 /*
- * What one block becomes, and the decisions that were unreachable while it
- * was a function in `sdrprobe.c` writing twenty fields of `struct app`.
+ * What one block becomes, and the decisions that were unreachable while it was
+ * a function writing twenty fields of `struct app`.
  *
- * `check-sdr-dsp` proves each primitive and `check-input` proves the rule that
- * picks a transform size. Neither could reach their *composition*, which is
- * where a peak hold survives a change of geometry, or a decoder is handed the
- * filtered samples instead of the raw ones. Those are the faults this file is
- * for.
+ * `check-sdr-dsp` proves each primitive and `check-frame-advance` proves the
+ * rule that picks a transform size. Neither could reach their *composition*,
+ * which is where a peak hold survives a change of geometry, or a decoder is
+ * handed the filtered samples instead of the raw ones. Those are the faults
+ * this file is for.
  */
 
 static struct signal_frame frame;     /* ~3 MB; not a stack object */

@@ -2,10 +2,8 @@
  * Calibration's per-block work: filling the residual buffer that the lock
  * gate reads, and the drift re-check that watches the crystal afterwards.
  *
- * Out of `overlay_calibration.c` by `.scratch/layer-boundaries/issues/02-*`.
- * `frame_advance()` calls both on every path, including `--calibrate`, which
- * has no window at all -- ADR-0012 is the reason that path exists. The
- * overlay keeps its charts, its buttons and its status line.
+ * `frame_advance()` calls both on every path, including `--calibrate`;
+ * ADR-0012 is the reason that path exists.
  *
  * ADR-0004 is the rule the gate enforces and it is untouched here: the
  * residual buffer stays source-homogeneous, because mixing centroid and FCCH
@@ -19,20 +17,6 @@
 #include "runtime/app.h"
 #include "runtime/debug_log.h"
 #include "runtime/runtime.h"
-
-/*
- * Opening the calibration overlay: the staged reference, and the receiver
- * handed back by whatever had it.
- *
- * In `runtime/` rather than beside the drawing because a Viewer's
- * `view calibration` opens it and the server links no window (ADR-0028,
- * `web-visualization/17`). It decides nothing about pixels.
- */
-int cal_band_count(const struct app *app) {
-    int bands[LTE_BANDS_MAX];
-    return view_lte_bands(app, bands);
-}
-
 
 /*
  * GSM 900 channel calibration, the band scan that feeds it, and the periodic
@@ -106,8 +90,6 @@ int calibration_borrow(struct app *app, int *acquired) {
     return 0;
 }
 
-
-
 static int start_lte_calibration(struct app *app) {
     int earfcn;
     uint32_t carrier;
@@ -119,11 +101,6 @@ static int start_lte_calibration(struct app *app) {
         return -1;
     }
     app->cal.expected_hz = carrier;
-    chart_window_sync(&app->cal.window, app->applied.frequency_hz,
-                      app->applied.sample_rate_hz, CHART_MIN_SPAN_HZ);
-    chart_window_centre_on(&app->cal.window, (double)carrier,
-                           CALIBRATION_VIEW_HALF_WIDTH_HZ,
-                           CHART_MIN_SPAN_HZ);
     /* Tuned to the carrier's centre, not beside it as an ARFCN is: LTE never
        transmits on the middle subcarrier, so the receiver's own DC spike
        lands where the standard already leaves a hole. */
@@ -182,12 +159,6 @@ int start_calibration(struct app *app) {
     }
 
     app->cal.expected_hz = expected;
-    chart_window_sync(&app->cal.window, app->applied.frequency_hz,
-                      app->applied.sample_rate_hz,
-                      chart_min_span(GSM900_ARFCN_SPACING_HZ));
-    chart_window_centre_on(&app->cal.window, (double)expected,
-                           CALIBRATION_VIEW_HALF_WIDTH_HZ,
-                           chart_min_span(GSM900_ARFCN_SPACING_HZ));
     app->cal.tune_hz = expected - 400000U;
     app->cal.measured_hz = 0.0;
     app->cal.offset_hz = 0.0;
@@ -224,15 +195,6 @@ int start_calibration(struct app *app) {
     return 0;
 }
 
-
-
-
-
-
-
-
-
-
 /* Periodically verify the applied PPM against the calibrated GSM carrier. Each
    check briefly retunes to the calibrated channel, measures the FCCH residual,
    then retunes back to the view frequency, so it only runs when enabled, a
@@ -263,7 +225,6 @@ void open_calibration(struct app *app) {
     app->cal.expected_hz = 0;
     calibration_tracker_init(&app->cal.track);
     app->cal.fcch_confidence = 0.0f;
-    app->bandscan.open = 0;
     app->bandscan.running = 0;
     scan_release_receiver(app);
     app->cal.measured_hz = 0.0;
@@ -278,7 +239,7 @@ void open_calibration(struct app *app) {
  *
  * The same names deliberately: `cal-measure` on stdout and `cal measure` in
  * the log describe one measurement, and two vocabularies for it would mean a
- * grep stops working at the seam between the window and the command line.
+ * grep stops working at the seam between the log and the command line.
  *
  * Every residual rather than a summary, for the reason the headless report
  * gives: the verdict is one bit, and the sequence is what shows whether the
@@ -421,7 +382,7 @@ static void update_lte_calibration_scan(struct app *app) {
 }
 
 void update_calibration_measurement(struct app *app) {
-    if (!app->cal.open || app->bandscan.open)
+    if (!app->cal.open)
         return;
     if (app->cal.lte_scanning) {
         update_lte_calibration_scan(app);
@@ -473,7 +434,6 @@ void update_calibration_measurement(struct app *app) {
         app->cal.expected_hz, 100000.0, 50000.0,
         app->cal.workspace, &estimate);
     if (have_centroid) {
-        app->cal.peak_hz = estimate.peak_frequency_hz;
         app->cal.peak_dbfs = estimate.peak_dbfs;
         app->cal.floor_dbfs = estimate.floor_dbfs;
         app->cal.prominence_db = estimate.prominence_db;
@@ -533,7 +493,7 @@ void update_calibration_measurement(struct app *app) {
 void update_drift_check(struct app *app, int have_block) {
     if (!app->cal.auto_drift || !app->cal.gsm_valid || !app->receiver_mode)
         return;
-    if (app->cal.open || app->bandscan.open || app->set.open)
+    if (app->cal.open || app->set.open)
         return;
 
     double now = monotonic_seconds();

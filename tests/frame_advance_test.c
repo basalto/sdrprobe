@@ -16,10 +16,7 @@
  * check-adsb-dsp, and so on), and re-proving it here would test nothing this
  * file owns.
  *
- * Compiled against `-lm` alone: no fake calls a raylib function, so this
- * check pins the property the ticket asked for directly, by construction --
- * if `frame_advance.c` itself called one, the link (not just this file)
- * would fail to resolve it.
+ * Linked against `-lm` alone.
  */
 
 static struct {
@@ -32,7 +29,6 @@ static struct {
     int consume_latest_returns;
 
     int decay_calls;
-    int advance_waterfall_calls;
     int update_scan_calls;
     int update_calibration_calls;
 
@@ -49,13 +45,9 @@ static struct {
     int update_lte_scan_have_block;
     int update_lte_calls;
 
-    int update_fm_audio_calls;
 
     int update_drift_calls;
     int update_drift_have_block;
-
-    int advance_scatter_calls;
-    int advance_scatter_insert;
 } fake;
 
 static void fake_reset(void) {
@@ -83,11 +75,6 @@ int process_block(struct app *app, double now, int fft_size) {
     fake.process_block_now = now;
     fake.process_block_fft_size = fft_size;
     return fake.process_block_returns;
-}
-
-void advance_waterfall_row(struct app *app) {
-    (void)app;
-    fake.advance_waterfall_calls++;
 }
 
 void update_scan(struct app *app) {
@@ -150,11 +137,6 @@ void update_lte(struct app *app, double now) {
     fake.update_lte_calls++;
 }
 
-void update_fm_audio(struct app *app) {
-    (void)app;
-    fake.update_fm_audio_calls++;
-}
-
 /*
  * The three `fm_runtime.c` reaches for. They are `app_runtime.c`'s, and that
  * file pulls in acquisition, the backends, the config and the installation --
@@ -183,13 +165,6 @@ void update_drift_check(struct app *app, int have_block) {
     (void)app;
     fake.update_drift_calls++;
     fake.update_drift_have_block = have_block;
-}
-
-void advance_scatter_history(struct app *app, double now, int insert) {
-    (void)app;
-    (void)now;
-    fake.advance_scatter_calls++;
-    fake.advance_scatter_insert = insert;
 }
 
 /*
@@ -264,7 +239,6 @@ static void test_no_new_block(void) {
     check_int("no block: consume_latest still asked", fake.consume_latest_calls, 1);
     check_int("no block: process_block skipped", fake.process_block_calls, 0);
     check_int("no block: spectrum_updated is false", spectrum_updated, 0);
-    check_int("no block: waterfall row skipped", fake.advance_waterfall_calls, 0);
     check_int("no block: scan skipped", fake.update_scan_calls, 0);
     check_int("no block: calibration measurement skipped",
               fake.update_calibration_calls, 0);
@@ -272,15 +246,11 @@ static void test_no_new_block(void) {
               fake.update_startup_have_block, 0);
     check_int("no block: drift check still ticks, told nothing arrived",
               fake.update_drift_have_block, 0);
-    check_int("no block: scatter history still ages",
-              fake.advance_scatter_calls, 1);
-    check_int("no block: scatter insert is false",
-              fake.advance_scatter_insert, 0);
 }
 
-/* A block arrives and produces a spectrum: the waterfall row, the scan and
-   the calibration measurement all run, gated together on spectrum_updated. */
-static void test_spectrum_updated_gates_three_calls(void) {
+/* A block arrives and produces a spectrum: the scan and the
+   calibration measurement both run, gated together on spectrum_updated. */
+static void test_spectrum_updated_gates_two_calls(void) {
     static struct app app;
     zero_app(&app);
     struct slot_snapshot snapshot;
@@ -290,16 +260,14 @@ static void test_spectrum_updated_gates_three_calls(void) {
 
     frame_advance(&app, &snapshot, 1.0, 2048);
 
-    check_int("spectrum updated: waterfall row advances",
-              fake.advance_waterfall_calls, 1);
     check_int("spectrum updated: scan runs", fake.update_scan_calls, 1);
     check_int("spectrum updated: calibration measurement runs",
               fake.update_calibration_calls, 1);
 }
 
 /* A block arrives but yields no spectrum (process_block's own refusal, e.g.
-   the block ran past the end of what it needed): the three geometry-gated
-   calls are skipped, but a decode gated only on `have_new` still runs. */
+   the block ran past the end of what it needed): the two gated calls
+   are skipped, but a decode gated only on `have_new` still runs. */
 static void test_have_new_without_spectrum_updated(void) {
     static struct app app;
     zero_app(&app);
@@ -315,7 +283,6 @@ static void test_have_new_without_spectrum_updated(void) {
 
     check_int("no spectrum: still counted as a block", fake.process_block_calls, 1);
     check_int("no spectrum: spectrum_updated is false", spectrum_updated, 0);
-    check_int("no spectrum: waterfall row skipped", fake.advance_waterfall_calls, 0);
     check_int("no spectrum: scan skipped", fake.update_scan_calls, 0);
     check_int("no spectrum: calibration measurement skipped",
               fake.update_calibration_calls, 0);
@@ -406,9 +373,9 @@ static void test_lte_dispatch(void) {
               fake.update_lte_scan_calls + fake.update_lte_calls, 0);
 }
 
-/* FM is the one technology that keeps running while calibration is open --
-   the calibration overlay borrows the receiver but does not stop the FM
-   chain the way it stops every other decode. Preserved exactly. */
+/* FM is the one technology that keeps running while calibration is open -- a
+   calibration borrows the receiver but does not stop the FM chain the way it
+   stops every other decode. Preserved exactly. */
 static void test_fm_dispatch_ignores_calibration(void) {
     static struct app app;
     zero_app(&app);
@@ -443,15 +410,6 @@ static void test_fm_dispatch_ignores_calibration(void) {
      */
     check_true("FM: the block reached the real decode with calibration open",
                app.fm.spectrum_bins > 0);
-    /*
-     * And the sound is *not* pumped from here at all any more. It feeds a
-     * raylib `AudioStream`, only a window has one, and this step is what
-     * `headless` and `server` drive -- so it moved into `run_gui()`'s own
-     * frame loop (layer-boundaries ticket 02, item 1). The stub stays so
-     * this asserts the absence rather than merely not mentioning it.
-     */
-    check_int("FM: the sound card is not pumped by the shared step",
-              fake.update_fm_audio_calls, 0);
 }
 
 /*
@@ -524,8 +482,7 @@ static void test_fm_pilot_locks_through_the_dispatch(void) {
                fm_pilot_locked(&app.fm.session.front.pilot));
 }
 
-/* The survey only ticks on its own tab, and not while calibration or the
-   startup form is on top of it. */
+/* The survey only ticks on its own tab, and not while calibration is open. */
 static void test_survey_dispatch(void) {
     static struct app app;
     zero_app(&app);
@@ -541,40 +498,20 @@ static void test_survey_dispatch(void) {
     frame_advance(&app, &snapshot, 6.0, 2048);
     check_int("survey: not while calibration is open",
               fake.update_survey_calls, 0);
-
-    fake_reset();
-    app.cal.open = 0;
-    app.startup.open = 1;
-    frame_advance(&app, &snapshot, 6.0, 2048);
-    check_int("survey: not while the startup form is open",
-              fake.update_survey_calls, 0);
 }
 
-/* The scatter history only takes a new point on the Scope tab, in the
-   scatter view, with calibration closed and a block having arrived. */
-static void test_scatter_insert_condition(void) {
-    static struct app app;
-    zero_app(&app);
-    struct slot_snapshot snapshot;
-
-    fake_reset();
-    app.tab = TAB_SCOPE;
-    app.view = VIEW_SCATTER;
-    frame_advance(&app, &snapshot, 7.0, 2048);
-    check_int("scatter: inserts on its own view", fake.advance_scatter_insert, 1);
-
-    fake_reset();
-    app.view = VIEW_SPECTRUM;
-    frame_advance(&app, &snapshot, 7.0, 2048);
-    check_int("scatter: does not insert off its own view",
-              fake.advance_scatter_insert, 0);
-
-    fake_reset();
-    app.view = VIEW_SCATTER;
-    app.cal.open = 1;
-    frame_advance(&app, &snapshot, 7.0, 2048);
-    check_int("scatter: does not insert while calibration is open",
-              fake.advance_scatter_insert, 0);
+/* The survey, both band scans and the calibration read the Scope's array with
+   floors chosen at the default size, so the Scope's choice holds only while it
+   is up and nothing is measuring over it. */
+static void test_who_owns_the_spectrum(void) {
+    check_int("the Scope does on its own tab",
+              screen_scope_owns_spectrum(TAB_SCOPE, 0), 1);
+    check_int("not under a calibration",
+              screen_scope_owns_spectrum(TAB_SCOPE, 1), 0);
+    check_int("not on the survey",
+              screen_scope_owns_spectrum(TAB_SURVEY, 0), 0);
+    check_int("nor on a decode view",
+              screen_scope_owns_spectrum(TAB_DECODE, 0), 0);
 }
 
 /* `now` and the transform size both reach process_block unmodified: the
@@ -605,14 +542,14 @@ static void test_now_and_size_pass_through(void) {
 
 int main(void) {
     test_no_new_block();
-    test_spectrum_updated_gates_three_calls();
+    test_spectrum_updated_gates_two_calls();
     test_have_new_without_spectrum_updated();
     test_decode_dispatch_by_tab_and_kind();
     test_lte_dispatch();
     test_fm_dispatch_ignores_calibration();
     test_fm_pilot_locks_through_the_dispatch();
     test_survey_dispatch();
-    test_scatter_insert_condition();
+    test_who_owns_the_spectrum();
     test_now_and_size_pass_through();
     return check_report("the per-block dispatch, and FM through its real runtime");
 }

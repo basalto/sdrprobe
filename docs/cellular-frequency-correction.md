@@ -73,11 +73,11 @@ live receiver and a sample rate of at least 1 MS/s.
    believed to be correct, for example:
 
 ```sh
-./sdrprobe-gui --frequency 1090M --sample-rate 2000000 \
+./sdrprobe --frequency 1090M --sample-rate 2000000 \
   --gain 32.8 --ppm 0
 ```
 
-3. Press the **Calibration** button (below **Settings**, or the `c` key).
+3. Open the **Calibration** tab.
 4. Select **2G**. The screen reports **Band: GSM 900**.
 5. Enter a known downlink ARFCN from 1 through 124. Locally useful examples
    identified during development were:
@@ -144,7 +144,11 @@ waterfall views. It does not open another receiver stream or invoke
 
 | File | Responsibility |
 | --- | --- |
-| `src/app/sdrprobe.c` | Calibration screen, channel-scan sweep and chart, application state, input handling, receiver stop/retune/restart, FCCH-vs-centroid selection, robust stability accumulation, waterfall markers, and PPM application |
+| `src/runtime/calibration_runtime.c` | FCCH-vs-centroid selection, stability accumulation, and the drift check |
+| `src/runtime/calibration_gate.h` | When a correction may be trusted |
+| `src/runtime/calibration_apply.c` | What applying a correction does |
+| `src/runtime/receiver_runtime.c` | Receiver stop, retune and restart, with rollback |
+| `web/views/calibration.js` | The Calibration tab |
 | `src/core/sdr_dsp.h` / `src/core/sdr_dsp.c` | Generic SDR primitives reused by calibration: byte→float I/Q, DC removal, signal stats, FFT/dBFS spectrum, two-stage carrier estimator, evenly-spaced channel-power reducer, and PPM correction |
 | `src/tech/gsm_dsp.h` / `src/tech/gsm_dsp.c` | GSM 900 technology DSP module: ARFCN→frequency map and the FCCH tone detector |
 | `tests/sdr_dsp_test.c` / `tests/gsm_dsp_test.c` | Hardware-free checks — generic primitives, and GSM calibration (ARFCN conversion, carrier estimation, correction sign, FCCH detection/rejection) respectively |
@@ -213,9 +217,9 @@ int sdr_dsp_channel_powers(
     float *powers_dbfs);
 ```
 
-Keeping these operations outside `src/app/sdrprobe.c` has two consequences:
+Keeping these operations in the DSP modules has two consequences:
 
-- The channel and correction math can be tested without raylib or hardware.
+- The channel and correction math can be tested without hardware.
 - GUI code consumes named measurements rather than reproducing FFT-bin or PPM
   formulas.
 
@@ -243,7 +247,7 @@ rather than weakening this validation.
 
 ## Receiver Tuning Strategy
 
-`start_calibration()` in `src/app/sdrprobe.c` validates the technology, band,
+`start_calibration()` in `src/runtime/calibration_runtime.c` validates the technology, band,
 sample rate, and ARFCN. It then places the expected carrier 400 kHz above the
 receiver center:
 
@@ -281,7 +285,7 @@ is required.
 
 ## Spectrum Feeding Calibration
 
-`process_block()` in `src/app/sdrprobe.c` converts each raw sample block once. The
+`process_block()` in `src/runtime/app_runtime.c` converts each raw sample block once. The
 raw centered I/Q remains available to magnitude and scatter views. When DC
 removal is enabled, only the spectrum copy is modified:
 
@@ -593,10 +597,9 @@ off) enables a periodic verification: every `DRIFT_CHECK_INTERVAL_SECONDS`
 (300 s) `update_drift_check()` saves the current view frequency, retunes to the
 calibrated ARFCN, settles, measures the FCCH residual over a short window, and
 retunes back. If the residual's robust center reaches `DRIFT_MAX_PPM` (2.0 PPM)
-the circle turns red and a HUD banner plus a stderr line report the drift; the
+the circle turns red and the page and a stderr line report the drift; the
 correction is only reported, never re-applied. The re-check runs only while a
-valid FCCH-backed calibration exists and no calibration/scan/settings overlay
-owns the tuning.
+valid FCCH-backed calibration exists and no calibration or scan owns the tuning.
 
 The re-check deliberately interrupts the live view for a few seconds each cycle;
 that trade-off, and why the check must retune rather than observe passively, are
@@ -633,45 +636,17 @@ zero.
 
 ## Waterfall Markers And Results
 
-`draw_calibration()` reuses the normal retained dBFS waterfall. It overlays:
+The Calibration tab draws the waterfall around the expected carrier, with two
+vertical lines over it:
 
-- A green vertical line at the standardized expected downlink frequency.
-- An amber vertical line at the current fine measured center.
-- Configuration: expected frequency, tuned center, and current PPM.
-- Measurement: measured frequency, signed offset, instantaneous observed PPM,
-  the recent center, robust spread, and standard error.
-- Confidence: peak dBFS, guard-floor dBFS, prominence, sample count, lock
-  state, active source (FCCH tone or centroid), and suggested correction.
+- **Green** at the standardized expected downlink frequency.
+- **Amber** at the current fine measured center.
 
-### Zoomed channel axis
-
-In calibration mode the waterfall is zoomed to `expected ± 250 kHz`
-(`CALIBRATION_VIEW_HALF_WIDTH_HZ`) rather than the full sampled span, clamped to
-the sampled band. Only a sub-rectangle of the full-span waterfall texture is
-drawn across the plot. This makes the target channel and the expected/measured
-markers legible; at the full 2 MHz span a sub-10 kHz offset is smaller than one
-pixel. The horizontal axis is labelled with GSM 900 ARFCN channel numbers, and
-the expected/measured markers are rendered into the same zoomed span:
-
-```text
-x = plot_left
-    + (frequency - display_lower)
-      / (display_upper - display_lower)
-      × plot_width
-```
-
-### Colour scale control
-
-The waterfall colour range defaults to the full `SDR_DSP_DBFS_FLOOR` to
-`SPECTRUM_TOP_DBFS` span, which crushes a 15 dB cellular signal into a small
-part of the ramp. **Up** and **Down** raise and lower the lower colour bound in
-the calibration screen exactly as in the standalone waterfall view
-(`adjust_waterfall_scale()`), so the operator can tighten the range onto the
-channel and make individual carriers visible. Number keys type the ARFCN, so
-they do not conflict with this control.
-
-The screen is a mode of the existing raylib window, not a second native
-window. This keeps every raylib resource and draw call on the main thread.
+Beside it are the configuration (expected frequency, tuned center, current
+PPM), the measurement (measured frequency, signed offset, observed PPM, the
+recent center, robust spread and standard error) and the confidence (peak and
+guard-floor dBFS, prominence, sample count, lock state, active source and
+suggested correction).
 
 ## Tests
 

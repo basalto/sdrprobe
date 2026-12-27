@@ -11,9 +11,8 @@
  * This is the arithmetic ADR-0004 is about, and it decides something the
  * operator cannot check by looking: a correction applied too early is wrong by
  * however far the estimate had not yet settled, and the program will report it
- * with the same green circle as a good one. It lived inside the calibration
- * overlay, which links raylib, so nothing could reach it. It is plain doubles
- * here, checked by tests/calibration_gate_test.c (ADR-0012).
+ * with the same green circle as a good one. It is plain doubles, checked by
+ * tests/calibration_gate_test.c (ADR-0012).
  *
  * Nothing about the rule changed in the move. If a future change makes the
  * gate easier to pass, read ADR-0004 first: every clause below is there
@@ -24,7 +23,6 @@
 #define CALIBRATION_SETTLE_SECONDS 2.0
 #define CALIBRATION_MIN_SECONDS 8.0
 #define CALIBRATION_MAX_SEM_PPM 1.0
-#define CALIBRATION_VIEW_HALF_WIDTH_HZ 250000.0
 #define CALIBRATION_SOURCE_CENTROID 0
 #define CALIBRATION_SOURCE_FCCH 1
 /*

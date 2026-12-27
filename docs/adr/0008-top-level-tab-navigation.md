@@ -2,7 +2,7 @@
 
 ## Status
 
-accepted
+accepted; amended 2026-12-27 by ADR-0029
 
 ## Context and decision
 
@@ -41,3 +41,11 @@ renders below this fixed header.
   sub-view) restores the pre-scan tuning.
 - Adding a decoder is a new `decode_kind` value plus its view/input, not a new
   top-level tab.
+
+## Amendment, 2026-12-27 -- the tabs are the browser's
+
+The tab bar is the page's, and Calibration and Settings are tabs in it rather
+than overlays over the others. Number keys no longer choose a view
+(`.scratch/web-visualization/issues/42-*`). The server keeps `enum active_tab`,
+because what is on screen decides what is worth computing: a Viewer that opens
+a tab says so. Calibration still borrows the tuning and gives it back.

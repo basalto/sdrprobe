@@ -7,15 +7,13 @@
 #include "tech/adsb_dsp.h"
 
 /*
- * What the ADS-B screen says, as plain data -- no raylib type anywhere
- * (`web-visualization/07`).
+ * What the ADS-B screen says, as plain data (`web-visualization/07`).
  *
- * The screen is a message log and a funnel, and the funnel is the point: a
- * sky with no aircraft in it and a receiver on the wrong frequency both
- * produce an empty table, and which stage stopped is what tells them apart.
- * `adsb_receiver_ready()` decides the second of those, and the window used
- * to ask it while drawing; it is a field here, so a browser does not decide
- * it again.
+ * The screen is a message log and a funnel, and the funnel is the point: a sky
+ * with no aircraft in it and a receiver on the wrong frequency both produce an
+ * empty table, and which stage stopped is what tells them apart.
+ * `adsb_receiver_ready()` decides the second of those, and it is a field here,
+ * so a browser does not decide it again.
  *
  * Takes the structs it reads rather than a `const struct app *`, so
  * `check-adsb-view-model` links `-lm` alone.
@@ -24,10 +22,9 @@
 /*
  * How much of the log travels.
  *
- * The window keeps `ADSB_LOG_CAPACITY` (256). All of it, every block, is
- * about 570 KB/s -- more than ADR-0027 budgets for *all* derived state --
- * so the newest 48 go instead, which is about three screens and roughly
- * 108 KB/s.
+ * The view keeps `ADSB_LOG_CAPACITY` (256). All of it, every block, is about
+ * 570 KB/s -- more than ADR-0027 budgets for *all* derived state -- so the
+ * newest 48 go instead, which is about three screens and roughly 108 KB/s.
  *
  * Whole rather than incremental, and that is the interesting half: the
  * Viewer link **drops** messages under load, by design, so an increment
@@ -44,8 +41,7 @@
  *
  * Two answers rather than one because only one of them is actionable: a
  * receiver pointed elsewhere can be retuned from this screen, and a capture
- * holds the one tuning it was taken at. The window drew two things -- a
- * Retune button or a sentence -- and the browser drew one sentence for both.
+ * holds the one tuning it was taken at. So the reader is told which.
  */
 enum adsb_readiness {
     ADSB_READY = 0,
@@ -95,7 +91,7 @@ struct adsb_view_model {
      */
     int have_samples;
 
-    /* The log, newest first -- the same entries the window's table draws. */
+    /* The log, newest first -- the entries the table draws. */
     int log_count;
     struct adsb_log_entry log[ADSB_VIEW_MODEL_LOG];
 
@@ -117,8 +113,8 @@ struct adsb_view_model {
     float confidence[ADSB_LONG_BITS];
     int envelope_count;
     float envelope[ADSB_TRACE_SAMPLES];
-    /* The bit decisions: signed margin (x) against amplitude (y), the window's
-       own axis -- 0 is the expected amplitude, clamped to the rim. */
+    /* The bit decisions: signed margin (x) against amplitude (y) -- 0 is the
+       expected amplitude, clamped to the rim. */
     float scatter_x[ADSB_LONG_BITS];
     float scatter_y[ADSB_LONG_BITS];
 };
@@ -126,7 +122,7 @@ struct adsb_view_model {
 struct adsb_view;
 
 /*
- * Fills `out`. Reads plain fields only -- no I/O, no raylib call.
+ * Fills `out`. Reads plain fields only -- no I/O.
  *
  * The tuning is passed rather than read: whether the receiver is where Mode
  * S is belongs to the receiver, and this view only reports it.

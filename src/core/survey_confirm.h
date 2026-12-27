@@ -20,8 +20,8 @@
  * is cheap (`src/tech/lte_scan.h`), and it is the same argument -- a wide search has
  * to be generous, so something narrower has to have the last word.
  *
- * Plain arithmetic, no receiver and no window, checked by
- * tests/survey_confirm_test.c (ADR-0012).
+ * Plain arithmetic, no receiver, checked by tests/survey_confirm_test.c
+ * (ADR-0012).
  */
 
 #define SURVEY_CONFIRM_MAX 24
@@ -161,12 +161,11 @@ struct survey_confirm_target {
      */
     double measured_hz;
     /*
-     * And what kind of thing it is, from `signal_probe` -- is there a
-     * standing carrier, does it transmit in bursts, how much does its
-     * envelope vary. Taken here rather than only in the window because a
-     * saved survey that records level and width and nothing about kind
-     * cannot answer "was this carrier bare in June and modulated in
-     * September", which is the comparison the history exists for.
+     * And what kind of thing it is, from `signal_probe` -- is there a standing
+     * carrier, does it transmit in bursts, how much does its envelope vary.
+     * Taken here because a saved survey that records level and width and
+     * nothing about kind cannot answer "was this carrier bare in June and
+     * modulated in September", which is the comparison the history exists for.
      *
      * `kind_measured` is separate from the numbers and load-bearing: a target
      * the pass never caught must read as never measured rather than as zero,

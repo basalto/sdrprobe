@@ -118,7 +118,7 @@ one the program **already prints about itself**, and the result you want is
 that it did not move.
 
 `make check` cannot supply it. The survey's machine was pulled out of
-`view_survey.c` with all 55 suites green, both capture surveys
+its view with all 55 suites green, both capture surveys
 **byte-identical**, and the survey screen rendering byte-identical -- while the
 settle that throws away stale blocks was disabled. Captures never retune, so no
 capture can exercise it, and the identity a capture pins is exactly the thing a

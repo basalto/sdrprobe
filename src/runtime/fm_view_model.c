@@ -8,9 +8,9 @@
 
 /* The model mirrors `FM_SCAN_MAX_FOUND` as `FM_VIEW_MODEL_MAX_STATIONS`,
    because it sits below the runtime layer and cannot include app.h. This is
-   the one place both are in hand: a band that grew the scan's capacity
-   without the model's is a build error here, not a table that silently drops
-   its tail (the input_route.h idiom). */
+   the one place both are in hand: a band that grew the scan's capacity without
+   the model's is a build error here, not a table that silently drops its tail.
+   */
 typedef char fm_model_stations_match_the_scan
     [(FM_VIEW_MODEL_MAX_STATIONS == FM_SCAN_MAX_FOUND) ? 1 : -1];
 
@@ -20,10 +20,10 @@ typedef char fm_model_stations_match_the_scan
  *
  * `draw_funnel_panel()` chose between these five sentences -- and between the
  * three emphases they are painted in -- from the counts beside them, which is
- * what ADR-0012 refuses: a function that draws may not also decide. It cost
- * nothing while the window was the only reader. It costs a contradiction the
- * moment a browser reads the same five counts and reaches its own conclusion
- * about them, which is the case this file exists for.
+ * what ADR-0012 refuses: a function that draws may not also decide. It costs a
+ * contradiction the moment a second reader has the same five counts and
+ * reaches its own conclusion about them, which is the case this file exists
+ * for.
  *
  * The order is the diagnosis and is not free: each clause is only reached
  * once the one above it has been satisfied, so "blocks but no groups" cannot
@@ -62,10 +62,9 @@ void fm_view_model_build(const struct fm_view *fm, struct fm_view_model *out) {
 
     out->pilot_locked = fm_pilot_locked(&fm->session.front.pilot);
     out->pilot_coherence = fm_pilot_coherence(&fm->session.front.pilot);
-    /* Left at zero without a lock rather than reported: an unlocked loop
-       still returns a frequency and a ppm, and both are about whatever scrap
-       of noise it settled on. The window only draws these two rows when it
-       is locked, for the same reason. */
+    /* Left at zero without a lock rather than reported: an unlocked loop still
+       returns a frequency and a ppm, and both are about whatever scrap of
+       noise it settled on. */
     if (out->pilot_locked) {
         out->pilot_hz = fm_pilot_hz(&fm->session.front.pilot);
         out->pilot_ppm = fm_pilot_ppm(&fm->session.front.pilot);
@@ -74,11 +73,6 @@ void fm_view_model_build(const struct fm_view *fm, struct fm_view_model *out) {
         out->axis_radians = fm->session.axis_radians;
     }
     out->broadcast_stereo = fm_audio_is_stereo(&fm->audio);
-
-    out->playing = fm->playing;
-    if (fm->playing)
-        out->audio_rate_hz = fm_audio_rate(&fm->audio);
-    snprintf(out->audio_error, sizeof(out->audio_error), "%s", fm->audio_error);
 
     out->pi_valid = s->pi_valid;
     out->pi = s->pi;
@@ -122,8 +116,8 @@ void fm_view_model_build(const struct fm_view *fm, struct fm_view_model *out) {
                (size_t)out->spectrum_bins * sizeof(*out->spectrum));
     }
 
-    /* The analysis charts. Each reads what the window's own chart reads;
-       decimated where the window's full resolution is not needed. */
+    /* The analysis charts. Decimated where the full resolution is not needed.
+       */
 
     /* The audio waveform, decimated to the model's point count. A stride of
        at least one, so a short trace is carried whole rather than skipped. */
@@ -149,8 +143,7 @@ void fm_view_model_build(const struct fm_view *fm, struct fm_view_model *out) {
                (size_t)out->audio_spectrum_bins * sizeof(*out->audio_spectrum));
     }
 
-    /* The RDS constellation: computed here, where a check can reach it, rather
-       than in the draw call the window computes it in. */
+    /* The RDS constellation: computed here, where a check can reach it. */
     if (fm->session.bb_count > 0)
         out->scatter_points =
             (int)fm_rds_symbols(fm->session.bb_i, fm->session.bb_q,
@@ -161,8 +154,7 @@ void fm_view_model_build(const struct fm_view *fm, struct fm_view_model *out) {
     /* The timing search's sixteen offsets. */
     memcpy(out->timing_energy, fm->timing_energy, sizeof(out->timing_energy));
 
-    /* Group types, the A and B version of each summed, as the window sums
-       them. */
+    /* Group types, the A and B version of each summed. */
     {
         int i;
         for (i = 0; i < 16; i++)
@@ -173,7 +165,7 @@ void fm_view_model_build(const struct fm_view *fm, struct fm_view_model *out) {
     /* Band II: the carrier list and its one-line summary, copied out of the
        scan rather than re-counted. `scanning` is the sweep's own flag, so a
        reader can say "Scanning band II" while it walks and "Band II" once it
-       is done -- the two headings the window uses. */
+       is done. */
     out->scanning = fm->scan.running;
     snprintf(out->scan_status, sizeof(out->scan_status), "%s",
              fm->scan.status);

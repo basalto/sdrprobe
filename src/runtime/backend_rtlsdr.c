@@ -4,7 +4,7 @@
  * The nineteen distinct `rtlsdr_` calls this program made, behind the vtable
  * in `device_backend.h`. **This is the only file in the program that includes
  * `<rtl-sdr.h>`** -- the handle leaves here as a `void *` and `rtlsdr_dev_t *`
- * appears nowhere in `app.h` or `view.h` any more.
+ * appears nowhere else.
  *
  * `docs/absolute-power-reference.md` is why the profile this fills in claims
  * so little: `rtlsdr_get_tuner_gains()` returns a 29-entry array compiled into
@@ -241,9 +241,9 @@ const char *device_backend_rtlsdr_name(int index) {
  * Print the receivers attached, and whether each can actually be opened.
  *
  * The second half is the useful half: "found but busy" is the state that
- * otherwise shows up as a bare failure to start. This lived in sdrprobe.c and
- * moved here with the rest of the driver, because enumerating is as
- * device-specific as tuning is -- UHD enumerates by device args, not by index.
+ * otherwise shows up as a bare failure to start. It is here because
+ * enumerating is as device-specific as tuning is -- UHD enumerates by device
+ * args, not by index.
  */
 int device_backend_rtlsdr_list(void) {
     uint32_t count = rtlsdr_get_device_count();

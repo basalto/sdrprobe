@@ -18,7 +18,7 @@
  * One finished survey, as a fact rather than as a screen or a file.
  *
  * `survey_session` owns the sweep, the confirmation pass, the watch and the
- * measurement, and both the window and the headless path drive that one
+ * measurement, and both the Viewer and the headless path drive that one
  * machine. What it *found* still had no such owner: `survey_store.c` includes
  * `app.h` and decides three different things at once -- what a candidate
  * means, which receiving setup produced it, and how JSON is spelled -- while
@@ -54,7 +54,7 @@
  * was found, what it measured to, whether it resembles the receiver, which
  * allocation it falls in -- is decided in one place and then printed, or
  * written, or drawn. It used to be decided inside a printf loop, which meant
- * the window and the headless report could disagree about the same peak
+ * the screen and the headless report could disagree about the same peak
  * without anybody noticing.
  */
 
@@ -239,7 +239,7 @@ struct tm survey_record_now(void);
  * Work out what each maximum is, and form the whole record from it. Returns 0,
  * or -1 if anything needed is missing.
  *
- * This is the one entry an adapter needs: the window's save and the headless
+ * This is the one entry an adapter needs: the browser's Save and the headless
  * report both call it, so what a candidate *is* -- where it was found, what it
  * measured to, whether it resembles the receiver, which allocation it falls in
  * -- is decided once for both. It used to be decided inside a `printf` loop.

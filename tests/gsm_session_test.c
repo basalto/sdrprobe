@@ -200,10 +200,6 @@ static void test_the_option_bits(void) {
     gsm_session_set_option(&s, GSM_OPT_FILTER, 1);
     check_int("set", gsm_session_option(&s, GSM_OPT_FILTER), 1);
     check_int("and only that one", gsm_session_option(&s, GSM_OPT_TRELLIS), 0);
-    gsm_session_toggle_option(&s, GSM_OPT_FILTER);
-    check_int("toggled off", gsm_session_option(&s, GSM_OPT_FILTER), 0);
-    gsm_session_toggle_option(&s, GSM_OPT_FILTER);
-    check_int("and back on", gsm_session_option(&s, GSM_OPT_FILTER), 1);
     gsm_session_set_option(&s, GSM_OPT_FILTER, 0);
     check_int("cleared", gsm_session_option(&s, GSM_OPT_FILTER), 0);
     check_int("a null session reads as unset",

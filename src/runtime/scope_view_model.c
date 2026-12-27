@@ -65,24 +65,4 @@ void scope_view_model_build(const struct scope_view_model_input *in,
                  sizeof(out->receiver.level_verdict), "%s",
                  sdr_dsp_level_verdict(st));
     }
-
-    out->waterfall_ready = in->sv->waterfall_ready;
-    /* advance_waterfall_row() (view_scope.c) shifts the ring toward higher
-       indices and writes the newest row at the front, so index 0 is always
-       the block just measured. */
-    out->waterfall_row = in->sv->waterfall_dbfs;
-
-    /* advance_scatter_history() (view_scope.c) writes the newest block at
-       `scatter_history_head` and then advances it, so the block just
-       inserted sits one slot behind, with wraparound. */
-    if (in->sv->scatter_history_count > 0) {
-        size_t newest = (in->sv->scatter_history_head +
-                         SCATTER_HISTORY_BLOCKS - 1) %
-                        SCATTER_HISTORY_BLOCKS;
-        const struct scatter_block *block = &in->sv->scatter_history[newest];
-
-        out->scatter_i = block->i;
-        out->scatter_q = block->q;
-        out->scatter_count = block->count;
-    }
 }

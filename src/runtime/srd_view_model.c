@@ -27,11 +27,10 @@ typedef char srd_chips_matches
 /*
  * What one row says about itself, beyond its own numbers.
  *
- * Seven cases, in the order the window asked them, and three of them read
- * protocol fields out of the payload by byte offset. That is exactly why it
- * is here: a byte offset written into a drawing is protocol knowledge no
- * check can reach, and the browser had already grown a different sentence
- * for the same row.
+ * Seven cases, in the order they are asked, and three of them read protocol
+ * fields out of the payload by byte offset. That is exactly why it is here: a
+ * byte offset written into a drawing is protocol knowledge no check can reach,
+ * and the browser had already grown a different sentence for the same row.
  */
 static void srd_row_detail(const struct srd_log_entry *e, char *out,
                            size_t cap) {
@@ -122,10 +121,10 @@ void srd_view_model_build(const struct srd_view *srd, uint32_t centre_hz,
 
     memset(out, 0, sizeof(*out));
 
-    /* The same predicate the window's "receiver is outside 430-440 MHz"
-       notice is drawn from, so the two cannot disagree about what is in
-       band. It asks whether the tuning is *inside* the allocation, not
-       whether the whole of it fits: ten megahertz would need 10 MS/s. */
+    /* The same predicate the tuning is refused by, so the two cannot disagree
+       about what is in band. It asks whether the tuning is *inside* the
+       allocation, not whether the whole of it fits: ten megahertz would need
+       10 MS/s. */
     out->ready = srd_receiver_ready(centre_hz, sample_rate_hz);
     /*
      * And, when it is not ready, whose problem that is -- two answers, only
@@ -141,11 +140,11 @@ void srd_view_model_build(const struct srd_view *srd, uint32_t centre_hz,
     out->transmissions = srd->session.transmissions_found;
     out->frames = srd->session.frames_decoded;
     /*
-     * The last carrier travels as an **offset**, which is how the window
-     * says it -- and an offset only means anything beside the tuning it was
-     * measured against. `have_carrier` is separate from a zero offset
-     * because a transmitter exactly on the tuning is a real answer and
-     * "nothing heard yet" is not.
+     * The last carrier travels as an **offset**, which is how the view says it
+     * -- and an offset only means anything beside the tuning it was measured
+     * against. `have_carrier` is separate from a zero offset because a
+     * transmitter exactly on the tuning is a real answer and "nothing heard
+     * yet" is not.
      */
     out->have_carrier = srd->session.transmissions_found > 0;
     out->last_carrier_offset_hz = srd->session.last_carrier_hz;

@@ -226,9 +226,8 @@ const SrdView = (function () {
     if (!s.ready) {
       // Two answers, not one: a receiver pointed elsewhere can be retuned
       // and a capture holds the one tuning it was taken at. The server
-      // decides which (`srd_readiness_name()`), so the window and this page
-      // cannot word the same state differently -- this page used to say one
-      // sentence for both.
+      // decides which (`srd_readiness_name()`), so nothing
+      // here words it again.
       e.head.textContent = s.readiness === 'receiver-elsewhere'
         ? 'Receiver is outside 430-440 MHz; retune to hear SRD'
         : 'Capture is not 430-440 MHz / >=1 MS/s; no SRD signal expected';

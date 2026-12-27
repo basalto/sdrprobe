@@ -86,9 +86,7 @@ static void lock(int source, int channel, int ppm) {
 }
 
 static int apply(void) {
-    int clear_waterfall = 0;
-
-    return settings_apply(&app, &clear_waterfall);
+    return settings_apply(&app);
 }
 
 /* What the next start would restore for a receiver and site, or `none`. */
@@ -171,18 +169,6 @@ static void test_a_typed_number_is_never_saved(void) {
     check_int("typed over a staged lock", apply(), 0);
     check_int("replaces it", on_file("SN1", "home", -999), -999);
     check_int("with no health claimed", app.cal.gsm_valid, 0);
-
-    /* The window's field: rubbing a digit out and putting it back. */
-    begin();
-    lock(CALIBRATION_SOURCE_FCCH, 113, 32);
-    settings_stage_lock(&app);
-    settings_backspace_ppm(&app);
-    settings_type_ppm(&app, '2');
-    settings_type_ppm(&app, '-');
-    settings_type_ppm(&app, 'x');
-    check_str("reads the same", app.set.ppm, "32");
-    check_int("and applies", apply(), 0);
-    check_int("and was typed", on_file("SN1", "home", -999), -999);
 }
 
 static void test_an_unlocked_result_cannot_be_staged(void) {

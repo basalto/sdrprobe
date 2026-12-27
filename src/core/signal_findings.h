@@ -36,20 +36,17 @@
  * Every technology here was identified by decoding something the transmitter
  * said.
  *
- * Pure arithmetic over the measurements -- no window, no receiver, no samples
- * (ADR-0012).
+ * Pure arithmetic over the measurements -- no receiver, no samples (ADR-0012).
  */
 
 /*
  * Six lines and 48 characters of each are what the panel can show.
  *
- * Both numbers are measured rather than chosen: at the default window the
- * detail panel is about 430 px wide and the font runs about 8.3 px to the
- * character, so a longer sentence is truncated by sdrgui_text_fit() and the
- * first draft lost exactly the wrong halves -- "only 1% of the ch..." and
- * "no symbol rate was looked for: that needs the chann...". A caveat cut off
- * before its qualifier is worse than no caveat, so the sentences are short
- * enough to survive.
+ * Both numbers are measured rather than chosen: the first panel to show these
+ * was about 430 px wide at 8.3 px to the character, and the first draft lost
+ * exactly the wrong halves -- "only 1% of the ch..." and "no symbol rate was
+ * looked for: that needs the chann...". A caveat cut off before its qualifier
+ * is worse than no caveat, so the sentences are short enough to survive.
  */
 #define SIGNAL_FINDING_LINES 8
 #define SIGNAL_FINDING_FIT 48

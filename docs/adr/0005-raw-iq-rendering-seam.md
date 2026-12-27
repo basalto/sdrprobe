@@ -2,7 +2,7 @@
 
 ## Status
 
-accepted
+accepted; amended 2026-12-27 by ADR-0029
 
 ## Context and decision
 
@@ -24,3 +24,10 @@ scatter views exist at all.
   its own FFT and scatter reductions rather than consuming a reduced frame.
 - In exchange, the visualizer can offer views a magnitude-only interface could
   not express.
+
+## Amendment, 2026-12-27 -- the components are the browser's
+
+The desktop window and its `sdrgui` components are gone (ADR-0029). The
+complex samples still reach whatever builds a view model, which is what the
+scatter and the spectrum need; what crosses the Viewer link is derived from
+them (ADR-0027), and raw I/Q is not.

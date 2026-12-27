@@ -8,14 +8,14 @@
 #include "tech/tetra_sync.h"
 
 /*
- * A TETRA decode, block by block, with no window and no receiver.
+ * A TETRA decode, block by block, with no receiver.
  *
  * `.scratch/deepening/issues/02-decode-sessions.md`, second of three. This was
- * the clearest duplication in the program: `update_tetra()` in `view_tetra.c`
- * and `print_tetra()` in `sdrprobe.c` each ran the same chain -- coarse offset,
- * channel filter, demodulate, walk the symbols for the synchronisation word,
- * decode the block, pull MCC/MNC/colour out of it, then the broadcast channel
- * scrambled with the colour code that block just gave up.
+ * the clearest duplication in the program: `update_tetra()` and
+ * `print_tetra()` each ran the same chain -- coarse offset, channel filter,
+ * demodulate, walk the symbols for the synchronisation word, decode the block,
+ * pull MCC/MNC/colour out of it, then the broadcast channel scrambled with the
+ * colour code that block just gave up.
  *
  * They were not quite the same, which is the argument for this module rather
  * than against it. One pulled its fields with a `field(bits, at, count)`

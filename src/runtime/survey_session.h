@@ -14,16 +14,16 @@
 #include "core/survey_sweep.h"
 
 /*
- * A band survey, block by block, with no window and no receiver.
+ * A band survey, block by block, with no receiver.
  *
  * `.scratch/deepening/issues/04-survey-session.md`, and the Probe-side twin of
  * the decode sessions in 02. The helpers underneath this were already deep and
- * checked -- `survey_sweep.h` for the step plan and the fold, `survey_carrier.h`
- * for maxima into signals, `survey_confirm.h` for the verdicts, `site_history`
- * for what a place has heard -- but the decisions that *sequence* them lived in
- * `view_survey.c` beside the drawing, and a second copy of the same sequence
- * lived in `survey_report.c`. ADR-0012: a function that draws or reads input
- * may not also decide.
+ * checked -- `survey_sweep.h` for the step plan and the fold,
+ * `survey_carrier.h` for maxima into signals, `survey_confirm.h` for the
+ * verdicts, `site_history` for what a place has heard -- but the decisions
+ * that *sequence* them lived beside a drawing, and a second copy of the same
+ * sequence lived in `survey_report.c`. ADR-0012: a function that draws or
+ * reads input may not also decide.
  *
  * So the machine is here: idle -> sweeping -> confirming, with watching as a
  * sweep that goes round again and measuring as a look at one candidate.
@@ -33,10 +33,10 @@
  * Two things it deliberately does not do, because they are what made the two
  * copies diverge in the first place:
  *
- *   - **It does not touch the receiver.** It says where it wants the tuning
+ *   -  **It does not touch the receiver.** It says where it wants the tuning
  *     (`event.retune_hz`) and the adapter obeys or reports that it could not
  *     (`survey_session_retune_failed`). One machine, two ways of holding a
- *     tuner: the window through a lease, the headless path through a straight
+ *     tuner: the Viewer through a lease, the headless path through a straight
  *     call.
  *   - **It does not read or write files.** It owns a `struct site_history` and
  *     says when the history it holds has changed (`event.history_dirty`) or
@@ -46,7 +46,7 @@
 
 /*
  * What one block of samples looks like to a survey: no `struct app`, no
- * receiver handle, no window.
+ * receiver handle.
  *
  * `scratch` is a sort workspace of at least SDR_DSP_FFT_SIZE floats -- the
  * peak finder and the carrier characterisation both need somewhere to sort a
@@ -374,8 +374,8 @@ void survey_session_set_history(struct survey_session *s,
 
 /*
  * Start a confirmation pass over what the marks called new or absent, which is
- * what the window's "Ask again" asks. Returns the number of targets, or -1
- * when there is nothing to ask about.
+ * what "Ask again" asks. Returns the number of targets, or -1 when there is
+ * nothing to ask about.
  */
 int survey_session_confirm_changes(struct survey_session *s, double now,
                                    struct survey_session_event *out);
@@ -438,7 +438,6 @@ const float *survey_session_spectrum(const struct survey_session *s);
 
 /* The frequency at the middle of a survey bin, and a bin's width. */
 double survey_session_bin_hz(const struct survey_session *s, int bin);
-double survey_session_bin_width_hz(const struct survey_session *s);
 
 /* Clear the sweep: a different range is a different measurement, and drawing
    one range's peaks under another's axis puts every one of them at a

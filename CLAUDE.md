@@ -11,10 +11,8 @@ need the detail.
 
 ```sh
 make                  # every target and what it is for; the default goal
-make all              # build both binaries (needs librtlsdr + raylib, pkg-config)
-make sdrprobe         # just the no-window one: headless and web, no raylib
-make sdrprobe-gui     # just the window
-make check            # everything below, ~220 s warm, no window and no receiver
+make sdrprobe         # build the program (needs librtlsdr, pkg-config, Python 3)
+make check            # everything below, ~150 s warm, no receiver
 make check-touched    # only the suites covering what git says changed
 make check-dsp        # the four DSP checks below
 make check-sdr-dsp    # one check in isolation — generic core
@@ -22,7 +20,7 @@ make check-gsm-dsp    # GSM module (+ the core it reuses)
 make check-adsb-dsp   # Mode S / ADS-B module
 make check-band-plan  # the frequency allocation table
 make check-options    # the command line: every flag, value, and rejection
-make check-survey     # the survey window's zoom, pan and clamp arithmetic
+make check-freq-window # every chart's zoom, pan and clamp arithmetic (node)
 make check-survey-sweep # the sweep's step plan, fold, and measurement
 make check-survey-session # the survey's machine: sweep, ask again, watch, measure
 make check-startup-session # find a reference, measure the crystal, hold it at the gate
@@ -54,22 +52,21 @@ make check-signal-pick # a signal picked off a waterfall, saved and reported on
 make check-calibration-reference # choosing what to calibrate against, and what it leaves behind
 make check-add-argument # the refactoring tool below, against its own traps
 make check-make-help  # every target is listed, and says what it is
-make check-gsm-session  # a GSM decode, block by block, no window
+make check-gsm-session  # a GSM decode, block by block
 make check-tetra-session # a TETRA decode, block by block
 make check-lte-session  # an LTE decode, and the repeat a message needs
 make check-adsb-session # Mode S, and the even/odd pairing across blocks
 make check-fm-session   # an RDS decode, and the bits it must not recount
-make check-layout     # GSM view geometry (raylib headers only, no window)
-make check-geometry   # where a chart's plot sits, and which bar is under the pointer
-make check-input      # which control a key press reaches
+make check-web-layout # the page in a real browser, at several sizes
+make check-no-graphics # the shipped binary links no graphics library
 make check-pipelines  # the built program over testfiles/, asserting on stdout
 make hooks            # run `make check` on every git push (once, per clone)
 make clean
 ```
 
 **That list is what a bare `make` prints, and it is generated rather than
-written down.** The default goal is `help`; `make all` builds. A list of
-ninety-five targets kept by hand is a caption that stops agreeing with the picture
+written down.** The default goal is `help`. A list of a
+hundred targets kept by hand is a caption that stops agreeing with the picture
 above it, so `scripts/make_help.py` reads the `#:` line above each rule --
 and for a `check-*` rule with no `#:` line it reads that suite's **own**
 `check_report("what it covers")` sentence, the same line the suite prints
@@ -78,103 +75,40 @@ when it runs. A target added with neither is listed as undocumented and
 audits further down exist: the failure is invisible from a green run.
 
 **Run the suite that covers the change, not all of them.** Most suites are
-under a second and the full set is **about four minutes**, so `make check`
+under a second and the full set is **about two and a half minutes**, so `make check`
 after every edit turns a fast loop into a slow one.
 
-**There are two binaries and they do one job each.**
+**There is one binary, and the browser is where it is looked at.**
 
 ```sh
-./sdrprobe headless [flags]   # no window, no link: prints to stdout
-./sdrprobe web [flags]        # serves the browser Viewer, opens one at it
-./sdrprobe-gui [flags]        # the window, and nothing else
+./sdrprobe [web] [flags]      # serves the browser Viewer, opens a browser at it
+./sdrprobe headless [flags]   # no browser: prints to stdout
 ```
 
-`./sdrprobe` is linked with **no raylib at all** -- 8 shared libraries
-against `sdrprobe-gui`'s 13, none of the eight graphical -- so it installs
-and runs on a box with no graphics stack. It is the plain name because it is
-where the usage is: of the invocations in this repository's own docs, three
-times as many are `headless` or `web` as are windowed.
+A bare run is `web`, on loopback. There was a desktop window until 0.70.0
+(ADR-0029), and `v0.69.0` is the last tag with it. Nine flags went with it and
+are refused **by name**, because a flag that quietly did nothing would leave a
+script believing it had worked.
 
-**`make sdrprobe` needs librtlsdr and nothing else, and that took a second
-check to become true.** Two of the 46 `CORE_SRC` files included `view.h`,
-which includes `<raylib.h>`. They *called* nothing from it, so
-`check-no-window-link` passed and every symbol resolved -- while the build
-would have failed outright on a machine with no raylib dev headers, which is
-the whole reason the plain name went to that build. A linker cannot see an
-include that is never used. `check-no-raylib-headers` compiles all 65
-no-window sources with a `#error` raylib.h **earlier on the include path**
-than the real one; dropping the `pkg-config` flag proves nothing, because
-the system header is in `/usr/include` and is found anyway.
+**No graphics library is linked, and `check-no-graphics` asks the shipped
+binary rather than a contrivance.** It runs beside an antenna on a box with no
+graphics stack; the drawing happens wherever the browser is.
 
-**Each refuses the other's modes, and the two refusals are not the same
-kind.** `./sdrprobe` has no window because raylib is not in it -- a fact
-about the build. `./sdrprobe-gui` *could* run `headless`, since it links the
-same `CORE_SRC`, and declines anyway, so a script cannot land on the wrong
-binary and quietly work. Both messages name the other binary, because "wrong
-build" only helps a reader who is told which one is right. `usage()` takes a
-`has_window` flag for the same reason: one text would lie to whichever binary
-it was not written for.
+**The rule for where a function goes** is ADR-0012's: what *decides* does not
+live beside what draws. A decision goes in a session, an area's `*_runtime.c`
+or a view model, and `web/` draws what it was sent. "The window" in `web/`'s
+comments, and in the history below, is that desktop window.
 
-`src/app/app_main.c` holds everything both do -- the flags, the environment, the
-installation, the receiver, the handlers, the shutdown -- and each binary's
-`main()` differs only in what it hands it: `sdrprobe.c` a
-`struct app_window` (the frame loop and the teardown), `sdrprobe_main.c`
-NULL.
-The Makefile has **one** source list split in two, `CORE_SRC` (no drawing)
-and `VIEW_SRC`, with `APP_SRC = CORE_SRC + VIEW_SRC`, because two lists
-drift.
-
-**What holds the boundary is the linker, not a review.**
-`check-no-window-link` is in `CHECK_UNITS`, builds the *shipped* binary rather
-than a contrivance -- a check that built something nobody runs would rot the
-way `check-signal-probe` did -- and then asserts `ldd` names nothing
-graphical, because linking is not the same claim as not depending. Its
-failure explains itself rather than dumping ld:
-
-```
-  The server pulled in the window. What reached for it:
-      src/runtime/survey_runtime.c line 392 calls IsKeyPressed()
-```
-
-`check-pipelines` then asserts the contract above: `./sdrprobe` decodes, a
-bare `./sdrprobe` says it has no window, `./sdrprobe-gui` refuses both
-`headless` and `web` naming the other binary, and `server` -- the word that
-used to mean `web --no-browser` -- is refused *by name* rather than quietly
-meaning something else.
-
-**That group used to be a stronger check and the trade is worth knowing.**
-While the GUI build still accepted `headless`, it ran three decodes through
-*both* binaries and required the output byte-identical, which is what proved
-that dropping `VIEW_SRC` changed no answer. Refusing `headless` there makes
-that impossible. What makes it acceptable is that it was a **migration**
-check: both binaries are built from the same `CORE_SRC` objects, so a
-divergence would need the same source to compile two ways.
-
-**The rule for where a function goes follows from that**: a file in
-`CORE_SRC` may not reach a view, an overlay, raygui or raylib. So a function
-that *decides* does not live beside one that *draws* -- which is ADR-0012
-again, now enforced at link time. `chart_window.c` was the last file outside
-the GUI set that called raylib, and it called it for six readings of the
-mouse and the arrow keys; those are `chart_window_input.c` and the deciding
-half took a check from 79 assertions to 99. When something has to move, it
-goes into the area's `*_runtime.c`.
-
-**~220 s warm, measured 2026-09-27 on 88 suites and 22 847 checks.** This
-number has now been wrong twice in one day, which is itself the finding: it
-said **57 s** (a 55-suite gate), then **~150 s warm** (83 suites), and a warm
-run hours later reads 220. The checks grew 2% between the last two figures
-and the time grew 47%, so it is not the count. The four reductions below
-still happened and their reasoning still holds -- what changed is the size of
-what they are applied to. `-j4` buys about 2x rather than 4: these suites
-saturate memory bandwidth before they run out of cores, which is the same
-finding as before.
+**~150 s warm, measured 2026-12-27 on 89 suites and 14 769 checks.** Removing
+the window took seven suites and 12 000 checks of its geometry, and about a
+third off the time.
 
 **A gate time written down is a caption that stops agreeing with its
 picture.** Re-measure before quoting it, with `time make check` on a warm
 tree; the `#:` line above each rule is generated for exactly this reason and
 this paragraph is not.
 
-**Two of those four no longer reproduce, re-measured on the 83-suite gate**,
+**Two of the four reductions below no longer reproduce, re-measured on the 83-suite gate**,
 and neither is worth acting on:
 
 - **`CHECK_JOBS` past 4 makes no measurable difference.** Two passes, one in
@@ -190,7 +124,8 @@ and neither is worth acting on:
   already first, and with 83 jobs in 4 lanes `make -j` fills the tail by
   itself.
 
-**Where the time is now, re-measured 2026-09-27 against a 220 s warm gate:**
+**Where the time went, measured 2026-09-27 against a 220 s gate that still had
+the window:**
 
 | suite | wall | of which running |
 |---|---|---|
@@ -248,15 +183,14 @@ is **wontfix**: a 58-rule Makefile rewrite to buy four seconds of
 fifty-seven. It would be worth its day the moment the pole stops being one
 process, and the ticket says what would do that.
 
-**`src/` is seven layers, and which one you change is most of what a check
-costs.** `core -> tech -> model -> runtime -> server -> gui -> app`; a layer
+**`src/` is six layers, and which one you change is most of what a check
+costs.** `core -> tech -> model -> runtime -> server -> app`; a layer
 may include only what is beneath it, `check-layers` holds that, and every
-include names its layer (ADR-0028). Measured on this machine against a
-220 s full gate:
+include names its layer (ADR-0028). Measured on this machine against the
+220 s gate:
 
 | changed | suites picked | `check-touched` |
 |---|---|---|
-| `gui/view_fm.c` | 1 of 83 | 56 s |
 | `runtime/frame_advance.c` | 2 | 67 s |
 | `model/survey_view_model.h` | 3 | 78 s |
 | `tech/gsm_dsp.c` | 4 | 101 s |
@@ -265,8 +199,7 @@ include names its layer (ADR-0028). Measured on this machine against a
 Two things in that are worth knowing before reaching for `check-touched`.
 **There is a 55-second floor**: any change under `src/` pulls in
 `check-pipelines`, which runs the built program over every capture, so one
-suite costs a quarter of the gate and the two binary builds are most of the
-difference. And **a `core/` change is the gate** -- 21 suites and 98% of the
+suite costs a quarter of the gate. And **a `core/` change is the gate** -- 21 suites and 98% of the
 time -- so for anything in `core/` there is nothing to pick and `make check`
 is the honest command. The saving is real only for a leaf: the layering does
 not change these numbers, it explains their shape.
@@ -284,7 +217,7 @@ A picked run is worth what it says and no more: three of twenty-eight suites
 green is three suites green. That is enough while working and is not a claim
 that a change is sound. **ADR-0012
 governs what belongs in it: every decision the program makes must be reachable
-by a check that needs no window, no receiver, and no person — drawing is
+by a check that needs no receiver and no person — drawing is
 exempt, deciding is not.** The rule that keeps that true is that a function
 which draws or reads input may not also decide; if it computes a threshold,
 chooses a range, maps a pointer to an index, or advances a state machine, that
@@ -292,36 +225,11 @@ part comes out into a unit with a name. Logic not yet reachable is listed in
 `.scratch/testability/`, one ticket per area — add to it rather than leaving a
 gap implicit.
 
-**What the window was told, and what it showed** — `--debug-log FILE` (or `-`
-for stderr) records one line per event: every key raylib received with the
-handler the router sent it to and the screen it landed on, every click with
-its coordinates, every retune, and the screen whenever it changes. Off by
-default and free when off.
-
-```sh
-./sdrprobe-gui --view fm --duration 20 --debug-log /tmp/run.log
-```
-
-It answers the question a report of "the key did nothing" cannot: whether the
-program never received the key, received it and routed it elsewhere, or routed
-it correctly to a handler with nothing bound. **There is a fourth cause and
-it is invisible to the log**: `GetCharPressed()` drains a queue, so whoever
-reads it first takes every character that frame. `chart_key_pressed()` empties
-it in a `while` loop and the frame loop calls it once, gated on
-`input_takes_typing()` -- and that gate used to be `text_focus`, which names
-only the survey's fields, the FM frequency and the Scope header. The settings
-panel's PPM field and the startup form's every field read characters of their
-own and were named nowhere, so **both had their input swallowed before their
-handlers ran**, reported as "the receiver label does not accept text input".
-A new surface that takes typed characters has to be true for
-`input_takes_typing()`, and `check-input` pins each one. Those are three different bugs
-that look identical from outside, and this repository has spent an hour
-telling them apart by bisection. **Keys cannot be injected here** — `wtype`
-synthesises a keysym on a scratch keycode while raylib reads physical ones, so
-a requested `h` arrives as something else entirely, and `/dev/uinput` is
-root-only. The log is what is left, which is why `check-debug-log` pins the
-key names and the target names against `input_route.h`'s enum: a log that
-mislabels what it saw turns an unanswered question into a wrong answer.
+**What happened in a session** — `--debug-log FILE` (or `-` for stderr) records
+one line per event: every retune with its outcome, every calibration step, each
+view a Viewer opened, what a scan found. Off by default and free when off. It
+is the first thing to ask for when somebody reports that a button did nothing:
+it says whether the command arrived and what came of it.
 
 **A change that draws is not finished until somebody has looked at it.**
 `make screens NAMES="gsm lte"` photographs those tabs of the browser Viewer
@@ -349,7 +257,7 @@ scatter follows sin(phi) rather than phi, so it reads 9% low by three quarters
 of a radian (1326 ns) and the steps wrap at one (1768 ns), past which the
 number is not a delay. All three cases are named on screen for what they are.
 
-The cell panel is a table of what each measurement The cell panel is a table of what each measurement *did*, not what it says
+The cell panel is a table of what each measurement *did*, not what it says
 this block: smallest, mean and largest since the identity last changed
 (`src/tech/lte_stats.h`, and `lte-chain-stat` lines in the headless report). Every
 one of those moves -- a correlation drops when somebody walks past the
@@ -362,46 +270,13 @@ primary cell by reference power, an invented identity's power reads high often
 enough to take first place, and the primary flipped often enough to reset a
 run of 146 blocks to 3.
 
-Panel rows are part of that geometry, and `src/gui/panel_rows.h` owns it for every
-view that has a table of fields. It gives a panel's row positions, its label
-and value columns and how many rows it *holds*; a row past that capacity is
-not drawn at all, because off the bottom edge is worse than absent, so a
-caller orders its rows and the ones that fit are the ones that matter.
-
-It is shared rather than copied for the reason `sdrgui_geometry.h` is shared,
-and because four copies of a row step is how five panels end up with four row
-heights. The spacing stays per-view -- eighteen-point network fields and
-fifteen-point decode statistics do not want the same step -- so each layout
-header names its own and passes it in.
-
-The measurement behind it: the views computed rows as `y +=` between draw
-calls, so `check-layout` saw only the rectangle and passed while the FM signal
-panel drew **101 pixels past its bottom edge at 640x400** and TETRA's identity
-panel 56. `check_panel_rows()` in the layout check now walks all of them, and
-adding three to a capacity fails it sixty-three times.
-
-**The same fault one level further in is a table's columns**, and
-`sdrgui_message_log_columns()` in `sdrgui_geometry.h` owns those. The five
-columns of a decode log were five constants added up inside the drawing, and
-the *headings* were clipped to fit while three of the five *values* were drawn
-with a bare `DrawText` -- beside a comment claiming every field went through
-`sdrgui_text_fit`. The SRD log's KIND column is 84 px, its longest value is
-`UNDECODED`, and the two columns came out on top of each other as
-`UNDECOD2BSK`. Nothing left its panel, so `check-layout` saw nothing. The
-widths follow the content now: the drawing measures its widest identifier
-(`MeasureText` needs a font, which needs a window) and the header decides what
-to do with it, which is this file's own split and the reason a check can reach
-it at all.
-
-`check-layout` is necessary and nowhere near sufficient. It compares
-rectangles, so it cannot see two panels drawing into the *same* rectangle, a
+**`check-web-layout` is necessary and nowhere near sufficient.** It drives a real
+Chromium at several sizes and asks whether anything overlaps, runs off or
+scrolls sideways, and whether every control has a help entry. It cannot see a
 picker offering bands the receiver cannot tune, a field reading "N/A" under a
 caption that promises a number, a message naming the wrong technology, or a
-frame that came out blank. Every one of those shipped in this program, and all
-five were obvious in a screenshot. If a change adds geometry it goes in the
-view's layout header -- **all of it, not some of it**: a header holding half a
-screen puts a green tick over the half it does not model, which is worse than
-having none.
+chart that came out blank. Every one of those shipped in this program, and all
+were obvious in a picture.
 
 **`make check` passing is not the same as being right.** A round trip cannot
 check a convention both directions share, and this repository has lost months
@@ -692,8 +567,7 @@ make rescale-capture FILE_RESCALE=captures/x.bin OUT_RESCALE=/tmp/x16.bin
 That float comparison settles the whole program, which is why no capture is
 decoded twice to establish it: **there is exactly one byte-to-float seam**,
 `sdr_dsp_convert_iq()`, and everything downstream takes floats -- the
-byte-taking `fm_discriminate()` survives with no caller outside tests,
-`view_fm.c` having moved to `fm_discriminate_f()`. Identical floats means
+byte-taking `fm_discriminate()` survives with no caller outside tests. Identical floats means
 identical answers by construction rather than by measurement. Both halves of
 that comparison now go through the shipping converter rather than a harness.
 
@@ -782,8 +656,8 @@ unknown tuner gets **0 and 0** rather than a default, for the same reason
 has the measurements.
 
 **The band picker follows from the same fact.** `lte_reachable_band()` was the
-literal `{ 28, 20, 8 }`, drawn as three buttons by the LTE view and the
-calibration overlay and reachable by no check at all.
+literal `{ 28, 20, 8 }`, drawn as three buttons by the LTE view and
+Calibration and reachable by no check at all.
 `lte_bands_reachable(lower, upper, out, max)` answers it from the profile,
 ascending by frequency, and a band counts only when its **whole** downlink
 fits -- half a band is a sweep that tunes where it cannot hear and reports an
@@ -898,53 +772,38 @@ time would come from if it were ever needed.
 through the powers of two from 256 to 16384, and says what each costs: a
 longer transform buys resolution and spends averaging, because the window
 count is `pair_count / size`. It is honoured **only while the Scope owns the
-spectrum** — `input_scope_owns_spectrum()`, asked every block rather than
-reset on a screen change, because the survey, both band scans and the
-calibration overlay read the same array and their floors were chosen against
-977 Hz bins. Calibration is an overlay, not a tab, so a test on the tab alone
+spectrum** — `screen_scope_owns_spectrum()`, asked every block rather than
+reset on a screen change, because the survey, both band scans and
+calibration read the same array and their floors were chosen against
+977 Hz bins. Calibration is not a tab to the server, so a test on the tab alone
 would hand it whatever the Scope had chosen. `--fft points` sets it from the
 command line.
 
 **The Scope header has a stepper for the same value and it changes this run
 only; the Settings panel is the one that persists it** to `fft_size` in the
 config. One click on a chart is easily an accidental one and should not decide
-what the program opens with tomorrow, whereas reaching Settings takes an
-overlay and an Apply. Applying in Settings keeps whatever the header last
+what the program opens with tomorrow, whereas Settings takes an Apply. Applying in Settings keeps whatever the header last
 chose, so the two never fight -- and `config_set_fft_size()` has exactly one
 caller, which is what keeps that true.
 
-`--analysis` opens a decode view on its charts rather than its data — one flag
-for all of them, since every decode view has the same two arrangements. The
-TETRA view's analysis arrangement draws the phase steps and how much of each
-255-symbol slot repeats; its header carries the funnel, because bursts without
-parity is a coding fault and no bursts at all is tuning or band.
-`--view calibration` opens the calibration overlay, and `--calibrate lte`
-alongside it opens on the 4G arrangement. Every screen has to be reachable from
-the command line for the same reason every decision does: the LTE calibration
-panel shipped with three overlapping regions because there was no way to look
-at it.
+**Show charts** opens a decode view's analysis. The TETRA one draws the phase
+steps and how much of each 255-symbol slot repeats; its header carries the
+funnel, because bursts without parity is a coding fault and no bursts at all is
+tuning or band.
 
-Seeing what the window drew, without a person to look — `--screenshot` writes
-the last frame to a PNG the Read tool displays. For the browser it is
-`make screens`, and the `screenshot` skill in `.claude/skills/` says how to
-reach a state it has no recipe for:
-
-```sh
-./sdrprobe-gui --file testfiles/lte_b20_pci28.bin --view lte --earfcn 6200 \
-    --duration 6 --screenshot /tmp/shot.png
-```
-
-A screenshot is for seeing that something drew; for reading values off it the
-headless paths below are exact and do not truncate.
+Seeing what the page drew, without a person to look, is `make screens`; the
+`screenshot` skill in `.claude/skills/` says how to reach a state it has no
+recipe for. A picture is for seeing that something drew; for reading values off
+it the headless paths below are exact.
 
 Running the app without hardware — always prefer this over asking for a dongle:
 
 ```sh
-./sdrprobe-gui --file testfiles/adsb_modes1.bin   # paced, looping playback
-./sdrprobe-gui --view adsb --duration 20          # open on a screen, quit by itself
+./sdrprobe --file testfiles/adsb_modes1.bin   # paced, looping playback
+./sdrprobe --view adsb --duration 20          # open on a tab, quit by itself
 ```
 
-Checking a capture decodes, with no window and nothing to click — the fastest
+Checking a capture decodes, with nothing to click — the fastest
 way to see whether a change to the DSP helped or hurt:
 
 ```sh
@@ -957,7 +816,7 @@ way to see whether a change to the DSP helped or hurt:
 ./sdrprobe headless --record-seconds 2 --technology adsb   # live capture + sidecar
 ```
 
-Walking an LTE band without a window -- the scan is otherwise a button, and a
+Walking an LTE band without a browser -- the scan is otherwise a button, and a
 button is not something a script can press:
 
 ```sh
@@ -971,7 +830,7 @@ same thing twice, which the summary reports as `dropped`. The `cell` line
 carries the PSS correlation and the SSS margin, so a weak survivor can still be
 told from a solid one.
 
-Reading a band survey without a window — the only way an agent can see what
+Reading a band survey without a browser — the only way an agent can see what
 the survey found, since a sweep is otherwise reached by clicking:
 
 ```sh
@@ -1005,8 +864,8 @@ signal, how many of a site's sweeps in each hour heard it, so a signal whose
 absence follows the clock is `by hour` rather than merely `on/off` --
 a distinction no single sweep and no count of sweeps can reach.
 
-**The survey is a tab of its own, first, and the screen the application opens
-on.** It was a fifth Scope view reached by a button, and that put it inside
+**The survey is a tab of its own.** The Viewer opens on Scope, or where `--view`
+or `--survey-range` says. It was a fifth Scope view reached by a button, and that put it inside
 the wrong thing: the four Scope views draw whatever the receiver is pointed at
 and this one walks the receiver across a band. Under Scope it also inherited
 Scope's numbered options — 1 magnitude, 2 spectrum — which name screens it has
@@ -1026,7 +885,7 @@ reads displaced, so something real is there. That fourth shape exists because
 the chart draws one mark per peak and both obvious resolutions are wrong -- a
 plain cross tells a reader to stop looking at the one candidate they should
 look at, and a plain dot silently discards a mark the operator has learned to
-read (`.scratch/reading-origin/issues/01-*`). `sdrgui_survey_peak_mark()` is the precedence -- empty wins over
+read (`.scratch/reading-origin/issues/01-*`). `survey_mark_of()` is the precedence -- empty wins over
 receiver-like, because "there is nothing here" is what a reader acts on -- and
 the caption counts what it drew rather than what the sweep thought, because a
 caption that disagrees with the picture above it is worse than none.
@@ -1212,7 +1071,7 @@ in none, and **`intermittent`** in between, which the saved JSON records per
 signal alongside `unconfirmed` for anything nobody asked about. Intermittent is
 the answer the mobile-satellite bands need: on 1600-1670 MHz a pass put four of
 seven signals there, and every one of them would previously have been refuted
-and barred from the site history for ever. The window asks
+and barred from the site history for ever. The Viewer asks
 only about what changed, since it has a history to lean on; a headless sweep
 asks about **every signal it found**, because its output is the report. Above
 1.5 GHz that is most of the answer -- one 1400-1766 MHz sweep found ten signals
@@ -1222,13 +1081,13 @@ one, or pick one this receiver has been to before, from the list `config_remembe
 ways makes it two places and nothing downstream can tell. Saving also folds the
 sweep into `surveys/history-<receiver>-<site>-<antenna>.txt`
 (`src/runtime/site_history.c`), which is what
-lets the window tick the candidates this site has never heard, mark where
+lets the Survey tab tick the candidates this site has never heard, mark where
 something it knows has gone quiet, and say under the cursor how many sweeps
 ago. Matching uses the coarser of the two sweeps' bin widths; the reason is in
 `site_entry.bin_hz` and it is not optional.
 
 **A finished survey is a record before it is a screen or a file**, in
-`src/survey_record.{c,h}`. Both the window's save and the headless report build
+`src/survey_record.{c,h}`. Both the page's save and the headless report build
 one from plain facts and then format it, so what a candidate *is* -- where it
 was found, what it measured to, whether it resembles the receiver, which
 allocation it falls in, and what a confirmation pass concluded about it -- is
@@ -1239,7 +1098,7 @@ say so, and where the module that spells JSON owned the meaning of a candidate.
 The measurement that said so was the store's own check: it allocated a whole
 `struct app` to write one file. It builds a record now, `survey_store.{c,h}`
 has no `struct app` in it at all, and `check-survey-store` links `-lm` alone
-where it used to need raylib and librtlsdr headers. Both outputs are
+where it used to need librtlsdr headers. Both outputs are
 byte-identical over the capture survey, the JSON apart from its clock.
 
 **What the record decides, and the adapters only print**: that a candidate
@@ -1263,8 +1122,8 @@ recording's maxima as a receiver's own spurs with no receiver in the room.
 
 **And the sweep itself is one machine now, in `src/survey_session.{c,h}`:**
 idle to sweeping to confirming, with watching as a sweep that goes round again
-and measuring as a look at one candidate. `view_survey.c` draws it and turns
-clicks into intents; `survey_report.c` prints it. Two refusals give it its
+and measuring as a look at one candidate. `survey_runtime.c` drives it for the
+Viewer; `survey_report.c` prints it. Two refusals give it its
 shape and both are what let the two copies drift apart before it existed: **it
 does not touch the receiver** -- it says where it wants the tuning and the
 adapter obeys, then reports whether the tuner moved
@@ -1341,7 +1200,7 @@ Built binaries (`./sdrprobe`, `build/`) and `captures/` are gitignored.
 
 ## Architecture
 
-### Two bounded contexts, one window
+### Two bounded contexts, one Viewer
 
 `CONTEXT-MAP.md` splits the domain in two, and the split is load-bearing for
 naming: the **Probe** context (`CONTEXT.md`) acquires samples and stops at signal
@@ -1417,7 +1276,7 @@ Tabs are presentation only, not the boundary (ADR-0010, ADR-0021).
   the **spectrum** is taken from -- never the samples a decoder reads -- the
   transform, its peak hold, and whether any of it is ready. This was
   `process_block()` in `sdrprobe.c` leaving twenty-odd loose arrays, counters
-  and ready flags on `struct app` for every view, overlay, session and
+  and ready flags on `struct app` for every view, session and
   headless path to read directly; `check-sdr-dsp` proved each primitive and
   **nothing proved their composition**, which is where a peak hold survives a
   change of transform size or a decoder is handed filtered samples. It knows
@@ -1656,18 +1515,9 @@ Tabs are presentation only, not the boundary (ADR-0010, ADR-0021).
   whatever its modulation and chip period. This is the line `signal_findings.h`
   draws, standing on stronger evidence: a measurement may not become a verdict,
   and a decode already is one.
-  **The waterfall's history moves with a retune rather than being thrown
-  away** (`sdr_dsp_retune_bin_shift()`, `sdr_dsp_shift_row()`). A row is dBFS
-  spread evenly across the received span, so moving the centre changes which
-  bin holds a frequency and nothing else: the row slides by
-  `(old - new) * bins / rate` and what slides in is marked unmeasured. Tuning
-  *up* slides the picture *left*, which is the half easiest to get backwards
-  and the one a mutation check pins. Discarding the history was right while
-  nothing could retune from a decode screen; once the SRD arrows walked a ten
-  megahertz allocation half a span at a time it left the waterfall blank with
-  the detection labels standing over nothing — measured on an FM scan
-  retuning every half second, **7 rows of history carried before and 14
-  after**, and half the picture for a single arrow press.
+  **A retune clears the waterfall**, though its old rows are still true of the
+  part of the band both tunings cover; the desktop window slid them, and
+  `.scratch/web-visualization/issues/47-*` is putting that back.
 
   **The SRD header has a tuning group** — an arrow either side of a typed
   centre frequency — because the allocation is ten megahertz and a receiver
@@ -1693,23 +1543,22 @@ Two hard constraints on this layer:
 - **No external DSP library** — the FFT and estimators are deliberately
   hand-written and self-contained (ADR-0003). Do not introduce FFTW/liquid-dsp;
   see `docs/liquid-dsp-sdrprobe-assessment.md` for the assessment behind it.
-- **The DSP never links the GUI.** The checks link `-lm` only, no raylib and no
-  librtlsdr. Anything you add to a `*_dsp.c` must keep that true.
+- **The DSP links nothing.** The checks link `-lm` only, no librtlsdr. Anything you add to a `*_dsp.c` must keep that true.
 
-### Presentation: sdrgui components over vendored raygui
+### Presentation: the browser Viewer
 
-- `src/gui/sdrgui.h` with `sdrgui_plot.c`, `sdrgui_scope.c`, `sdrgui_decode.c`,
-  `sdrgui_widgets.c` (`sdrgui_`) — reusable visual components. They take plain
-  data and geometry and **never see `struct app`** (ADR-0007), and depend only
-  on raylib. Every chart draws inside the rect it is handed, reserving its own
-  caption strip and label gutter via `sdrgui_chart_area()` — a caller cannot
-  compute that clearance, because label width depends on the values.
-- `vendor/raygui.h` + `src/gui/raygui_impl.c` — pinned immediate-mode widgets,
-  expanded in one isolated TU compiled with `-w` because the header is not
-  `-Wall -W` clean. Keep it that way.
-- The rendering seam carries **raw centred complex I/Q**, not a pre-reduced
-  magnitude frame — that is what lets the spectrum and scatter views exist
-  (ADR-0005).
+- `web/` is the page: `viewer.js` and `wire.js` hold it together, `lib/` the
+  shared charts, `views/` one file per tab, `help.js` an entry per control.
+  `scripts/embed_web.py` joins it into the binary at build time. The `web-view`
+  skill has how to change it.
+- `src/model/*_view_model.h` is what a view shows, as plain data and sentences
+  included; `src/runtime/*_view_model.c` fills it; `src/server/viewer_link.c`
+  sends it. The page draws it and concludes nothing (ADR-0012).
+- A gesture on the page is a **Viewer command**, parsed in
+  `src/server/viewer_command.c` and carried out in `viewer_session.c`, which
+  reports what came of it.
+- Derived state crosses the link and raw I/Q does not (ADR-0027). What builds a
+  view model still has the **raw centred complex I/Q** (ADR-0005).
 
 ### Application
 
@@ -1723,8 +1572,8 @@ were counted and moved, which is what the audit in
 `.scratch/deepening/issues/06-*` was for: **85 fields when it was counted, 37
 now, and the ticket is closed on that number.** Twenty are containers, eight
 are genuine handoffs, three are the receiver's applied state (ticket 09,
-parked for the second receiver), and six are `sdrprobe.c`'s own process
-lifecycle -- read by that one file, which is the deletion test failing in the
+parked for the second receiver), and six are the process
+lifecycle's -- read by one file, which is the deletion test failing in the
 harmless direction: a field read once by its *owner* is untidy where one read
 once by somebody else is misplaced, and only the second was ever the fault.
 **The two largest reductions came from tickets that were not carve-outs at
@@ -1737,24 +1586,18 @@ GSM view's inspected channel and not the scan's, set by `--arfcn` with no scan
 involved; `scan_step_count` was a copy of `bandscan.plan.step_count` that
 needed deleting rather than moving; and `settings_error` was also the
 acquisition layer's failure line, which is what left `receiver_error` stale on
-the very path it had just been created for. If the frame loop needs something
-from a view, give the view an entry point rather than reaching into its fields
-—
-`view_scope_resize_if_needed()` is the pattern. **`struct survey_view` is the
+the very path it had just been created for. If a loop needs something
+from an area, give the area an entry point rather than reaching into its
+fields. **`struct survey_view` is the
 one that has been split rather than merely moved**: what decides lives in
-`struct survey_session` and what draws lives beside it, so everything left in
-`survey_view` is a text field, a menu, a frequency window, a selection or a
-lease token. Each screen has a file — `view_scope.c` (the four Scope views),
-`view_gsm.c`, `view_adsb.c`, `view_lte.c`, `view_tetra.c`,
-`overlay_calibration.c`,
-`overlay_settings.c` —
-with `src/gui/view.h` declaring what they share. `src/app/sdrprobe.c` is down to
-acquisition, the tab/header chrome, the frame loop and `main`.
+`struct survey_session`. Each area has a `src/runtime/<area>_runtime.c`, with
+`runtime.h` declaring what they share; `src/app/app_main.c` opens the source and
+picks a loop, `viewer_session.c` or `headless_run.c`.
 
-Be clear on what that split is and isn't: every view still reads one big
+Be clear on what that split is and isn't: every area still reads one big
 `struct app`, so this is an organisation of the same coupling, not a set of
-modules. Giving acquisition and each view their own state is the change that
-would make them modules; `app.h`'s header comment says so.
+modules. Giving each its own state is the change that would make them modules;
+`app.h`'s header comment says so.
 
 Its shape:
 
@@ -1784,9 +1627,9 @@ Its shape:
 - **Why a retune failed has its own name.** `retune_receiver()` is the retune
   every screen uses, and all five of its failure messages used to be written
   into `calibration_status` and prefixed "Calibration" -- so a survey step
-  that would not tune reported its reason on the calibration overlay's status
+  that would not tune reported its reason on Calibration's status
   line, on a screen nobody was on, about something that was not calibration.
-  `view_lte.c` read that buffer by hand to find out why 1.92 MS/s had been
+  The LTE view read that buffer by hand to find out why 1.92 MS/s had been
   refused, which is the tell. It is `app->receiver_error` now: one writer,
   and whichever screen asked is the reader. Two calibration paths had been
   *depending* on the shared buffer -- returning -1 with no status and letting
@@ -1828,15 +1671,14 @@ Its shape:
   `acquisition_attach_source()` before starting a worker, or it reads a NULL
   capture and segfaults — the fields exist and zero-initialise, so the
   compiler will not tell you.
-- **Frame loop** (`run_gui`). Each frame runs an input phase then a draw phase.
-  Input is a fixed if/else precedence chain: settings overlay → calibration
-  overlay (with scan) → tab switch → settings/calibration buttons → per-tab input.
-  Calibration and settings are full-screen overlays orthogonal to the tabs
-  (ADR-0008); `enum active_tab` (Scope/Decode) and `enum decode_kind` replaced the
-  old ad-hoc mode flags — don't add a new one, extend those enums.
+- **The serve loop advances each block through `frame_advance()`**, and works
+  only on what somebody is looking at: the streams subscribed to, and
+  `enum active_tab` with `enum decode_kind`, which a Viewer sets by opening a
+  tab, because that decides which decoder is worth running. Don't add a mode
+  flag; extend those enums (ADR-0008).
+
 `--survey-save` writes a scripted sweep to `surveys/` and folds it into the
-site's history, which is what the window's Save button does -- the last
-decision in that view that needed a person.
+site's history, which is what the page's Save button does.
 
 Walking the LTE chain over a live cell, which `probe-lte-chain` only does for
 a capture:
@@ -1888,7 +1730,7 @@ the diagnosis: no PSS is tuning or band, PSS without SSS was the conjugated
 sequence, SSS without parity is the broadcast channel, and parity without a
 repeat is chance. A live cell gave 175 blocks, 169 cells, 168 messages.
 
-Calibrating with no window, which is how the gate is reachable at all
+Calibrating from a script, which is how the gate is reachable at all
 (ADR-0012):
 
 ```sh
@@ -1913,13 +1755,12 @@ correction belonging to neither. An LTE calibration borrows 1.92 MS/s
 (ADR-0014) and gives the rate back on close. Measured on air, the two agree to
 about a ppm -- GSM ARFCN 113 gave -31.3 and LTE EARFCN 6200 gave -32.5.
 
-**The session begins at a known installation** (ADR-0024). On a plain windowed
-receiver launch a modal form asks where this is -- site, antenna, receiver
-label, gain, the 4G fall-back band -- while a calibration runs behind it and
-reports into the form's own panel. `startup_session.{c,h}` is the machine and
-`overlay_startup.c` only draws it: it scans GSM 900 with `scan_plan.h`'s walk,
-takes `scan_select_bcch()`, and falls through to an LTE band scan when nothing
-carried a broadcast carrier.
+**Auto calibration finds its own reference.** `startup_session.{c,h}` is the
+machine, behind the Calibration tab's **Auto** button and `--calibrate auto`:
+it scans GSM 900 with `scan_plan.h`'s walk, takes `scan_select_bcch()`, and
+falls through to an LTE band scan when nothing carried a broadcast carrier. It
+is named for the form that used to ask, at startup, where the receiver was;
+the form went with the window (ADR-0024, ADR-0029).
 
 **GSM leads, and not because it is more precise.** Both references pass
 through the same gate at the same tolerance, and the on-air pair above agree
@@ -1964,8 +1805,8 @@ channel (see below), and the worst offender decodes 284 synchronisation bursts
 in 25 s. A caller that **names** the channel is not second-guessed --
 `--calibrate gsm --arfcn N` is an instruction, not a question.
 **Only the browser's Auto button asks for that second opinion.** Commit f7ba192
-(2026-09-15) turned it off for the startup form and `--calibrate auto`, which
-lock on the first carrier that passes the gate; `startup_begin(app, 1)` turns
+(2026-09-15) turned it off for `--calibrate auto`, which
+locks on the first carrier that passes the gate; `startup_begin(app, 1)` turns
 it on.
 
 `make probe-fcch` is what settled the shape of it: it sweeps `gsm_fcch_detect`
@@ -2015,19 +1856,18 @@ it, and a candidate that cannot is dropped in favour of the next best.
 it: at this site ARFCN 63 passes that gate with BSIC 42 and still reads 14 ppm
 from ARFCN 113, and the 2x2 at two applied corrections says that is a constant
 13 kHz bias on one channel's tone rather than two cells disagreeing about one
-crystal. **Until it is understood the startup form is not unattended** -- it
+crystal. **Until it is understood Auto is not unattended** -- it
 files nothing without a click, and it shows the channel, the BSIC and the
 correction so the click is an informed one.
 
-**`--calibrate` and the startup form are one machine now** (`--calibrate auto`
-runs the same GSM-then-LTE search), and folding them found a shipped bug that
+**`--calibrate auto` and the Auto button are one machine**, and folding the
+two found a shipped bug that
 no check could: the headless path called `update_calibration_measurement()`
 **every loop iteration** rather than once per block, recording each block's
 residual five to twenty times. The ring is 64 deep and the gate reads a median
 and a MAD over it, so duplicates defeat the exact thing those statistics are
 for -- two of three live runs locked on a run of outliers and suggested a
-correction 45 ppm wrong. The window, which called the same function from
-inside `if (spectrum_updated)`, was never affected. `check-startup-session`
+correction 45 ppm wrong. `check-startup-session`
 pins one-residual-per-block.
 
 The verdict then lives in the **health indicator**, hovering a dot for the
@@ -2035,37 +1875,15 @@ correction, the reference and how long ago. Nothing here dismisses itself on a
 timer: a correction is a standing fact about the receiver, and a surface that
 erased itself could not answer "what am I corrected by?" a minute later.
 
-**The form is opt-in, and a scripted run never sees it because nothing asked**
--- ADR-0024 amended 2026-09-15. `--startup` (or `SDRPROBE_STARTUP`) opens it;
-a plain windowed launch reaches a view immediately and keeps the correction
-already on file for that receiver and site. That inverted a rule which had
-been seven refusals whose completeness `check-pipelines`, every screenshot
-recipe and every `--duration` check rested on -- opt-in makes the same
-guarantee structural rather than maintained.
+**The environment answers for a launcher that cannot reach the command line**
+-- `SDRPROBE_SITE`, `SDRPROBE_ANTENNA`, `SDRPROBE_RECEIVER_LABEL`,
+`SDRPROBE_NO_BROWSER` -- read through a lookup passed to
+`options_apply_environment()` rather than `getenv()` inside the parser, because
+that is the one thing a check cannot control. **A flag beats a variable beats
+the config file**, and an empty variable is not a value: a unit file that forgot
+to fill one in must not file every sweep under the last site used.
 
-`startup_form_wanted()` is still the whole rule, pure, and `check-options`
-covers every case. Three refusals outrank the request and the reason differs
-for each: `--no-startup` because **a refusal beats a request in either order**,
-so the pair never resolves by argument position; `headless` and `--file`
-because the form cannot work at all -- no window, or a capture with no crystal
-to measure; and `--ppm` because it is a **provenance** guard rather than an
-inference, the `--ppm 0` case that wrote over a measured +32 twice in one
-afternoon. `--duration`, `--view` and `--site` no longer refuse: each only ever
-inferred that nobody had asked. `--view startup` opens it whatever the rule
-says, so it can be screenshotted with no flag. The environment answers the same four questions for a launcher
-that cannot reach the command line -- `SDRPROBE_SITE`, `SDRPROBE_ANTENNA`,
-`SDRPROBE_RECEIVER_LABEL`, `SDRPROBE_NO_STARTUP` -- read through a lookup
-passed to `options_apply_environment()` rather than `getenv()` inside the
-parser, because that is the one thing a check cannot control. **A flag beats a
-variable beats the config file**, and an empty variable is not a value: a unit
-file that forgot to fill one in must not file every sweep under the last site
-used.
-
-**What the log records, and what it did not.** `debug_log_write()` had
-twenty-one call sites in two files, and `overlay_calibration.c` contained
-none: a calibration performed in the window left no record anywhere except the
-final integer in the config file -- no sequence, no reference, no scatter,
-while the headless path prints every residual deliberately. There are now
+**What the log records.** It has
 `cal`, `startup`, `gsm-scan`, `lte-scan`, `config` and `installation`
 keywords, using **the same field names `--calibrate` prints** (`observed_ppm`,
 `sem_ppm`, `source`, and the five-word reason vocabulary), because two
@@ -2084,7 +1902,7 @@ logging only the request -- the outcome is logged now, quoting
 
 ## Versioning
 
-`src/runtime/version.h` holds three numbers; the window's corner and `--version` are
+`src/runtime/version.h` holds three numbers; the page's corner and `--version` are
 both built from them, so they cannot disagree. **Semantic Versioning 2.0.0,
 read against the command line, the headless reports and the file formats --
 not against the screens** (ADR-0016). A moved panel is MINOR; a decode
@@ -2108,10 +1926,8 @@ for r in $(grep -oE '^check-[a-z0-9-]+:' Makefile | tr -d ':' | sort -u); do \
 done
 ```
 
-**Every header the program includes belongs in `APP_HDR`**, and nine did not.
-Five of them -- `chart_window.h`, `help_layout.h`, `scan_layout.h`,
-`scope_layout.h`, `settings_layout.h` -- were never listed at all, so the
-fault is older than the four below and not confined to one session. The audit
+**Every header the program includes belongs in `CORE_HDR`**, and nine once did
+not. The audit
 is one line and worth re-running after adding a header:
 
 ```sh
@@ -2127,14 +1943,11 @@ headers missing** -- loudly, as it happens, but a pattern that matched
 `check-layers` is the gated version of the same idea and needs no pattern:
 it reads the folders.
 
-The four added in one afternoon were:
-`panel_rows.h`, `lte_stats.h`, `lte_confirm.h` and `lte_findings.h` were each
-listed only by their own `check-*` rule, so editing one rebuilt its check and
-not the binary. That is how a screenshot came back showing wording that had
-already been changed, and `make check` cannot catch it because the checks have
-their own dependency lists and are perfectly up to date.
+A header listed only by its own `check-*` rule rebuilds the check when it is
+edited and not the binary, and `make check` cannot catch it, because the checks
+have their own dependency lists and are perfectly up to date.
 
-`version.h` is in `APP_HDR` so that editing it rebuilds. It was not, for a
+`version.h` is in `CORE_HDR` so that editing it rebuilds. It was not, for a
 while, and the failure is quiet in the worst way: the header says one version,
 `make` reports nothing to do, and the binary keeps claiming the last one it was
 built with. The corner and `--version` still agree with each other -- they
@@ -2143,7 +1956,7 @@ share the header -- which is exactly what makes it hard to notice.
 ## Conventions
 
 - C, `-Wall -W` clean, 4-space indent, 80-ish column wrap, `/* ... */` comments.
-  Prefixes are namespaces: `sdr_dsp_`, `gsm_`, `adsb_`, `sdrgui_`.
+  Prefixes are namespaces: `sdr_dsp_`, `gsm_`, `adsb_`, `signal_`.
 - Functions return `0`/negative for success/failure and print to `stderr`;
   `struct app` is threaded through explicitly, no globals beyond the signal flag.
 - Signal conventions match dump1090 and are not free parameters: unsigned 8-bit

@@ -4,9 +4,8 @@
 //
 // It owns a spectrum (optional) and a waterfall over one shared frequency
 // window: they are two drawings of the same span, and a reader who zoomed one
-// and not the other would have two answers to one question (the window keeps
-// a single chart_window for both, app.h's `struct scope_view`). The arithmetic
-// is lib/freqwindow.js, the ported freq_window.h; the axes and the colour map
+// and not the other would have two answers to one question. The arithmetic
+// is lib/freqwindow.js; the axes and the colour map
 // are lib/chart.js and lib/waterfall.js. This file is `lib/`'s contract
 // (ADR-0007): plain data, geometry and canvases, never a message or a view --
 // a view hands it canvases and two hooks (is my panel the live one, and
@@ -437,7 +436,7 @@ function createFreqChart(opts) {
       return 100 * plot.width * widthHz / span / c.width;
     },
     // A receiver_state: the program's colour range and the tuning. The range
-    // is the one the window draws over, so one colour means one level in both.
+    // is the server's, so one colour means one level in every Viewer.
     // It arrives four times a second and is taken only when it *changes*:
     // applying every repeat would undo the reader's own +/- a quarter second
     // after the key.

@@ -24,19 +24,12 @@
  * field it previously got wrong: PATCH, even though the numbers change,
  * because the format did not.
  *
- * **0.64.0 broke the command line on purpose, and 0.x is what permits it.**
- * `sdrprobe` is now the build with no window -- `headless` and `web` -- and
- * `sdrprobe-gui` is the window, which refuses both. `server` is not a
- * command any more; it was `web --no-browser`, so it is the flag. Three
- * things a script could be doing therefore stop working: `sdrprobe` with
- * no command, `sdrprobe server`, and any windowed `sdrprobe --view ...`.
- *
- * Each fails **loudly and by name** rather than changing meaning, which is
- * the property that made the break acceptable: a bare `sdrprobe` says it has
- * no window and points at `sdrprobe-gui`, `server` is refused as an unknown
- * command naming itself, and a windowed flag on the wrong build says which
- * build to use. The failure this was weighed against is the silent one --
- * `sdrprobe --view fm` quietly decoding nothing on a box with no display.
+ * **0.70.0 took the desktop window out, and 0.x is what permits it**
+ * (ADR-0029). `sdrprobe-gui` is gone, a bare `sdrprobe` serves the Viewer
+ * where it used to say it had no window, and nine flags that only the window
+ * honoured are refused. Each fails **loudly and by name** rather than changing
+ * meaning; v0.69.0 is the last version with the window. 0.64.0 did the same to
+ * `sdrprobe server`, which is `web --no-browser`.
  *
  * MINOR and not MAJOR only because of the leading zero below, which says
  * exactly this may happen. At 1.0.0 it would be MAJOR.
@@ -50,7 +43,7 @@
  */
 
 #define SDRPROBE_VERSION_MAJOR 0
-#define SDRPROBE_VERSION_MINOR 69
+#define SDRPROBE_VERSION_MINOR 70
 #define SDRPROBE_VERSION_PATCH 0
 
 #define SDRPROBE_STRINGIFY_(x) #x
@@ -63,8 +56,8 @@
 
 #define SDRPROBE_CONTACT "basalto@gmail.com"
 
-/* What the window's corner shows, and what --version prints. One string, so
-   the two cannot disagree about which build this is. */
+/* What --version prints, and what a Viewer's footer is told the version from,
+   so they cannot disagree about which build this is. */
 #define SDRPROBE_SIGNATURE SDRPROBE_CONTACT " " SDRPROBE_VERSION
 
 #endif

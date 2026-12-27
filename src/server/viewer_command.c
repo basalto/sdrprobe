@@ -448,11 +448,11 @@ int viewer_command_parse(const char *line, size_t len, struct viewer_command *ou
         return -1;
     }
     if (strcmp(word, "fft") == 0) {
-        /* The Scope header's this-run-only transform size (view_scope.c), a
-           command of its own because it persists nothing where `set fft` +
-           `apply` does. An integer here; which sizes the program actually
-           offers is the session's to judge (sdr_dsp_fft_choice_of), the same
-           split `set fft` uses -- parser checks the shape, applier the value. */
+        /* The Scope header's this-run-only transform size, a command of its
+           own because it persists nothing where `set fft` + `apply` does. An
+           integer here; which sizes the program actually offers is the
+           session's to judge (sdr_dsp_fft_choice_of), the same split `set fft`
+           uses -- parser checks the shape, applier the value. */
         char text[32];
         int consumed = 0;
         long v;
@@ -548,7 +548,7 @@ int viewer_command_parse(const char *line, size_t len, struct viewer_command *ou
                 return -1;
             }
         /* The three stay as text; survey_start() validates them with the same
-           parse_frequency/parse_seconds the window's fields use, and reports a
+           parse_frequency/parse_seconds `--survey-range` uses, and reports a
            bad value in the survey's own status line. */
         out->type = VIEWER_COMMAND_SWEEP;
         snprintf(out->sweep_from, sizeof(out->sweep_from), "%s", a);

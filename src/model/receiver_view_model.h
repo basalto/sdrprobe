@@ -68,11 +68,10 @@ struct receiver_view_model {
     float full_scale;
 
     /* The Scope's transform size in use (app->sv.fft_size), so a view can say
-       the resolution and a web Scope stepper can step from it -- the same
-       number the window's Scope header reads back. Carried here rather than on
-       a technology stream because it is a fact about the spectrum this message
-       already describes the tuning of, and `fft` (this run) / `set fft` + apply
-       (persisted) both change it. */
+       the resolution and a web Scope stepper can step from it. Carried here
+       rather than on a technology stream because it is a fact about the
+       spectrum this message already describes the tuning of, and `fft` (this
+       run) / `set fft` + apply (persisted) both change it. */
     int fft_size;
 
     /* Whether there is a receiver to move. A capture holds one tuning, so a
@@ -102,21 +101,18 @@ struct receiver_view_model {
        driven too hard. Empty until one was measured. */
     char levels[160];
     char level_verdict[16];
-    /* The build's version, "v<major>.<minor>.<patch>" -- what the window
-       draws in its own corner (SDRPROBE_SIGNATURE), so a Viewer's footer can
-       say which program it is a view of. A constant rather than a measurement,
-       carried here because `receiver_state` is the one message that is about
-       the program rather than a technology, and the builder is the one place
-       version.h is already in hand. */
+    /* The build's version, "v<major>.<minor>.<patch>" -- so a Viewer's footer
+       can say which program it is a view of. A constant rather than a
+       measurement, carried here because `receiver_state` is the one message
+       that is about the program rather than a technology, and the builder is
+       the one place version.h is already in hand. */
     char version[16];
 
-    /* The waterfall's colour range in dBFS: the floor the calibration
-       overlay's +/- moves (app->waterfall_lower_dbfs) and the fixed top
-       (SPECTRUM_TOP_DBFS). Carried here because the window colours and
-       captions its waterfall over exactly this range, and a Viewer drawing
-       the same rows has to colour them the same way and say so -- otherwise
-       the browser's waterfall and the window's disagree on what a colour
-       means. The floor is mutable receiver state; the top is a constant. */
+    /* The waterfall's colour range in dBFS: the floor the +/- controls move
+       (app->waterfall_lower_dbfs) and the fixed top (SPECTRUM_TOP_DBFS).
+       Carried here so every Viewer colours and captions its waterfall over the
+       same range. The floor is mutable receiver state; the top is a constant.
+       */
     float waterfall_floor_dbfs;
     float waterfall_top_dbfs;
 };
@@ -125,16 +121,16 @@ struct receiver_view_model {
  * Tab plus decode kind as the one name above. Exposed so a check can walk
  * every screen without building a receiver or a `struct app`.
  *
- * `tab` is `enum active_tab` (input_route.h) and `decode` is
- * `enum decode_kind` (app.h), as ints -- the way `struct app` holds them.
- * Neither travels; the name they collapse to is what does.
+ * `tab` is `enum active_tab` (screen.h) and `decode` is `enum decode_kind`
+ * (app.h), as ints -- the way `struct app` holds them. Neither travels; the
+ * name they collapse to is what does.
  */
 void receiver_screen_name(char *out, size_t size, int tab, int decode,
                           int settings_open, int calibration_open);
 
 /*
- * Fills `out` from the receiver's applied state and the device profile.
- * Reads only plain fields -- no GL or raylib call, no I/O.
+ * Fills `out` from the receiver's applied state and the device profile. Reads
+ * only plain fields -- no I/O.
  */
 void receiver_view_model_build(const struct receiver_applied *applied,
                                const struct device_profile *device,

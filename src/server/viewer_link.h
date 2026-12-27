@@ -540,11 +540,10 @@ void viewer_link_publish_receiver_state(struct viewer_link *link,
  * The GSM screen, as JSON: the two readouts, the header's statistics and the
  * 124-channel power scan.
  *
- * No binary stream of its own. The waterfall the window draws over the ARFCN
- * axis is the *same* spectrum `waterfall` already carries -- only the axis
- * differs, and which ARFCN a frequency is is a decision, so it travels in
- * this object rather than being recomputed browser-side
- * (`web-visualization/07`).
+ * No binary stream of its own. The waterfall over the ARFCN axis is the *same*
+ * spectrum `waterfall` already carries -- only the axis differs, and which
+ * ARFCN a frequency is is a decision, so it travels in this object rather than
+ * being recomputed browser-side (`web-visualization/07`).
  */
 void viewer_link_publish_gsm_state(struct viewer_link *link,
                                    const struct gsm_view_model *gvm,
@@ -571,9 +570,8 @@ void viewer_link_publish_tetra_state(struct viewer_link *link,
    each row carrying the **absolute** frequency it was heard at, so a later
    retune does not drag the history with it. `now_seconds` is the session's
    relative clock (the same one `entry.at` is stamped on), carried so the
-   Viewer can age each transmission down the waterfall the way the window's
-   `srd_markers_build()` does -- `now_ms` is a wall stamp on a different
-   origin and cannot do that arithmetic. */
+   Viewer can age each transmission down the waterfall -- `now_ms` is a wall
+   stamp on a different origin and cannot do that arithmetic. */
 void viewer_link_publish_srd_state(struct viewer_link *link,
                                    const struct srd_view_model *svm,
                                    double now_seconds, uint64_t now_ms);
@@ -594,9 +592,9 @@ void viewer_link_publish_settings_state(struct viewer_link *link,
                                         const struct settings_view_model *svm,
                                         uint64_t now_ms);
 
-/* The Calibration overlay: the staged reference, the residual buffer, which
-   clause of the gate is unsatisfied, and what the two references make of
-   each other. On time, like the Settings panel. */
+/* Calibration: the staged reference, the residual buffer, which clause of the
+   gate is unsatisfied, and what the two references make of each other. On
+   time, like the Settings panel. */
 void viewer_link_publish_cal_state(struct viewer_link *link,
                                    const struct calibration_view_model *cvm,
                                    uint64_t now_ms);
@@ -727,13 +725,12 @@ void viewer_link_publish_lte_scatter(struct viewer_link *link,
                                      uint64_t now_ms);
 
 /*
- * Ticket 08's Health panel: what only the server knows about the link
- * itself, unlike the other streams this is *not* one shared payload --
- * each client's own sent/dropped/high-water counts are its own, so this
- * builds one JSON message per subscribed client rather than encoding
- * once and fanning it out. `server_cpu_percent` is handed in already
- * computed (`process_cpu.h`); this module stays as decoupled from
- * process accounting as it already is from raylib.
+ * Ticket 08's Health panel: what only the server knows about the link itself,
+ * unlike the other streams this is *not* one shared payload -- each client's
+ * own sent/dropped/high-water counts are its own, so this builds one JSON
+ * message per subscribed client rather than encoding once and fanning it out.
+ * `server_cpu_percent` is handed in already computed (`process_cpu.h`); this
+ * module stays as decoupled from process accounting.
  *
  * The per-stream counts travel as one `streams` object keyed by the name
  * in `stream_names[]`, every stream in the enum, rather than as a

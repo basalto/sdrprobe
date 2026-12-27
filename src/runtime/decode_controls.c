@@ -1,8 +1,8 @@
 /*
- * The decode views' controls, for a frontend that is not the window.
+ * The decode views' controls, as a Viewer asks for them.
  *
- * The window's handlers read a click and act; these are asked by name, over a
- * link, and have to say why when they do not. No raylib here.
+ * They are asked by name, over a link, and have to say why when they do not
+ * act.
  */
 
 #include <errno.h>
@@ -98,7 +98,7 @@ int decode_gsm_scan(struct app *app, char *error, size_t cap) {
     return gsm_scan_begin(app) < 0 ? refused(app, error, cap) : 0;
 }
 
-/* The window takes no click on the channels while they are being measured. */
+/* No channel can be chosen while they are being measured. */
 static int gsm_is_scanning(const struct app *app, char *error, size_t cap) {
     if (!app->bandscan.running)
         return 0;

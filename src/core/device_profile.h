@@ -136,8 +136,8 @@ struct device_profile {
     /*
      * Frequency correction, and whether it is worth measuring twice. A crystal
      * drifts and is calibrated per site; a TCXO barely does and a GPSDO does
-     * not, which is what would make the whole calibration overlay optional on
-     * a later device rather than merely unused.
+     * not, which is what would make the whole calibration optional on a later
+     * device rather than merely unused.
      */
     int has_ppm_correction;
     int ppm_drifts;

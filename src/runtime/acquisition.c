@@ -508,24 +508,6 @@ void acquisition_refuse_recording(struct acquisition *acq, const char *why) {
     pthread_mutex_unlock(&acq->record_mutex);
 }
 
-int acquisition_recording_notice(const struct acquisition_recording *r,
-                                 char *out, size_t out_size) {
-    if (!out || out_size == 0)
-        return 0;
-    out[0] = '\0';
-    if (!r || r->active || !r->error[0])
-        return 0;
-    if (!r->path[0]) {
-        snprintf(out, out_size, "Not recording: %s", r->error);
-        return 1;
-    }
-    /* The path last: a narrow window cuts the end, and the reason matters
-       more. */
-    snprintf(out, out_size, "Recording %s   %.1f s   %s", r->error, r->seconds,
-             r->path);
-    return 1;
-}
-
 void acquisition_stop_recording(struct acquisition *acq, const char *why) {
     pthread_mutex_lock(&acq->record_mutex);
     if (acq->record_file) {

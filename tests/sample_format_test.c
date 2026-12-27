@@ -7,15 +7,15 @@
  * container, through the format layer, has to arrive as the same floats.
  *
  * **Why comparing floats settles it for the whole program.** The program has
- * exactly one byte-to-float seam -- `sdr_dsp_convert_iq()`, called once, at
- * `sdrprobe.c:311`. Everything downstream of it takes floats: the byte-taking
+ * exactly one byte-to-float seam -- `sdr_dsp_convert_iq()`, called from
+ * `signal_frame.c`. Everything downstream of it takes floats: the byte-taking
  * `fm_discriminate()` still exists but no longer has a caller outside tests,
- * `view_fm.c` using `fm_discriminate_f()` instead. So if the two float streams
- * are identical, every decoded answer is identical by construction rather than
- * by measurement, and no capture needs to be decoded twice to establish it.
- * That is a stronger statement than running the decoders would give, and it is
- * available without the program being able to read a 16-bit file at all --
- * which it cannot, until tickets 02 and 03.
+ * the FM runtime using `fm_discriminate_f()` instead. So if the two float
+ * streams are identical, every decoded answer is identical by construction
+ * rather than by measurement, and no capture needs to be decoded twice to
+ * establish it. That is a stronger statement than running the decoders would
+ * give, and it is available without the program being able to read a 16-bit
+ * file at all -- which it cannot, until tickets 02 and 03.
  *
  * **Both halves now go through the real format layer.** They did not at first:
  * the program could not read a 16-bit file, so this suite carried its own

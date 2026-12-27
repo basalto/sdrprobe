@@ -1,4 +1,5 @@
 #include "core/survey_suspect.h"
+#include "model/survey_mark.h"
 #include "core/device_profile.h"
 
 /*
@@ -385,33 +386,6 @@ static void test_the_measured_candidates(void) {
     check_int("and is not narrow",
               (television & SURVEY_SUSPECT_UNRESOLVED) != 0, 0);
     check_int("so it does not warn", survey_suspect_warns(television), 0);
-}
-
-/* Counting them across a sweep, the way the candidate list's header does. */
-static void test_counting_a_sweep(void) {
-    struct survey_plan plan = uhf_plan();
-    struct sdr_peak peaks[8];
-    const double frequencies[8] = {
-        489.6e6,  /* comb */
-        474.0e6,  /* DVB-T channel 21 */
-        547.2e6,  /* comb */
-        578.0e6,  /* DVB-T channel 34 */
-        604.8e6,  /* comb */
-        610.0e6,  /* DVB-T channel 38 */
-        633.6e6,  /* comb */
-        682.0e6   /* DVB-T channel 48 */
-    };
-
-    memset(peaks, 0, sizeof(peaks));
-    for (int i = 0; i < 8; i++) {
-        peaks[i].index = survey_plan_bin_at(&plan, frequencies[i]);
-        check_msg(peaks[i].index >= 0, "%.1f MHz is outside the plan\n",
-                  frequencies[i] / 1e6);
-    }
-    check_int("four of the eight look like the receiver",
-              survey_suspect_count(&plan, RTL_REFERENCE_HZ, peaks, 8, RATE, FFT, 1), 4);
-    check_int("an empty sweep has none",
-              survey_suspect_count(&plan, RTL_REFERENCE_HZ, peaks, 0, RATE, FFT, 1), 0);
 }
 
 /*
@@ -941,14 +915,6 @@ static void test_a_real_station_on_the_comb_is_not_flagged(void) {
      */
     check_int("it still warns, which is the cost of not suppressing",
               survey_suspect_warns(flags), 1);
-    check_int("and is separately reportable as contested",
-              survey_suspect_contested(flags), 1);
-    check_int("where a plain comb tone is not contested",
-              survey_suspect_contested(SURVEY_SUSPECT_REFERENCE |
-                                       SURVEY_SUSPECT_CLOCK_COHERENT),
-              0);
-    check_int("nor is a displaced signal that was never comb-flagged",
-              survey_suspect_contested(SURVEY_SUSPECT_DISPLACED), 0);
     /* The comb flag itself is untouched: this adds evidence, it does not
        silently overrule a mark the operator has learned to read. */
     check_int("while the comb flag stands",
@@ -1305,7 +1271,87 @@ static void test_the_octave_chain_closes_the_gap(void) {
               0u);
 }
 
+/*
+ * Which mark a candidate gets above the survey's trace.
+ *
+ * The tick was one filled dot for everything, so a spur, an empty frequency
+ * and a broadcast station drew identically on the one screen where telling
+ * them apart matters most -- the candidate list said so in a column nobody
+ * reading the chart was looking at.
+ *
+ * The precedence is the decision worth pinning: **empty wins over
+ * receiver-like**, because "there is nothing here" is what a reader acts on,
+ * and because the candidate list resolves it the same way. If the two
+ * disagreed, the chart and the list would show different things about the
+ * same peak.
+ */
+static void test_peak_marks(void) {
+    check_int("nothing known against it draws a filled dot",
+              survey_mark_of(0u), SURVEY_MARK_SIGNAL);
+    check_int("the receiver's comb draws a cross",
+              survey_mark_of(SURVEY_MARK_FLAG_RECEIVER),
+              SURVEY_MARK_RECEIVER);
+    check_int("so does a step centre, where its DC offset lands",
+              survey_mark_of(SURVEY_MARK_FLAG_STEP),
+              SURVEY_MARK_RECEIVER);
+    check_int("a closer look finding nothing draws a hollow dot",
+              survey_mark_of(SURVEY_MARK_FLAG_EMPTY),
+              SURVEY_MARK_EMPTY);
+    check_int("and empty wins when a frequency is both",
+              survey_mark_of(SURVEY_MARK_FLAG_EMPTY |
+                                      SURVEY_MARK_FLAG_RECEIVER),
+              SURVEY_MARK_EMPTY);
+    check_int("however many other flags are set",
+              survey_mark_of(0xffffffffu), SURVEY_MARK_EMPTY);
+    /*
+     * The bits are the survey's own, restated in survey_mark.h because it
+     * crosses the wire and may not include this. Nothing but a check can hold the two definitions together, and a chart drawing the
+     * wrong mark for the right flag is exactly the kind of fault that looks
+     * like a rendering bug for an afternoon.
+     */
+    check_int("the receiver bit is the survey's",
+              (int)SURVEY_MARK_FLAG_RECEIVER, (int)SURVEY_SUSPECT_REFERENCE);
+    check_int("the step-centre bit is the survey's",
+              (int)SURVEY_MARK_FLAG_STEP, (int)SURVEY_SUSPECT_STEP_CENTRE);
+    check_int("the empty bit is the survey's",
+              (int)SURVEY_MARK_FLAG_EMPTY, (int)SURVEY_SUSPECT_NO_CARRIER);
+    check_int("and so is the displaced bit",
+              (int)SURVEY_MARK_FLAG_DISPLACED, (int)SURVEY_SUSPECT_DISPLACED);
+
+    /*
+     * The fourth mark, and the two resolutions it exists to refuse.
+     *
+     * On the comb *and* reading displaced: a plain cross would tell a reader
+     * to stop looking at the one candidate they should look at, and a plain
+     * dot would silently discard the comb mark, which
+     * `.scratch/reading-origin/issues/01-*` decided against. One mark per
+     * peak means the shape has to carry both.
+     */
+    check_int("on the comb and displaced draws the contested mark",
+              survey_mark_of(SURVEY_MARK_FLAG_RECEIVER |
+                                      SURVEY_MARK_FLAG_DISPLACED),
+              SURVEY_MARK_CONTESTED);
+    check_int("a step centre that reads displaced too",
+              survey_mark_of(SURVEY_MARK_FLAG_STEP |
+                                      SURVEY_MARK_FLAG_DISPLACED),
+              SURVEY_MARK_CONTESTED);
+    /* Displaced on its own is not contested: nothing is contradicting it, it
+       is simply a signal. */
+    check_int("displaced alone is an ordinary signal",
+              survey_mark_of(SURVEY_MARK_FLAG_DISPLACED),
+              SURVEY_MARK_SIGNAL);
+    /* And empty still beats everything, including the contradiction: a
+       frequency the pass found nothing at is empty whatever its reading
+       implied. */
+    check_int("empty still wins over contested",
+              survey_mark_of(SURVEY_MARK_FLAG_EMPTY |
+                                      SURVEY_MARK_FLAG_RECEIVER |
+                                      SURVEY_MARK_FLAG_DISPLACED),
+              SURVEY_MARK_EMPTY);
+}
+
 int main(void) {
+    test_peak_marks();
     test_no_clock_means_no_comb();
     test_a_different_clock_is_a_different_comb();
     test_the_profile_supplies_the_reference();
@@ -1319,7 +1365,6 @@ int main(void) {
     test_unresolved_width();
     test_what_warns();
     test_the_measured_candidates();
-    test_counting_a_sweep();
     test_the_step_centre_test_is_gated();
     test_bin_centre_round_trip();
 

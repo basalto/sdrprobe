@@ -156,7 +156,6 @@ static void test_a_sweep_around_and_back(void) {
     check_close("the sweep itself", ss->lower_hz, 88000000.0, 1.0);
     check_int("with its candidates", ss->peak_count, 1);
     check_int("none of them selected", s->selected, -1);
-    check_close("and all of it in view", s->view_upper_hz, 108000000.0, 1.0);
     check_int("once", survey_sweep_back(&app), -1);
 
     begin();
@@ -171,12 +170,9 @@ static void test_a_sweep_around_and_back(void) {
 
 static void test_the_waterfall_keeps_the_tuning(void) {
     begin();
-    app.sv.waterfall_rows = 40;
     measured_at(94400000.0);
     check_int("it opens", survey_open_waterfall(&app, 2.0), 0);
     check_int("on the Scope", app.tab, TAB_SCOPE);
-    check_int("showing the spectrum", app.view, VIEW_SPECTRUM);
-    check_int("with no rows from elsewhere", app.sv.waterfall_rows, 0);
     check_int("clear of the DC spike, and left there",
               (int)app.applied.frequency_hz, 94100000);
     check_int("nothing owed", receiver_lease_depth(&app.lease), 0);
@@ -212,7 +208,6 @@ static void test_each_decoder(void) {
              DECODE_GSM, TAB_DECODE);
     check_str("GSM takes the nearest channel, and scans for no other",
               inspecting(948810000.0), want);
-    check_int("and opens on its bursts", app.gsm.analysis_mode, 1);
 
     snprintf(want, sizeof(want),
              "tune 100000000, decode %d, tab %d, tune 1090000000", DECODE_ADSB,
@@ -240,7 +235,6 @@ static void test_each_decoder(void) {
              "tune 100000000, decode %d, fm 94412000, tab %d", DECODE_FM,
              TAB_DECODE);
     check_str("FM is tuned before the tab", inspecting(94412000.0), want);
-    check_str("and its field says where", app.fm.frequency, "94.4");
 }
 
 static void test_what_is_refused(void) {

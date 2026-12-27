@@ -48,7 +48,6 @@ int start_scan(struct app *a) {
         return -1;
     }
     a->bandscan.running = 1;
-    a->bandscan.open = 1;
     return 0;
 }
 
@@ -152,7 +151,6 @@ static void test_scans_give_way_to_each_other(void) {
     app.cal.running = 1;
     check_int("GSM", calibration_scan_gsm(&app), 0);
     check_int("empties the buffer", app.cal.track.recent_count, 0);
-    check_int("is not a screen of its own", app.bandscan.open, 0);
     check_int("LTE", calibration_scan_lte(&app, 20), 0);
     check_int("ends the GSM scan", app.bandscan.running, 0);
     check_int("and gives the GSM view its channel back", resumed, 1);

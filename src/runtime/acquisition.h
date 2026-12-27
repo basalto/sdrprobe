@@ -90,9 +90,6 @@ struct slot_snapshot {
     char worker_error[160];
 };
 
-#define SCATTER_SAMPLES 4096
-#define SCATTER_HISTORY_BLOCKS 64
-#define SCATTER_HISTORY_SECONDS 1.0
 #define PEAK_DECAY_DB_PER_SECOND 20.0f
 /* PHYSICAL_MAGNITUDE_MAX was here: 127.5 root two, an 8-bit number beside a
    block size. It is a fact about the sample container, so it moved to
@@ -104,10 +101,8 @@ struct slot_snapshot {
    fact about the receiver: six dB of headroom above the rail looks right at
    any full scale. */
 #define SPECTRUM_TOP_DBFS 6.0f
-#define SCALE_FACTOR 0.8f
-#define DB_SCALE_STEP 10.0f
 /* The calibration constants and the stability gate live in a header that
-   depends on nothing, so they can be checked without a window (ADR-0012). */
+   depends on nothing, so they can be checked alone (ADR-0012). */
 #include "runtime/calibration_gate.h"
 /* The band scan's step plan and its channel choice live beside the same
    argument, in scan_plan.h. */
@@ -275,11 +270,6 @@ void acquisition_recording_report(struct acquisition *acq,
    path; does nothing while one is under way. */
 void acquisition_refuse_recording(struct acquisition *acq, const char *why);
 
-/* What a reader has to be told about a recording that ended badly or was
-   refused, as one line. Returns 0 with `out` empty while one is under way, when the last one
-   was whole, and before the first. */
-int acquisition_recording_notice(const struct acquisition_recording *r,
-                                 char *out, size_t out_size);
 
 /* Lifecycle: the recording mutex, the block slot's mutex, and the condition a
    lossless publisher waits on. Call init before anything else here, and

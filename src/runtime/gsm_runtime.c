@@ -2,18 +2,12 @@
  * GSM's runtime: tuning a channel, feeding the synchronization decoder,
  * entering and leaving the view, and starting a recording.
  *
- * Out of `view_gsm.c` by `.scratch/layer-boundaries/issues/02-*`, which is
- * moving every technology's share of `frame_advance()` out of the files
- * that draw. What stayed behind is the drawing and the input handling.
- *
- * No raylib header here, and it must not gain one.
  */
 
 #include <stdio.h>
 #include <string.h>
 
 #include "runtime/app.h"
-#include "runtime/chart_window.h"
 #include "runtime/debug_log.h"
 #include "tech/gsm_continuity.h"
 #include "runtime/runtime.h"
@@ -28,14 +22,6 @@ void gsm_tune_selected(struct app *app, int arfcn) {
     if (app->receiver_mode)
         retune_receiver(app, expected - 400000U, app->applied.ppm);
 
-    /* Open on the channel that was chosen. A default, not a lock: 0 puts the
-       whole span back and a drag goes anywhere. */
-    chart_window_sync(&app->gsm.window, app->applied.frequency_hz,
-                      app->applied.sample_rate_hz,
-                      chart_min_span(GSM900_ARFCN_SPACING_HZ));
-    chart_window_centre_on(&app->gsm.window, (double)expected,
-                           CALIBRATION_VIEW_HALF_WIDTH_HZ,
-                           chart_min_span(GSM900_ARFCN_SPACING_HZ));
     app->gsm.session.sch_valid = 0;
     gsm_continuity_reset(&app->gsm.session.continuity);
     memset(&app->gsm.session.cell, 0, sizeof(app->gsm.session.cell)); /* a different cell */
@@ -83,7 +69,6 @@ int start_record(struct app *app) {
 }
 
 void view_gsm_defaults(struct app *app) {
-    app->gsm.const_amplitude = 1;
     app->gsm.session.options = GSM_OPT_FILTER | GSM_OPT_FINECFO |
                                GSM_OPT_TRELLIS;
     /*
@@ -114,14 +99,12 @@ int gsm_resume_inspecting(struct app *app) {
 int gsm_scan_begin(struct app *app) {
     if (start_scan(app) < 0)
         return -1;
-    app->bandscan.open = 0;     /* the GSM view shows the scan inline */
     app->bandscan.autoselect = 1;
     return 0;
 }
 
 void gsm_scan_stop(struct app *app) {
     app->bandscan.running = 0;
-    app->bandscan.open = 0;
     app->bandscan.autoselect = 0;
     scan_release_receiver(app);
 }
@@ -136,7 +119,6 @@ void enter_gsm(struct app *app) {
         arfcn = app->gsm.selected_arfcn;
     if (arfcn > 0) {
         gsm_tune_selected(app, arfcn);
-        app->gsm.analysis_mode = 1; /* Default to Burst mode when inspecting */
     } else if (app->receiver_mode) {
         gsm_scan_begin(app);
     }

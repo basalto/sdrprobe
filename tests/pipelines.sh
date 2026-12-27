@@ -1,6 +1,6 @@
 #!/bin/sh
 # Whole paths through the assembled program, driven from the command line and
-# asserted on stdout. No hardware, no window, no person: the captures in
+# asserted on stdout. No hardware, no person: the captures in
 # testfiles/ stand in for the receiver (ADR-0012, layer 2).
 #
 # Unit checks prove the pieces; this proves they are wired together. A change
@@ -574,57 +574,30 @@ has halved again"
 printf '  A wider container\n'
 check_wide_container
 
-# --- Two binaries, one job each --------------------------------------------
+# --- Who is looking ---------------------------------------------------------
 #
-# `./sdrprobe` has no raylib in it and no window to open; `./sdrprobe-gui`
-# has the window and declines everything else, so that a script cannot land
-# on the wrong build and quietly work
-# (`.scratch/cli-subcommands/issues/04-*`).
-#
-# **This replaced a stronger check and the trade is worth recording.** While
-# the GUI build still accepted `headless`, this group ran a GSM decode, an FM
-# decode and a capture survey through *both* binaries and required the output
-# byte-identical -- which it was. That check is impossible once the GUI build
-# refuses to decode, and it was worth having: it is what proved that dropping
-# VIEW_SRC changed no answer. What makes losing it acceptable is that it was
-# a *migration* check. Both binaries are built from the same CORE_SRC objects
-# now, so a divergence would need the same source to compile two ways.
-printf '  Two binaries, one job each\n'
-check_two_binaries() {
-    gui=./sdrprobe-gui
-
+# A bare run serves the Viewer (ADR-0029), and what went with the desktop
+# window is refused by name rather than as a typo.
+printf '  Who is looking\n'
+check_commands() {
+    # stdin closed and a capture named, so this needs no receiver and ends.
     checked
-    if $probe headless --file testfiles/gsm_arfcn_69.bin --arfcn 69 \
-            --decode --once 2>&1 | grep -q "BSIC 59"; then
-        report "sdrprobe headless" "decodes"
+    if $probe --file testfiles/gsm_arfcn_69.bin --no-browser \
+            --serve-port 18931 --duration 1 2>&1 |
+            grep -q "127.0.0.1:18931"; then
+        report "sdrprobe, bare" "serves the Viewer on this machine"
     else
-        fail "./sdrprobe headless did not decode"
+        fail "a bare ./sdrprobe did not serve the Viewer"
     fi
 
     checked
-    if $probe 2>&1 | grep -q "has no window"; then
-        report "sdrprobe, bare" "says it has no window"
+    if $probe --screenshot shot.png 2>&1 | grep -q "went with the desktop"; then
+        report "--screenshot" "refused by name"
     else
-        fail "./sdrprobe did not say it has no window"
+        fail "--screenshot was not refused by name"
     fi
 
-    if [ ! -x "$gui" ]; then
-        skip "sdrprobe-gui is not built (make sdrprobe-gui)"
-        return 0
-    fi
-
-    for mode in headless web; do
-        checked
-        if $gui $mode 2>&1 | grep -q "only opens the window"; then
-            report "sdrprobe-gui $mode" "refused, and names sdrprobe"
-        else
-            fail "./sdrprobe-gui accepted \`$mode\`"
-        fi
-    done
-
-    # And the word that used to mean `web --no-browser` is gone rather than
-    # silently meaning something else -- the one most likely to be typed
-    # from memory.
+    # `server` meant `web --no-browser` once, and is typed from memory.
     checked
     if $probe server 2>&1 | grep -q 'unknown command "server"'; then
         report "server" "refused by name"
@@ -632,7 +605,7 @@ check_two_binaries() {
         fail "./sdrprobe server was not refused by name"
     fi
 }
-check_two_binaries
+check_commands
 
 # --- An SRD remote control at 434 MHz --------------------------------------
 #

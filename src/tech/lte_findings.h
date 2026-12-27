@@ -46,8 +46,7 @@
  * And indoor against outdoor is not measured at all: what arrives describes
  * the path it took, not where either end of it stands.
  *
- * Pure arithmetic over the statistics -- no window, no receiver, no samples
- * (ADR-0012).
+ * Pure arithmetic over the statistics -- no receiver, no samples (ADR-0012).
  */
 
 #define LTE_FINDING_LINES 8

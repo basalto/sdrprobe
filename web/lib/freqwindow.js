@@ -1,18 +1,9 @@
 // Which part of a frequency range is on screen, and how zooming and panning
-// move it -- the browser's copy of src/core/freq_window.h, ported arithmetic
-// for arithmetic so the web Scope's zoom reads the same as the window's.
-//
-// The native file lives in `core/` as plain doubles with no receiver and no
-// raylib, exactly so tests/freq_window_test.c can exercise it without a
-// window; this is the same reasoning one language over. It is `lib/`'s own
-// contract (web-view skill, ADR-0007): plain data and geometry, never a
-// socket, a message or a view. The window object is `{dataLowerHz,
-// dataUpperHz, viewLowerHz, viewUpperHz}` -- `data` is the range that
-// exists (the received span), `view` the part of it drawn, never wider than
-// the data and never narrower than min_span.
-//
-// The constants are chart_window.h's: a linear axis, so the Scope passes
-// FW_MIN_SPAN_HZ as its minimum.
+// move it. Plain data and arithmetic, so tests/freq_window_test.mjs reaches it
+// without a browser; never a socket, a message or a view. The window object is
+// `{dataLowerHz, dataUpperHz, viewLowerHz, viewUpperHz}` -- `data` is the range
+// that exists (the received span), `view` the part of it drawn, never wider
+// than the data and never narrower than min_span.
 const FW_MIN_SPAN_HZ = 20000.0;
 const FW_ZOOM_STEP = 1.4;
 const FW_PAN_FRACTION = 0.20;
@@ -72,7 +63,7 @@ function fwZoom(w, factor, anchorHz, hasAnchor, minSpan) {
 
 // Pan by a fraction of the span, and return how much of the movement the
 // data could not absorb -- in hertz, so a caller with a tuner can turn a
-// pan that ran off the edge into a retune (freq_window_pan_overflow). On a
+// pan that ran off the edge into a retune. On a
 // window already covering the whole span it reports the whole movement as
 // leftover rather than looking like a dead key.
 function fwPanOverflow(w, fraction, minSpan) {

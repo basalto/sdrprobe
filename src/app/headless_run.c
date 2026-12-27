@@ -33,18 +33,9 @@
 #include "server/viewer_session.h"
 
 /*
- * Every run with no window: `headless` and `server`.
+ * The two kinds of run, `headless` and `web`, once the source is open.
  *
- * It was the back half of `sdrprobe.c`, behind `run_gui()` and `InitWindow()`
- * in the same translation unit -- so a build for a machine with no graphics
- * stack had to compile the window to reach the decode
- * (`.scratch/layer-boundaries/issues/04-*`). Nothing here draws, and the
- * split is *window / no window* rather than gui / server: a headless decode
- * on a box beside an antenna is the use `./sdrprobe` exists for, and it
- * needed raylib for nothing.
- *
- * `run_headless()` is the one entry point; `main()` is in `app_main.c`,
- * shared by both binaries.
+ * `run_headless()` is the one entry point; `main()` is in `app_main.c`.
  */
 
 /* Enumeration is the backend's: UHD enumerates by device args, not by index
@@ -228,9 +219,9 @@ static void print_new_decodes(struct app *app, double now,
 
             /*
              * The kind is the session's, not this adapter's. It used to call
-             * every 2-FSK burst a WAKEUP and print "preamble 0 chips" for
-             * one that had no chip period at all, while the window called
-             * the same event UNDECODED.
+             * every 2-FSK burst a WAKEUP and print "preamble 0 chips" for one
+             * that had no chip period at all, while the screen called the same
+             * event UNDECODED.
              */
             if (ue->kind == SRD_FRAME_FSK_DETECTED) {
                 printf("SRD  2FSK    WAKEUP   %6.1fs  %+.1f kHz  preamble %zu chips (%.0fus)  ",
@@ -352,9 +343,8 @@ static void print_new_decodes(struct app *app, double now,
     fflush(stdout);
 }
 
-/* Acquire with no window: start the worker, optionally record, and stop when
-   the recording finishes, the duration elapses, or a signal arrives. Nothing
-   here touches raylib, and nothing needs the frame loop -- recording tees off
+/* Acquire: start the worker, optionally record, and stop when the recording
+   finishes, the duration elapses, or a signal arrives. Recording tees off
    inside the acquisition thread, upstream of the display's block slot. */
 /* An integer as text, for one printf field that takes either an ARFCN or an
    EARFCN. Two %d fields would mean two format strings for one line. */
@@ -365,18 +355,6 @@ static const char *int_text(int value) {
     return buffer;
 }
 
-/*
- * raylib used to be silenced here -- `SetTraceLogLevel(LOG_NONE)` -- because
- * it writes its own notices to stdout and stdout on this path is a data
- * stream someone is parsing, so a stray line would corrupt a survey rather
- * than merely clutter it.
- *
- * The comment beside it said "nothing should reach raylib on this path", and
- * that is now **enforced rather than hoped for**: this file compiles with no
- * raylib header and links into `./sdrprobe` with no raylib at all
- * (ticket 04). A defence against a call that cannot exist is a defence whose
- * failure nobody would notice, so it is gone and this is why.
- */
 int run_headless(struct app *app) {
     const char *basename;
     const char *technology;
@@ -770,19 +748,19 @@ int run_headless(struct app *app) {
      */
     if (app->options.calibrate) {
         /*
-         * The same walk the startup form runs, printed instead of drawn.
+         * The same walk the browser's Auto button starts, printed.
          *
          * `startup_session.{c,h}` owns the sequence and the vocabulary; this
-         * is one of its two adapters and `overlay_startup.c` is the other.
-         * The walk was written out twice before, once here and once there,
-         * which is how `--lte-chain` and `probe-lte-chain` drifted twice
-         * before `lte_chain_analysis` was extracted -- the same lesson,
-         * applied before the drift rather than after it
+         * is one of its two adapters and `startup_runtime.c` is the other. The
+         * walk was written out twice before, once here and once there, which
+         * is how `--lte-chain` and `probe-lte-chain` drifted twice before
+         * `lte_chain_analysis` was extracted -- the same lesson, applied
+         * before the drift rather than after it
          * (.scratch/startup-installation/issues/06-*).
          *
          * **No lease, on purpose**: a headless calibration exits when it is
-         * done, so there is nobody to give the receiver back to. The window's
-         * paths borrow because a screen outlives the measurement.
+         * done, so there is nobody to give the receiver back to. The Viewer's
+         * path borrows because a screen outlives the measurement.
          */
         struct startup_session *session = &app->startup.session;
         struct startup_session_event ev;
@@ -879,11 +857,11 @@ int run_headless(struct app *app) {
              * A named GSM channel, **with the centroid allowed**.
              *
              * This is the one place the two adapters genuinely differ, and it
-             * is a real difference rather than a convenience: the startup form
-             * files a correction unattended and refuses a centroid residual,
-             * while here an operator is reading every residual as it arrives
-             * and a reading that keeps moving between bursts is worth having.
-             * The gate already treats the centroid as the weakest source, and
+             * is a real difference rather than a convenience: a search that
+             * chose its own reference refuses a centroid residual, while here
+             * an operator is reading every residual as it arrives and a
+             * reading that keeps moving between bursts is worth having. The
+             * gate already treats the centroid as the weakest source, and
              * `calibration_track()` is the same state machine either way.
              */
             started = startup_session_measure_gsm(

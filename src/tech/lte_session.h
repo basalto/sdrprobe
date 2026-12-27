@@ -9,7 +9,7 @@
 #include "tech/lte_stats.h"
 
 /*
- * An LTE decode, block by block, with no window and no receiver.
+ * An LTE decode, block by block, with no receiver.
  *
  * `.scratch/deepening/issues/02-decode-sessions.md`, third and largest. What
  * moved here is one block's whole answer: the cell search, the reference

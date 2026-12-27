@@ -9,11 +9,10 @@
 /*
  * What the GSM screen says, decided without a screen.
  *
- * The two readouts it is about were `DrawText` calls in `view_gsm.c`: four
+ * The two readouts it is about were once chosen inside a drawing: four
  * possible SCH sentences and three possible BCCH ones, each with a different
- * set of fields attached, chosen inside the drawing where nothing could
- * reach them. That is the decision ADR-0012 asks for a name and a check, and
- * this is it.
+ * set of fields attached, where nothing could reach them. That is the decision
+ * ADR-0012 asks for a name and a check, and this is it.
  *
  * Two plain structs in, one out -- no `struct app`, so this links `-lm`
  * alone (`.scratch/layer-boundaries/issues/03-*`).

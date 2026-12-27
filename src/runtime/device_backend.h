@@ -22,8 +22,8 @@
  * contract (ADR-0012).
  *
  * **This header knows no driver.** It includes `<stdint.h>` and the profile,
- * and nothing else. `rtlsdr_dev_t *` used to be in `app.h` and `view.h`; the
- * handle is `void *` here and only the backend that made it knows what it is.
+ * and nothing else. The handle is `void *` here and only the backend that made
+ * it knows what it is.
  *
  * Every entry point returns 0 for success and negative for failure, the house
  * convention, and a backend that cannot do a thing says so rather than

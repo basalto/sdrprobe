@@ -7,9 +7,7 @@
 // The arrangement mirrors `src/gui/view_fm.c`'s own: a waterfall across the
 // received span, then Signal, Station and "Where the decode stopped" side
 // by side in that order, with the multiplex behind a toggle the way the
-// window puts it behind "Show charts". A reader who knows one screen
-// should not have to learn the other -- ADR-0027 keeps the window primary,
-// which makes it the thing this is a view *of*.
+// window put it behind "Show charts".
 //
 // Nothing here re-decides anything. The funnel's closing sentence and its
 // emphasis arrive already chosen (`fm_view_model.c`, `enum
@@ -61,9 +59,7 @@ const FmView = (function () {
       // every view file has already run.
       els.charts.onclick = () => showCharts(!charting);
       els.play.onclick = () => listen(!sound.wanted());
-      // The window's "Scan band" button, which the browser needs because in
-      // `web` mode there is no window to press: the Band II table and the
-      // waterfall marks are empty until a scan runs. It toggles on what the
+      // The Band II table and the waterfall marks are empty until a scan runs. It toggles on what the
       // last fm_state said is happening, so the same button stops a sweep.
       // `scan fm`/`scan stop` are commands like `tune` and `view` -- the
       // program starts and stops the sweep; this only asks.
@@ -246,7 +242,7 @@ const FmView = (function () {
   // pilot, the stereo subcarrier at twice it, and the RDS band at three
   // times it. A station with the first two and not the third is an
   // ordinary station simply not sending any RDS, which is the question
-  // none of the panels below can answer (src/gui/view_fm.c says the same).
+  // none of the panels below can answer.
   const LANDMARKS = [
     { hz: 19000, label: 'pilot' },
     { hz: 38000, label: 'stereo' },
@@ -265,13 +261,6 @@ const FmView = (function () {
     // The window's Signal panel, row for row and in its order: whether
     // anything is being received first, how well underneath.
     const signal = [pair('pilot', s.pilot_locked ? 'locked' : 'no lock')];
-    // What the machine with the receiver is playing on its own speakers, which
-    // is not this page's Play.
-    if (s.audio_error) signal.push(pair('audio', s.audio_error));
-    else if (s.playing) {
-      signal.push(pair('audio', s.audio_rate_hz.toFixed(0) + ' Hz '
-        + (s.broadcast_stereo ? 'stereo' : 'mono') + ' (at the receiver)'));
-    }
     signal.push(pair('broadcast', s.broadcast_stereo ? 'stereo' : 'mono'));
     if (s.pilot_locked) {
       signal.push(pair('at', s.pilot_hz.toFixed(2) + ' Hz'));
@@ -370,8 +359,7 @@ const FmView = (function () {
     // click spans two of those, so the <tr> under mousedown is gone before
     // mouseup, the `click` then fires on the surviving ancestor (the tbody),
     // and `closest('tr[data-hz]')` returns null -- the handler bails and the
-    // station never tunes. The window does not have this because it is
-    // immediate mode and reads the pointer each frame; a browser's click
+    // station never tunes. A click
     // needs the element it pressed to still be there when it is released. So
     // a signature of everything a row shows, the highlighted one included,
     // gates the rebuild: static between scans, the rows persist and the click

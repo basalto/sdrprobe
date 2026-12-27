@@ -4,8 +4,7 @@
 #include <stdint.h>
 
 /*
- * What the Settings panel says, as plain data -- no raylib type anywhere
- * (`web-visualization/17`).
+ * What the Settings panel says, as plain data (`web-visualization/17`).
  *
  * This panel is a **form with a commit button**, which is why it is
  * reachable from a browser at all and why ticket 07's "typed input is
@@ -13,12 +12,9 @@
  * and `apply_settings()` is one function that validates the whole staged set
  * and applies it. There is no click here to reproduce.
  *
- * **The staged values and the applied ones both travel, and that is the
- * point of the model.** A reader has to be able to see that they have typed
- * 32 into a field whose applied value is still 0 -- the window shows that by
- * having a text field in front of them, and a second reader with no field of
- * their own would otherwise be told only one of the two numbers and have no
- * way to know which.
+ * **The staged values and the applied ones both travel, and that is the point
+ * of the model.** A reader has to be able to see that they have typed 32 into
+ * a field whose applied value is still 0, and to know which number is which.
  *
  * Takes the structs it reads rather than a `const struct app *`, so
  * `check-settings-view-model` links `-lm` alone.
@@ -44,17 +40,16 @@
 /*
  * The PPM field's accepted range, here rather than as a literal in
  * `settings_apply()` so the check that refuses out-of-range and the hint the
- * panel shows cannot drift apart -- the same reason input_route.h mirrors its
- * constants. `settings_apply()` refuses anything outside it and says so, and
- * the view model carries it so a reader is told the range before they type
- * rather than only after an Apply refuses.
+ * panel shows cannot drift apart. `settings_apply()` refuses anything outside
+ * it and says so, and the view model carries it so a reader is told the range
+ * before they type rather than only after an Apply refuses.
  */
 #define SETTINGS_PPM_MIN (-1000)
 #define SETTINGS_PPM_MAX 1000
 
 struct settings_view_model {
-    /* Whether the panel is up. A Viewer follows the window into it the same
-       way it follows it into a decode view (ADR-0027). */
+    /* Whether the panel is up. A Viewer follows it the way it follows a decode
+       view (ADR-0027). */
     int open;
 
     /*
@@ -108,9 +103,9 @@ struct settings_view_model {
     int fft_min;
     int fft_max;
 
-    /* The panel's own line, verbatim -- `apply_settings()` writes it and
-       this carries it, so a command's refusal and the window's notice are
-       the same sentence. */
+    /* The panel's own line, verbatim -- `apply_settings()` writes it and this
+       carries it, so a command's refusal and the panel's notice are the same
+       sentence. */
     char error[160];
     /* And what the last Apply did with the correction: saved for this
        receiver and site, or this run only. Empty when it changed none. */
@@ -121,7 +116,7 @@ struct settings_panel;
 struct device_profile;
 
 /*
- * Fills `out`. Reads plain fields only -- no I/O, no raylib call.
+ * Fills `out`. Reads plain fields only -- no I/O.
  *
  * The applied state is passed rather than read: what the receiver is doing
  * belongs to the receiver, and this panel only stages against it.

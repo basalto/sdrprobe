@@ -2,7 +2,7 @@
 
 ## Status
 
-accepted
+accepted; amended 2026-12-27 by ADR-0029
 
 ## Context and decision
 
@@ -73,3 +73,9 @@ chrome at four window sizes. `check-options` covers the flag.
 Bumping the version is editing three numbers in one header. Nothing derives it
 from git, because a build from a dirty tree would then claim to be a tag it is
 not.
+
+## Amendment, 2026-12-27 -- what the version covers now
+
+The corner is the browser's, and `--version` and the page are both told by
+`version.h`. The rule is unchanged: 0.70.0 is a MINOR bump that removed a
+program and nine flags, which below 1.0 is where such a change goes.

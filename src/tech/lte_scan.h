@@ -6,8 +6,7 @@
 /*
  * The LTE band scan's arithmetic: which channels to try, and in what order.
  *
- * Plain integers, no receiver and no window (ADR-0012), checked by
- * tests/lte_scan_test.c.
+ * Plain integers, no receiver (ADR-0012), checked by tests/lte_scan_test.c.
  *
  * The order is the whole content of this file, and it exists because of a
  * constraint the GSM scan does not have. That scan measures ten channels from

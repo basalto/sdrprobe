@@ -18,13 +18,12 @@
  * cell identity and checked by a sixteen-bit CRC: it cannot fit unless the
  * identity is right, which no amount of repetition can establish.
  *
- * Two decodes rather than one, and the arithmetic is in `view_lte.c`'s
- * `pending_mib` comment: four scrambling offsets against three masks for each
- * of three antenna-port hypotheses is thirty-six chances a block, so a long
- * run sees one pass by luck. Two passes agreeing on an identity is not luck.
+ * Two decodes rather than one, and the arithmetic is this: four scrambling
+ * offsets against three masks for each of three antenna-port hypotheses is
+ * thirty-six chances a block, so a long run sees one pass by luck. Two passes
+ * agreeing on an identity is not luck.
  *
- * Pure arithmetic over counts -- no window, no receiver, no samples
- * (ADR-0012).
+ * Pure arithmetic over counts -- no receiver, no samples (ADR-0012).
  */
 
 /*
