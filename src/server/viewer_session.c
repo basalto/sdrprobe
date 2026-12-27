@@ -146,6 +146,10 @@ static int viewer_session_handle_command(void *ctx, const struct viewer_command 
                  "still asking again; wait for it to finish");
         return -1;
     }
+    if (viewer_command_moves_receiver(cmd) && drift_check_end(app) < 0) {
+        snprintf(error, error_cap, "%s", app->receiver_error);
+        return -1;
+    }
     switch (cmd->type) {
     case VIEWER_COMMAND_TUNE:
         if (retune_receiver(app, cmd->hz, app->applied.ppm) < 0) {
@@ -497,18 +501,18 @@ static int viewer_session_handle_command(void *ctx, const struct viewer_command 
             /* The Save button: commit the fields first (a site typed but not
                yet committed would otherwise be lost), then write. The refusal
                (no site, nothing swept) lands in the status line. */
-            survey_commit_installation(app);
+            survey_commit_installation(app, now);
             survey_save_sweep(app);
             return 0;
         case VIEWER_SURVEY_SITE:
             snprintf(app->survey.site, sizeof(app->survey.site), "%s",
                      cmd->survey_text);
-            survey_commit_installation(app);
+            survey_commit_installation(app, now);
             return 0;
         case VIEWER_SURVEY_ANTENNA:
             snprintf(app->survey.antenna, sizeof(app->survey.antenna), "%s",
                      cmd->survey_text);
-            survey_commit_installation(app);
+            survey_commit_installation(app, now);
             return 0;
         case VIEWER_SURVEY_AROUND:
         case VIEWER_SURVEY_BACK:

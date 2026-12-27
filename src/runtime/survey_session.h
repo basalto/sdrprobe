@@ -358,6 +358,14 @@ void survey_session_retuned(struct survey_session *s, double now);
 void survey_session_retune_failed(struct survey_session *s, double hz,
                                   struct survey_session_event *out);
 
+/*
+ * Throw away what the sweep under way has heard and walk it from the start,
+ * still watching if it was: the setup it was hearing through has changed, and
+ * one sweep may not hold two of them (ADR-0022). -1 when none is under way.
+ */
+int survey_session_restart(struct survey_session *s, double now,
+                           struct survey_session_event *out);
+
 /* Stop a sweep where it stands, keeping what was folded so far. */
 void survey_session_stop(struct survey_session *s,
                          struct survey_session_event *out);

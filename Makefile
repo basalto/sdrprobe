@@ -125,6 +125,7 @@ CORE_SRC=$(SRC)/runtime/installation.c $(SRC)/runtime/backend_rtlsdr.c $(SRC)/ru
 	$(SRC)/runtime/config.c $(SRC)/runtime/site_history.c $(SRC)/runtime/survey_record.c \
 	$(SRC)/tech/lte_chain_analysis.c $(SRC)/core/signal_frame.c $(SRC)/runtime/receiver_runtime.c \
 	$(SRC)/runtime/frame_advance.c $(SRC)/runtime/app_runtime.c \
+	$(SRC)/runtime/receiver_loan.c $(SRC)/runtime/drift_check.c \
 	$(SRC)/app/headless_run.c $(SRC)/runtime/receiver_view_model.c $(SRC)/runtime/scope_view_model.c \
 	$(SRC)/runtime/scope_charts.c \
 	$(SRC)/runtime/survey_view_model.c $(SRC)/runtime/fm_view_model.c $(SRC)/runtime/gsm_view_model.c $(SRC)/runtime/adsb_view_model.c $(SRC)/runtime/tetra_view_model.c $(SRC)/runtime/srd_view_model.c $(SRC)/runtime/lte_view_model.c $(SRC)/runtime/settings_view_model.c $(SRC)/runtime/settings_runtime.c $(SRC)/runtime/calibration_view_model.c $(SRC)/server/websocket.c \
@@ -343,18 +344,20 @@ check-settings-view-model: $(TESTS)/settings_view_model_test.c $(TESTS)/check.h 
 check-settings-apply: $(TESTS)/settings_apply_test.c $(TESTS)/check.h \
 		$(TESTS)/fake_backend.c $(TESTS)/fake_backend.h \
 		$(SRC)/runtime/settings_runtime.c $(SRC)/runtime/calibration_apply.c \
+		$(SRC)/runtime/drift_check.c $(SRC)/runtime/receiver_loan.c \
 		$(SRC)/runtime/receiver_runtime.c $(SRC)/runtime/installation.c \
 		$(SRC)/runtime/config.c $(SRC)/runtime/site_history.c \
 		$(SRC)/runtime/options.c $(SRC)/runtime/debug_log.c \
 		$(SRC)/core/signal_frame.c $(SRC)/core/sdr_dsp.c \
 		$(SRC)/tech/gsm_dsp.c $(SRC)/runtime/app.h $(SRC)/runtime/runtime.h \
-		$(SRC)/runtime/calibration_gate.h $(SRC)/model/settings_view_model.h \
+		$(SRC)/runtime/receiver_lease.h $(SRC)/runtime/calibration_gate.h $(SRC)/model/settings_view_model.h \
 		$(SRC)/runtime/installation.h $(SRC)/runtime/config.h
 	@mkdir -p $(BUILD)
 	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -I$(TESTS) \
 		-o $(BUILD)/settings_apply_test \
 		$(TESTS)/settings_apply_test.c $(TESTS)/fake_backend.c \
 		$(SRC)/runtime/settings_runtime.c $(SRC)/runtime/calibration_apply.c \
+		$(SRC)/runtime/drift_check.c $(SRC)/runtime/receiver_loan.c \
 		$(SRC)/runtime/receiver_runtime.c $(SRC)/runtime/installation.c \
 		$(SRC)/runtime/config.c $(SRC)/runtime/site_history.c \
 		$(SRC)/runtime/options.c $(SRC)/runtime/debug_log.c \
@@ -1049,25 +1052,6 @@ check-survey-session: $(TESTS)/survey_session_test.c $(TESTS)/check.h \
 		$(SRC)/core/sdr_dsp.c -lm
 	$(Q)./$(BUILD)/survey_session_test
 
-check-survey-installation: $(TESTS)/survey_installation_test.c \
-		$(TESTS)/check.h $(SRC)/runtime/app.h $(SRC)/runtime/runtime.h \
-		$(SRC)/runtime/survey_session.h $(SRC)/runtime/installation.h \
-		$(SRC)/runtime/config.h $(SRC)/runtime/site_history.h \
-		$(SRC)/runtime/survey_installation.c $(SRC)/runtime/survey_session.c \
-		$(SRC)/runtime/installation.c $(SRC)/runtime/config.c \
-		$(SRC)/runtime/site_history.c $(SRC)/runtime/debug_log.c \
-		$(SRC)/core/band_plan.c $(SRC)/core/signal_probe.c \
-		$(SRC)/core/sdr_dsp.c
-	@mkdir -p $(BUILD)
-	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/survey_installation_test \
-		$(TESTS)/survey_installation_test.c \
-		$(SRC)/runtime/survey_installation.c $(SRC)/runtime/survey_session.c \
-		$(SRC)/runtime/installation.c $(SRC)/runtime/config.c \
-		$(SRC)/runtime/site_history.c $(SRC)/runtime/debug_log.c \
-		$(SRC)/core/band_plan.c $(SRC)/core/signal_probe.c \
-		$(SRC)/core/sdr_dsp.c -lm
-	$(Q)./$(BUILD)/survey_installation_test
-
 # What the survey's runtime stands on, short of the receiver and the tabs.
 HANDOFF_SRC=$(SRC)/runtime/survey_installation.c $(SRC)/runtime/survey_session.c \
 	$(SRC)/runtime/survey_view_model.c $(SRC)/runtime/survey_record.c \
@@ -1076,6 +1060,19 @@ HANDOFF_SRC=$(SRC)/runtime/survey_installation.c $(SRC)/runtime/survey_session.c
 	$(SRC)/runtime/debug_log.c $(SRC)/runtime/options.c \
 	$(SRC)/core/band_plan.c $(SRC)/core/signal_probe.c $(SRC)/core/sdr_dsp.c \
 	$(SRC)/tech/gsm_dsp.c $(SRC)/tech/lte_dsp.c
+
+check-survey-installation: $(TESTS)/survey_installation_test.c \
+		$(TESTS)/check.h $(SRC)/runtime/survey_runtime.c \
+		$(SRC)/runtime/drift_check.c $(SRC)/runtime/receiver_loan.c \
+		$(SRC)/runtime/calibration_apply.c \
+		$(HANDOFF_SRC) $(CORE_HDR) $(DSP_HDR)
+	@mkdir -p $(BUILD)
+	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/survey_installation_test \
+		$(TESTS)/survey_installation_test.c \
+		$(SRC)/runtime/survey_runtime.c $(SRC)/runtime/drift_check.c \
+		$(SRC)/runtime/receiver_loan.c $(SRC)/runtime/calibration_apply.c \
+		$(HANDOFF_SRC) -lm
+	$(Q)./$(BUILD)/survey_installation_test
 
 #: [Checks] the decode views' controls as a browser asks for them, and refusals
 check-decode-controls: $(TESTS)/decode_controls_test.c $(TESTS)/check.h \
@@ -1114,12 +1111,12 @@ check-calibration-reference: $(TESTS)/calibration_reference_test.c \
 
 #: [Checks] where a survey candidate goes next, and where that leaves the receiver
 check-survey-handoff: $(TESTS)/survey_handoff_test.c $(TESTS)/check.h \
-		$(SRC)/runtime/survey_handoff.c $(SRC)/runtime/survey_runtime.c \
+		$(SRC)/runtime/survey_handoff.c $(SRC)/runtime/survey_runtime.c $(SRC)/runtime/receiver_loan.c \
 		$(HANDOFF_SRC) $(CORE_HDR) $(DSP_HDR)
 	@mkdir -p $(BUILD)
 	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/survey_handoff_test \
 		$(TESTS)/survey_handoff_test.c $(SRC)/runtime/survey_handoff.c \
-		$(SRC)/runtime/survey_runtime.c $(HANDOFF_SRC) -lm
+		$(SRC)/runtime/survey_runtime.c $(SRC)/runtime/receiver_loan.c $(HANDOFF_SRC) -lm
 	$(Q)./$(BUILD)/survey_handoff_test
 
 # The arithmetic behind every chart's zoom and pan, out of the page and into

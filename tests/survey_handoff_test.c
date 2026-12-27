@@ -37,43 +37,20 @@ int retune_receiver(struct app *a, uint32_t frequency, int ppm) {
     return 0;
 }
 
-int receiver_borrow(struct app *a, struct receiver_lease_token *token) {
-    struct receiver_tuning here = { a->applied.frequency_hz,
-                                    a->applied.sample_rate_hz };
-
-    return receiver_lease_acquire(&a->lease, here, token);
+int retune_receiver_at_rate(struct app *a, uint32_t frequency, uint32_t rate,
+                            int ppm) {
+    a->applied.sample_rate_hz = rate;
+    return retune_receiver(a, frequency, ppm);
 }
 
-int receiver_borrow_at(struct app *a, struct receiver_lease_token *token,
-                       uint32_t frequency, uint32_t rate) {
-    (void)rate;
-    receiver_borrow(a, token);
-    return retune_receiver(a, frequency, 0);
-}
-
-int receiver_restore_held(struct app *a,
-                          const struct receiver_lease_token *token) {
-    struct receiver_tuning back;
-
-    if (receiver_lease_begin_return(&a->lease, token, &back) < 0)
-        return -1;
-    return retune_receiver(a, back.center_hz, 0);
-}
-
-int receiver_return(struct app *a, struct receiver_lease_token *token) {
-    struct receiver_tuning back;
-
-    if (!receiver_lease_token_active(token))
-        return 0;
-    if (receiver_lease_begin_return(&a->lease, token, &back) < 0)
-        return -1;
-    retune_receiver(a, back.center_hz, 0);
-    receiver_lease_finish_return(&a->lease, token);
+int drift_check_end(struct app *a) {
+    (void)a;
     return 0;
 }
 
-int receiver_commit(struct app *a, struct receiver_lease_token *token) {
-    return receiver_lease_commit(&a->lease, token);
+void calibration_correction_moved(struct app *a, int was) {
+    (void)a;
+    (void)was;
 }
 
 void set_tab(struct app *a, int tab, double now) {

@@ -46,4 +46,4 @@ residual, then retune back** (`update_drift_check` in `src/app/sdrprobe.c`).
 
 The circle is the browser's receiver bar now, and "Auto GSM drift check" is a
 box in its Settings. What each colour means, and when the re-check runs, are
-unchanged. The code is `update_drift_check()` in `src/runtime/app_runtime.c`.
+unchanged. The code is `update_drift_check()` in `src/runtime/drift_check.c`.

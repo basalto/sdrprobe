@@ -734,3 +734,38 @@ int viewer_command_parse(const char *line, size_t len, struct viewer_command *ou
     out->type = VIEWER_COMMAND_TUNE;
     return 0;
 }
+
+int viewer_command_moves_receiver(const struct viewer_command *cmd) {
+    switch (cmd->type) {
+    case VIEWER_COMMAND_TUNE:
+    case VIEWER_COMMAND_VIEW:
+    case VIEWER_COMMAND_SELECT:
+    case VIEWER_COMMAND_SWEEP:
+    case VIEWER_COMMAND_SCAN:
+        return 1;
+    case VIEWER_COMMAND_CALIBRATE:
+        return cmd->reference != VIEWER_CALIBRATE_STAGE &&
+               cmd->reference != VIEWER_CALIBRATE_CLAIM;
+    case VIEWER_COMMAND_SURVEY:
+        return cmd->survey_action != VIEWER_SURVEY_SAVE &&
+               cmd->survey_action != VIEWER_SURVEY_SITE &&
+               cmd->survey_action != VIEWER_SURVEY_ANTENNA &&
+               cmd->survey_action != VIEWER_SURVEY_WATCH_STOP;
+    case VIEWER_COMMAND_ACTION:
+        switch (cmd->action) {
+        case VIEWER_ACTION_FM_TUNE:
+        case VIEWER_ACTION_SRD_TUNE:
+        case VIEWER_ACTION_SRD_DOWN:
+        case VIEWER_ACTION_SRD_UP:
+        case VIEWER_ACTION_SRD_HOME:
+        case VIEWER_ACTION_ADSB_HOME:
+        case VIEWER_ACTION_GSM_BACK:
+        case VIEWER_ACTION_LTE_BAND:
+            return 1;
+        default:
+            return 0;
+        }
+    default:
+        return 0;
+    }
+}

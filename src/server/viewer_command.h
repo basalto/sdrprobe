@@ -293,4 +293,15 @@ struct viewer_command {
 int viewer_command_parse(const char *line, size_t len, struct viewer_command *out,
                          char *error, size_t error_cap);
 
+/*
+ * Whether a command may move the receiver, or change which screen holds it.
+ *
+ * A drift re-check borrows on top of the screen that is up, so one of these
+ * arriving during it either is undone when the check ends or leaves a claim
+ * nobody can give back; the session gives the check up first. Not `apply`,
+ * nor a change of site: they end it themselves, once they know they will move
+ * something. Not a recording, which refuses during one and says why.
+ */
+int viewer_command_moves_receiver(const struct viewer_command *cmd);
+
 #endif

@@ -456,6 +456,33 @@ static void survey_session_watch_fold(struct survey_session *s,
     }
 }
 
+/* The plan in hand from its first step, with nothing folded. */
+static void survey_session_first_step(struct survey_session *s, double now,
+                                      struct survey_session_event *out) {
+    survey_session_clear(s);
+    s->step = 0;
+    s->step_folded = 0;
+    s->blocks_folded = 0;
+    s->blocks_discarded = 0;
+    s->state = SURVEY_SESSION_SWEEPING;
+    s->step_started_at = now;
+    if (out)
+        out->retune_hz =
+            (uint32_t)llround(survey_plan_step_centre(&s->plan, 0));
+}
+
+int survey_session_restart(struct survey_session *s, double now,
+                           struct survey_session_event *out) {
+    event_clear(out);
+    if (!s || s->state != SURVEY_SESSION_SWEEPING ||
+        s->source != SURVEY_SOURCE_SWEEP)
+        return -1;
+    survey_session_first_step(s, now, out);
+    if (out)
+        out->peaks_changed = 1;
+    return 0;
+}
+
 static void survey_session_sweep_done(struct survey_session *s, double now,
                                       struct survey_session_event *out) {
     s->state = SURVEY_SESSION_IDLE;
@@ -486,16 +513,7 @@ static void survey_session_sweep_done(struct survey_session *s, double now,
             s->lower_hz < s->upper_hz) {
             /* Round again over the same range. The plan is unchanged, so this
                re-arms rather than re-plans. */
-            survey_session_clear(s);
-            s->step = 0;
-            s->step_folded = 0;
-            s->blocks_folded = 0;
-            s->blocks_discarded = 0;
-            s->state = SURVEY_SESSION_SWEEPING;
-            s->step_started_at = now;
-            if (out)
-                out->retune_hz =
-                    (uint32_t)llround(survey_plan_step_centre(&s->plan, 0));
+            survey_session_first_step(s, now, out);
             return;
         }
         s->watching = 0;

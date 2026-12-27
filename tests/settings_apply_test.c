@@ -47,6 +47,28 @@ struct receiver_runtime runtime_over(struct app *a) {
     return rt;
 }
 
+int retune_receiver(struct app *a, uint32_t frequency, int ppm) {
+    struct receiver_runtime rt = runtime_over(a);
+
+    return receiver_runtime_tune(&rt, frequency, ppm);
+}
+
+int retune_receiver_at_rate(struct app *a, uint32_t frequency, uint32_t rate,
+                            int ppm) {
+    struct receiver_runtime rt = runtime_over(a);
+
+    return receiver_runtime_tune_at_rate(&rt, frequency, rate, ppm);
+}
+
+int acquisition_recording_status(struct acquisition *acq, uint64_t *bytes,
+                                 char *path, size_t size) {
+    (void)acq;
+    (void)bytes;
+    (void)path;
+    (void)size;
+    return 0;
+}
+
 /* A receiver with an identity, at a site, uncorrected, with nothing on
    file. */
 static void begin(void) {
@@ -325,6 +347,76 @@ static void test_nobody_to_file_it_for(void) {
                strstr(app.set.notice, "run only: no receiver") != NULL);
 }
 
+/*
+ * A decode view holding the receiver at 1090 MHz, and a re-check that has
+ * borrowed it from under that view to look at the calibration's channel.
+ */
+static struct receiver_lease_token view;
+
+static void begin_mid_recheck(void) {
+    begin();
+    memset(&view, 0, sizeof(view));
+    lock(CALIBRATION_SOURCE_FCCH, 113, 32);
+    settings_stage_lock(&app);
+    apply();
+    app.cal.open = app.cal.running = 0;
+    app.set.open = 0;
+    app.cal.auto_drift = 1;
+    retune_receiver(&app, 100000000, 32);
+    receiver_borrow_at(&app, &view, 1090000000, 0);
+    clock_now += DRIFT_CHECK_INTERVAL_SECONDS + 1.0;
+    update_drift_check(&app, 0);
+    check_int("the re-check has the receiver",
+              (int)app.applied.frequency_hz, 957200000);
+    check_int("and says so", app.cal.drift_health, CAL_HEALTH_CHECKING);
+}
+
+/* Whatever ended the re-check, the view under it has the receiver again and
+   can give it back in its turn. */
+static void the_view_has_it_back(const char *after) {
+    check_msg(app.applied.frequency_hz == 1090000000,
+              "after %s the receiver is on %u, not the view's 1090 MHz\n", after,
+              app.applied.frequency_hz);
+    check_msg(app.cal.drift_phase == DRIFT_IDLE &&
+                  app.cal.drift_health != CAL_HEALTH_CHECKING,
+              "after %s the re-check is still under way\n", after);
+    check_msg(receiver_return(&app, &view) == 0 &&
+                  app.applied.frequency_hz == 100000000 &&
+                  receiver_lease_depth(&app.lease) == 0,
+              "after %s the view could not give the receiver back\n", after);
+}
+
+static void test_applying_during_a_recheck_gives_the_receiver_back(void) {
+    begin_mid_recheck();
+    open_settings(&app);
+    settings_stage_ppm(&app, 10);
+    check_int("a typed correction applies", apply(), 0);
+    check_int("to the receiver", app.applied.ppm, 10);
+    check_int("and is not verified", app.cal.drift_health,
+              CAL_HEALTH_UNKNOWN);
+    the_view_has_it_back("a typed correction");
+
+    begin_mid_recheck();
+    app.set.staged_lock.valid = 1;
+    app.set.staged_lock.source = CALIBRATION_SOURCE_FCCH;
+    app.set.staged_lock.ppm = 33;
+    app.set.staged_lock.tune_hz = 957200000;
+    open_settings(&app);
+    check_int("a measured one applies", apply(), 0);
+    check_int("to the receiver too", app.applied.ppm, 33);
+    check_int("and is", app.cal.drift_health, CAL_HEALTH_GOOD);
+    the_view_has_it_back("a measured correction");
+
+    /* The box that turns the check off is on the same panel. */
+    begin_mid_recheck();
+    open_settings(&app);
+    app.set.auto_drift = 0;
+    check_int("turning the re-check off applies", apply(), 0);
+    check_int("and the correction is as good as it was",
+              app.cal.drift_health, CAL_HEALTH_GOOD);
+    the_view_has_it_back("turning it off");
+}
+
 int main(void) {
     char scratch[] = "/tmp/sdrprobe-settings-XXXXXX";
     char path[600];
@@ -345,6 +437,7 @@ int main(void) {
     test_a_refusal_files_nothing_and_can_be_retried();
     test_it_is_filed_where_it_was_measured();
     test_nobody_to_file_it_for();
+    test_applying_during_a_recheck_gives_the_receiver_back();
 
     if (config_path(path, sizeof(path)) == 0)
         unlink(path);

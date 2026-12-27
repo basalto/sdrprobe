@@ -728,7 +728,44 @@ static void test_a_view_has_its_own_controls(void) {
     check_int("none at all", parse("srd", &cmd, error), -1);
 }
 
+/* Everything the page can send that ends a drift re-check first, and the
+   commands beside them that must not. */
+static void test_which_commands_take_the_receiver(void) {
+    static const struct {
+        const char *line;
+        int moves;
+    } lines[] = {
+        { "tune 948400000", 1 },   { "view gsm", 1 },
+        { "view settings", 1 },    { "calibrate auto", 1 },
+        { "calibrate stop", 1 },   { "scan lte", 1 },
+        { "select arfcn 69", 1 },  { "sweep 88M 108M 0.1", 1 },
+        { "survey ask", 1 },       { "survey waterfall", 1 },
+        { "fm tune 89500000", 1 }, { "srd up", 1 },
+        { "adsb home", 1 },        { "gsm back", 1 },
+        /* These end it themselves, or refuse because of it. */
+        { "apply", 0 },            { "survey site roof", 0 },
+        { "calibrate claim", 0 },  { "gsm record", 0 },
+        /* And these touch no receiver. */
+        { "set ppm 3", 0 },        { "fft 4096", 0 },
+        { "calibrate stage", 0 },  { "survey save", 0 },
+        { "signal close", 0 },     { "adsb hold on", 0 }
+    };
+    size_t i;
+
+    for (i = 0; i < sizeof(lines) / sizeof(lines[0]); i++) {
+        struct viewer_command cmd;
+
+        memset(&cmd, 0, sizeof(cmd));
+        check_int(lines[i].line,
+                  viewer_command_parse(lines[i].line, strlen(lines[i].line),
+                                       &cmd, NULL, 0), 0);
+        check_int(lines[i].line, viewer_command_moves_receiver(&cmd),
+                  lines[i].moves);
+    }
+}
+
 int main(void) {
+    test_which_commands_take_the_receiver();
     test_a_view_has_its_own_controls();
     test_calibrate_names_its_reference();
     test_scan_names_its_target();

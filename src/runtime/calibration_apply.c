@@ -41,6 +41,20 @@ void calibration_restart_residuals(struct app *app) {
     app->cal.started_at = monotonic_seconds();
 }
 
+void calibration_correction_moved(struct app *app, int was) {
+    /* No longer FCCH-backed: drop to grey. */
+    if (app->cal.gsm_valid && app->applied.ppm != app->cal.gsm_ppm) {
+        app->cal.gsm_valid = 0;
+        app->cal.drift_health = CAL_HEALTH_UNKNOWN;
+        app->cal.drift_notice[0] = '\0';
+    }
+    /* Residuals measured against the old correction would combine with the new
+       one into a suggestion belonging to neither -- and a lock standing on
+       them could be recorded. */
+    if (app->applied.ppm != was)
+        calibration_restart_residuals(app);
+}
+
 const char *calibration_save_text(enum calibration_save_result result) {
     switch (result) {
     case CALIBRATION_SAVED:
@@ -112,7 +126,6 @@ enum calibration_save_result calibration_lock_applied(
         app->cal.drift_health = CAL_HEALTH_GOOD;
         app->cal.drift_ppm = 0.0;
         app->cal.drift_notice[0] = '\0';
-        app->cal.drift_phase = DRIFT_IDLE;
         app->cal.drift_last_check_at = monotonic_seconds();
     } else {
         app->cal.gsm_valid = 0;
