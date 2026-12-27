@@ -1,3 +1,4 @@
+#include "runtime/config.h"
 #include "check.h"
 
 #include "runtime/survey_record.h"
@@ -486,7 +487,30 @@ static void test_bands_come_from_the_tuner_reach(void) {
     check_int("a source that reaches nowhere offers none", svm.band_count, 0);
 }
 
+/* The installation: what is in force and the names used before. */
+static void test_the_places_named_before(void) {
+    static struct config config;
+    static struct survey_view_model svm;
+
+    memset(&config, 0, sizeof(config));
+    snprintf(config.site, sizeof(config.site), "roof");
+    snprintf(config.antenna, sizeof(config.antenna), "whip");
+    config.site_count = 2;
+    snprintf(config.sites[0].label, sizeof(config.sites[0].label), "roof");
+    snprintf(config.sites[1].label, sizeof(config.sites[1].label), "desk");
+    config.antenna_count = 1;
+    snprintf(config.antennas[0], sizeof(config.antennas[0]), "whip");
+    survey_places_build(&config, &svm);
+    check_str("the site in force", svm.site, "roof");
+    check_str("the antenna in force", svm.antenna, "whip");
+    check_int("both sites", svm.site_count, 2);
+    check_str("in the order they are kept", svm.sites[1], "desk");
+    check_int("and the antenna", svm.antenna_count, 1);
+    check_str("by name", svm.antennas[0], "whip");
+}
+
 int main(void) {
+    test_the_places_named_before();
     test_the_decoder_a_candidate_offers();
     test_when_there_is_a_sweep_to_go_back_to();
     test_bands_come_from_the_tuner_reach();

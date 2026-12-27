@@ -450,6 +450,13 @@ static void test_survey_state_wire_format(void) {
     snprintf(detail.inspect_label, sizeof(detail.inspect_label),
              "Listen in Decode > FM");
     svm.can_go_back = 1;
+    svm.site = "roof \"north\"";
+    svm.antenna = "whip";
+    svm.site_count = 2;
+    svm.sites[0] = svm.site;
+    svm.sites[1] = "desk";
+    svm.antenna_count = 1;
+    svm.antennas[0] = "whip";
     viewer_link_publish_survey_state(&vlink, &svm, &detail, 500);
     client_pump(&tc, 10);
 
@@ -465,6 +472,11 @@ static void test_survey_state_wire_format(void) {
     check_true("carries what the decoder button reads",
               contains(payload, len,
               "\"inspect_label\":\"Listen in Decode > FM\""));
+    check_true("carries the places named before, escaped",
+              contains(payload, len, "\"sites\":[\"roof \\\"north\\\"\","
+              "\"desk\"],\"antennas\":[\"whip\"]"));
+    check_true("and the ones in force", contains(payload, len,
+              "\"installation\":[\"roof \\\"north\\\"\",\"whip\"]"));
     check_true("carries the status verbatim", contains(payload, len,
               "Sweeping 88.000 - 108.000 MHz in 13 steps"));
     check_true("carries the candidate count", contains(payload, len,

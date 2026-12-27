@@ -145,6 +145,51 @@ const SurveyView = (function () {
     if (from && to && dwell) send('sweep ' + from + ' ' + to + ' ' + dwell);
   }
 
+  // The site and the antenna: what is in force, and the names used before. One
+  // place spelled two ways is two places whose sweeps cannot be compared, so
+  // picking an old name has to be as easy as typing a new one.
+  const shownPlaces = {};
+  function renderPlaces(kind, current, names) {
+    const input = document.getElementById('survey-' + kind);
+    const menu = document.getElementById('survey-' + kind + '-menu');
+    const list = names.join('\n');
+    if (menu.dataset.names !== list) {
+      menu.dataset.names = list;
+      menu.length = 1;                    // keep the placeholder
+      // Built as options, never as markup: these are names somebody typed.
+      for (const name of names) menu.add(new Option(name, name));
+      menu.disabled = names.length === 0;
+    }
+    // Only when it changes, and never under somebody typing.
+    if (current === shownPlaces[kind]) return;
+    if (document.activeElement !== input) {
+      shownPlaces[kind] = current;
+      input.value = current || '';
+    }
+  }
+
+  // Commits when the field is left or Enter is pressed, as the window's does.
+  function bindPlaces(kind) {
+    const input = document.getElementById('survey-' + kind);
+    const menu = document.getElementById('survey-' + kind + '-menu');
+    const commit = () => {
+      const name = input.value.trim();
+      if (name) send('survey ' + kind + ' ' + name);
+    };
+    input.addEventListener('change', commit);
+    menu.addEventListener('change', () => {
+      input.value = menu.value;
+      menu.selectedIndex = 0;             // back to the placeholder
+      commit();
+    });
+  }
+
+  const placeMenu = (kind) => '<select id="survey-' + kind + '-menu" '
+    + 'aria-label="' + kind + 's used before" style="background:#16222e;color:'
+    + VALUE + ';border:1px solid ' + PANEL_EDGE + ';font:inherit;'
+    + 'padding:3px 2px;width:24px;cursor:pointer">'
+    + '<option value="" disabled selected hidden></option></select>';
+
   // The detail panel's tones, keyed by name (survey_detail_tone_name) -- the
   // same RGB view_survey.c's detail_tone_color() draws, so the panel reads the
   // same in both. Never keyed by the enum's ordinal (the swapped-marks lesson).
@@ -205,6 +250,9 @@ const SurveyView = (function () {
       watch.style.background = lastWatching ? ACTIVE : '#1b2836';
       watch.style.color = lastWatching ? '#0a0f16' : CAPTION;
     }
+    const [site, antenna] = state.installation || [];
+    renderPlaces('site', site || '', state.sites || []);
+    renderPlaces('antenna', antenna || '', state.antennas || []);
     // The band list is constant for a session, so fill the dropdown once.
     lastBands = state.bands || [];
     if (!bandsPopulated && lastBands.length) {
@@ -337,18 +385,11 @@ const SurveyView = (function () {
       e.waterfall.addEventListener('click', () => send('survey waterfall'));
       e.inspect.addEventListener('click', () => send('survey inspect'));
       e.back.addEventListener('click', () => send('survey back'));
-      // Site and antenna commit on Enter, the way the window commits a field on
-      // losing focus; Save writes the sweep and folds it into the site history.
+      // Save writes the sweep and folds it into the site history.
       // A site must be named first -- the server refuses an unnamed save in its
       // own words.
-      e.site.addEventListener('keydown', (ev) => {
-        if (ev.key === 'Enter' && e.site.value.trim())
-          send('survey site ' + e.site.value.trim());
-      });
-      e.antenna.addEventListener('keydown', (ev) => {
-        if (ev.key === 'Enter' && e.antenna.value.trim())
-          send('survey antenna ' + e.antenna.value.trim());
-      });
+      bindPlaces('site');
+      bindPlaces('antenna');
       e.save.addEventListener('click', () => {
         // Commit a site typed but not yet entered, so Save does not refuse what
         // the operator has clearly just named.
@@ -396,11 +437,11 @@ const SurveyView = (function () {
       + '<label style="color:' + LABEL + '">site <input id="survey-site" '
       + 'size="14" placeholder="name this site" style="background:#16222e;color:'
       + VALUE + ';border:1px solid ' + PANEL_EDGE + ';font:inherit;'
-      + 'padding:3px 6px"></label>'
+      + 'padding:3px 6px"></label>' + placeMenu('site')
       + '<label style="color:' + LABEL + '">antenna <input id="survey-antenna" '
       + 'size="12" style="background:#16222e;color:' + VALUE
       + ';border:1px solid ' + PANEL_EDGE + ';font:inherit;padding:3px 6px">'
-      + '</label>'
+      + '</label>' + placeMenu('antenna')
       + '<button id="survey-save" style="background:#1b2836;color:' + CAPTION
       + ';border:1px solid ' + PANEL_EDGE + ';padding:4px 12px;font:inherit;'
       + 'cursor:pointer">Save survey</button>'

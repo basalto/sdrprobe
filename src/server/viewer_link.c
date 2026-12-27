@@ -1433,6 +1433,26 @@ void viewer_link_publish_lte_scatter(struct viewer_link *link,
                    lvm->element_i, lvm->element_q);
 }
 
+/* One list of names somebody typed, as `,"key":["...",...]`. A name that would
+   not fit is left out whole. */
+static size_t add_places(char *json, size_t cap, size_t len, const char *key,
+                         int count, const char *const *names) {
+    char escaped[96 * 6 + 1];   /* CONFIG_VALUE_MAX, every byte \u00XX */
+    int i;
+
+    if (len + 32 >= cap)
+        return len;
+    len += (size_t)snprintf(json + len, cap - len, ",\"%s\":[", key);
+    for (i = 0; i < count && len + sizeof(escaped) + 32 < cap; i++) {
+        json_escape_into(escaped, sizeof(escaped), names[i],
+                         strlen(names[i]));
+        len += (size_t)snprintf(json + len, cap - len, "%s\"%s\"",
+                                i ? "," : "", escaped);
+    }
+    json[len++] = ']';
+    return len;
+}
+
 /*
  * Ticket 07's sweep status, alongside the chart above: what the window's
  * own status line would say, whether a sweep is walking the range, and the
@@ -1518,6 +1538,13 @@ void viewer_link_publish_survey_state(struct viewer_link *link,
     }
     if (len < sizeof(json) - 2)
         json[len++] = ']';      /* close bands */
+    len = add_places(json, sizeof(json), len, "sites", svm->site_count,
+                     svm->sites);
+    len = add_places(json, sizeof(json), len, "antennas", svm->antenna_count,
+                     svm->antennas);
+    len = add_places(json, sizeof(json), len, "installation",
+                     svm->site ? 2 : 0,
+                     (const char *const[]){ svm->site, svm->antenna });
 
     /*
      * The Selected-candidate detail panel, as the decided list the window draws

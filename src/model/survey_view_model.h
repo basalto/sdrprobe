@@ -148,6 +148,10 @@ static inline const char *survey_detail_tone_name(enum survey_detail_tone tone) 
  * survey_state rather than earning a stream of its own.
  */
 #define SURVEY_VIEW_MODEL_MAX_BANDS 96
+
+/* At least CONFIG_SITES_MAX and CONFIG_ANTENNAS_MAX, which a model may not
+   see. The builder asserts it. */
+#define SURVEY_VIEW_MODEL_PLACES 16
 struct survey_band_view {
     char name[48];
     double from_hz;     /* the range a sweep of it should cover, clipped to */
@@ -186,6 +190,17 @@ struct survey_view_model {
     double upper_hz;
     int bins;
     float power[SURVEY_VIEW_MODEL_MAX_BINS];
+
+    /* Where the receiver is and what it is listening with, and every site and
+       antenna named before, most recent first. Pointers into the
+       configuration, good until it next changes. Empty until
+       `survey_places_build()`. */
+    const char *site;
+    const char *antenna;
+    int site_count;
+    const char *sites[SURVEY_VIEW_MODEL_PLACES];
+    int antenna_count;
+    const char *antennas[SURVEY_VIEW_MODEL_PLACES];
 };
 
 /*
@@ -210,5 +225,11 @@ void survey_detail_view_build(const struct survey_session *ss,
                               const struct survey_record_tuning *tuning,
                               int selected, double selected_hz,
                               struct survey_detail_view *out);
+
+struct config;
+
+/* The installation part of the model, filled after the rest. */
+void survey_places_build(const struct config *config,
+                         struct survey_view_model *out);
 
 #endif

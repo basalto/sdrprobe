@@ -914,6 +914,7 @@ int viewer_session_run(struct app *app) {
 
         survey_tuning_from(&tuning, app);
         survey_view_model_build(&app->survey.session, &tuning, &survey_svm);
+        survey_places_build(&app->config, &survey_svm);
         /* The detail panel's selected candidate is the survey view's, not the
            session's -- the session holds the measurement, the view the choice. */
         if (selected >= 0 && selected < app->survey.session.peak_count)

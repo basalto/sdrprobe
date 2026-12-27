@@ -801,6 +801,31 @@ async function run() {
        !scans.capture && scans.hidden && scans.shown
          && scans.sent === 'scan gsm,scan stop,gsm back',
        JSON.stringify(scans));
+    const places = await evaluate(`(function(){
+      const sent=[], send=sendCommand;
+      sendCommand=(line)=>{ sent.push(line); };
+      const q=(id)=>document.getElementById(id);
+      const st=(site,sites)=>window.__render.call(SurveyView,{kind:'state',
+        state:{type:'survey_state',status:'',candidate_count:0,candidates:[],
+        bands:[],installation:[site,'whip'],sites,antennas:['whip']}});
+      const odd='<img src=x onerror=alert(1)>';
+      st('desk',['desk',odd]);
+      const shown=q('survey-site').value, m=q('survey-site-menu');
+      const names=[...m.options].map((o)=>o.value), html=m.querySelector('img');
+      m.value=odd; m.dispatchEvent(new Event('change'));
+      const picked=q('survey-site').value;
+      q('survey-site').value='roof';
+      q('survey-site').dispatchEvent(new Event('change'));
+      st('roof',['roof','desk',odd]);
+      sendCommand=send;
+      return {shown,names,html:!!html,picked,sent,odd,
+              grown:[...m.options].map((o)=>o.value)[1]}; })()`);
+    ok(`${size.w}x${size.h}: a site can be picked, or a new one typed`,
+       places.shown === 'desk' && places.names[2] === places.odd
+         && places.picked === places.odd && !places.html
+         && places.sent.join('|') ===
+              'survey site ' + places.odd + '|survey site roof'
+         && places.grown === 'roof', JSON.stringify(places));
     const options = await evaluate(`(function(){
       const sent=[], send=sendCommand;
       sendCommand=(line)=>{ sent.push(line); };
