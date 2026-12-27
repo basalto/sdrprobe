@@ -60,7 +60,8 @@ in a second bounded context (see `CONTEXT-MAP.md`). No CI.
   Information message: interleaving, the Fire code, and what the message
   says), `check-acquisition` (the block slot, both its
   modes, and the shutdown of a lossless publisher), `check-freq-window` (a
-  chart's zoom, pan and clamp, in node with no browser) and
+  chart's zoom, pan and clamp, in node with no browser), `check-page-data`
+  (waterfall rows through a retune, and the kept log, the same way) and
   `check-viewer-command` (what a command from the page means). Each exists
   because something in that area decided things from inside a drawing;
   `.scratch/testability/` records what each one moved and what a mutation of

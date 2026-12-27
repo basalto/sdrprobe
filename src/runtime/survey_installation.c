@@ -121,3 +121,31 @@ void survey_commit_installation(struct app *app) {
     if (moved)
         restore_correction(app);
 }
+
+int claim_correction(struct app *app) {
+    char *status = app->cal.status;
+    size_t size = sizeof(app->cal.status);
+    int ppm = 0;
+
+    /* It moves the correction the readings under way were taken with. */
+    if (app->cal.running || app->cal.searching || app->bandscan.running) {
+        snprintf(status, size, "Stop the measurement before claiming.");
+        return -1;
+    }
+    if (!installation_identified(&app->installation) ||
+        !installation_mentions_legacy(&app->installation, 0, &ppm)) {
+        snprintf(status, size,
+                 "Nothing to claim, or this receiver has no identity.");
+        return -1;
+    }
+    if (installation_claim_legacy(&app->installation) < 0 ||
+        installation_commit(&app->installation, &app->config) < 0) {
+        snprintf(status, size, "The configuration could not be written.");
+        return -1;
+    }
+    restore_correction(app);
+    snprintf(status, size, "Claimed %+d PPM for this receiver at \"%s\"%s",
+             ppm, app->installation.site,
+             app->applied.ppm == ppm ? "" : "; it could not be applied yet");
+    return 0;
+}

@@ -6,6 +6,7 @@
 // that label. Nothing here is sent anywhere.
 const helpFrequency = (drag) => ['A chart with a frequency axis', [
   ['Drag', drag],
+  ['Shift and drag', 'picks a range and zooms to it. Escape drops it.'],
   ['Wheel', 'zooms on the pointer. A zoom changes what is drawn and never '
     + 'moves the receiver.'],
   ['Arrow keys', 'up and down zoom, left and right pan.'],
@@ -25,7 +26,8 @@ const HELP_WATERFALL = ['A waterfall', [
   ['Reading it', 'the newest row is at the top and the left edge is age in '
     + 'seconds. Blue is weak, white is strong. An upright stripe is a carrier '
     + 'that stays on, short dashes are bursts, a leaning stripe is a frequency '
-    + 'that is moving.'],
+    + 'that is moving. After a retune the older rows stay at their own '
+    + 'frequencies, and are blank where they were not received.'],
   ['Right-click', 'on a signal opens a menu for that frequency and moment. '
     + 'Save Signal writes the two seconds around it to a file; Run Signal '
     + 'Report measures them first. The samples are taken when the menu opens, '
@@ -55,6 +57,10 @@ const HELP = {
         + 'demodulated.', 'scope-view-scatter'],
       ['centre, Tune', 'the frequency to receive, in MHz.',
         'scope-centre scope-tune'],
+      ['start, end', 'the edges of what the spectrum and the waterfall show. '
+        + 'They follow a zoom, and typing in one zooms, as far as what is '
+        + 'being received. The receiver does not move.',
+        'scope-start scope-end'],
       ['FFT ‹ ›', 'more points separate closer carriers and average less. It '
         + 'lasts for this run; Settings keeps it.',
         'scope-fft-down scope-fft-up'],
@@ -90,7 +96,10 @@ const HELP = {
       ['Candidates', 'the peaks that stand clear of what is around them, in '
         + 'the chart and in the list. The mark says whether a peak looks like '
         + 'a signal, looks like the receiver itself, or turned out to be '
-        + 'empty. Click one to tune to it and measure it.'],
+        + 'empty. Click one to tune to it and measure it. The keys n and p '
+        + 'go to the next and the one before, and a is Ask again.'],
+      ['Shaded bands', 'what each part of the range is set aside for, by the '
+        + 'band plan. The two tints only tell neighbours apart.'],
       ['heard here', 'what the history of this site says of it: new, steady, '
         + 'on/off, or by hour when it follows the time of day. Along the foot '
         + 'of the chart a green triangle is new here, and a brown mark is '
@@ -155,7 +164,8 @@ const HELP = {
     ['ADS-B: messages from aircraft at 1090 MHz', [
       ['Retune to 1090 MHz', 'shown when the receiver is somewhere else.',
         'adsb-home'],
-      ['The log', 'newest first, and every row passed its check. ICAO is the '
+      ['The log', 'newest first, and every row passed its check. This page '
+        + 'keeps the last 256, from when it was opened. ICAO is the '
         + 'address of the aircraft. A position needs two messages close '
         + 'together, so the first one waits for its partner. Click a row to '
         + 'find its mark on the waterfall.'],
@@ -259,12 +269,18 @@ const HELP = {
       ['Stage the suggestion', 'offered once the measurement has settled. It '
         + 'puts the correction in Settings, where Apply uses it and keeps it.',
         'cal-stage'],
+      ['Claim', 'offered when this site has a correction saved before they '
+        + 'named a receiver, and this receiver has none here. Take it only if '
+        + 'it was measured with this receiver: it is used at once, and kept.',
+        'cal-claim'],
     ]]],
 };
 
 const HELP_PAGE = ['Every tab', [
   ['Tabs', 'the receiver has one screen, so changing tab changes it for '
     + 'everybody connected. Help does not: it only covers this page.'],
+  ['Keys', '1 to 9 open the tabs in the order they are in, s Settings, c '
+    + 'Calibration, and h this. Not while you are typing in a field.'],
   ['The line under the tabs', 'where the receiver is tuned, how fast it '
     + 'samples and its correction. A refusal is written below it in red.'],
   ['correction', 'at the top right: what the frequencies are corrected by, '

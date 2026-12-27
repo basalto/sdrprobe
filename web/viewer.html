@@ -29,6 +29,9 @@
   #readout { position:fixed; z-index:8; pointer-events:none; white-space:pre;
     background:rgba(18,28,38,.94); border:1px solid #5a82a0; color:#d2e6f5;
     padding:3px 7px; }
+  #zoom-band { position:fixed; z-index:7; pointer-events:none;
+    background:rgba(90,220,200,.18); border:1px solid #5adcc8;
+    box-sizing:border-box; }
   #hud { margin-bottom:6px; color:#5adca4; flex:0 0 auto; }
   #hud .stale { color:#ff6864; }
   #recording { color:#ffca69; flex:0 0 auto; }
@@ -116,6 +119,7 @@
 <div id="health">awaiting link_health...</div>
 <div id="version"></div>
 <div id="readout" hidden></div>
+<div id="zoom-band" hidden></div>
 <div id="signal-menu" hidden></div>
 <div id="signal-report" hidden></div>
 <div id="help" hidden></div>

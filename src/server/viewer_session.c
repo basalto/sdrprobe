@@ -324,6 +324,13 @@ static int viewer_session_handle_command(void *ctx, const struct viewer_command 
             }
             return 0;
         }
+        if (cmd->reference == VIEWER_CALIBRATE_CLAIM) {
+            if (claim_correction(app) < 0) {
+                snprintf(error, error_cap, "%s", app->cal.status);
+                return -1;
+            }
+            return 0;
+        }
         if (cmd->reference == VIEWER_CALIBRATE_STOP) {
             if (calibration_stop_measuring(app) < 0) {
                 snprintf(error, error_cap, "%s",
@@ -1034,6 +1041,7 @@ int viewer_session_run(struct app *app) {
                                          app->applied.ppm,
                                          app->bandscan.running,
                                          &app->set.staged_lock, &cvm);
+            calibration_claim_build(&app->installation, &cvm);
             viewer_link_publish_cal_state(&link, &cvm, now_ms);
             cal_published_at = now;
         }

@@ -108,6 +108,10 @@ files against the three; those others are their own thing.
 - **The command** goes in the action table in `src/server/viewer_command.c`,
   and `check-viewer-command` is extended with it. A control that only moves a
   reader's own cursor needs no command (see "who owns a selection" below).
+- **A letter or a digit goes through `onPageKey(viewId, {key: fn})`**
+  (`viewer.js`), which already stays quiet while a field has the typing or a
+  modifier makes it the browser's key. The arrows, `+`, `-` and `0` are
+  `lib/freqchart.js`'s.
 - **Every control needs an entry in `web/help.js`**, as `[name, text, ids]`.
   `check-web-layout` fails on one without.
 - **A button** uses `TOOL_BUTTON` for its style and, if it is a switch,
@@ -207,6 +211,12 @@ something else until somebody checks what it measured.** Two views waited two
 months on a count of input call sites that was about other screens. Before
 accepting a stated blocker, check that the measurement behind it is about the
 thing in front of you.
+
+**A log the server keeps longer than it sends is grown in the page**, with
+`lib/log.js`: `logMerge()` lines the newest rows up with the ones kept, so a
+repeated message adds nothing. Select a row by the object and not its index,
+because each new row moves the others down one -- ADS-B's selection slid onto a
+different aircraft that way until 0.71.0.
 
 **A view model is built to a wire's budget.** ADS-B's message log is 48 rows
 because that is what the link can afford every block. Do not take that for how

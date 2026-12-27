@@ -55,6 +55,11 @@ static void test_ready_is_about_the_receiver_not_the_sky(void) {
     m = build(1090000000u, 2000000u);
     check_int("on frequency and fast enough", m.ready, 1);
 
+    check_int("a frame's mark goes on the channel", (int)m.channel_hz,
+              1090000000);
+    check_int("wherever the receiver is",
+              (int)build(1089500000u, 2000000u).channel_hz, 1090000000);
+
     m = build(1090000000u, 1000000u);
     check_int("too slow to resolve a pulse", m.ready, 0);
 

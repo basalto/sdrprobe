@@ -63,6 +63,8 @@ struct adsb_view_model {
        Off frequency every chart is empty and that is not a quiet sky. */
     int ready;
     enum adsb_readiness readiness;
+    /* Where a frame is on a waterfall: the channel, whatever the tuning. */
+    uint32_t channel_hz;
 
     /* The run's totals, as the header prints them. */
     unsigned long long frames_total;

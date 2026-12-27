@@ -112,6 +112,7 @@ struct survey_detail_view {
     /* 0 means nothing is selected -- the panel shows "click a candidate" and no
        lines. Otherwise `line[0..count)` are the detail, already decided. */
     int selected;
+    int index;                  /* which candidate, or -1 */
     int line_count;
     struct survey_detail_line line[SURVEY_DETAIL_MAX_LINES];
     /* What the button that opens this in its decoder reads, or empty when
@@ -157,6 +158,13 @@ struct survey_band_view {
     double dwell_s;     /* the dwell that suits its width */
 };
 
+/* An allocation the swept range touches, whole and not clipped to it. `name`
+   points into the band plan, which is constant. */
+struct survey_allocation_view {
+    const char *name;
+    double lower_hz, upper_hz;
+};
+
 struct survey_view_model {
     struct survey_candidate_view candidates[SURVEY_MAX_PEAKS];
     int candidate_count;
@@ -164,6 +172,11 @@ struct survey_view_model {
     /* The allocations this receiver can reach, for the Band picker. */
     struct survey_band_view bands[SURVEY_VIEW_MODEL_MAX_BANDS];
     int band_count;
+
+    /* What the swept range is set aside for. Not the list above: that is what
+       this receiver can reach, which for a capture is nothing. */
+    struct survey_allocation_view allocations[SURVEY_VIEW_MODEL_MAX_BANDS];
+    int allocation_count;
 
     /* Whether a sweep is currently walking the range below, and what the
        status line says -- "sweeping...", "nothing found", a count of

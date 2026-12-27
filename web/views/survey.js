@@ -70,6 +70,9 @@ const SurveyView = (function () {
   };
   let lastCandidates = [];
   let lastMissing = [];      // heard here before, and not by this sweep
+  // Which candidate the detail panel is about, and the one last scrolled to.
+  let selectedIndex = -1, shownIndex = -1;
+  let allocations = [];      // what the swept range is set aside for
 
   // view_survey.c's own button colours, as the hex of their exact RGB, plus the
   // orange a running sweep's button takes.
@@ -237,8 +240,10 @@ const SurveyView = (function () {
     surveyStatus.textContent = (state.step_count
       ? 'step ' + state.step + ' of ' + state.step_count + '   ' : '')
       + state.status;
-    surveyCount.textContent = state.candidate_count;
     renderDetail(state.detail);
+    selectedIndex = state.detail && state.detail.selected
+      ? state.detail.index : -1;
+    allocations = state.allocations || [];
     followSweptRange(state.lower_hz, state.upper_hz);
     elements().back.hidden = !state.can_go_back;
     lastSweeping = !!state.sweeping;
@@ -275,9 +280,14 @@ const SurveyView = (function () {
     }
     lastCandidates = state.candidates || [];
     lastMissing = state.missing || [];
+    const marked = (mark) => lastCandidates.filter((c) => c.mark === mark).length;
+    const odd = [[marked('receiver'), 'like the receiver itself'],
+                 [marked('empty'), 'empty']].filter(([n]) => n);
+    surveyCount.textContent = state.candidate_count
+      + odd.map(([n, what]) => ', ' + n + ' ' + what).join('');
     // Rebuilt only when the candidates change, so a click lands on a row that
     // is still there (the FM Band II lesson).
-    const sig = lastCandidates.map((c) => Math.round(c.hz) + ':' + c.mark + ':'
+    const sig = selectedIndex + '|' + lastCandidates.map((c) => Math.round(c.hz) + ':' + c.mark + ':'
       + c.power_dbfs.toFixed(1) + ':' + c.seen).join('|');
     if (sig !== candidateSig) {
       candidateSig = sig;
@@ -293,7 +303,13 @@ const SurveyView = (function () {
           '<td' + (c.seen === 'new' ? ' style="color:' + NEW_HERE + '"' : '')
             + '>' + c.seen + '</td>',
         ];
-      }));
+      }), (i) => 'cursor:pointer'
+        + (i === selectedIndex ? ';background:#1b3a2e' : ''));
+      if (selectedIndex >= 0 && selectedIndex !== shownIndex) {
+        const row = surveyRows.children[selectedIndex];
+        if (row) row.scrollIntoView({ block: 'nearest' });
+      }
+      shownIndex = selectedIndex;
     }
   }
 
@@ -303,7 +319,30 @@ const SurveyView = (function () {
   // retune. The candidate marks are drawn over the fresh trace through the
   // chart's own x/y mapping (its onRedraw hook), so they follow a zoom and drop
   // off when a candidate is panned out of view.
-  const sweepChart = createFreqChart({ hasSpectrum: true, retune: false });
+  const sweepChart = createFreqChart({ hasSpectrum: true, retune: false,
+                                       behind: drawAllocations });
+
+  // The allocations, shaded behind the trace, so a peak is read against what
+  // was expected there. Two tints in turn, only to keep neighbours apart:
+  // neither means anything. A name where there is room for it; the box beside
+  // the pointer has the rest.
+  const TINT = ['rgba(120,100,170,.16)', 'rgba(90,130,170,.16)'];
+  function drawAllocations(ctx, plot, xAt) {
+    ctx.font = '11px monospace';
+    allocations.forEach((a, i) => {
+      const from = Math.max(plot.x, xAt(a.lower_hz));
+      const to = Math.min(plot.x + plot.width, xAt(a.upper_hz));
+      if (!(to > from)) return;
+      ctx.fillStyle = TINT[i % 2];
+      ctx.fillRect(from, plot.y, Math.max(1, to - from), plot.height);
+      ctx.fillStyle = 'rgba(130,160,190,.35)';
+      ctx.fillRect(Math.round(from), plot.y, 1, plot.height);
+      if (to - from > ctx.measureText(a.name).width + 10) {
+        ctx.fillStyle = 'rgba(156,178,196,.8)';
+        ctx.fillText(a.name, from + 5, plot.y + 12);
+      }
+    });
+  }
 
   // The window's two history marks, along the foot of the plot: what this site
   // has not heard before, and what it has and this sweep did not.
@@ -337,6 +376,18 @@ const SurveyView = (function () {
   function drawCandidateMarks() {
     const { surveyCtx } = elements();
     drawHistoryMarks(surveyCtx);
+    const chosen = lastCandidates[selectedIndex];
+    const at = chosen ? sweepChart.specX(chosen.hz) : null;
+    if (at !== null) {
+      const plot = sweepChart.specPlot();
+      surveyCtx.fillStyle = 'rgba(235,242,246,.55)';
+      surveyCtx.fillRect(Math.round(at), plot.y, 1, plot.height);
+      surveyCtx.strokeStyle = CAPTION;
+      surveyCtx.beginPath();
+      surveyCtx.arc(at, sweepChart.specY(chosen.power_dbfs) - 6, 6, 0,
+                    2 * Math.PI);
+      surveyCtx.stroke();
+    }
     for (const c of lastCandidates) {
       const x = sweepChart.specX(c.hz);
       if (x === null) continue;
@@ -369,9 +420,24 @@ const SurveyView = (function () {
     if (i >= 0) send('select candidate ' + i);
   }
 
+  // The candidate `by` rows along, round from either end to the other.
+  function walk(by) {
+    const n = lastCandidates.length;
+    if (!n) return;
+    const next = selectedIndex < 0 ? (by > 0 ? 0 : n - 1)
+                                   : (selectedIndex + by + n) % n;
+    send('select candidate ' + next);
+  }
+
   const MARK_TEXT = { receiver: 'looks like the receiver', empty: 'empty',
                       contested: 'looks like the receiver, and is not' };
   function describeAt(canvasX) {
+    const hz = sweepChart.specHz(canvasX);
+    const inside = allocations.filter((a) => hz >= a.lower_hz && hz < a.upper_hz);
+    return [describeMark(canvasX)].concat(inside.map((a) => a.name))
+      .filter((line) => line).join('\n');
+  }
+  function describeMark(canvasX) {
     const c = lastCandidates[nearestTo(lastCandidates, canvasX)];
     if (c) return 'candidate at ' + (c.hz / 1e6).toFixed(4) + ' MHz   '
       + c.power_dbfs.toFixed(1) + ' dBFS'
@@ -431,6 +497,8 @@ const SurveyView = (function () {
         onClick: selectAt,
         describe: describeAt,
       });
+      onPageKey('survey', { n: () => walk(1), p: () => walk(-1),
+                            a: () => send('survey ask') });
       e.sweep.addEventListener('click', startOrStopSweep);
       // Band... fills the range and dwell from a reachable allocation.
       e.band.addEventListener('change', chooseBand);

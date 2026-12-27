@@ -7,6 +7,7 @@
 #include "model/calibration_view_model.h"
 #include "runtime/app.h"
 #include "runtime/calibration_gate.h"
+#include "runtime/installation.h"
 
 /*
  * The Calibration overlay's staged reference, its residual buffer and its
@@ -119,4 +120,14 @@ void calibration_view_model_build(const struct calibration *cal, double now,
              calibration_health_name(cal->drift_health));
     snprintf(out->drift_notice, sizeof(out->drift_notice), "%s",
              cal->drift_notice);
+}
+
+void calibration_claim_build(const struct installation *inst,
+                             struct calibration_view_model *out) {
+    int ppm = 0;
+
+    if (installation_identified(inst) &&
+        installation_mentions_legacy(inst, 0, &ppm))
+        snprintf(out->claim_label, sizeof(out->claim_label), "Claim %+d PPM",
+                 ppm);
 }

@@ -411,6 +411,9 @@ int survey_start(struct app *app, double now);
    copy (ADR-0012). */
 void survey_save_sweep(struct app *app);
 void survey_commit_installation(struct app *app);
+/* Take this site's correction from before ADR-0018 as this receiver's, save it
+   and apply it. Returns -1 for nothing done; `cal.status` says either way. */
+int claim_correction(struct app *app);
 void survey_clear(struct survey_view *s);
 void survey_load_installation(struct app *app);
 struct survey_block survey_block_of(struct app *app);

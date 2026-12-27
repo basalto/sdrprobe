@@ -21,6 +21,7 @@ make check-adsb-dsp   # Mode S / ADS-B module
 make check-band-plan  # the frequency allocation table
 make check-options    # the command line: every flag, value, and rejection
 make check-freq-window # every chart's zoom, pan and clamp arithmetic (node)
+make check-page-data  # waterfall rows through a retune, and a kept log (node)
 make check-survey-sweep # the sweep's step plan, fold, and measurement
 make check-survey-session # the survey's machine: sweep, ask again, watch, measure
 make check-startup-session # find a reference, measure the crystal, hold it at the gate
@@ -1515,9 +1516,13 @@ Tabs are presentation only, not the boundary (ADR-0010, ADR-0021).
   whatever its modulation and chip period. This is the line `signal_findings.h`
   draws, standing on stronger evidence: a measurement may not become a verdict,
   and a decode already is one.
-  **A retune clears the waterfall**, though its old rows are still true of the
-  part of the band both tunings cover; the desktop window slid them, and
-  `.scratch/web-visualization/issues/47-*` is putting that back.
+  **A waterfall row keeps the frequencies it was measured over**
+  (`web/lib/waterfall.js`), so a retune leaves the older rows where they are
+  still true and blank where they were not received. A change of sample rate or
+  a gap of two seconds starts the history again. That is also why
+  `web/wire.js` declines a row stamped with a tuning the page has not been told
+  of yet: the first block after a retune is sent just ahead of the state that
+  names it, and a kept row would stay wrong.
 
   **The SRD header has a tuning group** — an arrow either side of a typed
   centre frequency — because the allocation is ten megahertz and a receiver

@@ -31,6 +31,7 @@ void adsb_view_model_build(const struct adsb_view *adsb,
     out->readiness = out->ready
         ? ADSB_READY
         : (receiver_mode ? ADSB_NOT_READY_RECEIVER : ADSB_NOT_READY_CAPTURE);
+    out->channel_hz = DEFAULT_FREQUENCY;
     out->have_samples = have_samples;
 
     out->frames_total = adsb->session.frames_total;

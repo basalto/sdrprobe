@@ -391,6 +391,7 @@ static void test_detail_is_empty_when_nothing_is_selected(void) {
     survey_detail_view_build(&ss, &tuning, -1, 0.0, &detail);
     check_int("nothing selected means an empty panel", detail.selected, 0);
     check_int("and no lines to draw", detail.line_count, 0);
+    check_int("nor a row to light", detail.index, -1);
 }
 
 static void test_detail_of_a_selected_candidate(void) {
@@ -407,6 +408,7 @@ static void test_detail_of_a_selected_candidate(void) {
        frequency and ends with the band-plan lookup. */
     survey_detail_view_build(&ss, &tuning, 0, 100505000.0, &detail);
     check_int("a selection fills the panel", detail.selected, 1);
+    check_int("and says which row it is", detail.index, 0);
     check_true("with at least a headline and a band-plan line",
                detail.line_count >= 2);
     check_true("the headline names the selected frequency",
@@ -485,6 +487,13 @@ static void test_bands_come_from_the_tuner_reach(void) {
     tuning.tuner_upper_hz = 0.0;
     survey_view_model_build(&ss, &tuning, &svm);
     check_int("a source that reaches nowhere offers none", svm.band_count, 0);
+    check_true("but the range it holds is still set aside for something",
+               svm.allocation_count > 0);
+    for (int i = 0; i < svm.allocation_count; i++)
+        check_true("and only what the range touches is named",
+                   svm.allocations[i].name[0] &&
+                   svm.allocations[i].upper_hz > svm.lower_hz &&
+                   svm.allocations[i].lower_hz < svm.upper_hz);
 }
 
 /* The installation: what is in force and the names used before. */

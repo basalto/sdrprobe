@@ -8,7 +8,7 @@ import vm from 'node:vm';
 const page = vm.createContext({});
 vm.runInContext(readFileSync(new URL('../web/lib/freqwindow.js',
                                      import.meta.url), 'utf8'), page);
-const { fwZoom, fwPanOverflow, fwReset, fwZoomed, fwHzAt } = page;
+const { fwZoom, fwPanOverflow, fwReset, fwZoomed, fwHzAt, fwShow } = page;
 
 let checks = 0, failures = 0;
 function ok(name, pass, got) {
@@ -82,6 +82,20 @@ close('the left edge', fwHzAt(w, 100, 500, 100), 90e6, 1);
 close('the middle', fwHzAt(w, 100, 500, 350), 95e6, 1);
 close('the right edge', fwHzAt(w, 100, 500, 600), 100e6, 1);
 close('a plot with no width', fwHzAt(w, 100, 0, 100), 0, 0);
+
+// A range picked by hand, from either end.
+w = full();
+ok('a picked range is taken', fwShow(w, 108e6, 88e6, MIN), false);
+close('from its lower edge', w.viewLowerHz, 88e6, 1);
+close('to its upper one', w.viewUpperHz, 108e6, 1);
+fwShow(w, 1e6, 100e6, MIN);
+close('past the data it stops at the data', w.viewLowerHz, 24e6, 1);
+close('and keeps its other edge', w.viewUpperHz, 100e6, 1);
+fwShow(w, 100e6 - 10, 100e6 + 10, MIN);
+close('too narrow a pick is widened', span(w), MIN, 1);
+close('about its own middle', (w.viewLowerHz + w.viewUpperHz) / 2, 100e6, 1);
+ok('a range outside the data is refused', !fwShow(w, 2e9, 3e9, MIN), true);
+close('and moves nothing', (w.viewLowerHz + w.viewUpperHz) / 2, 100e6, 1);
 
 // The property the rest are cases of.
 w = full();
