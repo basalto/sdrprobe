@@ -203,8 +203,9 @@ void survey_confirm_if_asked(struct app *app, double now) {
         survey_print_confirm_header();
         survey_obey(app, &event, now);
     } else {
-        fprintf(stderr, "Nothing to ask again about: the sweep found nothing "
-                        "this site has not heard before.\n");
+        const char *why = survey_session_nothing_to_ask(&s->session);
+
+        fprintf(stderr, "%s\n", why ? why : "Could not ask again.");
     }
 }
 

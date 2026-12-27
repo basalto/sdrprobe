@@ -374,6 +374,7 @@ static void confirm_tone_begin(struct startup_session *s,
     s->tone_first_hz = 0.0;
     s->tone_second_hz = 0.0;
     s->tone_blocks = 0;
+    s->tone_looked = 0;
     s->tone_second_look = 0;
     s->tone_moved_hz = 0.0;
 }
@@ -392,6 +393,19 @@ static double tone_carrier_hz(const struct startup_session *s,
     return block->centre_hz + fcch.tone_frequency_hz - GSM_FCCH_TONE_HZ;
 }
 
+/* The middle of the look's readings: one stray cannot move it. */
+static double tone_median(const double *readings) {
+    double sorted[STARTUP_TONE_BLOCKS];
+    int i, k;
+
+    for (i = 0; i < STARTUP_TONE_BLOCKS; i++) {
+        for (k = i; k > 0 && sorted[k - 1] > readings[i]; k--)
+            sorted[k] = sorted[k - 1];
+        sorted[k] = readings[i];
+    }
+    return sorted[STARTUP_TONE_BLOCKS / 2];
+}
+
 static void confirm_tone_tick(struct startup_session *s,
                               const struct startup_block *block,
                               int have_block, double now,
@@ -400,25 +414,27 @@ static void confirm_tone_tick(struct startup_session *s,
 
     if (!s->tuned || !have_block || !block || !block->pair_count)
         return;
+    s->tone_looked++;
     carrier = tone_carrier_hz(s, block);
-    if (carrier <= 0.0) {
-        /* No tone in this block. FCCH is intermittent, so this is ordinary --
-           the budget below is what ends a channel that never produces one. */
-        if (++s->tone_blocks > STARTUP_TONE_BLOCKS * 4) {
+    /* No tone in a block is ordinary, since FCCH is intermittent, and it is
+       not a reading: only the look's budget counts it. */
+    if (carrier > 0.0)
+        s->tone_readings[s->tone_blocks++] = carrier;
+    if (s->tone_blocks < STARTUP_TONE_BLOCKS) {
+        if (s->tone_looked >= STARTUP_TONE_LOOK_BLOCKS) {
             snprintf(s->status, sizeof(s->status),
                      "ARFCN %d stopped producing a tone", s->arfcn);
             verify_gsm_rejected(s, out, now);
         }
         return;
     }
+    carrier = tone_median(s->tone_readings);
+    s->tone_blocks = 0;
+    s->tone_looked = 0;
 
     if (!s->tone_second_look) {
-        s->tone_first_hz += carrier;
-        if (++s->tone_blocks < STARTUP_TONE_BLOCKS)
-            return;
-        s->tone_first_hz /= (double)STARTUP_TONE_BLOCKS;
+        s->tone_first_hz = carrier;
         s->tone_second_look = 1;
-        s->tone_blocks = 0;
         /* Move the receiver. The channel stays inside the span: the carrier
            sits 400 kHz off centre to begin with, so 200 kHz either way keeps
            it clear of both DC and the edge. */
@@ -426,11 +442,7 @@ static void confirm_tone_tick(struct startup_session *s,
                     out);
         return;
     }
-
-    s->tone_second_hz += carrier;
-    if (++s->tone_blocks < STARTUP_TONE_BLOCKS)
-        return;
-    s->tone_second_hz /= (double)STARTUP_TONE_BLOCKS;
+    s->tone_second_hz = carrier;
 
     s->tone_moved_hz = s->tone_second_hz - s->tone_first_hz;
     if (fabs(s->tone_moved_hz) <=

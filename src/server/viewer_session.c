@@ -460,10 +460,9 @@ static int viewer_session_handle_command(void *ctx, const struct viewer_command 
         case VIEWER_SURVEY_ASK:
             if (survey_session_confirming(ss) || survey_session_sweeping(ss))
                 return 0;
-            if (survey_session_change_count(ss) == 0)
-                snprintf(ss->status, sizeof(ss->status),
-                         "Nothing to ask about: this sweep matches what the "
-                         "site has heard before.");
+            if (survey_session_nothing_to_ask(ss))
+                snprintf(ss->status, sizeof(ss->status), "%s",
+                         survey_session_nothing_to_ask(ss));
             else if (!app->receiver_mode)
                 snprintf(ss->status, sizeof(ss->status),
                          "Asking again needs a live receiver.");

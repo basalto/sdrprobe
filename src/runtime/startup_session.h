@@ -92,7 +92,8 @@ enum startup_phase {
      * line is an FCCH. Measured on air, ARFCN 63 here reads **0.97-0.99
      * confidence** and a correction 14 ppm from what ARFCN 113 gives for the
      * same crystal; the scan takes the loudest channel carrying a tone, so it
-     * took 63.
+     * took 63. (The 14 ppm was the estimate and not the cell: see
+     * `GSM_FCCH_REFINE_RATE_HZ`.)
      *
      * **This gate did not settle that case** -- 63 passes it, BSIC 42, so it
      * is a real base station and the disagreement is something else
@@ -165,6 +166,10 @@ enum startup_reason {
      * how far a tone may sit from nominal cannot work either, because on an
      * uncalibrated receiver it legitimately sits tens of kHz out, which is
      * what calibration is for.
+     *
+     * Those 15 ppm were the detector reading the whole span, corrected since
+     * (`GSM_FCCH_REFINE_RATE_HZ`). The refusal stays: a search that chose its
+     * own reference still owes a second opinion.
      *
      * So this is a refusal rather than a failure, and `app.h` already said so
      * before it was built: "when they agree the correction is worth trusting,
@@ -242,10 +247,21 @@ const char *startup_phase_name(enum startup_phase phase);
 #define STARTUP_TONE_REPEAT_PPM 1.0
 #define STARTUP_TONE_SHIFT_HZ 200000
 
-/* How many blocks each of the two looks gets. The estimate is a mean over
-   them, so this trades half a second against the scatter of a single block --
-   four is where the mean stops moving on the carriers measured here. */
-#define STARTUP_TONE_BLOCKS 4
+/*
+ * How many readings each of the two looks takes, and how many blocks it may
+ * spend getting them.
+ *
+ * The estimate is their **median**, and that matters more than the count. Two
+ * eight-second recordings of ARFCN 9 agree with themselves to 500 Hz in 234
+ * blocks of 246, and about one in eighty reads 42 kHz low, at the edge of the
+ * search window. Replayed through this check, a mean refused that carrier 14%
+ * of the time at four readings and 22% at sixteen -- more readings are more
+ * chances of a stray -- where a median passed it every time at every length.
+ * The channels that should fail still do, at the same rates. Five because it
+ * is odd, so the median is a reading and not the middle of two.
+ */
+#define STARTUP_TONE_BLOCKS 5
+#define STARTUP_TONE_LOOK_BLOCKS (4 * STARTUP_TONE_BLOCKS)
 
 #define STARTUP_LTE_LOOKS LTE_SCAN_MIN_LOOKS
 #define STARTUP_LTE_AGREE LTE_SCAN_CONFIRMATIONS
@@ -299,12 +315,15 @@ struct startup_session {
      * would answer a question nobody asked.
      */
     /*
-     * The tone-repeat check: the carrier each of the two looks estimated, how
-     * many blocks each has had, and which look is running.
+     * The tone-repeat check: the readings of the look that is running, how
+     * many of its blocks gave one and how many it has spent, and the carrier
+     * each finished look estimated.
      */
+    double tone_readings[STARTUP_TONE_BLOCKS];
+    int tone_blocks;            /* readings taken */
+    int tone_looked;            /* blocks spent, with a tone or without */
     double tone_first_hz;
     double tone_second_hz;
-    int tone_blocks;
     int tone_second_look;
     double tone_moved_hz;       /* what the check measured, for the report */
 

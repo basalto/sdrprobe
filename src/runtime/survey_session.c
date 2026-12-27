@@ -160,6 +160,19 @@ int survey_session_change_count(const struct survey_session *s) {
     return changes + s->missing_count;
 }
 
+const char *survey_session_nothing_to_ask(const struct survey_session *s) {
+    if (survey_session_change_count(s) > 0)
+        return NULL;
+    if (!s || s->carrier_count <= 0)
+        return "Nothing to ask about: no signals have been found. Sweep a "
+               "range first.";
+    if (!s->history_loaded || s->history.sweeps <= 0)
+        return "Nothing to compare with: no survey has been saved here yet. "
+               "Save this one first.";
+    return "Nothing to ask about: this sweep matches what the site has heard "
+           "before.";
+}
+
 /*
  * How this sweep compares with what the site has heard.
  *
