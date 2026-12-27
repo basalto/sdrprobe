@@ -104,6 +104,8 @@ const HELP = {
       ['MHz, Tune', 'the station to receive.', 'fm-freq fm-tune'],
       ['Scan band', 'walks band II and lists the stations. Click a row to tune '
         + 'to it. The button stops a scan that is running.', 'fm-scan'],
+      ['Play', 'the station, on this computer, about a third of a second '
+        + 'late. It stops when you leave the tab.', 'fm-play'],
       ['Show charts', 'swaps the table and the waterfall for the charts of the '
         + 'station: the multiplex, the audio, and the RDS symbols, timing and '
         + 'groups. The first and third are frequency charts, and their keys '

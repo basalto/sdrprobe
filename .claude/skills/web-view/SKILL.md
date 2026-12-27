@@ -74,7 +74,10 @@ file runs: `viewer.js` is concatenated last and inserts it at
 - `web/lib/` takes **plain data and geometry** — a context, an array, a rect,
   a style. It never sees a socket, a message, a stream name or a view.
   Today: `format.js`, `chart.js` (`dbfsToY`, `plot`, `colorFor`,
-  `fitCanvas`, `measure`), `waterfall.js`, `table.js` (`renderRows`).
+  `fitCanvas`, `measure`), `waterfall.js`, `table.js` (`renderRows`), and
+  the shared controls: `tunefield.js`, `record.js`, `signalmenu.js`,
+  `scanchart.js`, `scopecharts.js`, `sound.js`. Look there before writing a
+  control; `escapeHtml` is in `format.js`.
 - `web/views/` never opens a socket and never names a message type.
 - `web/viewer.js` owns everything that is not drawing: the socket, the
   reconnect, ADR-0027's generation rule, the registry, tab routing, the
@@ -103,6 +106,22 @@ for exactly this reason.
 tooling -- GSM also taught `scripts/viewer_client.py` to print `gsm_state`
 and `scripts/web_layout.mjs` to drive a non-FM capture. Count the page's
 files against the three; those others are their own thing.
+
+## Adding a control
+
+- **The command** goes in the action table in `src/server/viewer_command.c`,
+  and `check-viewer-command` is extended with it. A control that only moves a
+  reader's own cursor needs no command (see "who owns a selection" below).
+- **Every control needs an entry in `web/help.js`**, as `[name, text, ids]`.
+  `check-web-layout` fails on one without.
+- **A button** uses `TOOL_BUTTON` for its style and, if it is a switch,
+  `setSwitch(button, on)`.
+- **A list to pick from is a `<select>`, not a `<datalist>`.** A datalist
+  filters by what the field already holds, so a filled field offers one entry.
+- **`hidden()` on a view** is called when the reader leaves its tab. FM stops
+  its sound there.
+- **In `web_layout.mjs` a hidden panel measures zero.** Call
+  `selectView(view, true)` and wait about 600 ms before measuring it.
 
 ## The C side is where a decision belongs
 
@@ -255,6 +274,19 @@ the failure these exist for.
   through it. **Two arrays ride one message** the way a spectrum carries
   average-then-peak: `publish_binary()` takes `array_a` and `array_b`, and
   the FM constellation sends i-then-q that way (one `bins`, two float runs).
+- **`stream_names[]` is matched by position.** A name added at the end while
+  its enum entry went in the middle subscribed to nothing, silently.
+- **Sound is the one stream that is not a State update** (ADR-0027, 2026-12-27).
+  `fm_sound` has a queue per listener, is never replaced, and is dropped whole
+  on a retune or when full. Do not reach for it for anything a newer message
+  makes stale. The page side is `web/lib/sound.js`; `makeContext` is a
+  parameter so the gate can hand it a clock that makes no sound.
+- **Ask what a page on a LAN address may use.** `http://<LAN address>` is not a
+  secure context, so AudioWorklet and WebCodecs are missing there and present
+  on loopback, where everything is tried first.
+- **Drive a capture the way a receiver runs.** `web --file` played a capture
+  a third faster than real time until 2026-12-27; it is paced now, and only a
+  headless report still reads a file as fast as it can.
 - **A binary type is spelled in two readers, not one.** `wire.js` is the
   browser's; `scripts/viewer_client.py` is the CLI's, and it has **three**
   places to touch — `MESSAGE_TYPE_NAMES`, `RANGE_HEADER_TYPES` (if it rides

@@ -134,7 +134,7 @@ void update_fm_flush(struct app *app, double now, int flush) {
      */
     {
         static int16_t pcm[FM_AUDIO_RING];
-        static int16_t frames[FM_AUDIO_RING * 2];
+        int16_t *frames = fm->block_audio;
         size_t made, k;
 
         /* The path is built once and kept, so the charts have something to
@@ -148,6 +148,7 @@ void update_fm_flush(struct app *app, double now, int flush) {
            channels for the card. */
         made = fm_audio_decode(&fm->audio, multiplex, n, pcm, frames,
                                FM_AUDIO_RING);
+        fm->block_audio_frames = made;
 
         if (fm->playing) {
             for (k = 0; k < made; k++) {

@@ -934,6 +934,15 @@ int viewer_session_run(struct app *app) {
             viewer_link_publish_fm_spectrum(&link, &fm_svm,
                                             rvm->tuning_generation, now_ms);
             viewer_link_publish_fm_state(&link, &fm_svm, now_ms);
+            /* Taken once: on a screen that is not decoding FM, the last
+               block's sound would otherwise be sent over and over. A scan
+               stops on every carrier for a moment and is not listening. */
+            if (app->fm.block_audio_frames > 0 && !app->fm.scan.running)
+                viewer_link_publish_fm_sound(&link, app->fm.block_audio,
+                                             app->fm.block_audio_frames,
+                                             fm_audio_rate(&app->fm.audio),
+                                             rvm->tuning_generation, now_ms);
+            app->fm.block_audio_frames = 0;
             /* And GSM, on the same gate and for the same reason. */
             gsm_view_model_build(&app->gsm, &app->bandscan,
                                  &app->frame.signal_stats,

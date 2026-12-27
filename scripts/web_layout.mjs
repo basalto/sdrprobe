@@ -801,6 +801,62 @@ async function run() {
        !scans.capture && scans.hidden && scans.shown
          && scans.sent === 'scan gsm,scan stop,gsm back',
        JSON.stringify(scans));
+    // The player against an audio clock that is moved by hand.
+    const sound = await evaluate(`(function(){
+      const opened=[]; let ctx;
+      const s=createSound((rate)=>{
+        ctx={ rate, currentTime:0, destination:{}, closed:false, started:[],
+          resume(){}, close(){ this.closed=true; },
+          createBuffer:(ch,n)=>{ const d=[new Float32Array(n),
+            new Float32Array(n)]; return { n, getChannelData:(c)=>d[c] }; },
+          createBufferSource(){ const me=this, src={ connect(){},
+            start(at){ this.at=at; me.started.push(this); },
+            stop(){ this.stopped=true; } }; return src; } };
+        opened.push(ctx); return ctx; });
+      const piece=(generation,rate)=>{ const pcm=new Int16Array(5000*2);
+        for (let k=0;k<5000;k++) { pcm[2*k]=16384; pcm[2*k+1]=-16384; }
+        return { pcm, rate:rate||50000, generation }; };
+      const r={};
+      s.push(piece(1)); r.unasked=opened.length;
+      s.play();
+      // Ten seconds, arriving on time but for one that is 200 ms late.
+      let holes=0, end=0;
+      for (let k=0;k<100;k++) {
+        ctx.currentTime=k*0.1+(k===50?0.2:0);
+        s.push(piece(1));
+        const at=ctx.started[k].at;
+        if (k && Math.abs(at-end)>1e-9) holes++;
+        end=at+ctx.started[k].buffer.n/50000;
+      }
+      r.first=ctx.started[0].at; r.holes=holes; r.waiting=s.waiting();
+      const b=ctx.started[99].buffer;
+      r.left=b.getChannelData(0)[100]; r.right=b.getChannelData(1)[100];
+      // The receiver's clock 200 ppm fast for an hour: the delay holds.
+      let worst=0;
+      for (let k=100;k<36100;k++) {
+        ctx.currentTime+=0.1*(1-200e-6); s.push(piece(1));
+        worst=Math.max(worst,Math.abs(s.waiting()-0.4));
+      }
+      r.drift=worst;
+      // A retune silences what was scheduled.
+      const before=ctx.started.slice(-3);
+      s.push(piece(2));
+      r.retuned=before.every((x)=>x.stopped);
+      // A stall delivered at once does not become a longer delay for good.
+      for (let k=0;k<30;k++) s.push(piece(2));
+      r.burst=s.waiting();
+      s.push(piece(2,48000)); r.reopened=opened.length===2&&opened[0].closed;
+      s.stop(); r.stopped=opened[1].closed&&!s.wanted();
+      s.push(piece(2)); r.after=opened.length;
+      return r; })()`);
+    ok(`${size.w}x${size.h}: sound plays without a hole, and one late piece `
+       + 'does not make one', sound.first === 0.3 && sound.holes === 0
+         && sound.left === 0.5 && sound.right === -0.5, JSON.stringify(sound));
+    ok(`${size.w}x${size.h}: two clocks that disagree do not move the delay`,
+       sound.drift < 0.05 && sound.burst < 1.5, JSON.stringify(sound));
+    ok(`${size.w}x${size.h}: a retune or a stop leaves nothing playing`,
+       sound.unasked === 0 && sound.retuned && sound.reopened && sound.stopped
+         && sound.after === 2, JSON.stringify(sound));
     const help = await evaluate(`(function(){
       const sent=[], send=sendCommand, bad=[];
       sendCommand=(line)=>{ sent.push(line); };

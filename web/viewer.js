@@ -108,7 +108,9 @@ function sendCommand(line) {
 // should send only what whichever view is showing actually draws.
 function selectView(view, announce) {
   const changed = view !== activeView;
+  const left = activeView;
   activeView = view;
+  if (changed && left && left.hidden) left.hidden();
   VIEWS.forEach((v) => {
     document.getElementById('panel-' + v.id).hidden = (v !== view);
     document.getElementById('tab-' + v.id).classList.toggle('active', v === view);

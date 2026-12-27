@@ -1423,7 +1423,7 @@ static void test_every_stream_name_can_be_subscribed_to(void) {
         "srd_envelope", "srd_chips",
         "lte_state",
         "lte_pss", "lte_sss", "lte_channel", "lte_ports", "lte_scatter",
-        "magnitude", "scatter",
+        "magnitude", "scatter", "fm_sound",
         "settings_state", "cal_state"
     };
     size_t n = sizeof(names) / sizeof(names[0]);
@@ -1663,7 +1663,7 @@ static void test_link_health_reports_this_clients_own_counters(void) {
             "srd_state", "srd_envelope", "srd_chips",
             "lte_state",
         "lte_pss", "lte_sss", "lte_channel", "lte_ports", "lte_scatter",
-        "magnitude", "scatter",
+        "magnitude", "scatter", "fm_sound",
         "settings_state", "cal_state"
         };
         size_t n = sizeof(names) / sizeof(names[0]);
@@ -2395,7 +2395,159 @@ static void test_the_name_table_keeps_up_with_the_enum(void) {
                viewer_link_stream_name((enum viewer_stream)-1) == NULL);
 }
 
+/* Reads every sound frame the client has, checking they run on from `next`. */
+static int32_t read_sound(struct test_client *tc, int32_t next, int *messages,
+                          uint32_t *generation) {
+    int opcode;
+    const uint8_t *p;
+    size_t len;
+
+    client_pump(tc, 200);
+    while (client_next_frame(tc, &opcode, &p, &len)) {
+        uint32_t frames, k;
+        float rate;
+
+        if (opcode != WEBSOCKET_OP_BINARY || p[1] != VIEWER_MESSAGE_FM_SOUND)
+            continue;
+        memcpy(generation, p + 4, 4);
+        memcpy(&frames, p + 16, 4);
+        memcpy(&rate, p + 20, 4);
+        check_close("sound says its rate", rate, 50000.0, 0.01);
+        check_size("sound is as long as it says", len, 24 + frames * 4);
+        for (k = 0; k < frames; k++, next++) {
+            int16_t lr[2];
+
+            memcpy(lr, p + 24 + k * 4, 4);
+            if (lr[0] != (int16_t)next || lr[1] != (int16_t)-next) {
+                check_int("sound arrives in order", lr[0], (int16_t)next);
+                return -1;
+            }
+        }
+        (*messages)++;
+    }
+    return next;
+}
+
+static void publish_sound(int32_t first, size_t frames, uint32_t generation) {
+    static int16_t block[40000];
+    size_t k;
+
+    for (k = 0; k < frames; k++) {
+        block[k * 2] = (int16_t)(first + (int32_t)k);
+        block[k * 2 + 1] = (int16_t)-(first + (int32_t)k);
+    }
+    viewer_link_publish_fm_sound(&vlink, block, frames, 50000.0, generation, 1);
+}
+
+/*
+ * Sound is the one stream that is ordered, so what is pinned is the opposite
+ * of the rule every State update follows: nothing replaces an unsent piece.
+ */
+static void test_sound_is_ordered_and_only_for_listeners(void) {
+    uint16_t port = open_test_link();
+    struct test_client tc, other;
+    int messages = 0, k;
+    uint32_t generation = 0;
+    int32_t next = 0;
+
+    client_connect(&tc, port);
+    client_connect(&other, port);
+    client_pump(&tc, 10);
+    client_handshake(&tc);
+    client_handshake(&other);
+    client_send_text(&tc, "subscribe fm_sound");
+    client_send_text(&other, "subscribe fm_state");
+    client_pump(&tc, 10);
+
+    /* Ten blocks with nobody reading in between. */
+    for (k = 0; k < 10; k++)
+        publish_sound(k * 3277, 3277, 4);
+    next = read_sound(&tc, next, &messages, &generation);
+    check_int("every frame of ten blocks arrives, in order", next, 32770);
+    check_int("stamped with its tuning", (int)generation, 4);
+    client_pump(&other, 20);
+    check_int("nothing is sent to a page that did not ask",
+              (int)other.have, 0);
+    check_int("and none was counted lost",
+              (int)vlink.clients[0].slot[VIEWER_STREAM_FM_SOUND].dropped_count
+              + (int)vlink.clients[1].slot[VIEWER_STREAM_FM_SOUND]
+                    .dropped_count, 0);
+
+    /* A retune: what was waiting is the station that was left. */
+    publish_sound(0, 3277, 4);
+    publish_sound(0, 3277, 4);
+    publish_sound(100, 3277, 5);
+    messages = 0;
+    next = read_sound(&tc, 100, &messages, &generation);
+    check_int("a retune drops what was waiting", next, 3377);
+    check_int("in one message", messages, 1);
+    check_int("and only the new tuning is heard", (int)generation, 5);
+
+    /* Stopping: nothing more arrives. */
+    publish_sound(0, 3277, 5);
+    publish_sound(0, 3277, 5);
+    client_send_text(&tc, "subscribe receiver_state");
+    client_pump(&tc, 30);
+    messages = 0;
+    publish_sound(0, 3277, 5);
+    read_sound(&tc, 0, &messages, &generation);
+    check_int("no sound once it is stopped", messages > 1, 0);
+
+    client_close_conn(&tc);
+    client_close_conn(&other);
+    viewer_link_close(&vlink);
+}
+
+/* A listener that stops reading: its queue ends, and a page that is reading
+   gets every State update meanwhile. */
+static void test_a_slow_listener_loses_only_its_own_sound(void) {
+    uint16_t port = open_test_link();
+    struct test_client slow, reader;
+    struct viewer_client *c = NULL;
+    struct receiver_view_model rvm;
+    int k, states = 0;
+
+    client_connect_rcvbuf(&slow, port, 4096);
+    client_pump(&slow, 10);
+    client_handshake(&slow);
+    client_send_text(&slow, "subscribe fm_sound");
+    client_pump(&slow, 10);
+    client_connect(&reader, port);
+    client_pump(&reader, 10);
+    client_handshake(&reader);
+    client_send_text(&reader, "subscribe receiver_state");
+    client_pump(&reader, 10);
+    for (k = 0; k < VIEWER_LINK_MAX_CLIENTS; k++)
+        if (vlink.clients[k].subscribed[VIEWER_STREAM_FM_SOUND])
+            c = &vlink.clients[k];
+    check_true("the listener is known", c != NULL);
+
+    memset(&rvm, 0, sizeof(rvm));
+    for (k = 0; k < 2000 && c; k++) {
+        int opcode;
+        const uint8_t *p;
+        size_t len;
+
+        publish_sound(0, 3277, 1);
+        viewer_link_publish_receiver_state(&vlink, &rvm, 1);
+        client_pump(&reader, 3);
+        while (client_next_frame(&reader, &opcode, &p, &len))
+            states++;
+    }
+    check_true("a listener that never reads loses sound", c &&
+               c->slot[VIEWER_STREAM_FM_SOUND].dropped_count > 0);
+    check_true("its queue stays inside its bound", c &&
+               c->sound.count <= VIEWER_SOUND_QUEUE_FRAMES);
+    check_int("and the other page misses nothing", states, 2000);
+
+    client_close_conn(&slow);
+    client_close_conn(&reader);
+    viewer_link_close(&vlink);
+}
+
 int main(void) {
+    test_sound_is_ordered_and_only_for_listeners();
+    test_a_slow_listener_loses_only_its_own_sound();
     test_the_name_table_keeps_up_with_the_enum();
     test_a_slow_browser_gets_the_whole_page();
     test_plain_get_serves_the_page();

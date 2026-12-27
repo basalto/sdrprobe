@@ -85,7 +85,7 @@ MESSAGE_TYPE_NAMES = {1: "spectrum", 2: "waterfall", 3: "survey_spectrum",
                       19: "gsm_scatter",
                       20: "lte_pss", 21: "lte_sss", 22: "lte_channel",
                       23: "lte_ports", 24: "lte_scatter",
-                      25: "magnitude", 26: "scatter"}
+                      25: "magnitude", 26: "scatter", 27: "fm_sound"}
 
 # The message types carrying VIEWER_RANGE_HEADER_BYTES rather than the
 # plain 20-byte one: an array whose frequencies are its own, not the
@@ -114,7 +114,7 @@ ALL_STREAMS = ("spectrum", "waterfall", "receiver_state", "link_health",
                "srd_state", "srd_envelope", "srd_chips",
                "lte_state",
                "lte_pss", "lte_sss", "lte_channel", "lte_ports", "lte_scatter",
-               "magnitude", "scatter",
+               "magnitude", "scatter", "fm_sound",
                "settings_state", "cal_state")
 
 
@@ -274,6 +274,15 @@ def decode_binary(payload):
     version, mtype = payload[0], payload[1]
     generation, timestamp_ms, bins = struct.unpack_from("<IQI", payload, 4)
     lower_hz = upper_hz = None
+    if mtype == 27:
+        # Sound: its rate, then frames of left and right as 16-bit samples.
+        rate, = struct.unpack_from("<f", payload, 20)
+        if len(payload) != 24 + bins * 4:
+            raise ValueError(f"sound message of {len(payload)} bytes does not "
+                             f"hold {bins} frames")
+        return {"stream": "fm_sound", "version": version,
+                "tuning_generation": generation, "timestamp_ms": timestamp_ms,
+                "bins": bins, "rate_hz": rate}
     if mtype in RANGE_HEADER_TYPES:
         header_len = 28
         array_count = 1

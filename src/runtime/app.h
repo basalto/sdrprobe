@@ -252,6 +252,10 @@ struct fm_view {
     int audio_ready;                /* the device opened */
     char audio_error[80];
     int playing;
+    /* The last block's sound, left and right by turns, made whether or not
+       this machine plays it: a Viewer may be listening to it. */
+    int16_t block_audio[FM_AUDIO_RING * 2];
+    size_t block_audio_frames;
     /* Interleaved left and right, so a frame is two entries. Always two
        channels even on a mono station -- switching the stream's format when
        a pilot comes and goes would mean reopening the device mid-song. */

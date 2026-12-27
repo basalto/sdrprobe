@@ -46,6 +46,8 @@ const MSG_LTE_SCATTER = 24;
 // The Scope's magnitude (five figures, then the peaks) and scatter (i, q).
 const MSG_MAGNITUDE = 25;
 const MSG_SCATTER = 26;
+// Sound: frames of left and right, 16-bit, behind their rate.
+const MSG_FM_SOUND = 27;
 const MAGNITUDE_FIGURES = 5;
 
 function gsmCloud(data, bins, which) {
@@ -104,6 +106,11 @@ function decodeMessage(ev, latestGeneration) {
              durationMs: f[4],
              peaks: new Float32Array(ev.data, 20 + MAGNITUDE_FIGURES * 4,
                                      bins - MAGNITUDE_FIGURES) };
+  }
+  if (type === MSG_FM_SOUND) {
+    return { kind: 'fm_sound', bytes: bytes, generation,
+             rate: view.getFloat32(20, true),
+             pcm: new Int16Array(ev.data, 24, bins * 2) };
   }
   if (type === MSG_SCATTER) {
     return { kind: 'scatter', bytes: bytes,

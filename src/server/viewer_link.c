@@ -98,7 +98,7 @@ static const char *const stream_names[VIEWER_STREAM_COUNT] = {
     "srd_state", "srd_envelope", "srd_chips",
     "lte_state",
     "lte_pss", "lte_sss", "lte_channel", "lte_ports", "lte_scatter",
-    "magnitude", "scatter",
+    "magnitude", "scatter", "fm_sound",
     "settings_state", "cal_state"
 };
 
@@ -385,6 +385,16 @@ static void handle_handshake_data(struct viewer_link *link,
         serve_page(c); /* closes the connection once it is sent */
 }
 
+/* Forget sound nobody should hear now. A message already part sent has to
+   finish; one that has not started goes too. */
+static void drop_sound(struct viewer_client *c) {
+    struct viewer_stream_slot *slot = &c->slot[VIEWER_STREAM_FM_SOUND];
+
+    c->sound.count = 0;
+    if (slot->sent == 0)
+        slot->length = 0;
+}
+
 /* "subscribe spectrum waterfall" -- a fresh line replaces the whole
    subscription set (an empty one clears it), never accumulates one stream
    at a time, so a client that changes its mind cannot end up subscribed to
@@ -426,6 +436,8 @@ static void handle_subscribe_line(struct viewer_client *c, const char *line,
         }
     }
     memcpy(c->subscribed, wanted, sizeof(wanted));
+    if (!wanted[VIEWER_STREAM_FM_SOUND])
+        drop_sound(c);
     if (debug_log_active()) {
         /* Every stream name, space-separated, plus the terminator, sized
            from the enum rather than from today's names -- see
@@ -550,6 +562,45 @@ static void load_command_result_into_slot(struct viewer_client *c) {
     if (frame_len == 0)
         return; /* cannot happen: the slot is sized for the worst case */
     slot->length = frame_len;
+    slot->sent = 0;
+}
+
+static uint8_t *put_u16le(uint8_t *p, uint16_t v);
+static uint8_t *put_u32le(uint8_t *p, uint32_t v);
+static uint8_t *put_u64le(uint8_t *p, uint64_t v);
+static uint8_t *put_floats_le(uint8_t *p, const float *values, int count);
+
+/* The next piece of a listener's sound into its slot, when that is free. */
+static void load_sound_into_slot(struct viewer_client *c) {
+    struct viewer_stream_slot *slot = &c->slot[VIEWER_STREAM_FM_SOUND];
+    struct viewer_sound_queue *q = &c->sound;
+    uint8_t payload[VIEWER_LINK_HEADER_BYTES + sizeof(float) +
+                    VIEWER_SOUND_MESSAGE_FRAMES * 4];
+    uint8_t *p = payload;
+    size_t count = q->count, k;
+
+    if (slot->length > 0 || count == 0)
+        return;
+    if (count > VIEWER_SOUND_MESSAGE_FRAMES)
+        count = VIEWER_SOUND_MESSAGE_FRAMES;
+    p[0] = VIEWER_LINK_PROTOCOL_VERSION;
+    p[1] = (uint8_t)VIEWER_MESSAGE_FM_SOUND;
+    p = put_u16le(p + 2, 0);
+    p = put_u32le(p, q->tuning_generation);
+    p = put_u64le(p, q->at_ms);
+    p = put_u32le(p, (uint32_t)count);
+    p = put_floats_le(p, &q->rate_hz, 1);
+    for (k = 0; k < count; k++) {
+        size_t at = (q->head + k) % VIEWER_SOUND_QUEUE_FRAMES;
+
+        p = put_u16le(p, (uint16_t)q->frames[at * 2]);
+        p = put_u16le(p, (uint16_t)q->frames[at * 2 + 1]);
+    }
+    q->head = (q->head + count) % VIEWER_SOUND_QUEUE_FRAMES;
+    q->count -= count;
+    slot->length = websocket_frame_encode(slot->data, sizeof(slot->data), 1,
+                                          WEBSOCKET_OP_BINARY, payload,
+                                          (size_t)(p - payload));
     slot->sent = 0;
 }
 
@@ -848,6 +899,7 @@ static void flush_client(struct viewer_client *c) {
            waiting, this is what loads it in to go out next. */
         if (cleared_stream == VIEWER_STREAM_COMMAND_RESULT)
             load_command_result_into_slot(c);
+        load_sound_into_slot(c);
     }
     for (stream = 0; stream < VIEWER_STREAM_COUNT; stream++) {
         struct viewer_stream_slot *slot = &c->slot[stream];
@@ -867,6 +919,7 @@ static void flush_client(struct viewer_client *c) {
         }
         if (stream == VIEWER_STREAM_COMMAND_RESULT)
             load_command_result_into_slot(c);
+        load_sound_into_slot(c);
     }
 }
 
@@ -2427,6 +2480,43 @@ void viewer_link_publish_srd_state(struct viewer_link *link,
             continue;
         slot->length = frame_len;
         slot->sent = 0;
+    }
+}
+
+void viewer_link_publish_fm_sound(struct viewer_link *link,
+                                  const int16_t *frames, size_t count,
+                                  double rate_hz, uint32_t tuning_generation,
+                                  uint64_t now_ms) {
+    int i;
+
+    if (count > VIEWER_SOUND_QUEUE_FRAMES)
+        return;
+    for (i = 0; i < VIEWER_LINK_MAX_CLIENTS; i++) {
+        struct viewer_client *c = &link->clients[i];
+        struct viewer_sound_queue *q = &c->sound;
+        size_t k;
+
+        if (c->state != VIEWER_CLIENT_OPEN ||
+            !c->subscribed[VIEWER_STREAM_FM_SOUND])
+            continue;
+        if (q->tuning_generation != tuning_generation ||
+            q->rate_hz != (float)rate_hz)
+            drop_sound(c);
+        if (q->count + count > VIEWER_SOUND_QUEUE_FRAMES) {
+            c->slot[VIEWER_STREAM_FM_SOUND].dropped_count++;
+            drop_sound(c);
+        }
+        q->tuning_generation = tuning_generation;
+        q->rate_hz = (float)rate_hz;
+        q->at_ms = now_ms;
+        for (k = 0; k < count; k++) {
+            size_t at = (q->head + q->count + k) % VIEWER_SOUND_QUEUE_FRAMES;
+
+            q->frames[at * 2] = frames[k * 2];
+            q->frames[at * 2 + 1] = frames[k * 2 + 1];
+        }
+        q->count += count;
+        load_sound_into_slot(c);
     }
 }
 
