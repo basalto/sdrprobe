@@ -20,4 +20,11 @@ watch may be the place.
 **2026-12-27, 0.71.1.** Reproduced in `check-survey-installation`. The re-check
 waits for a sweep, a confirmation pass, a candidate being measured, and the GSM,
 LTE and FM scans. In a watch it runs between two sweeps, and the survey stands
-still until the receiver is back. Not seen live.
+still until the receiver is back.
+
+Seen live on a B210 the same day, twice, at 88-108 MHz. In a watch, a check due
+during the 109th sweep started 5 ms after it ended, and the next sweep walked
+every step. In a plain sweep with a 3 s dwell, one due about 25 s before the end
+started 0.1 s after it. Not seen live: waiting for a confirmation pass, a
+candidate being measured, or the GSM, LTE and FM scans, which only the check
+covers.
