@@ -252,3 +252,36 @@ limiting -- `--no-token` provides even less of, on purpose: it is the
 same trust decision as leaving the door open, made explicitly rather
 than by omission, and the "small, trusted home LAN" boundary this
 amendment draws applies to it at least as strictly as to the token.
+
+## Amendment, 2026-12-27 -- a sound stream is ordered and may be lost
+
+The decision above has two kinds of message. A State update may be replaced by
+a newer one; a Viewer command is reliable and ordered. The sound of an FM
+station fits neither. Replacing an unsent piece makes the sound skip, and
+delivering every piece however late makes the listener fall further behind for
+good. So there is a third kind, the **sound stream**:
+
+- **Asked for by subscribing.** Nothing is sent to a Viewer that is not
+  subscribed to `fm_sound`, and there is no command to start or stop it.
+- **Ordered, in a queue per listener.** A new piece goes behind the unsent
+  ones. The queue holds two seconds.
+- **Dropped whole, never in part.** When the queue is full, or the receiver is
+  retuned, everything waiting goes and the stream carries on from the newest.
+  Each piece carries the tuning generation, so the Viewer can silence what it
+  has already scheduled.
+- **In small messages**, about a sixth of a second at most, because one
+  connection carries every stream and a long message delays the rest.
+
+The Viewer plays each piece 0.3 s after it arrives, and stretches or squeezes
+pieces by at most 0.5% to hold that delay while two clocks disagree. It uses
+plain buffer sources: a page served over HTTP from a LAN address is offered
+no AudioWorklet.
+
+What was measured, and on what, is in
+`.scratch/web-visualization/issues/30-prototype-fm-audio-in-the-browser.md`.
+The cost is about 200 KB/s per listener. This is demodulated sound, made by
+the same step the window plays; raw I/Q still does not cross the link.
+
+**What it does not fix.** The acquisition slot still drops a block when the
+serving loop is late (ADR-0002), and a dropped block is 65 ms of sound that no
+queue can bring back.
