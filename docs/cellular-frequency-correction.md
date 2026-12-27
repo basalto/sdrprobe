@@ -144,7 +144,8 @@ waterfall views. It does not open another receiver stream or invoke
 
 | File | Responsibility |
 | --- | --- |
-| `src/runtime/calibration_runtime.c` | FCCH-vs-centroid selection, stability accumulation, and the drift check |
+| `src/runtime/calibration_runtime.c` | FCCH-vs-centroid selection and stability accumulation |
+| `src/runtime/drift_check.c` | The periodic drift check, and giving it up |
 | `src/runtime/calibration_gate.h` | When a correction may be trusted |
 | `src/runtime/calibration_apply.c` | What applying a correction does |
 | `src/runtime/receiver_runtime.c` | Receiver stop, retune and restart, with rollback |

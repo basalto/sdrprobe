@@ -108,9 +108,10 @@ files against the three; those others are their own thing.
 - **The command** goes in the action table in `src/server/viewer_command.c`,
   and `check-viewer-command` is extended with it. A control that only moves a
   reader's own cursor needs no command (see "who owns a selection" below).
-- **A command that moves the receiver goes in
-  `viewer_command_moves_receiver()`** too, or a drift re-check under way undoes
-  it when it ends (`web-visualization/33`).
+- **Whether a command moves the receiver is answered in
+  `viewer_command_moves_receiver()`**: the compiler warns about a new action
+  with no answer, and a wrong one lets a drift re-check under way undo the
+  command when it ends (`web-visualization/33`).
 - **A letter or a digit goes through `onPageKey(viewId, {key: fn})`**
   (`viewer.js`), which already stays quiet while a field has the typing or a
   modifier makes it the browser's key. The arrows, `+`, `-` and `0` are

@@ -490,6 +490,14 @@ static inline int survey_session_sweeping(const struct survey_session *s) {
     return s->state == SURVEY_SESSION_SWEEPING;
 }
 
+/* A watch that has finished a sweep and heard nothing of the next: the one
+   moment in a watch when the receiver can be lent without losing any of it. */
+static inline int survey_session_between_sweeps(
+    const struct survey_session *s) {
+    return s->state == SURVEY_SESSION_SWEEPING && s->watching &&
+           s->watch_sweeps > 0 && s->step == 0 && s->blocks_folded == 0;
+}
+
 static inline int survey_session_confirming(const struct survey_session *s) {
     return s->state == SURVEY_SESSION_CONFIRMING;
 }

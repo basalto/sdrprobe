@@ -351,7 +351,9 @@ struct calibration {
     char drift_notice[160];
     int drift_health_prev;         /* restored if a re-check is inconclusive */
     double drift_ppm;              /* last measured residual drift */
-    double drift_last_check_at;
+    double drift_last_check_at;    /* the last attempt: when the next is due */
+    double drift_checked_at;       /* the last to reach a verdict, which is
+                                      what a reader is told */
     double drift_phase_started_at;
     /* The automatic drift check's own claim. It interrupts whatever decode
        view is on screen, so it nests inside that view's -- and it never runs
@@ -689,6 +691,15 @@ struct survey_view {
        to report on stdout: a verdict nobody can read is a verdict that may as
        well not have been reached (ADR-0012). */
     int confirm_printed;
+
+    /* The correction the receiver had when the survey last tuned it. A sweep
+       may not hold two: the halves would read displaced against each other. */
+    int heard_ppm;
+    /* The setup changed while Calibration had the receiver, so what was under
+       way starts over once it is closed. */
+    int restart_due;
+    /* A drift re-check has the receiver between two sweeps of a watch. */
+    int lent;
 
     int selected;               /* index into the session's peaks, -1 for none */
     /*

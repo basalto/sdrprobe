@@ -371,10 +371,62 @@ static void test_a_sweep_under_way_starts_again(void) {
     begin_watching();
     move_to("home");
     check_int("naming the same site changes nothing", ss->step, 5);
+}
+
+/* One frame of the serve loop, with nothing new from the receiver. */
+static void a_frame(void) {
+    clock_now += 0.001;
+    if (!app.cal.open)
+        update_survey(&app, clock_now, 0);
+}
+
+/* Calibration pauses a sweep and borrows from it. Another browser can still
+   name an antenna. */
+static void test_a_change_under_calibration_leaves_it_the_receiver(void) {
+    struct survey_session *ss = &app.survey.session;
 
     begin_watching();
-    move_to("");
-    check_int("a watch with nowhere to write stops", ss->watching, 0);
+    receiver_borrow_at(&app, &app.survey.lease_token,
+                       app.applied.frequency_hz, 0);
+    app.cal.open = 1;
+    receiver_borrow_at(&app, &app.cal.lease_token, 957200000, 0);
+    listen_on("discone");
+    check_int("the measurement keeps the receiver",
+              (int)app.applied.frequency_hz, 957200000);
+    check_int("and nothing heard on the whip is kept", ss->peak_count, 0);
+    check_int("calibration gives it back",
+              receiver_return(&app, &app.cal.lease_token), 0);
+    app.cal.open = 0;
+    a_frame();
+    starts_again("calibration closed");
+    a_frame();
+    check_int("once", app.survey.restart_due, 0);
+}
+
+/* Apply and a claim move the correction without changing the setup. */
+static void test_a_correction_moving_starts_it_again(void) {
+    struct survey_session *ss = &app.survey.session;
+    double started;
+
+    begin_watching();
+    a_frame();
+    check_int("the same correction carries on", ss->step, 5);
+    retune_receiver(&app, app.applied.frequency_hz, 10);
+    a_frame();
+    starts_again("another correction");
+    check_true("and says why", strstr(ss->status, "+10 PPM") != NULL);
+
+    begin_watching();
+    survey_session_stop(ss, NULL);
+    survey_select(&app, 0, clock_now);
+    check_int("one candidate being measured", survey_session_measuring(ss),
+              1);
+    started = ss->measure_started_at;
+    clock_now += 0.5;
+    retune_receiver(&app, app.applied.frequency_hz, 10);
+    a_frame();
+    check_int("is still being measured", survey_session_measuring(ss), 1);
+    check_true("from the start", ss->measure_started_at > started + 0.4);
 }
 
 /* Sweep, then say where: the site is named, not changed. */
@@ -445,6 +497,112 @@ static void test_moving_during_a_drift_recheck(void) {
     check_int("but grey", app.cal.drift_health, CAL_HEALTH_UNKNOWN);
 }
 
+/* The re-check cannot give the receiver back, so nothing may change under
+   it, and it can be asked again. */
+static void test_a_recheck_that_will_not_let_go(void) {
+    begin();
+    app.cal.auto_drift = 1;
+    app.cal.gsm_valid = 1;
+    app.cal.gsm_ppm = 32;
+    app.cal.gsm_tune_hz = 957200000;
+    clock_now = 1000.0;
+    update_drift_check(&app, 0);
+    refuse = 1;
+    set_field(app.survey.site, sizeof(app.survey.site), "roof");
+    check_int("the change is refused",
+              survey_commit_installation(&app, clock_now), -1);
+    check_str("the setup is as it was", app.installation.site, "home");
+    check_str("and so is the field", app.survey.site, "home");
+    check_true("with the reason",
+               strstr(app.survey.session.status, "the tuner said no") != NULL);
+    refuse = 0;
+    move_to("roof");
+    check_str("then it goes through", app.installation.site, "roof");
+}
+
+/* A due re-check, on a correction it can check. */
+static void a_recheck_is_due(void) {
+    app.cal.auto_drift = 1;
+    app.cal.gsm_valid = 1;
+    app.cal.gsm_ppm = 32;
+    app.cal.gsm_tune_hz = 957200000;
+    app.cal.drift_last_check_at = clock_now - DRIFT_CHECK_INTERVAL_SECONDS;
+}
+
+static void it_waits_for(const char *walk) {
+    update_drift_check(&app, 0);
+    check_msg(app.cal.drift_phase == DRIFT_IDLE &&
+                  app.applied.frequency_hz != 957200000,
+              "a re-check started during %s\n", walk);
+}
+
+static void test_a_recheck_waits_for_a_walk(void) {
+    struct survey_session *ss = &app.survey.session;
+    struct survey_session_event event;
+    int i;
+
+    begin();
+    clock_now = 1000.0;
+    a_recheck_is_due();
+    app.bandscan.running = 1;
+    it_waits_for("a GSM scan");
+    app.bandscan.running = 0;
+    app.lte.scan.running = 1;
+    it_waits_for("an LTE scan");
+    app.lte.scan.running = 0;
+    app.fm.scan.running = 1;
+    it_waits_for("an FM scan");
+    app.fm.scan.running = 0;
+    update_drift_check(&app, 0);
+    check_int("and then starts", (int)app.applied.frequency_hz, 957200000);
+
+    begin_watching();
+    ss->watching = 0;
+    a_recheck_is_due();
+    it_waits_for("a sweep");
+    for (i = 0; i < 400 && survey_session_sweeping(ss); i++)
+        a_block();
+    check_true("something to ask about",
+               survey_session_confirm_changes(ss, clock_now, &event) > 0);
+    survey_obey(&app, &event, clock_now);
+    it_waits_for("a confirmation pass");
+    survey_session_confirm_abandon(ss, &event);
+    survey_obey(&app, &event, clock_now);
+    survey_select(&app, 0, clock_now);
+    it_waits_for("a measurement");
+}
+
+static void test_a_recheck_between_two_sweeps_of_a_watch(void) {
+    struct survey_session *ss = &app.survey.session;
+    uint32_t first;
+
+    begin_watching();
+    a_recheck_is_due();
+    it_waits_for("a watch's sweep");
+    finish_the_sweep();
+    first = (uint32_t)survey_plan_step_centre(&ss->plan, 0);
+    update_drift_check(&app, 0);
+    check_int("it runs between two", (int)app.applied.frequency_hz,
+              957200000);
+    clock_now += DRIFT_CHECK_SETTLE_SECONDS + 0.1;
+    a_frame();
+    update_drift_check(&app, 0);
+    clock_now += DRIFT_CHECK_MEASURE_SECONDS + 0.1;
+    a_frame();
+    check_int("the watch waits", ss->step, 0);
+    check_int("leaving the receiver alone", (int)app.applied.frequency_hz,
+              957200000);
+    update_drift_check(&app, 0);
+    check_int("it is over", app.cal.drift_phase, DRIFT_IDLE);
+    check_int("and the receiver is on the first step",
+              (int)app.applied.frequency_hz, (int)first);
+    a_frame();
+    check_close("whose settle starts now", ss->step_started_at, clock_now,
+                1e-9);
+    finish_the_sweep();
+    check_int("and the watch goes on", ss->watching, 1);
+}
+
 int main(void) {
     char scratch[] = "/tmp/sdrprobe-survey-XXXXXX";
     char path[600];
@@ -466,6 +624,11 @@ int main(void) {
     test_naming_the_site_keeps_the_sweep();
     test_a_pass_under_way_is_given_up();
     test_moving_during_a_drift_recheck();
+    test_a_recheck_that_will_not_let_go();
+    test_a_change_under_calibration_leaves_it_the_receiver();
+    test_a_correction_moving_starts_it_again();
+    test_a_recheck_waits_for_a_walk();
+    test_a_recheck_between_two_sweeps_of_a_watch();
 
     if (config_path(path, sizeof(path)) == 0)
         unlink(path);

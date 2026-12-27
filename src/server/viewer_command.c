@@ -735,6 +735,8 @@ int viewer_command_parse(const char *line, size_t len, struct viewer_command *ou
     return 0;
 }
 
+/* No `default` in either switch: a command added without an answer here is a
+   compiler warning rather than a silent no. */
 int viewer_command_moves_receiver(const struct viewer_command *cmd) {
     switch (cmd->type) {
     case VIEWER_COMMAND_TUNE:
@@ -747,7 +749,9 @@ int viewer_command_moves_receiver(const struct viewer_command *cmd) {
         return cmd->reference != VIEWER_CALIBRATE_STAGE &&
                cmd->reference != VIEWER_CALIBRATE_CLAIM;
     case VIEWER_COMMAND_SURVEY:
-        return cmd->survey_action != VIEWER_SURVEY_SAVE &&
+        /* Going back restores measurements, and leaves the tuning. */
+        return cmd->survey_action != VIEWER_SURVEY_BACK &&
+               cmd->survey_action != VIEWER_SURVEY_SAVE &&
                cmd->survey_action != VIEWER_SURVEY_SITE &&
                cmd->survey_action != VIEWER_SURVEY_ANTENNA &&
                cmd->survey_action != VIEWER_SURVEY_WATCH_STOP;
@@ -762,10 +766,26 @@ int viewer_command_moves_receiver(const struct viewer_command *cmd) {
         case VIEWER_ACTION_GSM_BACK:
         case VIEWER_ACTION_LTE_BAND:
             return 1;
-        default:
+        case VIEWER_ACTION_GSM_RECORD:
+        case VIEWER_ACTION_LTE_RECORD:
+        case VIEWER_ACTION_ADSB_RECORD:
+        case VIEWER_ACTION_SRD_RECORD:
+        case VIEWER_ACTION_SRD_AUTOSAVE:
+        case VIEWER_ACTION_SIGNAL_OPEN:
+        case VIEWER_ACTION_SIGNAL_SAVE:
+        case VIEWER_ACTION_SIGNAL_REPORT:
+        case VIEWER_ACTION_SIGNAL_CLOSE:
+        case VIEWER_ACTION_GSM_FILTER:
+        case VIEWER_ACTION_GSM_FNCFO:
+        case VIEWER_ACTION_GSM_TRELLIS:
+        case VIEWER_ACTION_ADSB_HOLD:
             return 0;
         }
-    default:
+        return 0;
+    case VIEWER_COMMAND_SET:
+    case VIEWER_COMMAND_APPLY:
+    case VIEWER_COMMAND_FFT:
         return 0;
     }
+    return 0;
 }

@@ -417,6 +417,27 @@ static void test_applying_during_a_recheck_gives_the_receiver_back(void) {
     the_view_has_it_back("turning it off");
 }
 
+/* A re-check that runs its course ends the same way as one given up, and a
+   receiver that will not go back leaves it holding the claim. */
+static void test_a_recheck_that_ends_by_itself(void) {
+    double checked;
+
+    begin_mid_recheck();
+    checked = app.cal.drift_checked_at;
+    clock_now += DRIFT_CHECK_SETTLE_SECONDS + 0.1;
+    update_drift_check(&app, 0);
+    clock_now += DRIFT_CHECK_MEASURE_SECONDS + 0.1;
+    fake_backend_state()->fail_frequency_in = 1;
+    update_drift_check(&app, 0);
+    check_true("the claim is not forgotten",
+               app.cal.drift_phase != DRIFT_IDLE);
+    clock_now += DRIFT_CHECK_MEASURE_SECONDS + 0.1;
+    update_drift_check(&app, 0);
+    check_close("no tone was found, so nothing was checked",
+                app.cal.drift_checked_at, checked, 1e-9);
+    the_view_has_it_back("a refused return");
+}
+
 int main(void) {
     char scratch[] = "/tmp/sdrprobe-settings-XXXXXX";
     char path[600];
@@ -438,6 +459,7 @@ int main(void) {
     test_it_is_filed_where_it_was_measured();
     test_nobody_to_file_it_for();
     test_applying_during_a_recheck_gives_the_receiver_back();
+    test_a_recheck_that_ends_by_itself();
 
     if (config_path(path, sizeof(path)) == 0)
         unlink(path);

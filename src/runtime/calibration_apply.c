@@ -10,13 +10,16 @@
 #include "runtime/runtime.h"
 
 /*
- * What follows a receiver taking a measured correction.
+ * What follows a receiver taking a correction, measured or not.
  *
  * This was once inline in one button's handler, so the browser's Apply --
  * which reaches the receiver through `settings_apply()` -- did none of it: the
  * correction was lost at the next start, the health indicator stayed grey and
- * the drift re-check never ran (`web-visualization/18`). Apart from
- * `calibration_runtime.c` so its check needs no cell search and no scan.
+ * the drift re-check never ran (`web-visualization/18`). A typed correction,
+ * and one restored for a site, end in `calibration_correction_moved()`.
+ *
+ * Apart from `calibration_runtime.c` so its check needs no cell search and no
+ * scan.
  */
 
 int calibration_lock_take(const struct app *app,
@@ -127,6 +130,7 @@ enum calibration_save_result calibration_lock_applied(
         app->cal.drift_ppm = 0.0;
         app->cal.drift_notice[0] = '\0';
         app->cal.drift_last_check_at = monotonic_seconds();
+        app->cal.drift_checked_at = app->cal.drift_last_check_at;
     } else {
         app->cal.gsm_valid = 0;
         app->cal.drift_health = CAL_HEALTH_UNKNOWN;

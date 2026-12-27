@@ -748,6 +748,7 @@ static void test_which_commands_take_the_receiver(void) {
         /* And these touch no receiver. */
         { "set ppm 3", 0 },        { "fft 4096", 0 },
         { "calibrate stage", 0 },  { "survey save", 0 },
+        { "survey back", 0 },
         { "signal close", 0 },     { "adsb hold on", 0 }
     };
     size_t i;

@@ -96,31 +96,23 @@ static void restore_correction(struct app *app) {
  * reach the new one's history (ADR-0022): a sweep starts again and a
  * confirmation pass, whose claims are about the old history, is given up.
  * Around `restore_correction()`, which both moves the receiver and has the
- * last word on the status line.
+ * last word on the status line. A pass waits for Calibration to close, like
+ * everything else `survey_start_over()` does: its claim is under that one's.
  */
 static void leave_setup(struct app *app, int moved, double now) {
     struct survey_session *ss = &app->survey.session;
     struct survey_session_event event;
 
-    /* First: a drift re-check borrows on top of the survey, which could then
-       give nothing back. */
-    drift_check_end(app);
-    if (survey_session_confirming(ss)) {
+    if (survey_session_confirming(ss) && !app->cal.open) {
         survey_session_confirm_abandon(ss, &event);
         survey_obey(app, &event, now);
     } else if (survey_session_sweeping(ss)) {
         snprintf(ss->status, sizeof(ss->status),
                  "The setup changed, so the sweep started again.");
-        /* A watch at no site has nowhere to write; this says so. */
-        if (ss->watching && !app->installation.site[0])
-            survey_session_watch(ss, 0, 0, now, &event);
     }
     if (moved)
         restore_correction(app);
-    if (survey_session_restart(ss, now, &event) == 0) {
-        app->survey.selected = -1;
-        survey_obey(app, &event, now);
-    }
+    survey_start_over(app, now);
 }
 
 /*
@@ -137,17 +129,29 @@ static void leave_setup(struct app *app, int moved, double now) {
  * `config_save()` and not `installation_commit()`, which saves nothing unless
  * a correction changed and would lose the new site.
  */
-void survey_commit_installation(struct app *app, double now) {
+int survey_commit_installation(struct app *app, double now) {
     struct survey_view *s = &app->survey;
     int moved = strcmp(app->config.site, s->site) != 0;
     int swapped = s->antenna[0] && strcmp(app->config.antenna, s->antenna);
     /* Saying where a sweep is being taken is not going somewhere else. */
     int naming = (!moved || !app->config.site[0]) &&
                  (!swapped || !app->config.antenna[0]);
+    const struct survey_session *ss = &s->session;
     int ppm = 0;
 
     if (!moved && !swapped)
-        return;
+        return 0;
+    /* Before anything is written: a drift re-check borrows on top of the
+       survey, which could then give nothing back. A site may bring another
+       correction; an antenna moves the receiver only by what it restarts. */
+    if ((moved || survey_session_sweeping(ss) ||
+         survey_session_confirming(ss) || survey_session_measuring(ss)) &&
+        drift_check_end(app) < 0) {
+        survey_load_installation(app);
+        snprintf(s->session.status, sizeof(s->session.status),
+                 "The setup was not changed: %.120s", app->receiver_error);
+        return -1;
+    }
     if (moved)
         snprintf(app->config.site, sizeof(app->config.site), "%s", s->site);
     if (swapped)
@@ -166,9 +170,10 @@ void survey_commit_installation(struct app *app, double now) {
                    ppm == app->applied.ppm)) {
         if (moved)
             restore_correction(app);
-        return;
+        return 0;
     }
     leave_setup(app, moved, now);
+    return 0;
 }
 
 int claim_correction(struct app *app) {

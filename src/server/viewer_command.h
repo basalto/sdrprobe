@@ -299,8 +299,9 @@ int viewer_command_parse(const char *line, size_t len, struct viewer_command *ou
  * A drift re-check borrows on top of the screen that is up, so one of these
  * arriving during it either is undone when the check ends or leaves a claim
  * nobody can give back; the session gives the check up first. Not `apply`,
- * nor a change of site: they end it themselves, once they know they will move
- * something. Not a recording, which refuses during one and says why.
+ * `calibrate claim` or a change of site or antenna: they end it themselves,
+ * when they are about to move something. Not a recording, which refuses during
+ * one and says why.
  */
 int viewer_command_moves_receiver(const struct viewer_command *cmd);
 

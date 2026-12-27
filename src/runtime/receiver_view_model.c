@@ -103,8 +103,8 @@ void receiver_correction_build(const struct calibration *cal, double now,
     snprintf(out->correction_health, sizeof(out->correction_health), "%s",
              calibration_health_name(cal->drift_health));
     if (cal->gsm_valid) {
-        if (cal->drift_last_check_at > 0.0 && now >= cal->drift_last_check_at)
-            ago(when, sizeof(when), now - cal->drift_last_check_at);
+        if (cal->drift_checked_at > 0.0 && now >= cal->drift_checked_at)
+            ago(when, sizeof(when), now - cal->drift_checked_at);
         snprintf(out->correction, sizeof(out->correction),
                  "%+d ppm from GSM ARFCN %d%s%s%s%s", cal->gsm_ppm,
                  cal->gsm_arfcn, when[0] ? ", checked " : "", when,

@@ -744,16 +744,7 @@ int survey_session_watch(struct survey_session *s, int have_site, int limit,
     if (s->state == SURVEY_SESSION_SWEEPING)
         return 0;
     /* Not sweeping: go round now, over the range the last sweep covered. */
-    survey_session_clear(s);
-    s->step = 0;
-    s->step_folded = 0;
-    s->blocks_folded = 0;
-    s->blocks_discarded = 0;
-    s->state = SURVEY_SESSION_SWEEPING;
-    s->step_started_at = now;
-    if (out)
-        out->retune_hz =
-            (uint32_t)llround(survey_plan_step_centre(&s->plan, 0));
+    survey_session_first_step(s, now, out);
     return 0;
 }
 

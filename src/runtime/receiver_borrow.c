@@ -8,9 +8,8 @@
  * Borrowing the receiver, and giving it back in the order it was taken.
  *
  * The rule and the reason are in receiver_lease.h. These are the half that
- * touches hardware: they call the two retune functions below and nothing
- * else, so rollback behaviour and spectrum invalidation stay exactly where
- * they were.
+ * touches hardware: they call `app_runtime.c`'s two retune functions and
+ * nothing else, so rollback and spectrum invalidation are decided there.
  *
  * File playback is not a second tuning adapter. A capture holds one tuning,
  * retune_receiver() already refuses to move it, and every one of these

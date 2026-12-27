@@ -138,8 +138,8 @@ void update_lte(struct app *app, double now) {
 }
 
 /*
- * The three `fm_runtime.c` reaches for. They are `app_runtime.c`'s, and that
- * file pulls in acquisition, the backends, the config and the installation --
+ * The three `fm_runtime.c` reaches for. The retune is `app_runtime.c`'s and
+ * the other two, in `receiver_borrow.c`, call it, and `app_runtime.c` pulls in acquisition, the backends, the config and the installation --
  * the whole program, to check a dispatcher. `update_fm()` itself touches none
  * of them (only `fm_tune()` and the scan's steps do), so a fake that records
  * nothing is honest here: if the FM path ever starts retuning per block, this

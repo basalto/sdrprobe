@@ -24,7 +24,10 @@ the receiver went back to 88.8.
 - A confirmation pass is given up: its targets are claims about the old history.
 - Naming a site where there was none is not a change, and keeps the sweep,
   unless the correction moves with it.
-- A watch whose site is cleared stops, having nowhere to write.
+- With Calibration open over the sweep, the sweep is emptied at once and the
+  receiver is left to the measurement; the walk starts when it closes.
+- A correction that moves for any reason (Apply, a claim) starts the survey
+  over too, and so does a candidate being measured.
 
 Left as it was: a sweep already *finished* when the setup changes is saved under
 the setup in the fields. Sweeping first and naming the place afterwards is how

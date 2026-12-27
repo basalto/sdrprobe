@@ -34,5 +34,9 @@ receiver during a re-check. Changing view left the old view's claim stuck, and a
 `tune` was undone when the check ended. The Viewer now ends the check before
 those commands; `viewer_command_moves_receiver()` says which they are.
 
-Not seen live: a re-check comes five minutes after an FCCH lock. Ticket 50 is
+A re-check that ends by itself and cannot return the receiver keeps its claim
+and tries again, where it used to go idle and strand the view. The indicator's
+"checked N s ago" counts only checks that reached a verdict.
+
+Not seen live: a re-check comes five minutes after an FCCH lock. Ticket 50 was
 the other half, a re-check that starts during a sweep.
