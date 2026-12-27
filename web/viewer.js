@@ -260,6 +260,7 @@ function handleState(state) {
     // A refused `view` is the one thing that could leave a request
     // outstanding for ever, so it is the one thing this has to notice.
     if (!state.ok && /^view /.test(state.command || '')) pendingScreen = null;
+    signalAnswered(state);
     refusal.textContent = state.ok ? ''
       : '"' + state.command + '" refused: ' + (state.error || 'no reason given');
     return;
@@ -281,7 +282,8 @@ function handleState(state) {
       + 'generation ' + state.tuning_generation + ' &nbsp; '
       + 'drawn ' + sent + ' declined ' + dropped;
     document.getElementById('recording').textContent =
-      recordingText(state.recording);
+      state.signal_notice || recordingText(state.recording);
+    renderSignal(state.signal);
     // And on to the active view, which the shell used to consume this
     // message instead of. A view drawing anything against frequency needs
     // the span it is drawing over, and the tuning is the shell's to

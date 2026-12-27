@@ -321,7 +321,7 @@ const TetraView = (function () {
       + '<tbody id="tetra-rows"></tbody></table></div>',
     render(msg) {
       if (msg.kind === 'waterfall_row') {
-        if (!charting) chart.renderRow(msg.row);
+        if (!charting) chart.renderRow(msg.row, msg.at);
       } else if (msg.kind === 'tetra_scatter') {
         if (charting) drawPhase(msg.x, msg.y);
       } else if (msg.kind === 'tetra_profile') {

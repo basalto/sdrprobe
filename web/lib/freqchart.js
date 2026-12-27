@@ -193,7 +193,7 @@ function createFreqChart(opts) {
       redrawAll();
     }, { passive: false });
     canvas.addEventListener('mousedown', (ev) => {
-      if (!isActive()) return;
+      if (!isActive() || ev.button === 2) return;
       ev.preventDefault();
       dragCanvas = canvas; dragLastX = ev.clientX; dragging = true;
       pressX = ev.clientX; pressY = ev.clientY;
@@ -201,6 +201,25 @@ function createFreqChart(opts) {
     });
     canvas.addEventListener('mouseenter', () => { hovered = true; });
     canvas.addEventListener('mouseleave', () => { hovered = false; });
+  }
+
+  // Right-click on a row: the menu for the signal there (lib/signalmenu.js).
+  // Bound to the wrapper, so a mark lying over the canvas does not hide it.
+  function bindSignalMenu(canvas) {
+    if (!canvas) return;
+    canvas.parentElement.addEventListener('contextmenu', (ev) => {
+      if (!isActive()) return;
+      const rect = canvas.getBoundingClientRect();
+      const plot = chartArea(canvas.width, canvas.height);
+      const x = (ev.clientX - rect.left) * canvas.width / rect.width;
+      const y = (ev.clientY - rect.top) * canvas.height / rect.height;
+      if (x < plot.x || x >= plot.x + plot.width ||
+          y < plot.y || y >= plot.y + plot.height) return;
+      ev.preventDefault();
+      const row = wf.rows[wf.rows.length - 1 - Math.floor(y - plot.y)];
+      if (row) openSignalMenu(ev.clientX, ev.clientY,
+                              pointerHz(canvas, ev.clientX), row.at);
+    });
   }
 
   function onDragMove(ev) {
@@ -270,6 +289,7 @@ function createFreqChart(opts) {
       if (cfg.onClick) onClick = cfg.onClick;
       bindMouse(ref.specCanvas);
       bindMouse(ref.wfCanvas);
+      bindSignalMenu(ref.wfCanvas);
       window.addEventListener('mousemove', onDragMove);
       window.addEventListener('mouseup', onDragEnd);
       window.addEventListener('keydown', onKey);
@@ -290,12 +310,12 @@ function createFreqChart(opts) {
       if (changed) redrawAll();
       return changed;
     },
-    renderRow(row) {
+    renderRow(row, at) {
       const c = ref.wfCanvas, x = ref.wfCtx;
       const plot = chartArea(c.width, c.height);
       const [lo, hi] = fracs();
 
-      waterfallPush(wf, row);
+      waterfallPush(wf, row, at);
       waterfallDrawNewestWindow(x, c, plot, row, lo, hi, wfFloor, wfTop);
       // The axes are not redrawn per row: the scroll touches only the plot
       // rect, so the gutter (time) and strip (frequency) the last redraw drew

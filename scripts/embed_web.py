@@ -58,6 +58,7 @@ JS_ORDER = [
     "lib/scanchart.js",
     "lib/tunefield.js",
     "lib/record.js",
+    "lib/signalmenu.js",
     "wire.js",
     "views/scope.js",
     "views/survey.js",

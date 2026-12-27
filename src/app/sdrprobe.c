@@ -361,37 +361,29 @@ static void check_waterfall_right_click(struct app *app) {
 
     Rectangle rect = { 0, 0, 0, 0 };
     const struct chart_window *win = NULL;
-    const char *tech = "raw";
 
     if (app->tab == TAB_SCOPE && app->view == VIEW_SPECTRUM) {
         rect = scope_plot_split(app->gui->plot).waterfall;
         win = &app->sv.window;
-        tech = "scope";
     } else if (app->tab == TAB_DECODE) {
         if (app->decode == DECODE_SRD && !app->srd.analysis_mode) {
             rect = srd_waterfall_rect(app);
             win = &app->srd.window;
-            tech = "srd";
         } else if (app->decode == DECODE_ADSB && !app->adsb.analysis_mode) {
             rect = adsb_waterfall_rect(app);
             win = &app->adsb.window;
-            tech = "adsb";
         } else if (app->decode == DECODE_GSM && !app->gsm.analysis_mode) {
             rect = gsm_waterfall_rect();
             win = &app->gsm.window;
-            tech = "gsm";
         } else if (app->decode == DECODE_LTE) {
             rect = lte_waterfall_rect(app);
             win = &app->lte.window;
-            tech = "lte";
         } else if (app->decode == DECODE_FM) {
             rect = fm_waterfall_rect(app);
             win = &app->fm.window;
-            tech = "fm";
         } else if (app->decode == DECODE_TETRA && !app->tetra.analysis_mode) {
             rect = tetra_waterfall_rect(app);
             win = &app->tetra.window;
-            tech = "tetra";
         }
     }
 
@@ -428,7 +420,7 @@ static void check_waterfall_right_click(struct app *app) {
     double visible_seconds = app->sv.waterfall_rows * row_seconds;
     double age = (double)y_frac * visible_seconds;
 
-    waterfall_context_menu_open(app, mouse, freq, age, tech);
+    waterfall_context_menu_open(app, mouse, freq, age);
 }
 
 static int run_gui(struct app *app) {

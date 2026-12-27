@@ -23,6 +23,20 @@
   #hud .stale { color:#ff6864; }
   #recording { color:#ffca69; flex:0 0 auto; }
   #recording:not(:empty) { margin-bottom:6px; }
+  #signal-menu, #signal-box { position:fixed; z-index:10; background:#121c26;
+    border:1px solid #5a82a0; padding:8px 10px; color:#d2e6f5; }
+  #signal-menu button, #signal-box button { background:#16202c; color:#c7d3dc;
+    border:1px solid #232f3b; font:12px monospace; padding:5px 12px;
+    cursor:pointer; }
+  #signal-menu button { display:block; width:100%; margin-top:6px; }
+  #signal-report { position:fixed; inset:0; z-index:9; background:rgba(0,0,0,.6); }
+  #signal-box { left:50%; top:50%; transform:translate(-50%,-50%);
+    width:460px; max-width:90vw; box-sizing:border-box; padding:16px 20px; }
+  #signal-box h2 { font-size:15px; margin:0 0 10px; }
+  #signal-box td { font-size:12px; color:#bed7eb; }
+  #signal-box .verdict td { color:#fad26e; }
+  #signal-box .evidence td { color:#78e6ff; }
+  #signal-box button { margin:12px 8px 0 0; }
   #refusal { color:#ff6864; flex:0 0 auto; }
   #refusal:not(:empty) { margin-bottom:6px; }
   /* min-height:0 is what lets a flex child be *smaller* than its content;
@@ -74,6 +88,8 @@
 <div class="label">link health</div>
 <div id="health">awaiting link_health...</div>
 <div id="version"></div>
+<div id="signal-menu" hidden></div>
+<div id="signal-report" hidden></div>
 <script>
 /*BUILD:SCRIPT*/
 </script>

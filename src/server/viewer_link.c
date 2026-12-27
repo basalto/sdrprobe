@@ -2384,11 +2384,42 @@ void viewer_link_publish_srd_state(struct viewer_link *link,
     }
 }
 
+/* The signal picked off a waterfall, as the value of `receiver_state`'s
+   `signal`: null when nothing is picked. */
+static void signal_json(const struct signal_view_model *s, char *out,
+                        size_t cap) {
+    size_t used;
+    int i;
+
+    if (!s->picked) {
+        snprintf(out, cap, "null");
+        return;
+    }
+    used = (size_t)snprintf(out, cap, "{\"hz\":%.0f,\"report\":%s", s->hz,
+                            s->reported ? "[" : "null");
+    for (i = 0; i < s->line_count; i++) {
+        char label[40], text[200];
+
+        json_escape_into(label, sizeof(label), s->lines[i].label,
+                         strlen(s->lines[i].label));
+        json_escape_into(text, sizeof(text), s->lines[i].text,
+                         strlen(s->lines[i].text));
+        used += (size_t)snprintf(out + used, cap - used,
+                                 "%s{\"label\":\"%s\",\"text\":\"%s\","
+                                 "\"tone\":\"%s\"}", i ? "," : "", label,
+                                 text,
+                                 signal_report_tone_name(s->lines[i].tone));
+    }
+    snprintf(out + used, cap - used, "%s}", s->reported ? "]" : "");
+}
+
 void viewer_link_publish_receiver_state(struct viewer_link *link,
                                         const struct receiver_view_model *rvm,
                                         uint64_t now_ms) {
-    char json[1536];
-    char path[512], error[192];
+    char json[4608];
+    char path[512], error[192], notice[400];
+    /* Every line at its longest: a label, a text and the names around. */
+    char signal[SIGNAL_REPORT_LINES * 300 + 64];
     int json_len;
     int i;
 
@@ -2396,11 +2427,15 @@ void viewer_link_publish_receiver_state(struct viewer_link *link,
                      strlen(rvm->recording_path));
     json_escape_into(error, sizeof(error), rvm->recording_error,
                      strlen(rvm->recording_error));
+    json_escape_into(notice, sizeof(notice), rvm->signal.notice,
+                     strlen(rvm->signal.notice));
+    signal_json(&rvm->signal, signal, sizeof(signal));
     json_len = snprintf(json, sizeof(json),
                         "{\"type\":\"receiver_state\",\"screen\":\"%s\","
                         "\"live\":%s,"
                         "\"recording\":{\"active\":%s,\"seconds\":%.1f,"
                         "\"path\":\"%s\",\"error\":\"%s\"},"
+                        "\"signal\":%s,\"signal_notice\":\"%s\","
                         "\"center_hz\":%u,"
                         "\"sample_rate_hz\":%u,\"ppm\":%d,"
                         "\"tuning_generation\":%u,\"full_scale\":%g,"
@@ -2409,6 +2444,7 @@ void viewer_link_publish_receiver_state(struct viewer_link *link,
                         rvm->screen, rvm->live ? "true" : "false",
                         rvm->recording ? "true" : "false",
                         rvm->recording_seconds, path, error,
+                        signal, notice,
                         rvm->center_hz,
                         rvm->sample_rate_hz,
                         rvm->ppm, rvm->tuning_generation,

@@ -302,6 +302,18 @@ static struct scope_view_model a_view_model(void) {
        viewer_link_publish_receiver_state() is handed -- see
        `.scratch/layer-boundaries/issues/03-*` item 4. */
     svm.receiver.center_hz = 948400000;
+    svm.receiver.signal.picked = svm.receiver.signal.reported = 1;
+    svm.receiver.signal.hz = 100020000.0;
+    svm.receiver.signal.line_count = SIGNAL_REPORT_LINES;
+    for (int n = 0; n < SIGNAL_REPORT_LINES; n++) {
+        struct signal_report_line *l = &svm.receiver.signal.lines[n];
+
+        memset(l->label, '"', sizeof(l->label) - 1);
+        memset(l->text, '"', sizeof(l->text) - 1);
+        l->tone = SIGNAL_REPORT_EVIDENCE;
+    }
+    memset(svm.receiver.signal.notice, 'n',
+           sizeof(svm.receiver.signal.notice) - 1);
     svm.receiver.recording = 1;
     svm.receiver.recording_seconds = 1.25;
     snprintf(svm.receiver.recording_path,
@@ -1446,7 +1458,15 @@ static void test_upgrade_and_receiver_state(void) {
               contains(payload, len, "\"version\":\"v9.9.9\""));
     check_true("it names the transform size in use",
               contains(payload, len, "\"fft_size\":2048"));
-    check_true("it says what is being recorded, escaped",
+    check_true("the signal picked and what was done with it",
+              contains(payload, len, "\"signal\":{\"hz\":100020000,"
+                                     "\"report\":[{\"label\":") &&
+                  contains(payload, len, "\"tone\":\"evidence\"}]},"
+                                         "\"signal_notice\":\"nnn"));
+    check_int("and closes, at its longest", payload[len - 1], '}');
+    check_msg(contains(payload, len, "\"timestamp_ms\":"),
+              "with everything after it\n");
+    check_true("and what is being recorded, escaped",
               contains(payload, len, "\"recording\":{\"active\":true,"
                                      "\"seconds\":1.2,\"path\":"
                                      "\"captures/a\\\"b.bin\""));

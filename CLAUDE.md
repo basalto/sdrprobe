@@ -50,6 +50,7 @@ make check-installation # what a measurement belongs to
 make check-survey-installation # a change of site takes the installation with it
 make check-survey-handoff # where a survey candidate goes next
 make check-decode-controls # the decode views' controls as a browser asks for them
+make check-signal-pick # a signal picked off a waterfall, saved and reported on
 make check-calibration-reference # choosing what to calibrate against, and what it leaves behind
 make check-add-argument # the refactoring tool below, against its own traps
 make check-make-help  # every target is listed, and says what it is

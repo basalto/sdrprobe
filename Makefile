@@ -145,7 +145,7 @@ CORE_SRC=$(SRC)/runtime/installation.c $(SRC)/runtime/backend_rtlsdr.c $(SRC)/ru
 	$(SRC)/runtime/survey_runtime.c $(SRC)/runtime/survey_installation.c \
 	$(SRC)/runtime/survey_handoff.c $(SRC)/core/band_plan.c \
 	$(SRC)/runtime/decode_controls.c \
-	$(SRC)/runtime/signal_analysis.c \
+	$(SRC)/runtime/signal_analysis.c $(SRC)/runtime/signal_pick.c \
 	$(SRC)/runtime/survey_report.c $(SRC)/runtime/survey_store.c $(SRC)/runtime/survey_session.c \
 	$(SRC)/runtime/startup_session.c \
 	$(SRC)/runtime/debug_log.c $(SRC)/server/process_cpu.c $(SRC)/server/viewer_command.c $(SRC)/server/browser.c
@@ -181,7 +181,7 @@ CORE_HDR=$(SRC)/runtime/options.h $(SRC)/runtime/config.h $(SRC)/core/reading_or
 	$(SRC)/runtime/calibration_gate.h $(SRC)/runtime/scan_plan.h $(SRC)/tech/adsb_analysis.h \
 	$(SRC)/tech/gsm_continuity.h $(SRC)/runtime/input_route.h $(SRC)/runtime/view_input.h \
 	$(SRC)/tech/srd_log.h $(SRC)/runtime/debug_log.h $(SRC)/runtime/receiver_lease.h \
-	$(SRC)/core/device_profile.h $(SRC)/runtime/signal_analysis.h $(SRC)/runtime/installation.h \
+	$(SRC)/core/device_profile.h $(SRC)/runtime/signal_analysis.h $(SRC)/runtime/signal_pick.h $(SRC)/model/signal_report.h $(SRC)/runtime/installation.h \
 	$(SRC)/core/capture_sidecar.h $(SRC)/runtime/device_backend.h $(SRC)/runtime/app.h \
 	$(SRC)/runtime/version.h $(SRC)/tech/lte_stats.h $(SRC)/tech/lte_confirm.h \
 	$(SRC)/tech/lte_findings.h $(SRC)/runtime/chart_window.h
@@ -1272,6 +1272,23 @@ check-decode-controls: $(TESTS)/decode_controls_test.c $(TESTS)/check.h \
 		$(TESTS)/decode_controls_test.c $(SRC)/runtime/decode_controls.c -lm
 	$(Q)./$(BUILD)/decode_controls_test
 
+#: [Checks] a signal picked off a waterfall, held, saved and reported on
+check-signal-pick: $(TESTS)/signal_pick_test.c $(TESTS)/check.h \
+		$(SRC)/runtime/signal_pick.c $(SRC)/runtime/signal_pick.h \
+		$(SRC)/model/signal_report.h \
+		$(SRC)/runtime/signal_analysis.c $(SRC)/runtime/signal_analysis.h \
+		$(SRC)/core/signal_probe.c $(SRC)/core/signal_probe.h \
+		$(SRC)/tech/srd_dsp.c $(SRC)/tech/srd_dsp.h \
+		$(SRC)/core/sdr_dsp.c $(SRC)/core/sdr_dsp.h \
+		$(SRC)/core/iq_ring.c $(SRC)/core/iq_ring.h
+	@mkdir -p $(BUILD)
+	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -pthread -o $(BUILD)/signal_pick_test \
+		$(TESTS)/signal_pick_test.c $(SRC)/runtime/signal_pick.c \
+		$(SRC)/runtime/signal_analysis.c $(SRC)/core/signal_probe.c \
+		$(SRC)/tech/srd_dsp.c $(SRC)/core/sdr_dsp.c $(SRC)/core/iq_ring.c \
+		-lm -pthread
+	$(Q)./$(BUILD)/signal_pick_test
+
 #: [Checks] choosing what to calibrate against, and what it leaves behind
 check-calibration-reference: $(TESTS)/calibration_reference_test.c \
 		$(TESTS)/check.h $(SRC)/runtime/calibration_reference.c \
@@ -1346,7 +1363,7 @@ CHECK_UNITS=check-signal-probe check-layers check-no-window-link check-no-raylib
 	check-lte-transport check-lte-turbo check-options check-tetra-sync \
 	check-gsm-bcch check-adsb-dsp check-suspect check-acquisition check-iq-ring check-config \
 	check-signal-findings check-signal-analysis check-device-backend check-site-history \
-	check-installation check-survey-installation check-survey-handoff check-decode-controls check-calibration-reference check-calibration check-freq-window check-device-profile \
+	check-installation check-survey-installation check-survey-handoff check-decode-controls check-calibration-reference check-signal-pick check-calibration check-freq-window check-device-profile \
 	check-survey-carrier check-scan check-survey-sweep check-survey-bands \
 	check-lte-confirm check-lte-findings check-text-wrap check-capture-sidecar \
 	check-band-plan check-debug-log check-adsb-analysis check-input \

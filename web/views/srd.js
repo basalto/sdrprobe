@@ -406,11 +406,6 @@ const SrdView = (function () {
       .join('');
   }
 
-  function escapeHtml(text) {
-    return String(text).replace(/&/g, '&amp;').replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;');
-  }
-
   return {
     id: 'srd',
     label: 'SRD',
@@ -507,7 +502,7 @@ const SrdView = (function () {
         // A new row is one row's worth of time passing, so the marks step
         // down with it -- positioning only, never a rebuild, so a click in
         // flight survives.
-        if (!charting) chart.renderRow(msg.row);
+        if (!charting) chart.renderRow(msg.row, msg.at);
       } else if (msg.kind === 'srd_envelope') {
         if (charting) drawEnvelope(msg.envelope);
       } else if (msg.kind === 'srd_chips') {

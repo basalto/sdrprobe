@@ -85,6 +85,10 @@ int start_capture_record(struct app *app, const char *basename,
                          const char *technology, int arfcn,
                          double carrier_offset_hz, double seconds);
 
+/* Which decode's waterfall is on show, as a capture's sidecar names it, or
+   NULL when none is. */
+const char *waterfall_technology(const struct app *app);
+
 /* --- GSM: the channel, the synchronization decode, the view's own state --- */
 
 void update_gsm_sch(struct app *app, double now);
@@ -161,6 +165,10 @@ static inline int view_lte_bands(const struct app *app, int *out) {
  * receiver that view has borrowed. `now` is the serve loop's clock.
  */
 int decode_fm_tune(struct app *app, uint32_t hz, char *error, size_t cap);
+/* The signal at `hz` on the row drawn `age_seconds` ago, off whichever
+   waterfall is up. */
+int decode_signal_open(struct app *app, double hz, double age_seconds,
+                       char *error, size_t cap);
 int decode_srd_tune(struct app *app, uint32_t hz, char *error, size_t cap);
 int decode_srd_step(struct app *app, int direction, char *error, size_t cap);
 /* The "Retune to 434 MHz" and "Retune to 1090 MHz" buttons. */

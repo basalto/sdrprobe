@@ -390,7 +390,7 @@ const AdsbView = (function () {
       if (msg.kind === 'waterfall_row') {
         // A new row is one row's worth of time; the dots step down with it,
         // positioning only (no rebuild), so a click in flight survives.
-        if (!charting) chart.renderRow(msg.row);
+        if (!charting) chart.renderRow(msg.row, msg.at);
       } else if (msg.kind === 'adsb_landscape') {
         if (charting) drawLine('land', msg.data, 0);
       } else if (msg.kind === 'adsb_confidence') {

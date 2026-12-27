@@ -127,6 +127,14 @@ int start_record(struct app *a) {
                                 2.0);
 }
 
+int signal_pick_open(struct signal_pick *pick, struct iq_ring *ring,
+                     double hz, double age, const char *technology, char *e,
+                     size_t cap) {
+    (void)ring; (void)hz; (void)age; (void)e; (void)cap;
+    snprintf(pick->technology, sizeof(pick->technology), "%s", technology);
+    return 0;
+}
+
 static void begin(enum decode_kind kind) {
     memset(&app, 0, sizeof(app));
     app.tab = TAB_DECODE;
@@ -264,7 +272,26 @@ static void test_each_view_records_as_its_button_does(void) {
     record_fails = 0;
 }
 
+static void test_a_signal_is_picked_off_the_waterfall_that_is_up(void) {
+    begin(DECODE_TETRA);
+    check_int("TETRA", decode_signal_open(&app, 392e6, 1.0, error,
+                                          sizeof(error)), 0);
+    check_str("is labelled so", app.signal.technology, "tetra");
+    app.tab = TAB_SCOPE;
+    decode_signal_open(&app, 392e6, 1.0, error, sizeof(error));
+    check_str("and the Scope", app.signal.technology, "scope");
+    app.tab = TAB_SURVEY;
+    check_int("the survey has none",
+              decode_signal_open(&app, 392e6, 1.0, error, sizeof(error)), -1);
+    app.tab = TAB_SCOPE;
+    app.set.open = 1;
+    check_int("nor has an overlay",
+              decode_signal_open(&app, 392e6, 1.0, error, sizeof(error)), -1);
+    app.set.open = 0;
+}
+
 int main(void) {
+    test_a_signal_is_picked_off_the_waterfall_that_is_up();
     test_each_view_records_as_its_button_does();
     test_gsm_scans_and_goes_back();
     test_lte_offers_only_what_it_reaches();

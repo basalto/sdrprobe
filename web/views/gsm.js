@@ -410,7 +410,7 @@ const GsmView = (function () {
       + '</div>',
     render(msg) {
       if (msg.kind === 'waterfall_row') {
-        if (!charting) chart.renderRow(msg.row);
+        if (!charting) chart.renderRow(msg.row, msg.at);
       } else if (msg.kind === 'gsm_corr') {
         if (charting) drawCorr('corr', msg.data);
       } else if (msg.kind === 'gsm_soft') {

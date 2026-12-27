@@ -75,7 +75,8 @@ enum action_value {
     ACTION_HZ,
     ACTION_NUMBER,
     ACTION_SWITCH,      /* on or off */
-    ACTION_SECONDS      /* a recording's duration, or nothing for the default */
+    ACTION_SECONDS,     /* a recording's duration, or nothing for the default */
+    ACTION_ROW          /* a frequency, and the timestamp of a waterfall row */
 };
 
 static const struct {
@@ -96,7 +97,11 @@ static const struct {
     { "lte",  "record", VIEWER_ACTION_LTE_RECORD,  ACTION_BARE },
     { "adsb", "record", VIEWER_ACTION_ADSB_RECORD, ACTION_BARE },
     { "srd",  "record", VIEWER_ACTION_SRD_RECORD,  ACTION_SECONDS },
-    { "srd",  "autosave", VIEWER_ACTION_SRD_AUTOSAVE, ACTION_SWITCH }
+    { "srd",  "autosave", VIEWER_ACTION_SRD_AUTOSAVE, ACTION_SWITCH },
+    { "signal", "open",   VIEWER_ACTION_SIGNAL_OPEN,   ACTION_ROW },
+    { "signal", "save",   VIEWER_ACTION_SIGNAL_SAVE,   ACTION_BARE },
+    { "signal", "report", VIEWER_ACTION_SIGNAL_REPORT, ACTION_BARE },
+    { "signal", "close",  VIEWER_ACTION_SIGNAL_CLOSE,  ACTION_BARE }
 };
 
 #define VIEWER_ACTION_ROWS \
@@ -151,6 +156,35 @@ static int parse_number(const char *text, int *out, char *error, size_t cap) {
  * all, so the caller carries on: a view's word may also be a command of its
  * own.
  */
+/* "<hz> <timestamp_ms>": where on a waterfall somebody clicked. */
+static int parse_row(const char *text, struct viewer_command *out,
+                     char *error, size_t cap) {
+    char hz[16];
+    char *end;
+    int consumed = 0;
+
+    if (sscanf(text, "%15s%n", hz, &consumed) != 1) {
+        set_error(error, cap, "that takes a frequency and a row");
+        return -1;
+    }
+    if (parse_hz(hz, &out->hz, error, cap) < 0)
+        return -1;
+    text += consumed;
+    while (*text == ' ' || *text == '\t')
+        text++;
+    if (!isdigit((unsigned char)*text)) {
+        set_error(error, cap, "that takes a frequency and a row");
+        return -1;
+    }
+    errno = 0;
+    out->row_ms = strtoull(text, &end, 10);
+    if (*end != '\0' || errno == ERANGE) {
+        set_error(error, cap, "a row is a timestamp in milliseconds");
+        return -1;
+    }
+    return 0;
+}
+
 static int parse_action(const char *word, const char *rest,
                         struct viewer_command *out, char *error, size_t cap) {
     char name[16];
@@ -193,6 +227,8 @@ static int parse_action(const char *word, const char *rest,
                 return -1;
             }
             return 0;
+        case ACTION_ROW:
+            return parse_row(rest, out, error, cap);
         case ACTION_BARE:
             break;
         }

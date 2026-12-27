@@ -422,11 +422,6 @@ const LteView = (function () {
         + '">Nothing measured yet, so nothing claimed.</div>';
   }
 
-  function escapeHtml(text) {
-    return text.replace(/&/g, '&amp;').replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;');
-  }
-
   // One grid cell: a label over a canvas that fills the rest.
   function lteChartCell(canvasId, label) {
     return '<div style="min-width:0;min-height:0;display:flex;'
@@ -526,7 +521,7 @@ const LteView = (function () {
       + '</div>',
     render(msg) {
       if (msg.kind === 'waterfall_row') {
-        if (!charting) chart.renderRow(msg.row);
+        if (!charting) chart.renderRow(msg.row, msg.at);
       } else if (msg.kind === 'lte_pss') {
         if (charting) drawLine('pss', msg.data);
       } else if (msg.kind === 'lte_sss') {

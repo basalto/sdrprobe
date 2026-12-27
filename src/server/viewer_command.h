@@ -126,7 +126,16 @@ enum viewer_action {
     VIEWER_ACTION_LTE_RECORD,
     VIEWER_ACTION_ADSB_RECORD,
     VIEWER_ACTION_SRD_RECORD,
-    VIEWER_ACTION_SRD_AUTOSAVE
+    VIEWER_ACTION_SRD_AUTOSAVE,
+    /*
+     * `signal open <hz> <row>` picks a signal off a waterfall, where `<row>`
+     * is the timestamp the row came with: a page may be behind, or have
+     * missed rows, so where a row sits on it does not say how old it is.
+     */
+    VIEWER_ACTION_SIGNAL_OPEN,
+    VIEWER_ACTION_SIGNAL_SAVE,
+    VIEWER_ACTION_SIGNAL_REPORT,
+    VIEWER_ACTION_SIGNAL_CLOSE
 };
 
 /* Which survey action a `survey` command names. SITE and ANTENNA carry their
@@ -239,6 +248,7 @@ struct viewer_command {
      */
     int value;
     double seconds;              /* VIEWER_ACTION_SRD_RECORD */
+    uint64_t row_ms;             /* VIEWER_ACTION_SIGNAL_OPEN */
 
     /*
      * VIEWER_COMMAND_SWEEP. The range and dwell as the operator typed them,

@@ -728,7 +728,7 @@ const FmView = (function () {
       '</div>',
     render(msg) {
       if (msg.kind === 'waterfall_row') {
-        if (!charting) chart.renderRow(msg.row);
+        if (!charting) chart.renderRow(msg.row, msg.at);
       } else if (msg.kind === 'fm_spectrum') {
         if (charting) drawMultiplex(msg.lowerHz, msg.upperHz, msg.power);
       } else if (msg.kind === 'fm_audio') {

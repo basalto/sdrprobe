@@ -508,8 +508,8 @@ struct view_input view_input_now(const struct app *app) {
     v.survey_band_menu_open = app->survey.band_menu_open;
     v.startup_site_menu_open = app->startup.site_menu_open;
     v.startup_antenna_menu_open = app->startup.antenna_menu_open;
-    v.waterfall_menu_open = app->sv.waterfall_menu_open;
-    v.waterfall_report_open = app->sv.waterfall_report_open;
+    v.waterfall_menu_open = app->signal.menu_open;
+    v.waterfall_report_open = app->signal.report_open;
 
     v.scope_zoomed = app->tab == TAB_SCOPE &&
                      app->view == VIEW_SPECTRUM &&
@@ -661,6 +661,16 @@ int stop_acquisition(struct app *app) {
     return 0;
 }
 
+/* The kept samples start again at each tuning, under its frequency. Asked for
+   after every retune, since a live one never restarts the worker. */
+static void ring_follow_tuning(struct app *app) {
+    iq_ring_configure(&app->acq.ring, app->applied.sample_rate_hz,
+                      app->device.format, app->device.full_scale,
+                      app->applied.frequency_hz, app->applied_gain_tenths,
+                      app->device.gain_unit, app->applied_manual_gain,
+                      app->applied.ppm, app->source_label, app->tuner_label);
+}
+
 int start_acquisition(struct app *app) {
     /* One worker at a time, and it is worth refusing rather than trusting the
        callers: two workers reading the same receiver deliver no blocks at all
@@ -706,11 +716,7 @@ int start_acquisition(struct app *app) {
                  "Could not attach the source to the acquisition worker");
         return -1;
     }
-    iq_ring_configure(&app->acq.ring, app->applied.sample_rate_hz,
-                      app->device.format, app->device.full_scale,
-                      app->applied.frequency_hz, app->applied_gain_tenths,
-                      app->device.gain_unit, app->applied_manual_gain,
-                      app->applied.ppm, app->source_label, app->tuner_label);
+    ring_follow_tuning(app);
     int thread_result = pthread_create(
         &app->acq.worker, NULL,
         app->receiver_mode ? receiver_worker : file_worker, &app->acq);
@@ -822,13 +828,8 @@ int retune_receiver_at_rate(struct app *app, uint32_t frequency,
                     app->applied.sample_rate_hz / 1e6);
     result = receiver_runtime_tune_at_rate(&rt, frequency, sample_rate, ppm);
     tune_result_logged(app, result);
-    if (result == 0) {
-        iq_ring_configure(&app->acq.ring, app->applied.sample_rate_hz,
-                          app->device.format, app->device.full_scale,
-                          app->applied.frequency_hz, app->applied_gain_tenths,
-                          app->device.gain_unit, app->applied_manual_gain,
-                          app->applied.ppm, app->source_label, app->tuner_label);
-    }
+    if (result == 0)
+        ring_follow_tuning(app);
     if (app->receiver_mode)
         signal_frame_invalidate(&app->frame);
     return result;
@@ -960,6 +961,8 @@ int retune_receiver(struct app *app, uint32_t frequency, int ppm) {
                     frequency / 1e6, ppm, app->applied.frequency_hz / 1e6);
     result = receiver_runtime_tune(&rt, frequency, ppm);
     tune_result_logged(app, result);
+    if (result == 0)
+        ring_follow_tuning(app);
     /*
      * Every spectrum was measured across a different span and is now
      * meaningless, whether the move took or was rolled back. The waterfall's

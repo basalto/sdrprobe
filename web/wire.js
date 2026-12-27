@@ -52,7 +52,7 @@ const MSG_LTE_SCATTER = 24;
 //                        (ADR-0027) -- the caller still has to count it as
 //                        declined, not silently drop it
 //   'spectrum'         -- `average`, `peak`: Float32Array
-//   'waterfall_row'    -- `row`: Float32Array
+//   'waterfall_row'    -- `row`: Float32Array, `at`: its timestamp
 //   'survey_spectrum'  -- `lowerHz`, `upperHz`, `power`: Float32Array
 //   'fm_spectrum'      -- the same three, the FM multiplex at baseband
 //   'unknown'          -- a binary message of a type this reader does not
@@ -80,7 +80,10 @@ function decodeMessage(ev, latestGeneration) {
     };
   }
   if (type === MSG_WATERFALL_ROW) {
-    return { kind: 'waterfall_row', bytes: bytes, row: new Float32Array(ev.data, 20, bins) };
+    // `at` is the server's own clock, for asking about this row later.
+    return { kind: 'waterfall_row', bytes: bytes,
+             at: Number(view.getBigUint64(8, true)),
+             row: new Float32Array(ev.data, 20, bins) };
   }
   // The audio waveform: one float array on the base header, a time trace with
   // no frequency axis to carry.

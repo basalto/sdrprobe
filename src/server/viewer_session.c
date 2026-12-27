@@ -89,6 +89,19 @@ static int handle_action(struct app *app, const struct viewer_command *cmd,
     case VIEWER_ACTION_SRD_AUTOSAVE:
         app->srd.auto_save_staging = cmd->value;
         return 0;
+    case VIEWER_ACTION_SIGNAL_OPEN:
+        return decode_signal_open(app, cmd->hz,
+                                  monotonic_seconds() -
+                                      (double)cmd->row_ms / 1000.0,
+                                  error, cap);
+    case VIEWER_ACTION_SIGNAL_SAVE:
+        return signal_pick_save(&app->signal, monotonic_seconds(), error,
+                                cap);
+    case VIEWER_ACTION_SIGNAL_REPORT:
+        return signal_pick_report(&app->signal, error, cap);
+    case VIEWER_ACTION_SIGNAL_CLOSE:
+        signal_pick_close(&app->signal);
+        return 0;
     }
     snprintf(error, cap, "unimplemented control");
     return -1;
@@ -806,6 +819,7 @@ int viewer_session_run(struct app *app) {
         {
             struct scope_view_model_input in;
             struct acquisition_recording recording;
+            struct signal_view_model signal;
 
             in.frame = &app->frame;
             in.sv = &app->sv;
@@ -818,6 +832,9 @@ int viewer_session_run(struct app *app) {
             in.live = app->receiver_mode;
             acquisition_recording_report(&app->acq, &recording);
             in.recording = &recording;
+            signal_view_model_build(&app->signal, monotonic_seconds(),
+                                    &signal);
+            in.signal = &signal;
             scope_view_model_build(&in, &svm);
         }
         /* The shell's half of what a Viewer is told -- the screen, the

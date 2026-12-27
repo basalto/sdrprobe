@@ -837,6 +837,54 @@ async function run() {
     await evaluate(`document.getElementById('tab-scope').click(); true`);
     ok(`${size.w}x${size.h}: leaving Calibration leaves it on the server`,
        await settled());
+    await sleep(1000);
+    // The signal menu: opened off a row, kept to the page that asked, and the
+    // report drawn from what the server says.
+    const pick = await evaluate(`(function(){
+      const sent=[], send=sendCommand;
+      sendCommand=(line)=>{ sent.push(line); };
+      const q=(id)=>document.getElementById(id);
+      const c=q('waterfall');
+      const out={};
+      try {
+        const box=c.getBoundingClientRect();
+        const at=(x,y)=>c.dispatchEvent(new MouseEvent('contextmenu',
+          {bubbles:true,cancelable:true,button:2,clientX:box.left+x,
+           clientY:box.top+y}));
+        at(2,2);
+        out.gutter=q('signal-menu').hidden;
+        at(box.width/2,3);
+        out.menu=!q('signal-menu').hidden;
+        const open=sent[0].split(' '), hz=+open[2];
+        out.asked=open.slice(0,2).join(' ')+' '+(hz>0)+' '+(+open[3]>0);
+        renderSignal({hz:hz,report:null});
+        q('signal-run').click();
+        out.gone=q('signal-menu').hidden;
+        renderSignal({hz:hz,report:[{label:'Modulation',text:'<b>x',
+          tone:'verdict'}]});
+        out.report=!q('signal-report').hidden
+          && q('signal-box').textContent.includes('Modulation<b>x');
+        q('signal-keep').click();
+        renderSignal({hz:hz+1,report:null});
+        out.replaced=q('signal-report').hidden;
+        at(box.width/2,3);
+        signalAnswered({ok:false,command:'signal open 1 1'});
+        out.refused=q('signal-menu').hidden;
+        at(box.width/2,3);
+        window.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape'}));
+        out.escaped=q('signal-menu').hidden;
+        out.sent=sent.map((l)=>l.split(' ')[1]).join();
+      } catch (e) { out.error=String(e); }
+      sendCommand=send;
+      return out;
+    })()`);
+    ok(`${size.w}x${size.h}: a waterfall row opens the signal menu`,
+       pick.gutter && pick.menu && pick.asked === 'signal open true true'
+         && pick.gone, JSON.stringify(pick));
+    ok(`${size.w}x${size.h}: and the report, until another is picked`,
+       pick.report && pick.replaced && pick.refused && pick.escaped
+         && pick.sent === 'open,report,save,open,open,close',
+       JSON.stringify(pick));
   }
 
   if (PNG) {

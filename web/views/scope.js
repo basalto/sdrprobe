@@ -148,7 +148,7 @@ const ScopeView = (function () {
       + '</canvas>',
     render(msg) {
       if (msg.kind === 'spectrum') chart.renderSpectrum(msg.average, msg.peak);
-      else if (msg.kind === 'waterfall_row') chart.renderRow(msg.row);
+      else if (msg.kind === 'waterfall_row') chart.renderRow(msg.row, msg.at);
       else if (msg.kind === 'state' && msg.state.type === 'receiver_state') {
         const e = elements();
         const hz = msg.state.center_hz;

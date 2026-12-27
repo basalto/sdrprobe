@@ -27,6 +27,8 @@ void scope_view_model_build(const struct scope_view_model_input *in,
                  sizeof(out->receiver.recording_error), "%s",
                  in->recording->error);
     }
+    if (in->signal)
+        out->receiver.signal = *in->signal;
     out->have_samples = in->frame->have_samples;
 
     out->physical_magnitude_max = device_magnitude_max(in->device);

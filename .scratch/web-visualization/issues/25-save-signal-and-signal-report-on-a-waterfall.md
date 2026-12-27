@@ -1,6 +1,6 @@
 # 25 - Save Signal and Signal Report from a browser waterfall
 
-Status: ready-for-agent
+Status: resolved, 2026-12-27
 Blocked by: 23, 24
 Raised 2026-12-26, comparing the window's controls with the browser's.
 
@@ -27,9 +27,31 @@ may not live in `src/gui/` (ADR-0028).
 
 ## Acceptance criteria
 
-- [ ] Both actions work on the Scope and on every decode view with a waterfall.
-- [ ] The report shows the same fields and values as the window for the same snapshot.
-- [ ] A row older than the ring buffer holds is refused in words.
-- [ ] A signal clicked before a retune is analysed at its own frequency.
+- [x] Both actions work on the Scope and on every decode view with a waterfall.
+- [x] The report shows the same fields and values as the window for the same snapshot.
+- [x] A row older than the ring buffer holds is refused in words.
+- [x] A signal clicked before a retune is analysed at its own frequency.
 
 ## Comments
+
+**2026-12-27, resolved.** `signal open <hz> <row>`, `signal save`, `signal report` and `signal close`.
+`<row>` is the timestamp the row came with, so a page that is behind or has
+missed rows still names the right moment.
+
+The two seconds are taken when the menu opens and held (`signal_pick.{h,c}`,
+`check-signal-pick`), not when the choice is made. Deciding slowly, or a retune
+meanwhile, no longer changes what is analysed or saved, in the window or in a
+browser. The report is a list of lines built once, and both draw that list. It
+travels in `receiver_state`, and only the page that asked shows it. A row the
+ring has lost is refused with its age and how far back the samples go; the
+window used to answer with the oldest samples it had.
+
+Run on the B210, which found two faults the window had too:
+
+- a retune on a receiver that retunes live (the B210) never told the ring, so
+  a saved signal was labelled with the start-up frequency and could hold
+  samples from two tunings. The ring now follows every retune.
+- the B210 delivers about 50 ms of exact zeros after a retune, and the carrier
+  search started there and found nothing. They are skipped.
+
+An envelope too weak to measure now says so. It read 0.000, which is a carrier.

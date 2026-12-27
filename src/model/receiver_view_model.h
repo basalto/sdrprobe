@@ -4,6 +4,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "model/signal_report.h"
+
 struct receiver_applied;
 struct device_profile;
 
@@ -84,6 +86,9 @@ struct receiver_view_model {
     double recording_seconds;
     char recording_path[256];
     char recording_error[96];
+
+    /* The signal picked off a waterfall, and the report on it. */
+    struct signal_view_model signal;
 
     /* The build's version, "v<major>.<minor>.<patch>" -- what the window
        draws in its own corner (SDRPROBE_SIGNATURE), so a Viewer's footer can

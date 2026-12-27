@@ -679,6 +679,23 @@ static void test_a_view_has_its_own_controls(void) {
     check_int("is off", cmd.value, 0);
     check_int("nothing else", parse("srd autosave 1", &cmd, error), -1);
 
+    check_int("a signal off a waterfall",
+              parse("signal open 948400000 123456789012", &cmd, error), 0);
+    check_int("which", cmd.action, VIEWER_ACTION_SIGNAL_OPEN);
+    check_int("where", cmd.hz, 948400000);
+    check_int("and which row", cmd.row_ms == 123456789012ull, 1);
+    check_int("no row", parse("signal open 948400000", &cmd, error), -1);
+    check_int("nor half of one",
+              parse("signal open 948400000 12.5", &cmd, error), -1);
+    check_int("nor before the first",
+              parse("signal open 948400000 -1", &cmd, error), -1);
+    check_int("nor no frequency", parse("signal open x 1", &cmd, error), -1);
+    check_int("saved", parse("signal save", &cmd, error), 0);
+    check_int("never under a name", parse("signal save a.bin", &cmd, error),
+              -1);
+    check_int("reported on", parse("signal report", &cmd, error), 0);
+    check_int("put away", parse("signal close", &cmd, error), 0);
+
     check_int("no frequency", parse("fm tune", &cmd, error), -1);
     check_true("it says why", strstr(error, "requires") != NULL);
     check_int("words for a frequency", parse("fm tune abc", &cmd, error), -1);

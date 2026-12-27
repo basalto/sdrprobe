@@ -187,3 +187,33 @@ int decode_record(struct app *app, enum decode_kind kind, double seconds,
     }
     return 0;
 }
+
+const char *waterfall_technology(const struct app *app) {
+    if (app->cal.open || app->set.open)
+        return NULL;
+    if (app->tab == TAB_SCOPE)
+        return "scope";
+    if (app->tab != TAB_DECODE)
+        return NULL;
+    switch (app->decode) {
+    case DECODE_FM:    return "fm";
+    case DECODE_ADSB:  return "adsb";
+    case DECODE_GSM:   return "gsm";
+    case DECODE_LTE:   return "lte";
+    case DECODE_TETRA: return "tetra";
+    case DECODE_SRD:   return "srd";
+    default:           return NULL;
+    }
+}
+
+int decode_signal_open(struct app *app, double hz, double age_seconds,
+                       char *error, size_t cap) {
+    const char *technology = waterfall_technology(app);
+
+    if (!technology) {
+        snprintf(error, cap, "no waterfall is up");
+        return -1;
+    }
+    return signal_pick_open(&app->signal, &app->acq.ring, hz, age_seconds,
+                            technology, error, cap);
+}
