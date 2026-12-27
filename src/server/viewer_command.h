@@ -121,7 +121,12 @@ enum viewer_action {
     VIEWER_ACTION_SRD_HOME,
     VIEWER_ACTION_ADSB_HOME,
     VIEWER_ACTION_GSM_BACK,
-    VIEWER_ACTION_LTE_BAND
+    VIEWER_ACTION_LTE_BAND,
+    VIEWER_ACTION_GSM_RECORD,
+    VIEWER_ACTION_LTE_RECORD,
+    VIEWER_ACTION_ADSB_RECORD,
+    VIEWER_ACTION_SRD_RECORD,
+    VIEWER_ACTION_SRD_AUTOSAVE
 };
 
 /* Which survey action a `survey` command names. SITE and ANTENNA carry their
@@ -226,13 +231,14 @@ struct viewer_command {
     /*
      * The value, as a signed integer for every field there is: a PPM is
      * signed, a transform size and a gain index are counts, and an on/off is
-     * 1 or 0, and an action's is whatever its row takes. `ppm` is parsed here rather than passed as text because a
-     * command is not a text field -- there is no half-typed state to
-     * represent, which is the one thing `settings_view_model`'s
-     * `staged_ppm` has to carry and this does not. `VIEWER_COMMAND_FFT` also
-     * reads its transform size from here.
+     * 1 or 0, and an action's is whatever its row takes. `ppm` is parsed
+     * here rather than passed as text because a command is not a text field --
+     * there is no half-typed state to represent, which is the one thing
+     * `settings_view_model`'s `staged_ppm` has to carry and this does not.
+     * `VIEWER_COMMAND_FFT` also reads its transform size from here.
      */
     int value;
+    double seconds;              /* VIEWER_ACTION_SRD_RECORD */
 
     /*
      * VIEWER_COMMAND_SWEEP. The range and dwell as the operator typed them,

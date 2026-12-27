@@ -42,6 +42,8 @@ const LteView = (function () {
       };
       els.wfCtx = els.wf.getContext('2d');
       els.charts.onclick = () => showCharts(!charting);
+      els.record = createRecordButton(
+        document.getElementById('lte-record'), () => 'lte record');
       // The window's "Scan band" button, which the browser needs because in
       // `web` mode there is no window to press it: the scan list is empty
       // until a walk runs, and a walk takes a live receiver (the server says
@@ -475,7 +477,8 @@ const LteView = (function () {
       + 'cursor:pointer;margin-right:8px">Scan band</button>'
       + '<button id="lte-charts" style="background:#16202c;color:#8291a0;'
       + 'border:1px solid #232f3b;font:14px monospace;padding:6px 16px;'
-      + 'cursor:pointer">Show charts</button></div>'
+      + 'cursor:pointer">Show charts</button>'
+      + recordButtonMarkup('lte') + '</div>'
       + '<div id="lte-waterfall-wrap" style="flex:2 1 0;min-height:90px;'
       + 'position:relative;display:flex;flex-direction:column">'
       + '<canvas id="lte-waterfall" style="flex:1 1 0;min-height:0;'
@@ -536,7 +539,10 @@ const LteView = (function () {
         if (charting) drawScatter(msg.x, msg.y);
       } else if (msg.kind === 'state') {
         if (msg.state.type === 'lte_state') renderState(msg.state);
-        else if (msg.state.type === 'receiver_state') renderAxis(msg.state);
+        else if (msg.state.type === 'receiver_state') {
+          elements().record.show(msg.state);
+          renderAxis(msg.state);
+        }
       }
     },
   };

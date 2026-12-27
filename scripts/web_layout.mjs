@@ -799,6 +799,33 @@ async function run() {
        refs.stops && refs.sent === 'calibrate arfcn 69,calibrate earfcn 3625,'
          + 'calibrate scan-gsm,calibrate stop,calibrate arfcn 73,'
          + 'calibrate scan-lte 8,calibrate earfcn 6200', JSON.stringify(refs));
+    const rec = await evaluate(`(function(){
+      const sent=[], send=sendCommand;
+      sendCommand=(line)=>{ sent.push(line); };
+      const q=(id)=>document.getElementById(id);
+      const views={gsm:GsmView,lte:LteView,adsb:AdsbView,srd:SrdView};
+      const rx=(active)=>({kind:'state',state:{type:'receiver_state',live:true,
+        center_hz:434000000,sample_rate_hz:2000000,recording:{active,
+        seconds:0.4,path:'captures/x.bin',error:''}}});
+      q('srd-seconds').value='0.5';
+      let busy=true;
+      for (const v in views) {
+        views[v].render(rx(false)); q(v+'-record').click();
+        views[v].render(rx(true)); busy=busy&&q(v+'-record').disabled;
+        views[v].render(rx(false));
+      }
+      const auto=q('srd-autosave'); auto.click();
+      sendCommand=send;
+      const r=rx(false).state.recording;
+      return {busy,sent:sent.join(),none:recordingText({path:''}),
+        done:recordingText(r),bad:recordingText(Object.assign(r,
+          {error:'stopped short'}))};
+    })()`);
+    ok(`${size.w}x${size.h}: four views record, and the page says how it went`,
+       rec.busy && rec.none === '' && /^saved captures/.test(rec.done)
+         && /stopped short/.test(rec.bad)
+         && rec.sent === 'gsm record,lte record,adsb record,srd record 0.5,'
+           + 'srd autosave on', JSON.stringify(rec));
     // Over the real link: a capture has no lock, so this is refused.
     await evaluate(`sendCommand('calibrate stage'); true`);
     await sleep(500);

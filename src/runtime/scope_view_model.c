@@ -17,6 +17,16 @@ void scope_view_model_build(const struct scope_view_model_input *in,
                               in->settings_open, in->calibration_open,
                               in->sv->fft_size, &out->receiver);
     out->receiver.live = in->live;
+    if (in->recording) {
+        out->receiver.recording = in->recording->active;
+        out->receiver.recording_seconds = in->recording->seconds;
+        snprintf(out->receiver.recording_path,
+                 sizeof(out->receiver.recording_path), "%s",
+                 in->recording->path);
+        snprintf(out->receiver.recording_error,
+                 sizeof(out->receiver.recording_error), "%s",
+                 in->recording->error);
+    }
     out->have_samples = in->frame->have_samples;
 
     out->physical_magnitude_max = device_magnitude_max(in->device);

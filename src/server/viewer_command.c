@@ -1,6 +1,7 @@
 #define _POSIX_C_SOURCE 200809L
 
 #include "server/viewer_command.h"
+#include "tech/srd_record.h"
 
 #include <ctype.h>
 #include <errno.h>
@@ -69,7 +70,13 @@ static const struct {
 };
 
 /* The views' own controls, and what each takes after its name. */
-enum action_value { ACTION_BARE, ACTION_HZ, ACTION_NUMBER };
+enum action_value {
+    ACTION_BARE,
+    ACTION_HZ,
+    ACTION_NUMBER,
+    ACTION_SWITCH,      /* on or off */
+    ACTION_SECONDS      /* a recording's duration, or nothing for the default */
+};
 
 static const struct {
     const char *view;
@@ -84,7 +91,12 @@ static const struct {
     { "srd",  "home", VIEWER_ACTION_SRD_HOME,  ACTION_BARE },
     { "adsb", "home", VIEWER_ACTION_ADSB_HOME, ACTION_BARE },
     { "gsm",  "back", VIEWER_ACTION_GSM_BACK,  ACTION_BARE },
-    { "lte",  "band", VIEWER_ACTION_LTE_BAND,  ACTION_NUMBER }
+    { "lte",  "band", VIEWER_ACTION_LTE_BAND,  ACTION_NUMBER },
+    { "gsm",  "record", VIEWER_ACTION_GSM_RECORD,  ACTION_BARE },
+    { "lte",  "record", VIEWER_ACTION_LTE_RECORD,  ACTION_BARE },
+    { "adsb", "record", VIEWER_ACTION_ADSB_RECORD, ACTION_BARE },
+    { "srd",  "record", VIEWER_ACTION_SRD_RECORD,  ACTION_SECONDS },
+    { "srd",  "autosave", VIEWER_ACTION_SRD_AUTOSAVE, ACTION_SWITCH }
 };
 
 #define VIEWER_ACTION_ROWS \
@@ -167,6 +179,20 @@ static int parse_action(const char *word, const char *rest,
             return parse_hz(rest, &out->hz, error, cap);
         case ACTION_NUMBER:
             return parse_number(rest, &out->value, error, cap);
+        case ACTION_SWITCH:
+            out->value = strcmp(rest, "on") == 0;
+            if (!out->value && strcmp(rest, "off") != 0) {
+                set_error(error, cap, "that takes on or off");
+                return -1;
+            }
+            return 0;
+        case ACTION_SECONDS:
+            if (srd_record_seconds(rest, &out->seconds) < 0) {
+                snprintf(error, cap, "a recording takes %.1f to %.0f seconds",
+                         SRD_RECORD_SECONDS_MIN, SRD_RECORD_SECONDS_MAX);
+                return -1;
+            }
+            return 0;
         case ACTION_BARE:
             break;
         }

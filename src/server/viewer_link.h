@@ -294,6 +294,7 @@ const char *viewer_link_stream_name(enum viewer_stream stream);
 enum viewer_client_state {
     VIEWER_CLIENT_HANDSHAKING = 0, /* reading the HTTP upgrade request */
     VIEWER_CLIENT_OPEN,            /* the WebSocket is up */
+    VIEWER_CLIENT_PAGE,            /* being sent the page, then closed */
     VIEWER_CLIENT_CLOSED           /* the slot is free */
 };
 
@@ -322,6 +323,7 @@ struct viewer_client {
     /* The handshake's own small read buffer -- discarded once OPEN. */
     char handshake_buf[4096];
     size_t handshake_have;
+    size_t page_sent;              /* how much of the page has gone */
 
     /* Bytes read off the wire once OPEN, awaiting a complete frame. */
     uint8_t read_buf[1 << 16];

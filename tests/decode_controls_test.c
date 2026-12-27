@@ -5,6 +5,7 @@
 #include "runtime/app.h"
 #include "runtime/runtime.h"
 
+#include <errno.h>
 #include <string.h>
 
 /*
@@ -91,6 +92,39 @@ void scan_stop(struct app *a) {
 
 void scan_select(struct app *a, int row) {
     a->lte.scan.selected = row;
+}
+
+static int recording, record_fails, record_arfcn;
+static double record_seconds;
+static char record_name[32];
+
+int acquisition_recording_status(struct acquisition *acq, uint64_t *bytes,
+                                 char *path, size_t size) {
+    (void)acq;
+    (void)bytes;
+    snprintf(path, size, "captures/x.bin");
+    return recording;
+}
+
+int start_capture_record(struct app *a, const char *basename,
+                         const char *technology, int arfcn,
+                         double carrier_offset_hz, double seconds) {
+    (void)a;
+    (void)technology;
+    (void)carrier_offset_hz;
+    if (record_fails) {
+        errno = ENOSPC;
+        return -1;
+    }
+    snprintf(record_name, sizeof(record_name), "%s", basename);
+    record_arfcn = arfcn;
+    record_seconds = seconds;
+    return 0;
+}
+
+int start_record(struct app *a) {
+    return start_capture_record(a, "gsm", "gsm", a->gsm.selected_arfcn, 0.0,
+                                2.0);
 }
 
 static void begin(enum decode_kind kind) {
@@ -204,7 +238,34 @@ static void test_lte_offers_only_what_it_reaches(void) {
               decode_lte_select(&app, 0, error, sizeof(error)), -1);
 }
 
+static void test_each_view_records_as_its_button_does(void) {
+    begin(DECODE_GSM);
+    app.gsm.selected_arfcn = 69;
+    check_int("GSM", decode_record(&app, DECODE_GSM, 0.0, error,
+                                   sizeof(error)), 0);
+    check_int("with its channel", record_arfcn, 69);
+    check_int("not a view that is not up",
+              decode_record(&app, DECODE_LTE, 0.0, error, sizeof(error)), -1);
+    begin(DECODE_SRD);
+    check_int("SRD", decode_record(&app, DECODE_SRD, 0.5, error,
+                                   sizeof(error)), 0);
+    check_str("as itself", record_name, "srd");
+    check_close("for its time", record_seconds, 0.5, 1e-9);
+    recording = 1;
+    check_int("a second one",
+              decode_record(&app, DECODE_SRD, 2.0, error, sizeof(error)), -1);
+    check_str("is refused by name", error,
+              "already recording to captures/x.bin");
+    recording = 0;
+    record_fails = 1;
+    check_int("no room",
+              decode_record(&app, DECODE_SRD, 2.0, error, sizeof(error)), -1);
+    check_true("says so", strstr(error, strerror(ENOSPC)) != NULL);
+    record_fails = 0;
+}
+
 int main(void) {
+    test_each_view_records_as_its_button_does();
     test_gsm_scans_and_goes_back();
     test_lte_offers_only_what_it_reaches();
     test_fm_takes_a_frequency_in_its_band();

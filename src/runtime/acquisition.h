@@ -145,6 +145,8 @@ struct acquisition {
     uint64_t record_limit_bytes;
     uint64_t record_short_blocks;
     char record_path[256];
+    /* What was wrong with the last recording, or empty. */
+    char record_error[96];
     uint32_t record_frequency_hz;
     uint32_t record_sample_rate;
     int record_gain_tenths;      /* value in record_gain_unit, not always tenths */
@@ -257,6 +259,17 @@ int acquisition_start_recording(struct acquisition *acq, const char *path,
                                 const struct acquisition_record_request *req);
 int acquisition_recording_status(struct acquisition *acq, uint64_t *bytes,
                                  char *path, size_t path_size);
+
+/* The recording under way, or the last one: `path` is empty when there has
+   been none, and `error` when nothing was wrong with it. */
+struct acquisition_recording {
+    int active;
+    double seconds;
+    char path[ACQUISITION_PATH_MAX];
+    char error[96];
+};
+void acquisition_recording_report(struct acquisition *acq,
+                                  struct acquisition_recording *out);
 
 /* Lifecycle: the recording mutex, the block slot's mutex, and the condition a
    lossless publisher waits on. Call init before anything else here, and

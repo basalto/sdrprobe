@@ -26,6 +26,12 @@ const SrdView = (function () {
       };
       els.wfCtx = els.wf.getContext('2d');
       els.charts.onclick = () => showCharts(!charting);
+      els.record = createRecordButton(document.getElementById('srd-record'),
+        () => 'srd record '
+          + document.getElementById('srd-seconds').value.trim(), 'Record');
+      els.autosave = document.getElementById('srd-autosave');
+      els.autosave.onclick = () => sendCommand('srd autosave '
+        + (autoSaving ? 'off' : 'on'));
       // Click a frame to select it -- the window's own marker click, which
       // sets `selected_log` and highlights that transmission on the waterfall
       // and in the table. It picks nothing on the receiver (an SRD selection
@@ -201,8 +207,12 @@ const SrdView = (function () {
     renderMarkers();
   }
 
+  let autoSaving = false;
   function renderState(s) {
     const e = elements();
+    autoSaving = s.auto_save;
+    e.autosave.textContent = s.auto_save ? 'Auto-save: ON' : 'Auto-save';
+    e.autosave.style.color = s.auto_save ? '#63e4aa' : '#8291a0';
 
     // Outside the allocation there is nothing to expect, and an empty table
     // says nothing about the air. The server decides "inside 430-440 MHz at
@@ -440,7 +450,15 @@ const SrdView = (function () {
           '<button id="srd-up" title="half a span up" style="'
             + TOOL_BUTTON + 'padding:6px 10px">&gt;</button>')
       + '<button id="srd-home" style="' + TOOL_BUTTON
-      + 'margin-left:16px;display:none">Retune to 434 MHz</button></div>'
+      + 'margin-left:16px;display:none">Retune to 434 MHz</button>'
+      + recordButtonMarkup('srd', 'Record')
+      + ' <input id="srd-seconds" size="3" value="2" '
+      + 'aria-label="recording length, seconds" style="' + TOOL_BUTTON
+      + 'cursor:text;padding:6px 8px;color:#c7d3dc"> '
+      + '<span class="label">s</span>'
+      + '<button id="srd-autosave" title="save each undecoded burst to '
+      + 'captures/staging as it is heard" style="' + TOOL_BUTTON
+      + 'margin-left:8px">Auto-save</button></div>'
       + '<div id="srd-waterfall-wrap" style="flex:2 1 0;min-height:100px;'
       + 'position:relative;display:flex;flex-direction:column">'
       + '<canvas id="srd-waterfall" style="flex:1 1 0;min-height:0;'
@@ -500,6 +518,7 @@ const SrdView = (function () {
           tuneField.show(msg.state.center_hz);
           document.getElementById('srd-tuning').style.display =
             msg.state.live ? '' : 'none';
+          elements().record.show(msg.state);
           renderAxis(msg.state);
         }
       }

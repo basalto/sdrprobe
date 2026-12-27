@@ -78,6 +78,17 @@ static int handle_action(struct app *app, const struct viewer_command *cmd,
         return decode_gsm_back(app, error, cap);
     case VIEWER_ACTION_LTE_BAND:
         return decode_lte_band(app, cmd->value, error, cap);
+    case VIEWER_ACTION_GSM_RECORD:
+        return decode_record(app, DECODE_GSM, 0.0, error, cap);
+    case VIEWER_ACTION_LTE_RECORD:
+        return decode_record(app, DECODE_LTE, 0.0, error, cap);
+    case VIEWER_ACTION_ADSB_RECORD:
+        return decode_record(app, DECODE_ADSB, 0.0, error, cap);
+    case VIEWER_ACTION_SRD_RECORD:
+        return decode_record(app, DECODE_SRD, cmd->seconds, error, cap);
+    case VIEWER_ACTION_SRD_AUTOSAVE:
+        app->srd.auto_save_staging = cmd->value;
+        return 0;
     }
     snprintf(error, cap, "unimplemented control");
     return -1;
@@ -793,19 +804,22 @@ int viewer_session_run(struct app *app) {
         spectrum_updated = frame_advance(app, &snapshot, now,
                                          app->sv.fft_size);
         {
-    struct scope_view_model_input in;
+            struct scope_view_model_input in;
+            struct acquisition_recording recording;
 
-    in.frame = &app->frame;
-    in.sv = &app->sv;
-    in.applied = &app->applied;
-    in.device = &app->device;
-    in.tab = (int)app->tab;
-    in.decode = (int)app->decode;
-    in.settings_open = app->set.open;
-    in.calibration_open = app->cal.open;
-    in.live = app->receiver_mode;
-    scope_view_model_build(&in, &svm);
-}
+            in.frame = &app->frame;
+            in.sv = &app->sv;
+            in.applied = &app->applied;
+            in.device = &app->device;
+            in.tab = (int)app->tab;
+            in.decode = (int)app->decode;
+            in.settings_open = app->set.open;
+            in.calibration_open = app->cal.open;
+            in.live = app->receiver_mode;
+            acquisition_recording_report(&app->acq, &recording);
+            in.recording = &recording;
+            scope_view_model_build(&in, &svm);
+        }
         /* The shell's half of what a Viewer is told -- the screen, the
            tuning and ADR-0027's generation. Named here because the three
            publishes below stamp every message with it. */

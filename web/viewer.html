@@ -21,6 +21,8 @@
   h1 { font-size:13px; color:#e8edf0; margin:0 0 6px; flex:0 0 auto; }
   #hud { margin-bottom:6px; color:#5adca4; flex:0 0 auto; }
   #hud .stale { color:#ff6864; }
+  #recording { color:#ffca69; flex:0 0 auto; }
+  #recording:not(:empty) { margin-bottom:6px; }
   #refusal { color:#ff6864; flex:0 0 auto; }
   #refusal:not(:empty) { margin-bottom:6px; }
   /* min-height:0 is what lets a flex child be *smaller* than its content;
@@ -66,6 +68,7 @@
      this file. -->
 <div id="tabs"></div>
 <div id="hud">connecting...</div>
+<div id="recording"></div>
 <div id="refusal"></div>
 <div id="panels"></div>
 <div class="label">link health</div>

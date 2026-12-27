@@ -280,6 +280,8 @@ function handleState(state) {
       + 'ppm ' + state.ppm + ' &nbsp; '
       + 'generation ' + state.tuning_generation + ' &nbsp; '
       + 'drawn ' + sent + ' declined ' + dropped;
+    document.getElementById('recording').textContent =
+      recordingText(state.recording);
     // And on to the active view, which the shell used to consume this
     // message instead of. A view drawing anything against frequency needs
     // the span it is drawing over, and the tuning is the shell's to

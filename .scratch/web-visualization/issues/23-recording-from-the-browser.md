@@ -1,6 +1,6 @@
 # 23 - Recording from the browser
 
-Status: ready-for-agent
+Status: resolved, 2026-12-27
 Raised 2026-12-26, comparing the window's controls with the browser's.
 
 ## The gap
@@ -30,10 +30,27 @@ may not live in `src/gui/` (ADR-0028).
 
 ## Acceptance criteria
 
-- [ ] All four views can record, and the sidecar matches one made in the window.
-- [ ] The page shows recording, then the saved path or the reason it failed.
-- [ ] A second request while recording is refused in words.
-- [ ] SRD auto-save can be switched on and off, and shows its state after a reload.
-- [ ] An out-of-range duration is refused by the server, not only by the page.
+- [x] All four views can record, and the sidecar matches one made in the window.
+- [x] The page shows recording, then the saved path or the reason it failed.
+- [x] A second request while recording is refused in words.
+- [x] SRD auto-save can be switched on and off, and shows its state after a reload.
+- [x] An out-of-range duration is refused by the server, not only by the page.
 
 ## Comments
+
+**2026-12-27, resolved.** Commands: `gsm record`, `lte record`, `adsb record`, `srd record [seconds]` and
+`srd autosave on|off`, each refused unless that view is the screen that is up.
+They call the recorder the window's buttons call, so the sidecar is the same
+one. No command carries a name or a path, and the parser refuses a duration
+outside 0.1 to 30 s.
+
+`receiver_state` carries `recording`: whether one is under way, its length,
+where it went and what was wrong with it. The page shows it as one line under
+the tab bar on every tab. A recording that stops short, because the disk filled
+or a write failed, says so there; before, only stderr did. `srd_state` carries
+`auto_save`.
+
+Run on the B210 in all four views, with a second request and a 99 s request
+both refused. That run also found that the page had outgrown a kernel send
+buffer: a browser slow to read it was sent part of a script and then nothing.
+It is sent as the socket takes it now, and `check-viewer-link` reads it slowly.

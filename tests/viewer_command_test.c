@@ -661,6 +661,24 @@ static void test_a_view_has_its_own_controls(void) {
     check_int("scan gsm", parse("scan gsm", &cmd, error), 0);
     check_int("scans GSM", cmd.scan, VIEWER_SCAN_GSM);
 
+    check_int("record", parse("lte record", &cmd, error), 0);
+    check_int("records", cmd.action, VIEWER_ACTION_LTE_RECORD);
+    check_int("nobody names the file",
+              parse("lte record /tmp/x", &cmd, error), -1);
+    check_int("srd record", parse("srd record 0.5", &cmd, error), 0);
+    check_close("for as long as typed", cmd.seconds, 0.5, 1e-9);
+    check_int("or not typed", parse("srd record", &cmd, error), 0);
+    check_close("the default", cmd.seconds, 2.0, 1e-9);
+    check_int("too long", parse("srd record 31", &cmd, error), -1);
+    check_true("says the bound", strstr(error, "0.1 to 30") != NULL);
+    check_int("no time at all", parse("srd record 0", &cmd, error), -1);
+    check_int("not a time", parse("srd record ../x", &cmd, error), -1);
+    check_int("auto-save", parse("srd autosave on", &cmd, error), 0);
+    check_int("on", cmd.value, 1);
+    check_int("and off", parse("srd autosave off", &cmd, error), 0);
+    check_int("is off", cmd.value, 0);
+    check_int("nothing else", parse("srd autosave 1", &cmd, error), -1);
+
     check_int("no frequency", parse("fm tune", &cmd, error), -1);
     check_true("it says why", strstr(error, "requires") != NULL);
     check_int("words for a frequency", parse("fm tune abc", &cmd, error), -1);

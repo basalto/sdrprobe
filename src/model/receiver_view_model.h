@@ -77,6 +77,14 @@ struct receiver_view_model {
        page offers no control that would ask for another. */
     int live;
 
+    /* The recording being written on this machine, or the last one: how long
+       it is, where it went and what was wrong with it. `recording_path` is
+       empty when this run has made none. No sample crosses the link. */
+    int recording;
+    double recording_seconds;
+    char recording_path[256];
+    char recording_error[96];
+
     /* The build's version, "v<major>.<minor>.<patch>" -- what the window
        draws in its own corner (SDRPROBE_SIGNATURE), so a Viewer's footer can
        say which program it is a view of. A constant rather than a measurement,

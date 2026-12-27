@@ -383,7 +383,44 @@ static void test_block_bytes_follow_the_container(void) {
                (size_t)SAMPLE_BLOCK_PAIRS * 2);
 }
 
+/* A disk that fills has to be told from a recording that finished. */
+static void test_a_recording_says_how_it_went(void) {
+    struct acquisition_record_request req = {
+        .frequency_hz = 948400000, .sample_rate = 2000000,
+        .seconds = 0.05, .format = SAMPLE_FORMAT_U8, .full_scale = 127.5f
+    };
+    struct acquisition_recording r;
+
+    setup();
+    acquisition_recording_report(&acq, &r);
+    check_str("none yet", r.path, "");
+    fill(0x7f);
+    check_int("starts", acquisition_start_recording(&acq,
+              "build/acquisition_record.bin", &req), 0);
+    acquisition_recording_report(&acq, &r);
+    check_int("is under way", r.active, 1);
+    publish_block(&acq, block, acquisition_block_bytes(&acq));
+    acquisition_recording_report(&acq, &r);
+    check_int("finishes", r.active, 0);
+    check_str("with nothing wrong", r.error, "");
+    check_close("and its length", r.seconds, 0.0655, 0.0005);
+    if (access("/dev/full", W_OK) == 0) {
+        check_int("starts again",
+                  acquisition_start_recording(&acq, "/dev/full", &req), 0);
+        publish_block(&acq, block, acquisition_block_bytes(&acq));
+        acquisition_recording_report(&acq, &r);
+        check_int("ends", r.active, 0);
+        check_true("and says it is short",
+                   strstr(r.error, "stopped short") != NULL);
+    }
+    unlink("build/acquisition_record.bin");
+    unlink("build/acquisition_record.bin.json");
+    unlink("build/acquisition_record.json");
+    teardown();
+}
+
 int main(void) {
+    test_a_recording_says_how_it_went();
     test_block_bytes_follow_the_container();
     test_the_slot_overwrites();
     test_a_block_is_taken_once();

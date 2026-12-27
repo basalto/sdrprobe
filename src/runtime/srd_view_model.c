@@ -137,6 +137,7 @@ void srd_view_model_build(const struct srd_view *srd, uint32_t centre_hz,
         : (receiver_mode ? SRD_NOT_READY_RECEIVER : SRD_NOT_READY_CAPTURE);
     out->centre_hz = (double)centre_hz;
 
+    out->auto_save = srd->auto_save_staging;
     out->transmissions = srd->session.transmissions_found;
     out->frames = srd->session.frames_decoded;
     /*

@@ -72,14 +72,14 @@ void update_gsm_sch(struct app *app, double now) {
     }
 }
 
-void start_record(struct app *app) {
+int start_record(struct app *app) {
     char basename[64];
     int arfcn = app->gsm.selected_arfcn > 0 ? app->gsm.selected_arfcn : 0;
 
     snprintf(basename, sizeof(basename), "gsm_arfcn%d", arfcn);
-    start_capture_record(app, basename, "gsm", arfcn,
-                         arfcn > 0 ? 400000.0 : 0.0,
-                         ACQUISITION_RECORD_BUTTON_SECONDS);
+    return start_capture_record(app, basename, "gsm", arfcn,
+                                arfcn > 0 ? 400000.0 : 0.0,
+                                ACQUISITION_RECORD_BUTTON_SECONDS);
 }
 
 void view_gsm_defaults(struct app *app) {

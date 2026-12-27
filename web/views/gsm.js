@@ -37,6 +37,8 @@ const GsmView = (function () {
       els.wfCtx = els.wf.getContext('2d');
       els.scanCtx = els.scan.getContext('2d');
       els.charts.onclick = () => showCharts(!charting);
+      els.record = createRecordButton(
+        document.getElementById('gsm-record'), () => 'gsm record');
       els.rescan.onclick = () => sendCommand(
         lastState && lastState.scanning ? 'scan stop' : 'scan gsm');
       els.back.onclick = () => sendCommand('gsm back');
@@ -369,7 +371,8 @@ const GsmView = (function () {
       + '<button id="gsm-rescan" style="' + TOOL_BUTTON
       + 'margin-left:16px;display:none">Scan</button>'
       + '<button id="gsm-back" style="' + TOOL_BUTTON
-      + 'margin-left:8px;display:none">Back to scan</button></div>'
+      + 'margin-left:8px;display:none">Back to scan</button>'
+      + recordButtonMarkup('gsm') + '</div>'
       // The waterfall is what a reader watches; the channel scan is a
       // reference beside it, and on a capture it says only "needs a live
       // receiver". Weighted 3 to 1 -- measured at 1400x900, that is 381px
@@ -420,6 +423,7 @@ const GsmView = (function () {
         if (msg.state.type === 'gsm_state') renderState(msg.state);
         else if (msg.state.type === 'receiver_state') {
           elements().rescan.style.display = msg.state.live ? '' : 'none';
+          elements().record.show(msg.state);
           renderAxis(msg.state);
         }
       }

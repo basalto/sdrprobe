@@ -28,6 +28,8 @@ const AdsbView = (function () {
       };
       els.wfCtx = els.wf.getContext('2d');
       els.charts.onclick = () => showCharts(!charting);
+      els.record = createRecordButton(
+        document.getElementById('adsb-record'), () => 'adsb record');
       // Click a message row to select that aircraft -- the window's own
       // log-row and marker click (`selected_log`), a reader's cursor that
       // touches nothing on the air, so it stays in the browser. The rows
@@ -353,7 +355,8 @@ const AdsbView = (function () {
       + 'border:1px solid #232f3b;font:14px monospace;padding:6px 16px;'
       + 'cursor:pointer">Show charts</button>'
       + '<button id="adsb-home" style="' + TOOL_BUTTON
-      + 'margin-left:16px;display:none">Retune to 1090 MHz</button></div>'
+      + 'margin-left:16px;display:none">Retune to 1090 MHz</button>'
+      + recordButtonMarkup('adsb') + '</div>'
       + '<div id="adsb-waterfall-wrap" style="flex:2 1 0;min-height:100px;'
       + 'position:relative;display:flex;flex-direction:column">'
       + '<canvas id="adsb-waterfall" style="flex:1 1 0;min-height:0;'
@@ -398,7 +401,10 @@ const AdsbView = (function () {
         if (charting) drawScatter(msg.x, msg.y);
       } else if (msg.kind === 'state') {
         if (msg.state.type === 'adsb_state') renderState(msg.state);
-        else if (msg.state.type === 'receiver_state') renderAxis(msg.state);
+        else if (msg.state.type === 'receiver_state') {
+          elements().record.show(msg.state);
+          renderAxis(msg.state);
+        }
       }
     },
   };

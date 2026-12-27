@@ -10,6 +10,7 @@
 
 struct signal_frame;
 struct scope_view;
+struct acquisition_recording;
 struct receiver_applied;
 struct device_profile;
 
@@ -136,6 +137,9 @@ struct scope_view_model_input {
     int calibration_open;
     /* `app->receiver_mode`: a receiver rather than a capture. */
     int live;
+    /* The recorder's own account, read by the caller because it takes a lock.
+       NULL when there is none to give. */
+    const struct acquisition_recording *recording;
 };
 
 void scope_view_model_build(const struct scope_view_model_input *in,

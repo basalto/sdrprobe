@@ -5,7 +5,9 @@
  * link, and have to say why when they do not. No raylib here.
  */
 
+#include <errno.h>
 #include <stdio.h>
+#include <string.h>
 
 #include "runtime/app.h"
 #include "runtime/runtime.h"
@@ -15,13 +17,19 @@
  * it is the screen that is up, so a command arriving after a change of tab
  * would move somebody else's.
  */
+static int view_is_up(const struct app *app, enum decode_kind kind,
+                      const char *name, char *error, size_t cap) {
+    if (app->tab == TAB_DECODE && app->decode == kind && !app->cal.open &&
+        !app->set.open)
+        return 1;
+    snprintf(error, cap, "the %s view is not the screen that is up", name);
+    return 0;
+}
+
 static int view_has_receiver(const struct app *app, enum decode_kind kind,
                              const char *name, char *error, size_t cap) {
-    if (app->tab != TAB_DECODE || app->decode != kind || app->cal.open ||
-        app->set.open) {
-        snprintf(error, cap, "the %s view is not the screen that is up", name);
+    if (!view_is_up(app, kind, name, error, cap))
         return 0;
-    }
     if (!app->receiver_mode) {
         snprintf(error, cap, "a capture holds one tuning; this needs a live "
                              "receiver");
@@ -145,4 +153,37 @@ void decode_scan_stop(struct app *app) {
         /* The scan forgot the channel it interrupted. */
         gsm_back_to_scan(app);
     }
+}
+
+int decode_record(struct app *app, enum decode_kind kind, double seconds,
+                  char *error, size_t cap) {
+    char path[ACQUISITION_PATH_MAX];
+    const char *name = kind == DECODE_GSM ? "GSM"
+                     : kind == DECODE_LTE ? "LTE"
+                     : kind == DECODE_SRD ? "SRD" : "ADS-B";
+    int started;
+
+    if (!view_is_up(app, kind, name, error, cap))
+        return -1;
+    if (acquisition_recording_status(&app->acq, NULL, path, sizeof(path))) {
+        snprintf(error, cap, "already recording to %.100s", path);
+        return -1;
+    }
+    errno = 0;
+    if (kind == DECODE_GSM)
+        started = start_record(app);
+    else if (kind == DECODE_LTE)
+        started = start_capture_record(app, "lte", "lte", 0, 0.0,
+                                       ACQUISITION_RECORD_BUTTON_SECONDS);
+    else if (kind == DECODE_SRD)
+        started = start_capture_record(app, "srd", "srd", 0, 0.0, seconds);
+    else
+        started = start_capture_record(app, "adsb", "adsb", 0, 0.0,
+                                       ACQUISITION_RECORD_BUTTON_SECONDS);
+    if (started < 0) {
+        snprintf(error, cap, "cannot write the recording: %s",
+                 errno ? strerror(errno) : "no reason given");
+        return -1;
+    }
+    return 0;
 }

@@ -91,7 +91,7 @@ void update_gsm_sch(struct app *app, double now);
 void enter_gsm(struct app *app);
 void leave_gsm(struct app *app);
 void view_gsm_defaults(struct app *app);
-void start_record(struct app *app);
+int start_record(struct app *app);
 void gsm_tune_selected(struct app *app, int arfcn);
 
 /* --- ADS-B: the tuning, one block of Mode S, the log's row format --- */
@@ -171,6 +171,10 @@ int decode_gsm_back(struct app *app, char *error, size_t cap);
 int decode_gsm_select(struct app *app, int arfcn, char *error, size_t cap);
 int decode_lte_band(struct app *app, int number, char *error, size_t cap);
 int decode_lte_select(struct app *app, int row, char *error, size_t cap);
+/* Records the way that view's own button does. `seconds` is SRD's; the others
+   always take the button's two. */
+int decode_record(struct app *app, enum decode_kind kind, double seconds,
+                  char *error, size_t cap);
 /* Ends whichever walk is running and gives back what it borrowed. */
 void decode_scan_stop(struct app *app);
 

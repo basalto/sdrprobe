@@ -188,9 +188,9 @@ void viewer_link_set_command_handler(struct viewer_link *link,
 }
 
 /*
- * A short, bounded best-effort send for the handshake response and the
- * served page -- both small, one-shot, and written to a socket whose
- * kernel send buffer has nothing else queued yet. Not the streaming path:
+ * A short, bounded best-effort send for the handshake response and an HTTP
+ * header -- both small, one-shot, and written to a socket whose kernel send
+ * buffer has nothing else queued yet. Not the streaming path:
  * that is try_flush_slot(), which never blocks and never retries beyond
  * one poll cycle.
  *
@@ -286,6 +286,28 @@ static void refuse_unauthorized(struct viewer_client *c) {
     client_close(c);
 }
 
+/*
+ * As much of the page as the socket takes, the rest when it is writable
+ * again. The page outgrew a kernel send buffer, and spinning on a full one
+ * gave up part way: a browser slow to read got half a script and drew nothing.
+ */
+static void flush_page(struct viewer_client *c) {
+    const size_t length = sizeof(VIEWER_PAGE_HTML) - 1;
+
+    while (c->page_sent < length) {
+        ssize_t n = send(c->fd, VIEWER_PAGE_HTML + c->page_sent,
+                         length - c->page_sent, MSG_NOSIGNAL);
+
+        if (n > 0)
+            c->page_sent += (size_t)n;
+        else if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK))
+            return;
+        else
+            break;
+    }
+    client_close(c);
+}
+
 static void serve_page(struct viewer_client *c) {
     char header[256];
     int header_len = snprintf(header, sizeof(header),
@@ -295,9 +317,13 @@ static void serve_page(struct viewer_client *c) {
                               "Connection: close\r\n\r\n",
                               sizeof(VIEWER_PAGE_HTML) - 1);
 
-    if (send_best_effort(c->fd, header, (size_t)header_len) == 0)
-        send_best_effort(c->fd, VIEWER_PAGE_HTML, sizeof(VIEWER_PAGE_HTML) - 1);
-    client_close(c);
+    if (send_best_effort(c->fd, header, (size_t)header_len) < 0) {
+        client_close(c);
+        return;
+    }
+    c->state = VIEWER_CLIENT_PAGE;
+    c->page_sent = 0;
+    flush_page(c);
 }
 
 static void serve_upgrade(struct viewer_client *c,
@@ -355,7 +381,7 @@ static void handle_handshake_data(struct viewer_link *link,
     if (websocket_request_is_upgrade(&req))
         serve_upgrade(c, &req);
     else
-        serve_page(c); /* closes the connection itself */
+        serve_page(c); /* closes the connection once it is sent */
 }
 
 /* "subscribe spectrum waterfall" -- a fresh line replaces the whole
@@ -860,7 +886,10 @@ void viewer_link_poll(struct viewer_link *link, int timeout_ms) {
 
         if (c->state == VIEWER_CLIENT_CLOSED)
             continue;
-        FD_SET(c->fd, &read_set);
+        if (c->state == VIEWER_CLIENT_PAGE)
+            pending = 1;    /* and nothing it says is read */
+        else
+            FD_SET(c->fd, &read_set);
         for (stream = 0; stream < VIEWER_STREAM_COUNT; stream++)
             if (c->slot[stream].length > c->slot[stream].sent)
                 pending = 1;
@@ -887,8 +916,12 @@ void viewer_link_poll(struct viewer_link *link, int timeout_ms) {
             handle_readable(link, c);
         if (c->state == VIEWER_CLIENT_CLOSED)
             continue;
-        if (FD_ISSET(c->fd, &write_set))
-            flush_client(c);
+        if (FD_ISSET(c->fd, &write_set)) {
+            if (c->state == VIEWER_CLIENT_PAGE)
+                flush_page(c);
+            else
+                flush_client(c);
+        }
     }
 }
 
@@ -2280,7 +2313,7 @@ void viewer_link_publish_srd_state(struct viewer_link *link,
                     "\"have_carrier\":%s,\"carrier_offset_hz\":%.1f,"
                     "\"have_parameters\":%s,\"line_code\":\"%s\","
                     "\"chip_us\":%.2f,\"chip_rate_hz\":%.0f,"
-                    "\"over_floor_db\":%.1f,"
+                    "\"over_floor_db\":%.1f,\"auto_save\":%s,"
                     "\"log\":[",
                     (unsigned long long)now_ms, now_seconds,
                     svm->ready ? "true" : "false",
@@ -2291,7 +2324,8 @@ void viewer_link_publish_srd_state(struct viewer_link *link,
                     svm->last_carrier_offset_hz,
                     svm->have_parameters ? "true" : "false",
                     svm->line_code, svm->last_chip_us,
-                    svm->last_chip_rate_hz, svm->last_over_floor_db);
+                    svm->last_chip_rate_hz, svm->last_over_floor_db,
+                    svm->auto_save ? "true" : "false");
     if (used <= 0 || (size_t)used >= sizeof(json))
         return;
 
@@ -2353,26 +2387,35 @@ void viewer_link_publish_srd_state(struct viewer_link *link,
 void viewer_link_publish_receiver_state(struct viewer_link *link,
                                         const struct receiver_view_model *rvm,
                                         uint64_t now_ms) {
-    char json[1024];
+    char json[1536];
+    char path[512], error[192];
     int json_len;
     int i;
 
+    json_escape_into(path, sizeof(path), rvm->recording_path,
+                     strlen(rvm->recording_path));
+    json_escape_into(error, sizeof(error), rvm->recording_error,
+                     strlen(rvm->recording_error));
     json_len = snprintf(json, sizeof(json),
                         "{\"type\":\"receiver_state\",\"screen\":\"%s\","
                         "\"live\":%s,"
+                        "\"recording\":{\"active\":%s,\"seconds\":%.1f,"
+                        "\"path\":\"%s\",\"error\":\"%s\"},"
                         "\"center_hz\":%u,"
                         "\"sample_rate_hz\":%u,\"ppm\":%d,"
                         "\"tuning_generation\":%u,\"full_scale\":%g,"
                         "\"fft_size\":%d,\"version\":\"%s\","
                         "\"timestamp_ms\":%llu}",
                         rvm->screen, rvm->live ? "true" : "false",
+                        rvm->recording ? "true" : "false",
+                        rvm->recording_seconds, path, error,
                         rvm->center_hz,
                         rvm->sample_rate_hz,
                         rvm->ppm, rvm->tuning_generation,
                         (double)rvm->full_scale,
                         rvm->fft_size, rvm->version,
                         (unsigned long long)now_ms);
-    if (json_len <= 0)
+    if (json_len <= 0 || (size_t)json_len >= sizeof(json))
         return;
 
     /* Queues only -- see publish_binary()'s comment; the same reasoning

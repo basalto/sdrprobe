@@ -302,6 +302,10 @@ static struct scope_view_model a_view_model(void) {
        viewer_link_publish_receiver_state() is handed -- see
        `.scratch/layer-boundaries/issues/03-*` item 4. */
     svm.receiver.center_hz = 948400000;
+    svm.receiver.recording = 1;
+    svm.receiver.recording_seconds = 1.25;
+    snprintf(svm.receiver.recording_path,
+             sizeof(svm.receiver.recording_path), "captures/a\"b.bin");
     svm.receiver.sample_rate_hz = 2000000;
     svm.receiver.ppm = 3;
     svm.receiver.tuning_generation = 1;
@@ -1352,6 +1356,40 @@ static void test_every_stream_name_can_be_subscribed_to(void) {
     viewer_link_close(&vlink);
 }
 
+/* The page is larger than a kernel send buffer, so a browser slow to read it
+   used to be sent part of a script and then nothing. */
+static void test_a_slow_browser_gets_the_whole_page(void) {
+    uint16_t port = open_test_link();
+    struct test_client tc;
+    char req[] = "GET / HTTP/1.1\r\nHost: x\r\n\r\n";
+    static char resp[1 << 20];
+    const char *length, *body;
+    size_t have = 0;
+    int i, ended = 0;
+
+    client_connect(&tc, port);
+    send(tc.fd, req, strlen(req), 0);
+    for (i = 0; i < 20; i++)
+        viewer_link_poll(&vlink, 1);
+    for (i = 0; i < 4000 && !ended; i++) {
+        ssize_t n;
+
+        viewer_link_poll(&vlink, 1);
+        n = recv(tc.fd, resp + have, 4096, MSG_DONTWAIT);
+        if (n > 0)
+            have += (size_t)n;
+        ended = n == 0;
+    }
+    length = strstr(resp, "Content-Length: ");
+    body = strstr(resp, "\r\n\r\n");
+    check_true("it ends", ended && length && body);
+    if (length && body)
+        check_int("with every byte promised",
+                  (long)(resp + have - (body + 4)), atol(length + 16));
+    client_close_conn(&tc);
+    viewer_link_close(&vlink);
+}
+
 static void test_plain_get_serves_the_page(void) {
     uint16_t port = open_test_link();
     struct test_client tc;
@@ -1408,6 +1446,10 @@ static void test_upgrade_and_receiver_state(void) {
               contains(payload, len, "\"version\":\"v9.9.9\""));
     check_true("it names the transform size in use",
               contains(payload, len, "\"fft_size\":2048"));
+    check_true("it says what is being recorded, escaped",
+              contains(payload, len, "\"recording\":{\"active\":true,"
+                                     "\"seconds\":1.2,\"path\":"
+                                     "\"captures/a\\\"b.bin\""));
     check_true("it says whether there is a receiver to tune",
               contains(payload, len, "\"live\":"));
 
@@ -2215,6 +2257,7 @@ static void test_the_name_table_keeps_up_with_the_enum(void) {
 
 int main(void) {
     test_the_name_table_keeps_up_with_the_enum();
+    test_a_slow_browser_gets_the_whole_page();
     test_plain_get_serves_the_page();
     test_upgrade_and_receiver_state();
     test_link_health_reports_this_clients_own_counters();
