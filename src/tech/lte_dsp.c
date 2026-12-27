@@ -934,7 +934,13 @@ static int cell_from_pss(const float *i_samples, const float *q_samples,
         return -1;
     memset(cell, 0, sizeof(*cell));
     if (trace) {
-        memset(trace, 0, sizeof(*trace));
+        /* Everything but the profile, which the primary search has already
+           drawn for this cell. Clearing that too left the chart of it empty
+           on every cell ever found. */
+        trace->valid = 0;
+        trace->candidate_count = 0;
+        trace->channel_count = 0;
+        trace->element_count = 0;
         memset(scores, 0, sizeof(scores));
     }
     if (!pss.detected)

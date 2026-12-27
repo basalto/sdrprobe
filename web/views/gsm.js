@@ -62,6 +62,7 @@ const GsmView = (function () {
         const a = channelScanAt(els.scan, ev, lastState);
         if (a) sendCommand('select arfcn ' + a);
       };
+      bindReadout(els.scan, (x) => channelScanText(els.scan, x, lastState));
     }
     return els;
   }
@@ -119,43 +120,30 @@ const GsmView = (function () {
     x.fillRect(0, 0, w, h);
   }
 
-  // A line over its own min..max (the correlation and phase both auto-scale).
-  function drawCorr(key, data) {
-    const g = elements().cc[key], w = g.c.width, h = g.c.height, n = data.length;
-    clearChart(g.x, w, h);
-    if (n <= 0) return;
-    let lo = Infinity, hi = -Infinity;
-    for (let k = 0; k < n; k++) {
-      if (data[k] < lo) lo = data[k];
-      if (data[k] > hi) hi = data[k];
-    }
-    if (hi - lo < 1e-9) hi = lo + 1;
-    g.x.strokeStyle = TRACE;
-    g.x.beginPath();
-    for (let px = 0; px < w; px++) {
-      const i = Math.floor(px * n / w);
-      const y = h - ((data[i] - lo) / (hi - lo)) * (h - 2);
-      if (px === 0) g.x.moveTo(px, y); else g.x.lineTo(px, y);
-    }
-    g.x.stroke();
+  const bit = (i) => 'bit ' + i;
+
+  // How well the training sequence fits at each place, on the window's scale.
+  function drawCorr(data) {
+    drawSeriesChart(elements().cc.corr.c, data,
+      { lower: -1, upper: 1, color: TRACE, name: bit });
   }
 
-  // The soft magnitudes, as bars normalised to the burst's 90th percentile
-  // (the window's own reference), outliers going past the top.
+  // The phase has no scale of its own, so it takes the burst's, with a radian
+  // to spare.
+  function drawPhase(data) {
+    drawSeriesChart(elements().cc.phase.c, data,
+      { lower: Math.min(0, ...data) - 1, upper: Math.max(0, ...data) + 1,
+        color: TRACE, unit: ' rad', name: bit });
+  }
+
+  // The soft magnitudes against the burst's own 90th percentile (the window's
+  // reference), outliers going past it to the top.
   function drawSoft(data) {
-    const g = elements().cc.soft, w = g.c.width, h = g.c.height, n = data.length;
-    clearChart(g.x, w, h);
-    if (n <= 0) return;
-    const sorted = Array.prototype.slice.call(data).sort((a, b) => a - b);
-    let ref = sorted[Math.floor((n - 1) * 0.9)];
-    if (ref < 1e-12) ref = 1e-12;
-    const bw = w / n;
-    g.x.fillStyle = GSMBAR;
-    for (let k = 0; k < n; k++) {
-      const v = Math.min(1.4, data[k] / ref);
-      const bh = (v / 1.4) * (h - 2);
-      g.x.fillRect(k * bw, h - bh, Math.max(1, bw - 0.5), bh);
-    }
+    const sorted = Array.from(data).sort((a, b) => a - b);
+    const ref = Math.max(1e-12, sorted[Math.floor((data.length - 1) * 0.9)]
+      || 0);
+    drawSeriesChart(elements().cc.soft.c, Array.from(data, (v) => v / ref),
+      { lower: 0, upper: 1.4, color: GSMBAR, bars: true, name: bit });
   }
 
   // The SCH constellation. The points come scaled for amplitude; with Amp off
@@ -452,11 +440,11 @@ const GsmView = (function () {
       if (msg.kind === 'waterfall_row') {
         if (!charting) chart.renderRow(msg.row, msg.at);
       } else if (msg.kind === 'gsm_corr') {
-        if (charting) drawCorr('corr', msg.data);
+        if (charting) drawCorr(msg.data);
       } else if (msg.kind === 'gsm_soft') {
         if (charting) drawSoft(msg.data);
       } else if (msg.kind === 'gsm_phase') {
-        if (charting) drawCorr('phase', msg.data);
+        if (charting) drawPhase(msg.data);
       } else if (msg.kind === 'gsm_scatter') {
         lastSymbols = msg;
         if (charting) drawScatter();

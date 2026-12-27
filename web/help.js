@@ -14,6 +14,8 @@ const helpFrequency = (drag) => ['A chart with a frequency axis', [
   ['+ and - keys', 'raise and lower the bottom of the scale: the level axis of '
     + 'a spectrum, the colours of a waterfall. Raise it to pick a carrier out '
     + 'of the noise.'],
+  ['Pointer', 'the box beside it reads the frequency and the level there, and '
+    + 'on a waterfall how long ago it was.'],
   ['0 key', 'goes back to the whole span and the starting scale.'],
 ]];
 const HELP_FREQUENCY = helpFrequency('pans. A drag past the edge of what is '
@@ -42,8 +44,9 @@ const HELP = {
       ['Magnitude', 'how strong the samples of one block are, over 65 ms at '
         + '2 MS/s. An even stripe is a quiet band, tall spikes are bursts, and '
         + 'a trace flat against its top is clipping: lower the gain in '
-        + 'Settings. The figures above it are the noise, the signal and the '
-        + 'room left before clipping.', 'scope-view-magnitude'],
+        + 'Settings. The line above the '
+        + 'chart gives the noise, the signal and the room left before '
+        + 'clipping, and its first word says whether that is enough.', 'scope-view-magnitude'],
       ['Spectrum', 'level against frequency, with the waterfall under it. Cyan '
         + 'is the average, orange the peak hold, which falls slowly so a burst '
         + 'can be seen after it has gone. A spike exactly in the middle is '
@@ -74,7 +77,8 @@ const HELP = {
       ['Band…', 'fills the range and dwell from an allocation this receiver '
         + 'can reach.', 'survey-band'],
       ['Ask again', 'goes back to the candidates and listens to each one '
-        + 'several times, to say which are really there.', 'survey-ask'],
+        + 'several times, to say which are really there. While it does, the '
+        + 'button counts them and stops it.', 'survey-ask'],
       ['Watch', 'keeps sweeping and adds each sweep to the history of this '
         + 'site, so a signal that comes and goes shows as one.',
         'survey-watch'],
@@ -89,6 +93,10 @@ const HELP = {
         + 'the chart and in the list. The mark says whether a peak looks like '
         + 'a signal, looks like the receiver itself, or turned out to be '
         + 'empty. Click one to tune to it and measure it.'],
+      ['heard here', 'what the history of this site says of it: new, steady, '
+        + 'on/off, or by hour when it follows the time of day. Along the foot '
+        + 'of the chart a green triangle is new here, and a brown mark is '
+        + 'something heard here before that this sweep did not hear.'],
       ['Scan this frequency', 'sweeps a few MHz around the selected '
         + 'candidate, in finer steps.', 'survey-around'],
       ['Back to the wider sweep', 'puts back the sweep that a narrower one '
@@ -185,7 +193,8 @@ const HELP = {
         'srd-home'],
       ['The log', 'a row for each transmission. FULL and REPEAT are frames '
         + 'that were read; anything else was heard and not decoded. Click a '
-        + 'row, or its mark on the waterfall, to match the two.'],
+        + 'row to tune to where it was heard and light its mark on the '
+        + 'waterfall. Clicking the mark lights the row.'],
       ['Show charts', 'swaps the waterfall for the last transmission: its '
         + 'envelope, the chips it was cut into, and what it measured to.',
         'srd-charts'],
@@ -233,6 +242,10 @@ const HELP = {
 
   calibration: [
     ['Calibration: how far out the receiver\'s crystal is', [
+      ['Auto', 'finds a cell by itself, GSM first and then LTE, and measures '
+        + 'against it. Then it measures against a second one, and offers '
+        + 'nothing if the two disagree. The line at the top says which cells '
+        + 'it used, or that there was no second one to check with.', 'cal-auto'],
       ['GSM ARFCN, Measure', 'measures against the tone of a GSM cell on that '
         + 'channel.', 'cal-arfcn cal-gsm'],
       ['Scan GSM 900', 'finds the channels. Green ones carry the tone; click '
@@ -241,7 +254,10 @@ const HELP = {
         'cal-earfcn cal-lte'],
       ['Scan band buttons', 'find LTE cells in that band. Click a row to '
         + 'measure on it.', 'cal-bands'],
-      ['Stop', 'ends the measurement or the scan.', 'cal-stop'],
+      ['Stop', 'ends the measurement, the scan or the search.', 'cal-stop'],
+      ['The waterfall', 'the carrier being measured. Green is where it should '
+        + 'be and orange is where it was found: the gap is the error of the '
+        + 'crystal, after the correction in use.'],
       ['Stage the suggestion', 'offered once the measurement has settled. It '
         + 'puts the correction in Settings, where Apply uses it and keeps it.',
         'cal-stage'],
@@ -253,6 +269,9 @@ const HELP_PAGE = ['Every tab', [
     + 'everybody connected. Help does not: it only covers this page.'],
   ['The line under the tabs', 'where the receiver is tuned, how fast it '
     + 'samples and its correction. A refusal is written below it in red.'],
+  ['correction', 'at the top right: what the frequencies are corrected by, '
+    + 'what it was measured against, and when that was last checked. Red means '
+    + 'a check found it had drifted.'],
   ['link health', 'messages sent and lost on this connection. Losses mean this '
     + 'page or the network is too slow, and never hold up the receiver.'],
 ]];

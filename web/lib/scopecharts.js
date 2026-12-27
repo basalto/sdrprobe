@@ -30,9 +30,62 @@ function drawMagnitudeChart(canvas, m, upper) {
   x.textAlign = 'left';
 }
 
+// One series against a fixed scale, so two bursts or two cells can be compared
+// by eye: a chart that rescales itself draws noise as tall as a signal.
+// `opts` is { lower, upper, color, bars, name(i), unit }; `name` says what the
+// i-th value is, for the readout.
+function drawSeriesChart(canvas, data, opts) {
+  const x = canvas.getContext('2d');
+  const plot = { x: CHART_GUTTER, y: 0,
+                 width: Math.max(1, canvas.width - CHART_GUTTER),
+                 height: canvas.height };
+  const n = data ? data.length : 0;
+  const yAt = (v) => plot.y + 1 + (plot.height - 2)
+    * (opts.upper - Math.max(opts.lower, Math.min(opts.upper, v)))
+    / (opts.upper - opts.lower);
+
+  if (!canvas.series) {
+    canvas.reread = bindReadout(canvas, (px) => {
+      const s = canvas.series, count = s.data ? s.data.length : 0;
+      const w = canvas.width - CHART_GUTTER;
+      const i = Math.floor((px - CHART_GUTTER) / w * count);
+      if (i < 0 || i >= count) return null;
+      return s.opts.name(i) + '   ' + s.data[i].toFixed(2)
+        + (s.opts.unit || '');
+    });
+  }
+  canvas.series = { data, opts };
+  x.fillStyle = '#0a0f16';
+  x.fillRect(0, 0, canvas.width, canvas.height);
+  drawValueAxis(x, plot, opts.lower, opts.upper);
+  if (n > 0) {
+    if (opts.bars) {
+      const bw = plot.width / n, base = yAt(opts.lower);
+      const gap = bw > 6 ? 2 : 0.25;
+      x.fillStyle = opts.color;
+      for (let k = 0; k < n; k++) {
+        const top = yAt(data[k]);
+        x.fillRect(plot.x + k * bw + gap, top, Math.max(1, bw - 2 * gap),
+                   base - top);
+      }
+    } else {
+      x.strokeStyle = opts.color;
+      x.beginPath();
+      for (let px = 0; px < plot.width; px++) {
+        const y = yAt(data[Math.floor(px * n / plot.width)]);
+        if (px === 0) x.moveTo(plot.x, y); else x.lineTo(plot.x + px, y);
+      }
+      x.stroke();
+    }
+  }
+  canvas.reread();
+}
+
 // Labelled values up the left gutter, with a line across at each.
 function drawValueAxis(x, plot, lower, upper) {
-  const step = niceStep(upper - lower, 5);
+  // Five, or as many as a short chart has room for.
+  const step = niceStep(upper - lower, Math.max(1, Math.min(5,
+    plot.height / 25)));
   const digits = Math.max(0, -Math.floor(Math.log10(step)));
 
   x.font = '12px monospace';

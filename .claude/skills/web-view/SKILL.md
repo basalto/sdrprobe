@@ -567,21 +567,19 @@ engine.
 ```sh
 make check-web-layout                                   # the gate's one size
 make check-web-layout WEB_SIZES=1920x1080,1280x720,1024x600
-node scripts/web_layout.mjs --png /tmp/page.png         # and a PNG to look at
-node scripts/web_layout.mjs --tab gsm --file testfiles/gsm_arfcn_69.bin \
-    --rate 2000000 --extra "--arfcn 69" --png /tmp/gsm.png
-node scripts/web_layout.mjs --tab fm --click fm-charts \
-    --file testfiles/fm_rds_tsf.bin --rate 2048000 --freq 89.5M --png /tmp/c.png
 ```
 
-**`--click <id>`** clicks one element after showing the tab and before the
-PNG — a view's own control a tab click cannot reach, such as FM's `fm-charts`
-("Show charts") toggle. It is how you screenshot a mode the tab does not open
-into; without it the gate only ever sees a view's default arrangement.
+**`make screens NAMES="gsm gsm-charts"`** — the same browser, photographed
+(`scripts/screens.mjs`; the `screenshot` skill has the recipes and how to
+reach a state none of them has). The only thing that can answer *does it look
+right*: fixed scales on the LTE and GSM charts passed every check while one
+chart was empty and another was full from edge to edge, and one look found
+both. The faults were in the DSP, and had been in the window all along.
 
-A PNG from it is worth trusting *because the same run already asserted the
-text is there* — ticket 07's headless screenshot showed the canvas and left
-every value blank, which is worse than no picture.
+**An assertion must bring its own state.** The page keeps receiving the real
+server's updates between two `evaluate` calls, so a check that leans on a
+state an earlier one rendered passes or fails by timing. Render what it needs
+inside the same expression.
 
 **A Node DOM shim against a live server** — the real page's bytes in a fake
 DOM, driven by a real WebSocket. Answers *what did the page decide*: the
@@ -602,33 +600,13 @@ assumption has now been wrong twice: ADS-B's table, and a form.
 refusal path — "wrong sample rate", "outside the allocation", "nothing to
 read until a cell is found" — is only reachable that way, and those are the
 panels a reader most needs to be right: an empty table and a sentence saying
-why are different answers. `node scripts/web_layout.mjs --file X --rate R
---freq F --tab <view> --png OUT` does it; note the flags are `--rate` and
-`--freq`, not `--sample-rate` and `--frequency`, and passing the wrong
-spelling silently gives you the FM defaults and a picture that proves
-nothing. It also *found two layout faults in the FM view* (ticket 07's SRD
+why are different answers. `node scripts/screens.mjs --tab <view> --serve
+"--file X --sample-rate R --frequency F"` does it. It also *found two layout faults in the FM view* (ticket 07's SRD
 comment) that looking at FM over an FM capture could not.
 
-**The window, for comparison.** `make screens NAMES="<view>"` renders the
-raylib screen the web view mirrors. Three cautions, the third measured on
-GSM: a comparison across a build is a comparison at two machine *loads*
-unless both sides are rendered warm — a cold run right after a full compile
-processes fewer blocks and reads as a regression. A waterfall makes the PNG
-non-reproducible byte-for-byte. And **check that before concluding
-anything**: two renders from the *same* binary differ on any screen with a
-waterfall, so a byte comparison there proves nothing in either direction.
-What does settle it is `git status` — if no file under `src/gui/` changed,
-the window's screen cannot have — plus reading the PNG and checking the
-values.
-
-**Drive it over the right capture.** `scripts/web_layout.mjs` takes
-`--file`, `--rate`, `--freq` and `--extra` ("--arfcn 69"); played at the
-wrong rate a capture decodes nothing and the page shows a correct layout
-full of "awaiting", which is a picture that proves the layout and nothing
-else. Its server duration allows for the FM tab's 30-second wait for the
-station name — over a capture that is not the FM one, that wait is spent in
-full every run, and a budget that ignored it had the server exiting before
-the last tab was reached.
+**Play a capture at its own rate.** Played at the wrong one it decodes
+nothing, and the page shows a correct layout full of "awaiting": a picture
+that proves the layout and nothing else.
 
 Whatever you build, drive it against a real server over a capture:
 

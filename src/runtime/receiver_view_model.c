@@ -116,6 +116,8 @@ void receiver_correction_build(const struct calibration *cal, double now,
     }
     /* Nothing checks an LTE one again, so it cannot say how old it is. */
     if (cal->lte_valid && cal->lte_ppm == out->ppm) {
+        snprintf(out->correction_health, sizeof(out->correction_health), "%s",
+                 calibration_health_name(CAL_HEALTH_GOOD));
         snprintf(out->correction, sizeof(out->correction),
                  "%+d ppm from LTE EARFCN %d", cal->lte_ppm,
                  cal->lte_earfcn);

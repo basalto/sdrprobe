@@ -920,6 +920,8 @@ static void check_real_capture(const char *path, int pci, int integer_offset,
     /* What the multi-cell path made of the same blocks, so the two can be
        compared on real samples rather than only on a built carrier. */
     int many_seen = 0, many_silent_with_a_cell = 0;
+    int profiled = 0;
+    static struct lte_trace trace;
     int previous_sfn = -1;
     size_t got;
 
@@ -964,9 +966,14 @@ static void check_real_capture(const char *path, int pci, int integer_offset,
                                 NULL) == 1 && found <= 0)
                 many_silent_with_a_cell++;
         }
-        if (lte_cell_search(i, q, pairs, LTE_SAMPLE_RATE_HZ, &cell, NULL) != 1)
+        if (lte_cell_search(i, q, pairs, LTE_SAMPLE_RATE_HZ, &cell,
+                            &trace) != 1)
             continue;
         cells++;
+        if (trace.valid && trace.profile_count == LTE_TRACE_PROFILE &&
+            trace.profile_peak == LTE_TRACE_PROFILE / 2 &&
+            trace.profile[trace.profile_peak] > 0.3f)
+            profiled++;
         if (cell.pci == pci)
             agreed++;
         if (!cell.extended_cp)
@@ -1014,6 +1021,9 @@ static void check_real_capture(const char *path, int pci, int integer_offset,
        sensitivity shows and one marginal block does not. */
     check_msg(cells >= blocks - 1, "%s: a cell in %d of %d blocks\n", path,
               cells, blocks);
+    check_msg(profiled == cells,
+              "%s: the primary sequence's peak was drawn for %d of %d cells\n",
+              path, profiled, cells);
     check_msg(agreed == cells, "%s: cell %d in %d of the %d found\n", path,
               pci, agreed, cells);
     check_msg(many_silent_with_a_cell == 0,

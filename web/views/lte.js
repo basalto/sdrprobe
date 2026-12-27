@@ -145,39 +145,20 @@ const LteView = (function () {
     x.fillRect(0, 0, w, h);
   }
 
-  // A line auto-scaled to its own min..max -- the PSS, SSS and channel charts
-  // all read against their own range.
-  function drawLine(key, data) {
-    const g = elements().cc[key], w = g.c.width, h = g.c.height, n = data.length;
-    clearChart(g.x, w, h);
-    if (n <= 0) return;
-    let lo = Infinity, hi = -Infinity;
-    for (let k = 0; k < n; k++) {
-      if (data[k] < lo) lo = data[k];
-      if (data[k] > hi) hi = data[k];
-    }
-    if (hi - lo < 1e-9) hi = lo + 1;
-    g.x.strokeStyle = TRACE;
-    g.x.beginPath();
-    for (let px = 0; px < w; px++) {
-      const i = Math.floor(px * n / w);
-      const y = h - ((data[i] - lo) / (hi - lo)) * (h - 2);
-      if (px === 0) g.x.moveTo(px, y); else g.x.lineTo(px, y);
-    }
-    g.x.stroke();
-  }
-
-  // The antenna-port coherence: a bar per port against the 0..1 scale.
-  function drawPorts(data) {
-    const g = elements().cc.ports, w = g.c.width, h = g.c.height, n = data.length;
-    clearChart(g.x, w, h);
-    if (n <= 0) return;
-    const bw = w / n;
-    g.x.fillStyle = LTEBAR;
-    for (let k = 0; k < n; k++) {
-      const bh = Math.max(0, Math.min(1, data[k])) * (h - 2);
-      g.x.fillRect(k * bw + 2, h - bh, Math.max(1, bw - 4), bh);
-    }
+  // The window's own scales. Fixed, so that a cell found weakly looks weak.
+  const SERIES = {
+    pss: { lower: 0, upper: 1, color: TRACE,
+           name: (i) => 'sample ' + (i - 96 > 0 ? '+' : '') + (i - 96)
+             + ' from the peak' },
+    sss: { lower: 0, upper: 1, color: TRACE, name: (i) => 'N_ID_1 ' + i },
+    channel: { lower: -25, upper: 15, color: TRACE, unit: ' dB',
+               name: (i) => 'subcarrier ' + (i + 1) + ' of 72' },
+    // From chance up: a port that is silent draws no bar.
+    ports: { lower: 0.3, upper: 1, color: LTEBAR, bars: true,
+             name: (i) => 'port ' + i },
+  };
+  function drawSeries(key, data) {
+    drawSeriesChart(elements().cc[key].c, data, SERIES[key]);
   }
 
   // The PBCH constellation: two clusters is a clean QPSK decode.
@@ -303,7 +284,8 @@ const LteView = (function () {
 
     e.head.textContent = 'LTE   '
       + (s.earfcn ? 'EARFCN ' + s.earfcn : 'off the EARFCN raster')
-      + (s.band ? '   band ' + s.band : '')
+      + (s.tuned_band ? '   band ' + s.tuned_band + ' (' + s.tuned_band_name
+        + ')' : '')
       + '   ' + (s.centre_hz / 1e6).toFixed(3) + ' MHz'
       + (s.on_grid ? '' : '   [wrong sample rate]');
     // The window's own rule: a carrier with cells and no confirmed broadcast
@@ -489,10 +471,10 @@ const LteView = (function () {
       + '<div id="lte-charts-grid" hidden style="display:none;flex:2 1 0;'
       + 'min-height:34%;grid-template-columns:repeat(3,1fr);'
       + 'grid-template-rows:repeat(2,1fr);gap:10px">'
-      + lteChartCell('lte-c-pss', 'PSS correlation')
-      + lteChartCell('lte-c-sss', 'SSS candidate scores (168 N_ID_1)')
+      + lteChartCell('lte-c-pss', 'PSS correlation around its peak')
+      + lteChartCell('lte-c-sss', 'SSS score of each of the 168 N_ID_1')
       + lteChartCell('lte-c-channel', 'Channel over 72 subcarriers (dB)')
-      + lteChartCell('lte-c-ports', 'Antenna-port coherence')
+      + lteChartCell('lte-c-ports', 'Antenna ports: coherence above chance (0.30)')
       + lteChartCell('lte-c-scatter', 'PBCH constellation')
       + '</div>'
       + '<div id="lte-head" style="font-size:14px;margin:4px 0 2px;color:'
@@ -523,13 +505,13 @@ const LteView = (function () {
       if (msg.kind === 'waterfall_row') {
         if (!charting) chart.renderRow(msg.row, msg.at);
       } else if (msg.kind === 'lte_pss') {
-        if (charting) drawLine('pss', msg.data);
+        if (charting) drawSeries('pss', msg.data);
       } else if (msg.kind === 'lte_sss') {
-        if (charting) drawLine('sss', msg.data);
+        if (charting) drawSeries('sss', msg.data);
       } else if (msg.kind === 'lte_channel') {
-        if (charting) drawLine('channel', msg.data);
+        if (charting) drawSeries('channel', msg.data);
       } else if (msg.kind === 'lte_ports') {
-        if (charting) drawPorts(msg.data);
+        if (charting) drawSeries('ports', msg.data);
       } else if (msg.kind === 'lte_scatter') {
         if (charting) drawScatter(msg.x, msg.y);
       } else if (msg.kind === 'state') {

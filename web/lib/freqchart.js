@@ -55,6 +55,39 @@ function createFreqChart(opts) {
   // What a view does with a click that was not a drag, given the canvas x it
   // landed on. Null for a chart with nothing to click.
   let onClick = null;
+  // What a view knows about a place on the chart, given the canvas x: lines
+  // to go under the reading, or an empty string.
+  let describe = () => '';
+  let rereadSpectrum = () => {}, rereadWaterfall = () => {};
+
+  // The frequency and the level under the pointer, and on a waterfall how
+  // long ago. Read from the kept data and not from the picture.
+  function readingAt(canvas, x, y) {
+    const plot = chartArea(canvas.width, canvas.height);
+    const span = fw.dataUpperHz - fw.dataLowerHz;
+    if (x < plot.x || x >= plot.x + plot.width ||
+        y < plot.y || y >= plot.y + plot.height || !(span > 0)) return null;
+    const hz = fwHzAt(fw, plot.x, plot.width, x);
+    // As the frequency axis: kilohertz for a baseband chart.
+    const where = fw.dataUpperHz < 1e6 ? (hz / 1e3).toFixed(2) + ' kHz'
+                                       : (hz / 1e6).toFixed(4) + ' MHz';
+    const level = (values) => {
+      const i = Math.floor((hz - fw.dataLowerHz) / span * values.length);
+      return values[Math.max(0, Math.min(values.length - 1, i))].toFixed(1);
+    };
+    let text = where;
+    if (canvas === ref.wfCanvas) {
+      const back = Math.floor(y - plot.y);
+      const row = wf.rows[wf.rows.length - 1 - back];
+      if (row) text += '   ' + level(row) + ' dBFS   '
+        + (back * secPerRow()).toFixed(1) + ' s ago';
+    } else if (lastAverage) {
+      text += '   ' + level(lastAverage) + ' dBFS'
+        + (lastPeak ? '   peak ' + level(lastPeak) : '');
+    }
+    const more = describe(x);
+    return more ? text + '\n' + more : text;
+  }
 
   function fracs() {
     const span = fw.dataUpperHz - fw.dataLowerHz;
@@ -310,6 +343,13 @@ function createFreqChart(opts) {
       if (cfg.isActive) isActive = cfg.isActive;
       if (cfg.onRedraw) onRedraw = cfg.onRedraw;
       if (cfg.onClick) onClick = cfg.onClick;
+      if (cfg.describe) describe = cfg.describe;
+      if (ref.specCanvas)
+        rereadSpectrum = bindReadout(ref.specCanvas,
+          (x, y) => readingAt(ref.specCanvas, x, y));
+      if (ref.wfCanvas)
+        rereadWaterfall = bindReadout(ref.wfCanvas,
+          (x, y) => readingAt(ref.wfCanvas, x, y));
       bindMouse(ref.specCanvas);
       bindMouse(ref.wfCanvas);
       bindSignalMenu(ref.wfCanvas);
@@ -323,6 +363,7 @@ function createFreqChart(opts) {
     // landmarks are drawn over the fresh trace.
     renderSpectrum(average, peak) {
       lastAverage = average; lastPeak = peak || null; drawSpectrum(); onRedraw();
+      rereadSpectrum();
     },
     // A spectrum whose span is the data itself (a swept range, a baseband
     // multiplex) rather than the receiver's tuning -- set the data edges
@@ -345,6 +386,7 @@ function createFreqChart(opts) {
       // stay put. They are refreshed by redrawWaterfall on a resize or a
       // window change, which is the only time they move.
       onRedraw();
+      rereadWaterfall();
     },
     onTuning(centerHz, rateHz) {
       // A state with no rate yet is not a retune; ignoring it keeps a
@@ -361,6 +403,14 @@ function createFreqChart(opts) {
     scaleUp() { scale(true); },
     scaleDown() { scale(false); },
     resetZoom() { reset(); },
+    // Show this much of the span, as far as the data reaches.
+    zoomTo(lowerHz, upperHz) {
+      if (!(upperHz > lowerHz) || !(fw.dataUpperHz > fw.dataLowerHz)) return;
+      fw.viewLowerHz = lowerHz;
+      fw.viewUpperHz = upperHz;
+      fwClamp(fw, minSpan);
+      redrawAll();
+    },
 
     // --- what a view's markers need: where a frequency lands, as a percent of
     // the waterfall canvas's width (gutter included), or null when it is off

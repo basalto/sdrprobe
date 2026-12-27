@@ -278,6 +278,7 @@ function handleState(state) {
     // technology.
     if (state.version && versionEl.textContent !== state.version)
       versionEl.textContent = state.version;
+    renderCorrection(state.correction);
     if (screenIsSettled(state))
       selectView(viewForState(state), false); // reflects another Viewer's own
                                               // switch, and the window's
@@ -302,6 +303,15 @@ function handleState(state) {
   // shell does not know its shape, only that whichever view subscribed
   // to the stream it arrived on is the one that should read it.
   activeView.render({ kind: 'state', state });
+}
+
+// What every frequency on the page is read through, whichever tab is up.
+function renderCorrection(c) {
+  if (!c) return;
+  const el = document.getElementById('correction');
+  const text = 'correction: ' + c.text;
+  if (el.textContent !== text) el.title = el.textContent = text;
+  el.className = c.health;
 }
 
 // Per-stream sent/dropped/high-water are the server's own facts about

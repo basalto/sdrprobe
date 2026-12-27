@@ -43,7 +43,11 @@ const SrdView = (function () {
         const tr = ev.target.closest('tr');
         if (!tr) return;
         const i = Array.prototype.indexOf.call(els.rows.children, tr);
-        if (i >= 0) selectLog(i);
+        if (i < 0) return;
+        selectLog(i);
+        // The window's row click: select it, and go where it was heard.
+        if (live && selectedLog === i)
+          sendCommand('srd tune ' + Math.round(lastLog[i].hz));
       };
       // The same selection from the waterfall: a click on a transmission's
       // pill. The marker carries its own log index, since the pills are laid
@@ -61,6 +65,7 @@ const SrdView = (function () {
   // The selected transmission -- the window's `selected_log`, kept here
   // because it is a per-viewer cursor. -1 is none.
   let selectedLog = -1;
+  let live = false;          // whether there is a receiver to move
   // The log the last srd_state carried, kept so a click can re-highlight the
   // rows and the marks without waiting for the next state.
   let lastLog = [];
@@ -510,6 +515,7 @@ const SrdView = (function () {
       } else if (msg.kind === 'state') {
         if (msg.state.type === 'srd_state') renderState(msg.state);
         else if (msg.state.type === 'receiver_state') {
+          live = msg.state.live;
           tuneField.show(msg.state.center_hz);
           document.getElementById('srd-tuning').style.display =
             msg.state.live ? '' : 'none';

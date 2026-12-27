@@ -53,6 +53,7 @@ JS_ORDER = [
     "lib/chart.js",
     "lib/freqwindow.js",
     "lib/waterfall.js",
+    "lib/readout.js",
     "lib/freqchart.js",
     "lib/scopecharts.js",
     "lib/table.js",

@@ -324,10 +324,10 @@ key names and the target names against `input_route.h`'s enum: a log that
 mislabels what it saw turns an unanswered question into a wrong answer.
 
 **A change that draws is not finished until somebody has looked at it.**
-`make screens NAMES="gsm lte"` renders those screens from captures -- no
-receiver, about six seconds each -- into `build/screens/`, and the Read tool
-displays a PNG. Look at the ones your change touched, and at their
-neighbours; bare `make screens` renders all twelve and takes a minute, which
+`make screens NAMES="gsm lte"` photographs those tabs of the browser Viewer
+over captures -- no receiver, about ten seconds each -- into `build/screens/`,
+and the Read tool displays a PNG. Look at the ones your change touched, and at
+their neighbours; bare `make screens` takes all nineteen and two minutes, which
 is the wrong tool for a change that moved one panel.
 
 `src/tech/lte_findings.h` turns those numbers into sentences, in the broadcast
@@ -924,10 +924,10 @@ the command line for the same reason every decision does: the LTE calibration
 panel shipped with three overlapping regions because there was no way to look
 at it.
 
-Seeing what a view drew, without a person to look — `--screenshot` writes the
-last frame to a PNG the Read tool displays. The `screenshot` skill in
-`.claude/skills/` carries the per-view recipes and how long each needs to
-settle:
+Seeing what the window drew, without a person to look — `--screenshot` writes
+the last frame to a PNG the Read tool displays. For the browser it is
+`make screens`, and the `screenshot` skill in `.claude/skills/` says how to
+reach a state it has no recipe for:
 
 ```sh
 ./sdrprobe-gui --file testfiles/lte_b20_pci28.bin --view lte --earfcn 6200 \
@@ -1963,6 +1963,10 @@ statistic separates them*: the spreads overlap, the tone coherence is flat acros
 channel (see below), and the worst offender decodes 284 synchronisation bursts
 in 25 s. A caller that **names** the channel is not second-guessed --
 `--calibrate gsm --arfcn N` is an instruction, not a question.
+**Only the browser's Auto button asks for that second opinion.** Commit f7ba192
+(2026-09-15) turned it off for the startup form and `--calibrate auto`, which
+lock on the first carrier that passes the gate; `startup_begin(app, 1)` turns
+it on.
 
 `make probe-fcch` is what settled the shape of it: it sweeps `gsm_fcch_detect`
 across a channel with a narrow search at each step, where the shipping

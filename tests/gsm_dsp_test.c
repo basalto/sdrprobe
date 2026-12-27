@@ -325,14 +325,29 @@ static void check_real_capture(const char *path, int bsic, int ncc, int bcc,
         exit(2);
     }
 
-    int decoded = 0, bsic_ok = 0, ordered = 1;
+    int decoded = 0, bsic_ok = 0, ordered = 1, peaked = 0;
     int first_fn = 0, last_fn = 0, min_t1 = 0, max_t1 = 0;
     size_t got;
     while ((got = fread(raw, 1, GSM_REAL_BLOCK, file)) == GSM_REAL_BLOCK) {
         size_t pairs = sdr_dsp_convert_iq(&g_probe_device, raw, GSM_REAL_BLOCK, i, q, mag,
                                           GSM_REAL_BLOCK / 2);
         struct gsm_sch_result result;
-        if (gsm_sch_decode(i, q, pairs, 2000000.0, 400000.0, GSM_OPT_FILTER|GSM_OPT_FINECFO|GSM_OPT_TRELLIS, &result, NULL)) {
+        struct gsm_sch_symbols sym;
+        if (gsm_sch_decode(i, q, pairs, 2000000.0, 400000.0, GSM_OPT_FILTER|GSM_OPT_FINECFO|GSM_OPT_TRELLIS, &result, &sym)) {
+            int k, best = 0;
+            float next = 0.0f;
+            for (k = 1; k < sym.count; k++)
+                if (sym.corr[k] > sym.corr[best])
+                    best = k;
+            for (k = 0; k < sym.count; k++)
+                if (abs(k - best) > 2 && sym.corr[k] > next)
+                    next = sym.corr[k];
+            /* Bit 42 is where the standard puts the training sequence. Over
+               these captures the peak reads 0.50 at worst and the next one
+               never passes 0.71 of it. */
+            if (best == 42 && sym.corr[best] <= 1.0f &&
+                sym.corr[best] > 0.4f && next < 0.8f * sym.corr[best])
+                peaked++;
             if (decoded == 0) {
                 first_fn = result.frame_number;
                 min_t1 = max_t1 = result.t1;
@@ -361,6 +376,13 @@ static void check_real_capture(const char *path, int bsic, int ncc, int bcc,
     check_msg(bsic_ok >= decoded,
               "%s: %d/%d decodes had BSIC %d (NCC %d, BCC %d)\n", path, bsic_ok,
               decoded, bsic, ncc, bcc);
+
+    /* What the burst chart promises: one sharp peak, on a scale of one. It
+       used to be scaled by the signal's own power, so that it filled any
+       fixed axis from end to end. */
+    check_msg(peaked == decoded,
+              "%s: %d/%d decodes had one correlation peak, at bit 42\n", path,
+              peaked, decoded);
 
     /* The frame number must track real time. A wrong field layout in
        sch_parse still round-trips against an encoder that shares it -- that

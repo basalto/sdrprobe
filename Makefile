@@ -575,7 +575,8 @@ check-fm-view-model: $(TESTS)/fm_view_model_test.c $(TESTS)/check.h \
 # tests/pipelines.sh guards its captures the same way, and CLAUDE.md's
 # reason is that a check quietly not running is worse than no check.
 #: [Checks] the browser page's layout, in a real browser (WEB_SIZES=; needs node + chromium)
-check-web-layout: sdrprobe scripts/web_layout.mjs $(WEB_SRC)
+check-web-layout: sdrprobe scripts/web_layout.mjs \
+		scripts/viewer_browser.mjs $(WEB_SRC)
 	@if ! command -v node >/dev/null 2>&1; then \
 		printf '  %-56s %s\n' "the browser page in a real browser" \
 			"SKIPPED: no node"; exit 0; fi; \
@@ -1732,15 +1733,14 @@ probe-periodicity: scripts/signal_periodicity.c $(SRC)/core/signal_probe.c \
 # cannot see two panels drawing into the same one, a band button offering a
 # band the receiver cannot reach, or a field that says N/A. All three shipped.
 SCREEN_DIR?=$(BUILD)/screens
-SCREEN_W?=1500
-SCREEN_H?=950
-# Every screen, or the ones named: make screens NAMES="calibration-2g gsm".
-# A change touches a screen or two; rendering the other ten costs a minute to
-# learn nothing.
-#: [Diagnostics] render the views from captures into build/screens/ (NAMES="gsm lte")
-screens: sdrprobe-gui
-	@mkdir -p $(SCREEN_DIR)
-	$(Q)NAMES="$(NAMES)" sh scripts/screens.sh $(SCREEN_DIR) $(SCREEN_W) $(SCREEN_H)
+SCREEN_W?=1400
+SCREEN_H?=900
+# Every tab, or the ones named: make screens NAMES="calibration gsm". A change
+# touches a tab or two; rendering the others costs a minute to learn nothing.
+#: [Diagnostics] photograph the browser's tabs over captures into build/screens/ (NAMES="gsm lte")
+screens: sdrprobe
+	$(Q)node scripts/screens.mjs --out $(SCREEN_DIR) \
+		--size $(SCREEN_W)x$(SCREEN_H) --names "$(NAMES)"
 
 #: [Diagnostics] what `web` costs per subscription, live (SUBS_SERVE=, FFT_SERVE=)
 bench-serve: sdrprobe

@@ -1,6 +1,7 @@
 # 11 - Looking at the browser page, the way `make screens` looks at the window
 
-Status: needs-info -- **a third avenue was built and gated, 2026-09-26**:
+Status: ready-for-human -- `make screens` photographs the browser since 0.69.0,
+which is what was asked for. Before that, 2026-09-26:
 `check-web-layout` drives a real browser over the DevTools protocol and asks
 the page about itself. It closes (b)'s hardest criterion -- the JSON-driven
 text -- by a route neither (a) nor a PNG could. (a), the DOM-shim structural

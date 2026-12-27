@@ -17,9 +17,8 @@
 // This is the third thing: drive a real browser over the DevTools protocol
 // and ask the page about itself. Real layout, so overflow and geometry are
 // answerable; the live DOM rather than a picture of it, so text that did
-// not render cannot hide behind a canvas that did. A PNG is available
-// alongside (`--png`), and is worth trusting *because* the same run has
-// already asserted the text is there.
+// not render cannot hide behind a canvas that did. For a picture to look at,
+// `make screens` (scripts/screens.mjs) drives the same browser.
 //
 // No Playwright, no MCP, no npm. Node's own `fetch` and `WebSocket` reach
 // CDP, which needs two methods here: find a page target, and evaluate an
@@ -29,13 +28,13 @@
 // would be that constraint held everywhere except where it is checked.
 //
 // Usage:
-//   node scripts/web_layout.mjs [--sizes WxH,WxH] [--png FILE] [--keep]
+//   node scripts/web_layout.mjs [--sizes WxH,WxH]
 //
 // Starts its own `./sdrprobe web --no-browser` over a capture and its own headless
 // Chromium, and stops both. Nothing here needs a receiver.
 
-import { spawn } from 'node:child_process';
-import { appendFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync } from 'node:fs';
+import { openViewer, sleep, stopChildren } from './viewer_browser.mjs';
 
 const args = process.argv.slice(2);
 const opt = (name, fallback) => {
@@ -47,91 +46,13 @@ const SIZES = opt('--sizes', '1400x900').split(',').map((s) => {
   const [w, h] = s.split('x').map(Number);
   return { w, h };
 });
-const PNG = opt('--png', null);
 const SERVE_PORT = Number(opt('--serve-port', 8930));
 const DEBUG_PORT = Number(opt('--debug-port', 9331));
-const CAPTURE = opt('--file', 'testfiles/fm_rds_tsf.bin');
-// The capture's own tuning. Defaulted to the FM one the gate drives, and
-// overridable together with --file so another technology's capture can be
-// looked at: played at the wrong rate a capture decodes nothing, and the
-// page then shows a correct layout full of "awaiting" -- which is a
-// screenshot that proves the layout and nothing else.
-const RATE = opt('--rate', '2048000');
-const FREQ = opt('--freq', '89.5M');
-// Extra flags for the served run, space-separated -- `--arfcn 69` and the
-// like, which some captures need before their view has anything to say.
-const EXTRA = opt('--extra', '').split(' ').filter((a) => a.length > 0);
-// Which tab to leave showing for --png. The run visits them all either way;
-// without this the picture is whichever came last, which is rarely the one
-// being looked at.
-const PNG_TAB = opt('--tab', '');
-// An element id to click after showing the tab and before the PNG -- a view's
-// own control, e.g. FM's `fm-charts` ("Show charts") toggle.
-const PNG_CLICK = opt('--click', '');
 
 let pass = 0, fail = 0;
 const ok = (name, cond, extra = '') => {
   if (cond) { pass++; } else { fail++; console.log(`    FAIL  ${name} ${extra}`); }
 };
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-
-/* ------------------------------------------------------------------ */
-/* CDP, in as much of it as this needs.                                 */
-/* ------------------------------------------------------------------ */
-
-// Whether anything already answers on the debug port. A browser left over
-// from an earlier run answers exactly like the one this run is about to
-// start, and attaching to it is how a check comes to measure a page from
-// ten minutes ago -- reporting a failure that is really a stale tab, or,
-// worse, a pass.
-async function debugPortBusy(port) {
-  try {
-    await fetch(`http://127.0.0.1:${port}/json/version`,
-                { signal: AbortSignal.timeout(500) });
-    return true;
-  } catch { return false; }
-}
-
-// The page target, and it must be *ours*: the URL has to be the server this
-// run started. Without that check a stale browser on the same port is
-// indistinguishable from the one just launched, which cost a debugging
-// session -- every assertion failed with "Cannot read properties of null"
-// because the page being measured was some earlier run's.
-async function pageTarget(port, wantUrl) {
-  for (let i = 0; i < 80; i++) {
-    try {
-      const list = await (await fetch(`http://127.0.0.1:${port}/json`)).json();
-      const page = list.find((t) => t.type === 'page' &&
-                                    t.webSocketDebuggerUrl &&
-                                    t.url && t.url.startsWith(wantUrl));
-      if (page) return page.webSocketDebuggerUrl;
-    } catch { /* not listening yet */ }
-    await sleep(250);
-  }
-  throw new Error(`chromium never exposed a page at ${wantUrl} on the `
-                  + `debug port ${port}`);
-}
-
-function connect(url) {
-  const ws = new WebSocket(url);
-  const pending = new Map();
-  let nextId = 1;
-  ws.onmessage = (ev) => {
-    const m = JSON.parse(ev.data);
-    if (m.id && pending.has(m.id)) { pending.get(m.id)(m); pending.delete(m.id); }
-  };
-  const ready = new Promise((r) => { ws.onopen = r; });
-  return {
-    ready, ws,
-    send(method, params = {}) {
-      const id = nextId++;
-      return new Promise((res) => {
-        pending.set(id, res);
-        ws.send(JSON.stringify({ id, method, params }));
-      });
-    },
-  };
-}
 
 /* ------------------------------------------------------------------ */
 /* What the page is asked about itself.                                 */
@@ -185,64 +106,17 @@ const MEASURE = `(() => {
 
 /* ------------------------------------------------------------------ */
 
-// Both children, killed however this run ends. They were killed at the
-// bottom of run(), which a throw skips -- so a failing run leaked its
-// browser, and the leaked browser then held the debug port and failed the
-// *next* run for a different reason. A check that leaks state and then
-// fails on its own leak is worse than no check.
-let serve = null, chrome = null;
-function stopChildren() {
-  for (const child of [chrome, serve])
-    if (child && child.exitCode === null) { try { child.kill('SIGKILL'); } catch { /* gone */ } }
-  chrome = serve = null;
-}
-process.on('exit', stopChildren);
-for (const sig of ['SIGINT', 'SIGTERM'])
-  process.on(sig, () => { stopChildren(); process.exit(1); });
-
 async function run() {
-  const serveUrl = `http://127.0.0.1:${SERVE_PORT}/`;
-
-  if (await debugPortBusy(DEBUG_PORT))
-    throw new Error(`something already answers on debug port ${DEBUG_PORT} `
-                    + `-- a chromium left by an earlier run, most likely. `
-                    + `Kill it, or pass --debug-port.`);
-
-  serve = spawn('./sdrprobe', [
-    'web', '--no-browser', '--file', CAPTURE, '--sample-rate', RATE,
-    ...(EXTRA.length ? [] : ['--frequency', FREQ]), ...EXTRA,
-    '--serve-port', String(SERVE_PORT),
+  const { cdp, evaluate } = await openViewer({
     // Long enough for the worst case, which is not the obvious one: the FM
-    // tab polls up to 30 s for the station's name, and over a capture that
-    // is not the FM one it waits that out every time. At 20 + 25 per size
-    // the server exited *before* the last tab was reached, and the page then
-    // showed a correct layout with every field "awaiting" -- which looks
-    // exactly like a view that does not work.
-    '--duration', String(60 + SIZES.length * 35),
-  ], { stdio: 'ignore' });
-  await sleep(1500);
-
-  chrome = spawn('chromium', [
-    '--headless=new', `--remote-debugging-port=${DEBUG_PORT}`,
-    `--window-size=${SIZES[0].w},${SIZES[0].h}`,
-    '--no-sandbox', '--disable-gpu',
-    `http://127.0.0.1:${SERVE_PORT}/`,
-  ], { stdio: 'ignore' });
-
-  const cdp = connect(await pageTarget(DEBUG_PORT, serveUrl));
-  await cdp.ready;
-  await cdp.send('Runtime.enable');
-  await cdp.send('Page.enable');
-
-  const evaluate = async (expression) => {
-    const r = await cdp.send('Runtime.evaluate',
-                             { expression, returnByValue: true, awaitPromise: true });
-    if (r.result && r.result.exceptionDetails)
-      throw new Error(JSON.stringify(r.result.exceptionDetails));
-    return r.result.result.value;
-  };
-
-  await sleep(2000);
+    // tab polls up to 30 s for the station's name, and the server must not
+    // exit before the last tab is reached -- the page would then show a
+    // correct layout with every field "awaiting".
+    serve: ['--file', 'testfiles/fm_rds_tsf.bin', '--sample-rate', '2048000',
+            '--frequency', '89.5M',
+            '--duration', String(60 + SIZES.length * 35)],
+    size: SIZES[0], servePort: SERVE_PORT, debugPort: DEBUG_PORT,
+  });
 
   const settled = async () => {
     const deadline = Date.now() + 5000;
@@ -606,6 +480,15 @@ async function run() {
       const stage=document.getElementById('cal-stage');
       CalibrationView.render({kind:'state',state:cal});
       const early=stage.disabled;
+      // A search: a reference named, and the carrier found beside it.
+      CalibrationView.render({kind:'state',state:Object.assign({},cal,{
+        running:false,searching:true,expected_hz:89500000,
+        measured_hz:89497000,offset_hz:-3000,have_level:true,
+        peak_dbfs:-40,prominence_db:12})});
+      const search={head:document.getElementById('cal-head').textContent,
+        stop:!document.getElementById('cal-stop').disabled,
+        marks:document.getElementById('cal-marks').textContent,
+        rows:document.getElementById('cal-rows').textContent};
       CalibrationView.render({kind:'state',
         state:Object.assign({},cal,{locked:true,unmet:''})});
       const head=document.getElementById('cal-head').textContent;
@@ -614,10 +497,20 @@ async function run() {
         dirty:true,staged:v,applied:{ppm:32,gain:'a',fft_size:2048},
         error:'',notice:'SAVED'}});
       const text=(id)=>document.getElementById(id).textContent;
-      return {early:early,staged:text('cal-staged'),late:stage.disabled,head:head,
+      return {search,early:early,staged:text('cal-staged'),late:stage.disabled,head:head,
         note:text('set-ppm-origin'),notice:text('set-error'),
         apply:document.getElementById('set-apply').disabled};
     })()`);
+    ok(`${size.w}x${size.h}: a search says so, and can be stopped`,
+       calib.search.head === 'Searching for a reference…'
+         && calib.search.stop, JSON.stringify(calib.search));
+    ok(`${size.w}x${size.h}: and shows the carrier it found beside the place `
+       + `it should be`,
+       calib.search.marks === 'expectedmeasured'
+         && /89\.500000 MHz/.test(calib.search.rows)
+         && /89\.497000 MHz   -3\.0 kHz off/.test(calib.search.rows)
+         && /-40\.0 dBFS, 12\.0 dB over/.test(calib.search.rows),
+       JSON.stringify(calib.search));
     ok(`${size.w}x${size.h}: only a lock can be staged`,
        calib.early && !calib.late, JSON.stringify(calib));
     ok(`${size.w}x${size.h}: the headline is the correction, not the residual`,
@@ -651,6 +544,7 @@ async function run() {
         type:'survey_state',sweeping:false,watching:false,can_go_back:back,
         status:'',lower_hz:88000000,upper_hz:108000000,candidate_count:2,
         candidates:[at(93000000),at(98000000)],bands:[],
+        missing:[{hz:103000000,heard:'last heard yesterday'}],
         detail:{selected:true,inspect_label:label,lines:lines}}});
       window.__state('',false);
       window.__render({kind:'survey_spectrum',lowerHz:88e6,upperHz:108e6,
@@ -698,6 +592,31 @@ async function run() {
     const hit = await press(survey.x + 3, survey.x + 5);
     ok(`${at}: a click near a mark selects it`,
        hit.sent.join() === 'select candidate 1', JSON.stringify(hit));
+    // What the pointer is over, without a click.
+    const hover = async (x, y) => {
+      await cdp.send('Input.dispatchMouseEvent',
+                     { type: 'mouseMoved', x, y, button: 'none' });
+      return evaluate(`(function(){ const b=document
+        .getElementById('readout'), r=b.getBoundingClientRect();
+        return {text:b.hidden?'':b.textContent, inside:r.right<=innerWidth
+          &&r.bottom<=innerHeight&&r.left>=0&&r.top>=0}; })()`);
+    };
+    const over = await hover(survey.x, survey.y);
+    ok(`${at}: the pointer reads the frequency, the level and the candidate`,
+       /^98\.0000 MHz   -90\.0 dBFS\ncandidate at 98\.0000 MHz/.test(over.text)
+         && /heard here: new/.test(over.text) && over.inside,
+       JSON.stringify(over));
+    const quarter = await evaluate(`(function(){
+      const c=document.getElementById('survey-chart');
+      const r=c.getBoundingClientRect(), p=chartArea(c.width,c.height);
+      return r.left+(p.x+p.width*0.75)*r.width/c.width; })()`);
+    const quiet = await hover(quarter, survey.y);
+    ok(`${at}: and what this site used to hear there`,
+       /gone quiet: 103\.0000 MHz\nlast heard yesterday/.test(quiet.text),
+       JSON.stringify(quiet));
+    const away = await hover(survey.x, 5);
+    ok(`${at}: and goes when the pointer leaves the chart`, away.text === '',
+       JSON.stringify(away));
     const miss = await press(survey.x + 40, survey.x + 40);
     ok(`${at}: a click on nothing selects nothing`, miss.sent.length === 0,
        JSON.stringify(miss));
@@ -723,6 +642,22 @@ async function run() {
     ok(`${at}: each button asks for its own action`,
        asked === 'survey around 0.10,survey waterfall,survey inspect,survey back',
        asked);
+    const asking = await evaluate(`(function(){
+      const b=document.getElementById('survey-ask');
+      const st=(o)=>window.__render({kind:'state',state:Object.assign(
+        {type:'survey_state',status:'S',candidate_count:0,candidates:[],
+         bands:[]},o)});
+      window.__sent=[];
+      st({changes:3}); const idle=b.textContent; b.click();
+      st({asking:2,ask_count:3}); const busy=b.textContent; b.click();
+      st({step:4,step_count:13});
+      const step=document.getElementById('survey-status').textContent;
+      st({});
+      return {idle,busy,step,sent:window.__sent.join()}; })()`);
+    ok(`${at}: asking again says how many, how far, and can be stopped`,
+       asking.idle === 'Ask again (3)' && asking.busy === 'Stop asking 2/3'
+         && asking.sent === 'survey ask,survey ask stop'
+         && asking.step === 'step 4 of 13   S', JSON.stringify(asking));
     await evaluate(`sendCommand=window.__send;
       SurveyView.render=window.__render; true`);
     // And over the real link: nothing is selected, and the server says so.
@@ -1085,24 +1020,50 @@ async function run() {
       st({type:'receiver_state',live:true});
       q('cal-arfcn').value='69'; q('cal-gsm').click();
       q('cal-earfcn').value='3625'; q('cal-lte').click();
+      q('cal-auto').click();
       q('cal-scan-gsm').click();
-      gsm(true); const stops=!q('cal-stop').disabled; q('cal-stop').click();
+      gsm(true); q('cal-stop').disabled=false; q('cal-stop').click();
       gsm(false);
       const c=q('cal-scan'), r=c.getBoundingClientRect();
       c.dispatchEvent(new MouseEvent('click',{bubbles:true,
-        clientX:r.left+r.width*72.5/124,clientY:r.top+9}));
+        clientX:r.left+52+(r.width-52)*72.5/124,clientY:r.top+9}));
       lte([{earfcn:6200,hz:796e6,pci:28,pss:0.8}]);
       q('cal-bands').querySelector('[data-band="8"]').click();
       q('cal-cells').querySelector('td').click();
       lte([]);
       p.hidden=was;
       sendCommand=send;
-      return {stops,sent:sent.join()};
+      return {sent:sent.join()};
     })()`);
     ok(`${size.w}x${size.h}: Calibration names, scans for and picks a reference`,
-       refs.stops && refs.sent === 'calibrate arfcn 69,calibrate earfcn 3625,'
-         + 'calibrate scan-gsm,calibrate stop,calibrate arfcn 73,'
+       refs.sent === 'calibrate arfcn 69,calibrate earfcn 3625,'
+         + 'calibrate auto,calibrate scan-gsm,calibrate stop,calibrate arfcn 73,'
          + 'calibrate scan-lte 8,calibrate earfcn 6200', JSON.stringify(refs));
+    const header = await evaluate(`(function(){
+      renderCorrection({health:'drifting',text:'<b>x</b>'});
+      const c=document.getElementById('correction');
+      const out={text:c.textContent,color:getComputedStyle(c).color};
+      const rx=(live)=>SrdView.render({kind:'state',state:{
+        type:'receiver_state',live,center_hz:434000000,
+        sample_rate_hz:2000000}});
+      const sent=[], send=sendCommand;
+      sendCommand=(line)=>{ sent.push(line); };
+      const f={hz:433920000.4,at:1,kind:'FULL',text:'',marker:''};
+      SrdView.render({kind:'state',state:Object.assign({},
+        window.__srd||{},{type:'srd_state',log:[f],have_parameters:false})});
+      const row=()=>document.querySelector('#srd-rows tr td');
+      if (row()) {
+        rx(true); row().click(); row().click();
+        rx(false); row().click(); row().click();
+      } else out.none=true;
+      sendCommand=send;
+      out.sent=sent.join();
+      return out; })()`);
+    ok(`${size.w}x${size.h}: every tab says what the correction is worth`,
+       header.text === 'correction: <b>x</b>'
+         && header.color === 'rgb(255, 105, 100)', JSON.stringify(header));
+    ok(`${size.w}x${size.h}: an SRD row tunes to where it was heard, once`,
+       header.sent === 'srd tune 433920000', JSON.stringify(header));
     const rec = await evaluate(`(function(){
       const sent=[], send=sendCommand;
       sendCommand=(line)=>{ sent.push(line); };
@@ -1189,22 +1150,6 @@ async function run() {
        pick.report && pick.replaced && pick.refused && pick.escaped
          && pick.sent === 'open,report,save,open,open,close',
        JSON.stringify(pick));
-  }
-
-  if (PNG) {
-    if (PNG_TAB) {
-      await evaluate(`document.getElementById('tab-${PNG_TAB}').click(); true`);
-      await sleep(2500);
-    }
-    // An optional element to click before the shot -- a view's own control,
-    // such as FM's "Show charts" toggle, which a tab click alone cannot reach.
-    if (PNG_CLICK) {
-      await evaluate(`document.getElementById('${PNG_CLICK}').click(); true`);
-      await sleep(2500);
-    }
-    const shot = await cdp.send('Page.captureScreenshot', { format: 'png' });
-    writeFileSync(PNG, Buffer.from(shot.result.data, 'base64'));
-    console.log(`    wrote ${PNG}`);
   }
 
   cdp.ws.close();

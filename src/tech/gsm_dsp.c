@@ -382,9 +382,11 @@ static void sch_diff_bits(const float *bi, const float *bq, size_t pair_count,
 }
 
 /* Calculate soft differential correlation for sub-phase timing interpolation. */
+/* `size`, when wanted, takes the sum of the steps' own magnitudes: what the
+   score would be had every step pointed exactly the expected way. */
 static double sch_soft_correlate(const float *bi, const float *bq, size_t pair_count,
                                  double sps, double phase0, int p, int invert,
-                                 const uint8_t *train_diff) {
+                                 const uint8_t *train_diff, double *size) {
     double prev_i, prev_q;
     sch_interp(bi, bq, pair_count, phase0 + (double)(p) * sps, &prev_i, &prev_q);
     double score = 0.0;
@@ -396,6 +398,8 @@ static double sch_soft_correlate(const float *bi, const float *bq, size_t pair_c
         if (invert)
             expected = -expected;
         score += im * expected;
+        if (size)
+            *size += hypot(prev_i * si + prev_q * sq, im);
         prev_i = si;
         prev_q = sq;
     }
@@ -532,13 +536,13 @@ int gsm_sch_decode(const float *i_samples, const float *q_samples,
         if (options & GSM_OPT_FINECFO) {
             double s0 = sch_soft_correlate(bi, bq, pair_count, sps,
                 ((best_timing - 1 + SCH_TIMINGS) % SCH_TIMINGS) * sps / SCH_TIMINGS,
-                best_pos, best_invert, train_diff);
+                best_pos, best_invert, train_diff, NULL);
             double s1 = sch_soft_correlate(bi, bq, pair_count, sps,
                 best_timing * sps / SCH_TIMINGS,
-                best_pos, best_invert, train_diff);
+                best_pos, best_invert, train_diff, NULL);
             double s2 = sch_soft_correlate(bi, bq, pair_count, sps,
                 ((best_timing + 1) % SCH_TIMINGS) * sps / SCH_TIMINGS,
-                best_pos, best_invert, train_diff);
+                best_pos, best_invert, train_diff, NULL);
 
             double denom = s0 - 2.0 * s1 + s2;
             double offset = 0.0;
@@ -750,16 +754,17 @@ int gsm_sch_decode(const float *i_samples, const float *q_samples,
                     accumulated_phase += dphase;
                     symbols->phase[count] = (float)accumulated_phase;
                     
-                    /* We calculate the correlation score aligned such that the 
-                       training sequence peak would match its actual location.
-                       sch_soft_correlate expects `p` to point to the start of data1.
-                       The current symbol index is `k`. To see the landscape around
-                       the peak, we evaluate at `k - 42` (since best_pos is 42 symbols
-                       into the burst). */
-                    double corr = sch_soft_correlate(bi, bq, pair_count, sps, 
-                                                     opt_phase0, k - 42, 
-                                                     best_invert, train_diff);
-                    symbols->corr[count] = (float)(corr / (GSM_SCH_TRAINING_BITS - 1));
+                    /* How well the training sequence fits if it starts at this
+                       bit: one peak, at bit 42, where it does start. Over the
+                       size of the steps it summed, so that it is 1 where every
+                       one agrees, however strong the signal is. */
+                    double size = 0.0;
+                    double corr = sch_soft_correlate(bi, bq, pair_count, sps,
+                                                     opt_phase0, k,
+                                                     best_invert, train_diff,
+                                                     &size);
+                    symbols->corr[count] =
+                        (float)(size > 0.0 ? corr / size : 0.0);
 
                     uint8_t b = (im < 0.0) ? 1u : 0u;
                     symbols->bit[count] = b;

@@ -20,6 +20,11 @@ const CalibrationView = (function () {
         refs: document.getElementById('cal-refs'),
         health: document.getElementById('cal-health'),
         notice: document.getElementById('cal-notice'),
+        auto: document.getElementById('cal-auto'),
+        search: document.getElementById('cal-search'),
+        wf: document.getElementById('cal-waterfall'),
+        marks: document.getElementById('cal-marks'),
+        axis: document.getElementById('cal-axis'),
         stop: document.getElementById('cal-stop'),
         arfcn: document.getElementById('cal-arfcn'),
         earfcn: document.getElementById('cal-earfcn'),
@@ -105,12 +110,49 @@ const CalibrationView = (function () {
     found = s.found;
   }
 
+  // The tuning as it is, because a measurement moves the receiver itself and a
+  // pan must not.
+  const chart = createFreqChart({ retune: false });
+  // CALIBRATION_VIEW_HALF_WIDTH_HZ: what the window shows either side of where
+  // the carrier should be.
+  const HALF_WIDTH_HZ = 250000;
+  const EXPECTED = '#57e5ad', MEASURED = '#ffb53b';
+  let framed = '';
+  let centreHz = 0;
+
+  // Close in on the carrier when it is a new one, and leave a reader's own
+  // zoom alone after that.
+  function frameCarrier() {
+    const hz = cal ? cal.expected_hz : 0;
+    const key = hz + '@' + centreHz;
+    if (key === framed || !centreHz) return;
+    framed = key;
+    if (hz > 0) chart.zoomTo(hz - HALF_WIDTH_HZ, hz + HALF_WIDTH_HZ);
+  }
+
+  function renderMarks() {
+    const e = elements();
+    const mark = (hz, name, color, top) => {
+      const at = hz > 0 ? chart.markerPercent(hz) : null;
+      return at === null ? '' : '<div style="position:absolute;top:0;bottom:0;'
+        + 'left:' + at + '%;border-left:1px solid ' + color + '"><span '
+        + 'style="position:absolute;top:' + top + 'px;left:3px;'
+        + 'background:rgba(10,15,22,.8);color:' + color + '">' + name
+        + '</span></div>';
+    };
+    e.marks.style.height = 100 * chart.plotHeightFraction() + '%';
+    e.marks.innerHTML = cal
+      ? mark(cal.expected_hz, 'expected', EXPECTED, 2)
+        + mark(cal.measured_hz, 'measured', MEASURED, 18) : '';
+  }
+
   let shownChannel = '';     // the last one put in its field
 
   // One Stop for a measurement and for either scan.
   let cal = null;
   function renderStop() {
-    const busy = !!(cal && (cal.running || cal.scanning));
+    const busy = !!(cal && (cal.running || cal.scanning
+                           || cal.searching));
     elements().stop.disabled = !busy;
     elements().stop.style.opacity = busy ? '1' : '0.45';
   }
@@ -131,15 +173,23 @@ const CalibrationView = (function () {
 
     e.head.textContent = s.locked
       ? 'Locked — ' + signed(s.suggested_ppm, 0) + ' ppm suggested'
-      : (s.running ? 'Measuring…'
+      : (s.searching ? 'Searching for a reference…'
+        : s.running ? 'Measuring…'
         : s.scanning ? 'Scanning…' : 'Not measuring');
-    e.head.style.color = s.locked ? LOCKED : (s.running ? WAITING : MUTED);
+    e.head.style.color = s.locked ? LOCKED
+      : (s.running || s.searching ? WAITING : MUTED);
 
     // The overlay's own status line, verbatim, so a reader at the browser
     // and a reader at the window see the same sentence.
     e.status.textContent = s.status || '';
 
+    const mhz = (hz) => hz > 0 ? (hz / 1e6).toFixed(6) + ' MHz' : '--';
     renderRows(e.rows, [
+      row('Expected at', mhz(s.expected_hz), EXPECTED),
+      row('Measured at', mhz(s.measured_hz) + (s.measured_hz > 0
+        ? '   ' + signed(s.offset_hz / 1e3, 1) + ' kHz off' : ''), MEASURED),
+      row('Level', s.have_level ? s.peak_dbfs.toFixed(1) + ' dBFS, '
+        + s.prominence_db.toFixed(1) + ' dB over its floor' : '--'),
       // Both numbers, because the sequence is what shows whether the
       // scatter is the estimator or the crystal -- which is why
       // `--calibrate` prints every residual rather than a summary.
@@ -185,9 +235,11 @@ const CalibrationView = (function () {
 
     cal = s;
     renderStop();
+    frameCarrier();
+    renderMarks();
     // The channel being measured, unless somebody is typing another.
     const field = s.technology === 1 ? e.earfcn : e.arfcn;
-    if (s.running && s.channel !== shownChannel
+    if ((s.running || s.searching) && s.channel !== shownChannel
         && document.activeElement !== field) {
       field.value = s.channel;
       shownChannel = s.channel;
@@ -213,8 +265,13 @@ const CalibrationView = (function () {
   return {
     id: 'calibration',
     label: 'Calibration',
-    streams: ['cal_state', 'gsm_state', 'lte_state'],
-    resize() { /* no canvas: nothing to fit */ },
+    streams: ['cal_state', 'gsm_state', 'lte_state', 'waterfall'],
+    resize() {
+      const e = elements();
+      const box = measure(e.wf);
+      fitCanvas(e.wf, box.width, box.height);
+      chart.resize();
+    },
     mounted() {
       const e = elements();
       const measureOn = (id, field, kind) => {
@@ -229,6 +286,14 @@ const CalibrationView = (function () {
       };
       measureOn('cal-gsm', e.arfcn, 'arfcn');
       measureOn('cal-lte', e.earfcn, 'earfcn');
+      chart.mount({ wfCanvas: e.wf, onRedraw: renderMarks,
+        isActive: () => {
+          const p = document.getElementById('panel-calibration');
+          return !!p && !p.hidden
+            && document.activeElement.tagName !== 'INPUT';
+        } });
+      bindReadout(e.scan, (x) => channelScanText(e.scan, x, gsm));
+      e.auto.addEventListener('click', () => send('calibrate auto'));
       e.scanGsm.addEventListener('click', () => send('calibrate scan-gsm'));
       e.scan.addEventListener('click', (ev) => {
         const a = gsm && !gsm.scanning ? channelScanAt(e.scan, ev, gsm) : 0;
@@ -251,13 +316,20 @@ const CalibrationView = (function () {
     },
     markup:
       // Shrinks and scrolls inside itself on a page too short for it.
-      '<div style="flex:0 1 auto;min-height:0;overflow:auto;background:'
+      '<div style="flex:1 1 0;min-height:0;display:flex;gap:12px;'
+      + 'align-items:stretch">'
+      + '<div style="flex:1 1 0;min-width:0;max-width:640px;'
+      + 'align-self:flex-start;max-height:100%;box-sizing:border-box;'
+      + 'overflow:auto;background:'
       + PANEL_FILL + ';border:1px solid '
-      + PANEL_EDGE + ';padding:14px 16px 16px;max-width:760px">'
+      + PANEL_EDGE + ';padding:14px 16px 16px">'
       + '<div id="cal-head" style="font-size:17px;margin-bottom:4px;color:'
       + CAPTION + '">awaiting cal_state...</div>'
       + '<div id="cal-status" style="font-size:13px;margin-bottom:12px;'
       + 'color:' + MUTED + ';min-height:2.6em"></div>'
+      + '<div id="cal-search">' + button('cal-auto', 'Auto')
+      + '<span style="color:' + MUTED + ';font-size:12px">measure against a '
+      + 'cell it finds, and check it on a second</span></div>'
       + '<div>' + channelField('cal-arfcn', 'GSM ARFCN', '113')
       + button('cal-gsm', 'Measure')
       + button('cal-scan-gsm', 'Scan GSM 900') + '</div>'
@@ -285,14 +357,32 @@ const CalibrationView = (function () {
       + '<div id="cal-health" style="font-size:13px"></div>'
       + '<div id="cal-notice" style="font-size:12px;color:' + MUTED + ';'
       + 'min-height:1.2em"></div>'
-      + '</div>',
+      + '</div>'
+      + '<div style="flex:1 1 0;min-width:0;display:flex;'
+      + 'flex-direction:column">'
+      + '<div style="flex:1 1 0;min-height:0;position:relative">'
+      + '<canvas id="cal-waterfall" style="position:absolute;inset:0;'
+      + 'width:100%;height:100%"></canvas>'
+      + '<div id="cal-marks" style="position:absolute;inset:0 0 auto 0;'
+      + 'overflow:hidden;pointer-events:none"></div></div>'
+      + '<div class="label" id="cal-axis">awaiting receiver_state...</div>'
+      + '</div></div>',
     render(msg) {
+      if (msg.kind === 'waterfall_row') chart.renderRow(msg.row, msg.at);
       if (msg.kind !== 'state') return;
       if (msg.state.type === 'cal_state') renderState(msg.state);
       else if (msg.state.type === 'gsm_state') renderGsm(msg.state);
       else if (msg.state.type === 'lte_state') renderLte(msg.state);
-      else if (msg.state.type === 'receiver_state')
-        elements().scanGsm.style.display = msg.state.live ? '' : 'none';
+      else if (msg.state.type === 'receiver_state') {
+        const e = elements();
+        e.scanGsm.style.display = e.search.style.display =
+          msg.state.live ? '' : 'none';
+        centreHz = msg.state.center_hz;
+        chart.setCaption(e.axis, 'tuned to ' + (centreHz / 1e6).toFixed(6)
+          + ' MHz');
+        chart.onReceiver(msg.state);
+        frameCarrier();
+      }
     },
   };
 })();
