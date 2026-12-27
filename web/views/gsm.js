@@ -219,10 +219,10 @@ const GsmView = (function () {
     const { axis } = elements();
     lastLowerHz = state.center_hz - state.sample_rate_hz / 2;
     lastUpperHz = state.center_hz + state.sample_rate_hz / 2;
-    axis.textContent = 'GSM 900 ARFCN (200 kHz spacing)   '
+    chart.setCaption(axis, 'GSM 900 ARFCN (200 kHz spacing)   '
       + (lastLowerHz / 1e6).toFixed(3) + ' - '
-      + (lastUpperHz / 1e6).toFixed(3) + ' MHz';
-    chart.onTuning(state.center_hz, state.sample_rate_hz);
+      + (lastUpperHz / 1e6).toFixed(3) + ' MHz');
+    chart.onReceiver(state);
     renderMarkers();
   }
 
@@ -415,7 +415,8 @@ const GsmView = (function () {
       // reference beside it, and on a capture it says only "needs a live
       // receiver". Weighted 3 to 1 -- measured at 1400x900, that is 381px
       // against 134 where an even split gave them 243 each.
-      + '<div id="gsm-waterfall-wrap" style="flex:3 1 0;min-height:100px;'
+      + '<div id="gsm-waterfall-wrap" style="flex:3 1 0;'
+      + 'min-height:clamp(34%,100% - 300px,45%);'
       + 'position:relative;display:flex;flex-direction:column">'
       + '<canvas id="gsm-waterfall" style="flex:1 1 0;min-height:0;'
       + 'width:100%"></canvas>'
@@ -427,7 +428,8 @@ const GsmView = (function () {
       // is hidden: the timing-correlation landscape, the soft symbol
       // magnitudes, the phase trajectory and the SCH constellation.
       + '<div id="gsm-charts-grid" hidden style="display:none;flex:3 1 0;'
-      + 'min-height:100px;grid-template-columns:repeat(2,1fr);'
+      + 'min-height:clamp(34%,100% - 300px,45%);'
+      + 'grid-template-columns:repeat(2,1fr);'
       + 'grid-template-rows:repeat(2,1fr);gap:10px">'
       + gsmChartCell('gsm-c-corr', 'Timing correlation landscape')
       + gsmChartCell('gsm-c-soft', 'Soft symbol magnitudes')

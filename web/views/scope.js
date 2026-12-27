@@ -25,6 +25,7 @@ const ScopeView = (function () {
         fftDown: document.getElementById('scope-fft-down'),
         fftValue: document.getElementById('scope-fft'),
         fftUp: document.getElementById('scope-fft-up'),
+        wfCaption: document.getElementById('scope-waterfall-caption'),
         scaleDown: document.getElementById('scope-scale-down'),
         scaleUp: document.getElementById('scope-scale-up'),
         reset: document.getElementById('scope-reset'),
@@ -243,7 +244,7 @@ const ScopeView = (function () {
       + 'to zoom, drag to pan; arrows zoom/pan, +/− scale, 0 reset</div>' +
       '<canvas id="spectrum" style="flex:1 1 0;min-height:110px;width:100%;'
       + 'margin-bottom:10px"></canvas>' +
-      '<div class="label">waterfall (built from rows in this browser; never re-sent)</div>' +
+      '<div class="label" id="scope-waterfall-caption">waterfall</div>' +
       '<canvas id="waterfall" style="flex:1 1 0;min-height:110px;width:100%">'
       + '</canvas></div>'
       + BOX('magnitude', 'none')
@@ -278,7 +279,9 @@ const ScopeView = (function () {
           e.fftValue.textContent = fft;
           lastFftSize = fft;
         }
-        chart.onTuning(hz, msg.state.sample_rate_hz);
+        chart.setCaption(e.wfCaption, 'waterfall (built from rows in this '
+          + 'browser; never re-sent)');
+        chart.onReceiver(msg.state);
       }
     },
   };

@@ -438,7 +438,6 @@ const FmView = (function () {
   // shifts it sideways with a leader, which wants more width than this has.
   function renderMarkers() {
     const e = elements();
-    renderCaption();
     if (charting) { e.markers.innerHTML = ''; return; }
     const width = e.markers.clientWidth;
     const px = (hz) => width * chart.markerPercent(hz) / 100;
@@ -481,29 +480,17 @@ const FmView = (function () {
   // `fm tune` also ends a scan and forgets the station that was left.
   const chart = createFreqChart({ retune: true, tuneCommand: 'fm tune' });
 
-  // The span under the waterfall and what its colours stand for, as the window
-  // captions it (`color LO..HI dBFS`). The range is the chart's own, so it
-  // still says the truth after a reader's + or -.
-  function renderCaption() {
-    if (!(lastUpperHz > lastLowerHz)) return;
-    const range = chart.waterfallRange();
-    const text = (lastLowerHz / 1e6).toFixed(3) + ' MHz — '
-      + (lastUpperHz / 1e6).toFixed(3) + ' MHz (newest at top)   color '
-      + range.floor.toFixed(0) + '..' + range.top.toFixed(0) + ' dBFS';
-    const axis = elements().axis;
-    if (axis.textContent !== text) axis.textContent = text;
-  }
-
+  // The span under the waterfall. A waterfall with no frequencies on it is a
+  // picture; the window labels its axis and so does this.
   function renderAxis(state) {
     lastLowerHz = state.center_hz - state.sample_rate_hz / 2;
     lastUpperHz = state.center_hz + state.sample_rate_hz / 2;
     lastTunedHz = state.center_hz;
-    // The program's colour range, so both readers start from one scale.
-    chart.setWaterfallRange(state.waterfall_floor_dbfs,
-                            state.waterfall_top_dbfs);
+    chart.setCaption(elements().axis, (lastLowerHz / 1e6).toFixed(3)
+      + ' MHz — ' + (lastUpperHz / 1e6).toFixed(3) + ' MHz (newest at top)');
     // The span moved, so the marks move with it, and the row highlight
     // follows the new tuning without waiting for the next fm_state.
-    chart.onTuning(state.center_hz, state.sample_rate_hz);
+    chart.onReceiver(state);
     renderMarkers();
   }
 
