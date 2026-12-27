@@ -2031,6 +2031,11 @@ void viewer_link_publish_lte_state(struct viewer_link *link,
     if (used <= 0 || (size_t)used >= sizeof(json))
         return;
 
+    used += snprintf(json + used, sizeof(json) - (size_t)used, "\"bands\":[");
+    for (i = 0; i < lvm->band_count; i++)
+        used += snprintf(json + used, sizeof(json) - (size_t)used, "%s%d",
+                         i ? "," : "", lvm->bands[i]);
+    used += snprintf(json + used, sizeof(json) - (size_t)used, "],");
     used += snprintf(json + used, sizeof(json) - (size_t)used,
                      "\"stats_valid\":%s,\"stats_pci\":%d,\"stats\":{",
                      lvm->stats_valid ? "true" : "false", lvm->stats.pci);

@@ -633,6 +633,18 @@ static void test_a_view_has_its_own_controls(void) {
     check_int("adsb home", parse("adsb home", &cmd, error), 0);
     check_int("goes home too", cmd.action, VIEWER_ACTION_ADSB_HOME);
 
+    check_int("gsm back", parse("gsm back", &cmd, error), 0);
+    check_int("goes back", cmd.action, VIEWER_ACTION_GSM_BACK);
+    check_int("lte band", parse("lte band 20", &cmd, error), 0);
+    check_int("chooses one", cmd.action, VIEWER_ACTION_LTE_BAND);
+    check_int("by number", cmd.value, 20);
+    check_int("no number", parse("lte band", &cmd, error), -1);
+    check_int("a word for one", parse("lte band b20", &cmd, error), -1);
+    check_int("two of them", parse("lte band 20 8", &cmd, error), -1);
+    check_int("below zero", parse("lte band -1", &cmd, error), -1);
+    check_int("scan gsm", parse("scan gsm", &cmd, error), 0);
+    check_int("scans GSM", cmd.scan, VIEWER_SCAN_GSM);
+
     check_int("no frequency", parse("fm tune", &cmd, error), -1);
     check_true("it says why", strstr(error, "requires") != NULL);
     check_int("words for a frequency", parse("fm tune abc", &cmd, error), -1);

@@ -478,10 +478,7 @@ void handle_gsm_input(struct app *app) {
     if (app->bandscan.running)
         return;
     if (clicked(gsm_scan_button())) {
-        if (start_scan(app) == 0) {
-            app->bandscan.open = 0; /* the GSM view shows the scan inline */
-            app->bandscan.autoselect = 1;
-        }
+        gsm_scan_begin(app);
         return;
     }
     if (clicked(gsm_record_button())) {
@@ -503,8 +500,7 @@ void handle_gsm_input(struct app *app) {
             return;
         }
         if (clicked(gsm_back_to_scan_button())) {
-            app->gsm.selected_arfcn = 0;
-            app->gsm.selected_hz = 0.0;
+            gsm_back_to_scan(app);
             return;
         }
     }

@@ -74,6 +74,10 @@ static int handle_action(struct app *app, const struct viewer_command *cmd,
         return decode_srd_home(app, error, cap);
     case VIEWER_ACTION_ADSB_HOME:
         return decode_adsb_home(app, error, cap);
+    case VIEWER_ACTION_GSM_BACK:
+        return decode_gsm_back(app, error, cap);
+    case VIEWER_ACTION_LTE_BAND:
+        return decode_lte_band(app, cmd->value, error, cap);
     }
     snprintf(error, cap, "unimplemented control");
     return -1;
@@ -325,12 +329,12 @@ static int viewer_session_handle_command(void *ctx, const struct viewer_command 
 
         if (cmd->scan == VIEWER_SCAN_STOP) {
             /* The Stop button names no technology, so stop whichever walk is
-               running -- both flags are independent and stopping an idle one
-               is a no-op. */
-            fm_scan_stop(app);
-            scan_stop(app);
+               running; stopping an idle one is a no-op. */
+            decode_scan_stop(app);
             return 0;
         }
+        if (cmd->scan == VIEWER_SCAN_GSM)
+            return decode_gsm_scan(app, error, error_cap);
         if (cmd->scan == VIEWER_SCAN_LTE) {
             /* scan_start() returns -1 without a receiver or without a band
                picked; `app->lte.scan.status` is not a thing, so the message
@@ -368,11 +372,9 @@ static int viewer_session_handle_command(void *ctx, const struct viewer_command 
 
         switch (cmd->select) {
         case VIEWER_SELECT_ARFCN:
-            gsm_tune_selected(app, cmd->value);
-            break;
+            return decode_gsm_select(app, cmd->value, error, error_cap);
         case VIEWER_SELECT_CELL:
-            scan_select(app, cmd->value);
-            break;
+            return decode_lte_select(app, cmd->value, error, error_cap);
         case VIEWER_SELECT_CANDIDATE:
             survey_select(app, cmd->value, now);
             break;
@@ -920,6 +922,7 @@ int viewer_session_run(struct app *app) {
                 lte_ctx.on_grid = lte_on_grid(app);
                 lte_ctx.receiver_mode = app->receiver_mode;
                 lte_ctx.now = now;
+                lte_ctx.band_count = view_lte_bands(app, lte_ctx.bands);
                 lte_view_model_build(&app->lte, &lte_ctx, &lte_svm);
             }
             viewer_link_publish_lte_state(&link, &lte_svm, now_ms);

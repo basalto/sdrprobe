@@ -740,6 +740,31 @@ async function run() {
        tuning.sent === 'fm tune 89500000,fm tune 89500000,fm tune 9x,'
          + 'srd tune 433920000,srd down,srd up,srd home,adsb home,'
          + 'tune 948400000', tuning.sent);
+    const scans = await evaluate(`(function(){
+      const sent=[], send=sendCommand;
+      sendCommand=(line)=>{ sent.push(line); };
+      const q=(id)=>document.getElementById(id);
+      const on=(id)=>q(id).style.display!=='none';
+      const rx=(live)=>({kind:'state',state:{type:'receiver_state',live:live,
+        center_hz:948000000,sample_rate_hz:2000000}});
+      const gsm=(over)=>GsmView.render({kind:'state',state:Object.assign(
+        {type:'gsm_state',sch:'idle',bcch:'none',neighbours:[],arfcn:0,
+         have_scan:false,scanning:false,step:1,step_count:9},over)});
+      GsmView.render(rx(false));
+      const capture=on('gsm-rescan')||q('lte-bands').children.length>0;
+      GsmView.render(rx(true));
+      gsm({}); q('gsm-rescan').click();
+      gsm({scanning:true}); q('gsm-rescan').click();
+      const hidden=!on('gsm-back');
+      gsm({arfcn:69}); q('gsm-back').click();
+      const shown=on('gsm-back');
+      sendCommand=send;
+      return {capture,hidden,shown,sent:sent.join()};
+    })()`);
+    ok(`${size.w}x${size.h}: GSM scans, stops and goes back to its scan`,
+       !scans.capture && scans.hidden && scans.shown
+         && scans.sent === 'scan gsm,scan stop,gsm back',
+       JSON.stringify(scans));
     // Over the real link: a capture has no lock, so this is refused.
     await evaluate(`sendCommand('calibrate stage'); true`);
     await sleep(500);

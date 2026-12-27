@@ -99,6 +99,26 @@ void view_gsm_defaults(struct app *app) {
     }
 }
 
+void gsm_back_to_scan(struct app *app) {
+    app->gsm.selected_arfcn = 0;
+    app->gsm.selected_hz = 0.0;
+}
+
+int gsm_scan_begin(struct app *app) {
+    if (start_scan(app) < 0)
+        return -1;
+    app->bandscan.open = 0;     /* the GSM view shows the scan inline */
+    app->bandscan.autoselect = 1;
+    return 0;
+}
+
+void gsm_scan_stop(struct app *app) {
+    app->bandscan.running = 0;
+    app->bandscan.open = 0;
+    app->bandscan.autoselect = 0;
+    scan_release_receiver(app);
+}
+
 void enter_gsm(struct app *app) {
     /* Borrow where the operator had it, before anything below moves it. */
     receiver_borrow(app, &app->gsm.lease_token);
@@ -111,21 +131,15 @@ void enter_gsm(struct app *app) {
         gsm_tune_selected(app, arfcn);
         app->gsm.analysis_mode = 1; /* Default to Burst mode when inspecting */
     } else if (app->receiver_mode) {
-        if (start_scan(app) == 0) {
-            app->bandscan.open = 0;
-            app->bandscan.autoselect = 1;
-        }
+        gsm_scan_begin(app);
     }
 }
 
 /* Leave the GSM decode view: stop any scan and restore the entry tuning. */
 void leave_gsm(struct app *app) {
-    app->bandscan.running = 0;
-    app->bandscan.open = 0;
-    app->bandscan.autoselect = 0;
     /* Inside out: a scan borrowed the receiver from this view, and the lease
        refuses to let this view return while somebody else still holds it. */
-    scan_release_receiver(app);
+    gsm_scan_stop(app);
     receiver_return(app, &app->gsm.lease_token);
     app->gsm.selected_hz = 0.0;
     app->gsm.session.sch_valid = 0;

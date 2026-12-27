@@ -166,6 +166,25 @@ int decode_srd_step(struct app *app, int direction, char *error, size_t cap);
 /* The "Retune to 434 MHz" and "Retune to 1090 MHz" buttons. */
 int decode_srd_home(struct app *app, char *error, size_t cap);
 int decode_adsb_home(struct app *app, char *error, size_t cap);
+int decode_gsm_scan(struct app *app, char *error, size_t cap);
+int decode_gsm_back(struct app *app, char *error, size_t cap);
+int decode_gsm_select(struct app *app, int arfcn, char *error, size_t cap);
+int decode_lte_band(struct app *app, int number, char *error, size_t cap);
+int decode_lte_select(struct app *app, int row, char *error, size_t cap);
+/* Ends whichever walk is running and gives back what it borrowed. */
+void decode_scan_stop(struct app *app);
+
+/* No channel inspected, the receiver left where it is. */
+void gsm_back_to_scan(struct app *app);
+/* The GSM view's own scan: shown inline, and choosing the best channel when it
+   is done. Returns -1 with `receiver_error` set. */
+int gsm_scan_begin(struct app *app);
+/* Abandon a scan from outside it and return the receiver. */
+void gsm_scan_stop(struct app *app);
+
+/* The picker's band, by its place in view_lte_bands()'s list. What the last
+   band found is dropped with it. */
+void lte_choose_band(struct app *app, int index);
 
 /* --- LTE: the 1.92 MS/s grid, the band scan, one block's cell search --- */
 

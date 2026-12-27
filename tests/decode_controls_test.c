@@ -50,6 +50,49 @@ int srd_tune_arrow(struct app *a, int direction) {
                                             direction), 0);
 }
 
+int start_scan(struct app *a) {
+    a->bandscan.running = 1;
+    return 0;
+}
+
+int gsm_scan_begin(struct app *a) {
+    return start_scan(a);
+}
+
+void gsm_scan_stop(struct app *a) {
+    a->bandscan.running = 0;
+    scan_stopped = 1;
+}
+
+void gsm_back_to_scan(struct app *a) {
+    a->gsm.selected_arfcn = 0;
+}
+
+void gsm_tune_selected(struct app *a, int arfcn) {
+    a->gsm.selected_arfcn = arfcn;
+}
+
+int lte_bands_reachable(double lower_hz, double upper_hz, int *out, int max) {
+    (void)max;
+    if (upper_hz <= lower_hz)
+        return 0;
+    out[0] = 28;
+    out[1] = 20;
+    return 2;
+}
+
+void lte_choose_band(struct app *a, int index) {
+    a->lte.scan.band = index;
+}
+
+void scan_stop(struct app *a) {
+    a->lte.scan.running = 0;
+}
+
+void scan_select(struct app *a, int row) {
+    a->lte.scan.selected = row;
+}
+
 static void begin(enum decode_kind kind) {
     memset(&app, 0, sizeof(app));
     app.tab = TAB_DECODE;
@@ -125,7 +168,45 @@ static void test_a_view_without_the_receiver_refuses(void) {
     check_true("and nothing moved", tuned == 0);
 }
 
+static void test_gsm_scans_and_goes_back(void) {
+    begin(DECODE_GSM);
+    app.gsm.selected_arfcn = 69;
+    check_int("back", decode_gsm_back(&app, error, sizeof(error)), 0);
+    check_int("inspects nothing", app.gsm.selected_arfcn, 0);
+    check_true("and stays where it is", tuned == 0);
+    check_int("scan", decode_gsm_scan(&app, error, sizeof(error)), 0);
+    check_int("is running", app.bandscan.running, 1);
+    check_int("a channel meanwhile",
+              decode_gsm_select(&app, 73, error, sizeof(error)), -1);
+    check_true("says why", strstr(error, "scan is running") != NULL);
+    decode_scan_stop(&app);
+    check_int("stop", app.bandscan.running, 0);
+    check_int("returns the receiver", scan_stopped, 1);
+    check_int("a channel after",
+              decode_gsm_select(&app, 73, error, sizeof(error)), 0);
+    check_int("is chosen", app.gsm.selected_arfcn, 73);
+    app.receiver_mode = 0;
+    check_int("a capture has no band to scan",
+              decode_gsm_scan(&app, error, sizeof(error)), -1);
+}
+
+static void test_lte_offers_only_what_it_reaches(void) {
+    begin(DECODE_LTE);
+    app.device.tune_lower_hz = 24e6;
+    app.device.tune_upper_hz = 900e6;
+    check_int("band 20", decode_lte_band(&app, 20, error, sizeof(error)), 0);
+    check_int("by its place", app.lte.scan.band, 1);
+    check_int("band 3", decode_lte_band(&app, 3, error, sizeof(error)), -1);
+    check_str("is refused by name", error,
+              "this receiver does not reach LTE band 3");
+    app.lte.scan.running = 1;
+    check_int("a cell during a scan",
+              decode_lte_select(&app, 0, error, sizeof(error)), -1);
+}
+
 int main(void) {
+    test_gsm_scans_and_goes_back();
+    test_lte_offers_only_what_it_reaches();
     test_fm_takes_a_frequency_in_its_band();
     test_srd_walks_its_allocation();
     test_adsb_goes_home();

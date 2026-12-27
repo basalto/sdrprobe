@@ -1408,6 +1408,8 @@ static void test_upgrade_and_receiver_state(void) {
               contains(payload, len, "\"version\":\"v9.9.9\""));
     check_true("it names the transform size in use",
               contains(payload, len, "\"fft_size\":2048"));
+    check_true("it says whether there is a receiver to tune",
+              contains(payload, len, "\"live\":"));
 
     client_close_conn(&tc);
     viewer_link_close(&vlink);

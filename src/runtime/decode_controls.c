@@ -81,3 +81,68 @@ int decode_adsb_home(struct app *app, char *error, size_t cap) {
     return retune_receiver(app, DEFAULT_FREQUENCY, app->applied.ppm) < 0
                ? refused(app, error, cap) : 0;
 }
+
+int decode_gsm_scan(struct app *app, char *error, size_t cap) {
+    if (!view_has_receiver(app, DECODE_GSM, "GSM", error, cap))
+        return -1;
+    if (app->bandscan.running)
+        return 0;
+    return gsm_scan_begin(app) < 0 ? refused(app, error, cap) : 0;
+}
+
+/* The window takes no click on the channels while they are being measured. */
+static int gsm_is_scanning(const struct app *app, char *error, size_t cap) {
+    if (!app->bandscan.running)
+        return 0;
+    snprintf(error, cap, "a channel scan is running; stop it first");
+    return 1;
+}
+
+int decode_gsm_back(struct app *app, char *error, size_t cap) {
+    if (gsm_is_scanning(app, error, cap))
+        return -1;
+    gsm_back_to_scan(app);
+    return 0;
+}
+
+int decode_gsm_select(struct app *app, int arfcn, char *error, size_t cap) {
+    if (gsm_is_scanning(app, error, cap))
+        return -1;
+    gsm_tune_selected(app, arfcn);
+    return 0;
+}
+
+int decode_lte_band(struct app *app, int number, char *error, size_t cap) {
+    int bands[LTE_BANDS_MAX];
+    int count, i;
+
+    if (!view_has_receiver(app, DECODE_LTE, "LTE", error, cap))
+        return -1;
+    count = view_lte_bands(app, bands);
+    for (i = 0; i < count; i++)
+        if (bands[i] == number) {
+            lte_choose_band(app, i);
+            return 0;
+        }
+    snprintf(error, cap, "this receiver does not reach LTE band %d", number);
+    return -1;
+}
+
+int decode_lte_select(struct app *app, int row, char *error, size_t cap) {
+    if (app->lte.scan.running) {
+        snprintf(error, cap, "a band scan is running; stop it first");
+        return -1;
+    }
+    scan_select(app, row);
+    return 0;
+}
+
+void decode_scan_stop(struct app *app) {
+    fm_scan_stop(app);
+    scan_stop(app);
+    if (app->bandscan.running) {
+        gsm_scan_stop(app);
+        /* The scan forgot the channel it interrupted. */
+        gsm_back_to_scan(app);
+    }
+}

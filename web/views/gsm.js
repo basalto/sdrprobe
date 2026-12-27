@@ -28,6 +28,8 @@ const GsmView = (function () {
         sch: document.getElementById('gsm-sch'),
         bcch: document.getElementById('gsm-bcch'),
         scan: document.getElementById('gsm-scan'),
+        rescan: document.getElementById('gsm-rescan'),
+        back: document.getElementById('gsm-back'),
         scanCaption: document.getElementById('gsm-scan-caption'),
         signalRows: document.getElementById('gsm-signal-rows'),
         cellRows: document.getElementById('gsm-cell-rows'),
@@ -35,6 +37,9 @@ const GsmView = (function () {
       els.wfCtx = els.wf.getContext('2d');
       els.scanCtx = els.scan.getContext('2d');
       els.charts.onclick = () => showCharts(!charting);
+      els.rescan.onclick = () => sendCommand(
+        lastState && lastState.scanning ? 'scan stop' : 'scan gsm');
+      els.back.onclick = () => sendCommand('gsm back');
       // Click a channel bar to inspect that ARFCN -- the window's own "click
       // a channel to inspect it". The pixel maps to an ARFCN the way drawScan
       // maps an ARFCN to a pixel; only a channel the scan actually measured is
@@ -332,6 +337,9 @@ const GsmView = (function () {
   function renderState(s) {
     const e = elements();
     lastState = s;
+    e.rescan.textContent = s.scanning ? 'Stop'
+      : (s.have_scan ? 'Rescan' : 'Scan');
+    e.back.style.display = s.arfcn > 0 && !s.scanning ? '' : 'none';
 
     // The inspected-channel mark: its frequency and a label chosen the way the
     // window chooses it -- BSIC once the SCH has decoded, ARFCN until then.
@@ -417,7 +425,11 @@ const GsmView = (function () {
       '<div style="margin-bottom:8px;flex:0 0 auto">'
       + '<button id="gsm-charts" style="background:#16202c;color:#8291a0;'
       + 'border:1px solid #232f3b;font:14px monospace;padding:6px 16px;'
-      + 'cursor:pointer">Show burst charts</button></div>'
+      + 'cursor:pointer">Show burst charts</button>'
+      + '<button id="gsm-rescan" style="' + TOOL_BUTTON
+      + 'margin-left:16px;display:none">Scan</button>'
+      + '<button id="gsm-back" style="' + TOOL_BUTTON
+      + 'margin-left:8px;display:none">Back to scan</button></div>'
       // The waterfall is what a reader watches; the channel scan is a
       // reference beside it, and on a capture it says only "needs a live
       // receiver". Weighted 3 to 1 -- measured at 1400x900, that is 381px
@@ -466,7 +478,10 @@ const GsmView = (function () {
         if (charting) drawScatter(msg.x, msg.y);
       } else if (msg.kind === 'state') {
         if (msg.state.type === 'gsm_state') renderState(msg.state);
-        else if (msg.state.type === 'receiver_state') renderAxis(msg.state);
+        else if (msg.state.type === 'receiver_state') {
+          elements().rescan.style.display = msg.state.live ? '' : 'none';
+          renderAxis(msg.state);
+        }
       }
     },
   };

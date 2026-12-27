@@ -69,6 +69,9 @@ struct lte_view_context {
     int on_grid;                /* the receiver is at LTE's 1.92 MS/s */
     int receiver_mode;          /* a live receiver, not a capture */
     double now;                 /* the session clock, for the two ages */
+    /* The bands this receiver reaches (view_lte_bands()), none on a capture. */
+    int bands[LTE_BANDS_MAX];
+    int band_count;
 };
 
 struct lte_view_model {
@@ -80,6 +83,9 @@ struct lte_view_model {
        names -- not the band the tuning falls in. 0 when none is selected,
        which is the ordinary case on a capture. */
     int band;
+    /* What the picker offers. */
+    int bands[LTE_BANDS_MAX];
+    int band_count;
     /* Whether the receiver is on LTE's own 1.92 MS/s grid (ADR-0014). Off
        it, nothing could have decoded, and `status` says so -- which is a
        different answer from "nothing is transmitting". */

@@ -69,7 +69,7 @@ static const struct {
 };
 
 /* The views' own controls, and what each takes after its name. */
-enum action_value { ACTION_BARE, ACTION_HZ };
+enum action_value { ACTION_BARE, ACTION_HZ, ACTION_NUMBER };
 
 static const struct {
     const char *view;
@@ -82,7 +82,9 @@ static const struct {
     { "srd",  "down", VIEWER_ACTION_SRD_DOWN,  ACTION_BARE },
     { "srd",  "up",   VIEWER_ACTION_SRD_UP,    ACTION_BARE },
     { "srd",  "home", VIEWER_ACTION_SRD_HOME,  ACTION_BARE },
-    { "adsb", "home", VIEWER_ACTION_ADSB_HOME, ACTION_BARE }
+    { "adsb", "home", VIEWER_ACTION_ADSB_HOME, ACTION_BARE },
+    { "gsm",  "back", VIEWER_ACTION_GSM_BACK,  ACTION_BARE },
+    { "lte",  "band", VIEWER_ACTION_LTE_BAND,  ACTION_NUMBER }
 };
 
 #define VIEWER_ACTION_ROWS \
@@ -110,6 +112,25 @@ static int parse_hz(const char *text, uint32_t *out, char *error, size_t cap) {
         return -1;
     }
     *out = (uint32_t)value;
+    return 0;
+}
+
+/* A channel, a band or a row: a count, and nothing after it. */
+static int parse_number(const char *text, int *out, char *error, size_t cap) {
+    char *end;
+    long value;
+
+    errno = 0;
+    value = strtol(text, &end, 10);
+    if (end == text || value < 0 || value > 1000000 || errno == ERANGE) {
+        set_error(error, cap, "that takes a whole number");
+        return -1;
+    }
+    if (*end != '\0') {
+        set_error(error, cap, "unexpected trailing field");
+        return -1;
+    }
+    *out = (int)value;
     return 0;
 }
 
@@ -144,6 +165,8 @@ static int parse_action(const char *word, const char *rest,
                 return -1;
             }
             return parse_hz(rest, &out->hz, error, cap);
+        case ACTION_NUMBER:
+            return parse_number(rest, &out->value, error, cap);
         case ACTION_BARE:
             break;
         }
@@ -377,6 +400,7 @@ int viewer_command_parse(const char *line, size_t len, struct viewer_command *ou
         } targets[] = {
             { "fm",   VIEWER_SCAN_FM },
             { "lte",  VIEWER_SCAN_LTE },
+            { "gsm",  VIEWER_SCAN_GSM },
             { "stop", VIEWER_SCAN_STOP }
         };
         char which[32];
@@ -387,7 +411,7 @@ int viewer_command_parse(const char *line, size_t len, struct viewer_command *ou
         while (*value_start == ' ' || *value_start == '\t')
             value_start++;
         if (sscanf(value_start, "%31s%n", which, &which_consumed) != 1) {
-            set_error(error, error_cap, "scan requires fm, lte or stop");
+            set_error(error, error_cap, "scan requires fm, gsm, lte or stop");
             return -1;
         }
         for (i = 0; value_start[which_consumed + i] != '\0'; i++) {

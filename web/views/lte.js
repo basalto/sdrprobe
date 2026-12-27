@@ -23,6 +23,7 @@ const LteView = (function () {
         grid: document.getElementById('lte-charts-grid'),
         charts: document.getElementById('lte-charts'),
         scan: document.getElementById('lte-scan'),
+        bands: document.getElementById('lte-bands'),
         cc: {
           pss: cv('lte-c-pss'), sss: cv('lte-c-sss'),
           channel: cv('lte-c-channel'), ports: cv('lte-c-ports'),
@@ -49,6 +50,10 @@ const LteView = (function () {
       // like `tune` -- the program starts and stops the sweep; this only asks.
       els.scan.onclick = () =>
         sendCommand(scanning ? 'scan stop' : 'scan lte');
+      els.bands.onclick = (ev) => {
+        if (ev.target.dataset.band)
+          sendCommand('lte band ' + ev.target.dataset.band);
+      };
       // Click a scan row to park on that cell -- the window's own row click
       // (`scan_select`). The row index is its position in the tbody, which is
       // the order `found` travels in. One handler on the tbody, and the rows
@@ -63,6 +68,19 @@ const LteView = (function () {
       };
     }
     return els;
+  }
+
+  // The bands this receiver reaches, as the server lists them, the picked one
+  // lit. None on a capture.
+  let bandSig = null;
+  function renderBands(s) {
+    const sig = s.band + ':' + s.bands.join();
+    if (sig === bandSig) return;
+    bandSig = sig;
+    elements().bands.innerHTML = s.bands.map((b) =>
+      '<button data-band="' + b + '" style="' + TOOL_BUTTON + 'margin-right:8px'
+      + (b === s.band ? ';color:#63e4aa;border-color:#63e4aa' : '')
+      + '">Band ' + b + '</button>').join('');
   }
 
   // A signature of what the scan rows show, so they rebuild only when the
@@ -274,6 +292,7 @@ const LteView = (function () {
     // The Scan button's label and the cell mark -- both from this state,
     // re-decided by nobody. `marker`/`marker_hz` are empty and 0 until a cell
     // has been found.
+    renderBands(s);
     scanning = !!s.scanning;
     e.scan.textContent = scanning ? 'Stop' : 'Scan band';
     markerLabel = s.marker || '';
@@ -450,6 +469,7 @@ const LteView = (function () {
     // it is wide.
     markup:
       '<div style="margin-bottom:8px;flex:0 0 auto">'
+      + '<span id="lte-bands"></span>'
       + '<button id="lte-scan" style="background:#16202c;color:#8291a0;'
       + 'border:1px solid #232f3b;font:14px monospace;padding:6px 16px;'
       + 'cursor:pointer;margin-right:8px">Scan band</button>'
