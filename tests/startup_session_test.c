@@ -796,6 +796,7 @@ static void test_two_references_must_agree(void) {
     s.power[40] = -10.0f; s.bcch_conf[40] = 0.99f;
     s.power[63] = -20.0f; s.bcch_conf[63] = 0.95f;
 
+    s.measured_hz = 943000100.0;
     settle_reference(&s, 35.0, 1.0, &ev);
     check_int("the first reference does not lock on its own", s.phase,
               STARTUP_VERIFY_GSM);
@@ -811,6 +812,42 @@ static void test_two_references_must_agree(void) {
     check_int("on the first one's answer", s.suggested_ppm, 35);
     check_int("saying so", ev.finished, 1);
     check_true("and naming both", strstr(s.status, "agree") != NULL);
+    /* Everything it answers with is the first one's, so what is saved names
+       the carrier the number came from. */
+    check_int("on the first one's channel", s.arfcn, 40);
+    check_int("and its frequency", (int)s.expected_hz, 943000000);
+    check_close("and what was measured there", s.measured_hz, 943000100.0,
+                0.1);
+    check_int("still stable", s.track.stable, 1);
+}
+
+/* A second carrier that never settles is no evidence against the first. */
+static void test_a_second_that_never_settles_leaves_the_first(void) {
+    struct startup_session s;
+    struct startup_session_event ev;
+
+    startup_session_reset(&s);
+    s.cross_check = 1;
+    s.phase = STARTUP_MEASURE_GSM;
+    s.arfcn = 40;
+    s.expected_hz = 943000000U;
+    s.tuned = 1;
+    s.measure_budget = STARTUP_MEASURE_SECONDS;
+    s.power[40] = -10.0f; s.bcch_conf[40] = 0.99f;
+    s.power[63] = -20.0f; s.bcch_conf[63] = 0.95f;
+    settle_reference(&s, 35.0, 1.0, &ev);
+
+    s.phase = STARTUP_MEASURE_GSM;
+    s.tuned = 1;
+    s.track.stable = 0;
+    s.measure_started_at = 2.0;
+    startup_session_tick(&s, NULL, 0, 2.0 + STARTUP_MEASURE_SECONDS + 1.0,
+                         &ev);
+    check_int("it locks", s.phase, STARTUP_LOCKED);
+    check_int("on the first", s.arfcn, 40);
+    check_int("with its correction", s.suggested_ppm, 35);
+    check_true("and says nothing checked it",
+               strstr(s.status, "nothing checked it") != NULL);
 }
 
 static void test_references_that_disagree_apply_nothing(void) {
@@ -1087,6 +1124,7 @@ int main(void) {
     test_a_tone_that_follows_the_receiver_is_refused();
     test_two_references_must_agree();
     test_references_that_disagree_apply_nothing();
+    test_a_second_that_never_settles_leaves_the_first();
     test_single_cell_locks_immediately();
     test_one_carrier_locks_and_says_it_was_alone();
     test_a_failed_second_candidate_leaves_the_first_standing();

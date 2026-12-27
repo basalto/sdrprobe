@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "model/calibration_view_model.h"   /* calibration_health_name */
 #include "model/receiver_view_model.h"
 #include "runtime/app.h"
 #include "runtime/acquisition.h"   /* SPECTRUM_TOP_DBFS */
@@ -86,4 +87,40 @@ void receiver_view_model_build(const struct receiver_applied *applied,
     out->waterfall_top_dbfs = SPECTRUM_TOP_DBFS;
 
     snprintf(out->version, sizeof(out->version), "%s", SDRPROBE_VERSION);
+}
+
+/* How long ago, the way a person says it. */
+static void ago(char *out, size_t size, double seconds) {
+    if (seconds < 90.0)
+        snprintf(out, size, "%.0f s ago", seconds);
+    else if (seconds < 5400.0)
+        snprintf(out, size, "%.0f min ago", seconds / 60.0);
+    else
+        snprintf(out, size, "%.0f h ago", seconds / 3600.0);
+}
+
+void receiver_correction_build(const struct calibration *cal, double now,
+                               struct receiver_view_model *out) {
+    char when[32] = "";
+
+    snprintf(out->correction_health, sizeof(out->correction_health), "%s",
+             calibration_health_name(cal->drift_health));
+    if (cal->gsm_valid) {
+        if (cal->drift_last_check_at > 0.0 && now >= cal->drift_last_check_at)
+            ago(when, sizeof(when), now - cal->drift_last_check_at);
+        snprintf(out->correction, sizeof(out->correction),
+                 "%+d ppm from GSM ARFCN %d%s%s%s%s", cal->gsm_ppm,
+                 cal->gsm_arfcn, when[0] ? ", checked " : "", when,
+                 cal->drift_notice[0] ? ": " : "", cal->drift_notice);
+        return;
+    }
+    /* Nothing checks an LTE one again, so it cannot say how old it is. */
+    if (cal->lte_valid && cal->lte_ppm == out->ppm) {
+        snprintf(out->correction, sizeof(out->correction),
+                 "%+d ppm from LTE EARFCN %d", cal->lte_ppm,
+                 cal->lte_earfcn);
+        return;
+    }
+    snprintf(out->correction, sizeof(out->correction),
+             "not measured in this run");
 }

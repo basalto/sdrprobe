@@ -112,6 +112,10 @@ static void test_measurements_pass_through(void) {
     check_int("signal_stats_ready passes through", svm.signal_stats_ready, 1);
     check_close("signal_stats is a copy, not a pointer",
                 svm.signal_stats.snr_db, 12.5, 1e-6);
+    check_str("0.25 percent clipped is a fault", svm.receiver.level_verdict,
+              "clipping");
+    check_true("and the levels are said", strstr(svm.receiver.levels,
+               "SNR 12.5 dB") != NULL);
     check_close("every signal_stats field copies",
                 svm.signal_stats.clipping_percent, 0.25, 1e-6);
 }
@@ -256,7 +260,25 @@ static void test_scatter_newest_block_wraps(void) {
               svm.scatter_i == sv.scatter_history[SCATTER_HISTORY_BLOCKS - 1].i);
 }
 
+static void test_the_level_verdict(void) {
+    struct sdr_signal_stats st;
+
+    memset(&st, 0, sizeof(st));
+    st.headroom_db = 12.0f;
+    check_str("room to spare", sdr_dsp_level_verdict(&st), "healthy");
+    st.headroom_db = 2.5f;
+    check_str("under 3 dB left", sdr_dsp_level_verdict(&st), "low headroom");
+    st.headroom_db = 0.5f;
+    check_str("under 1 dB left", sdr_dsp_level_verdict(&st), "clipping");
+    st.headroom_db = 12.0f;
+    st.clipping_percent = 0.01f;
+    check_str("any clipping", sdr_dsp_level_verdict(&st), "low headroom");
+    st.clipping_percent = 0.1f;
+    check_str("a tenth of a percent", sdr_dsp_level_verdict(&st), "clipping");
+}
+
 int main(void) {
+    test_the_level_verdict();
     test_measurements_pass_through();
     test_the_reduced_charts();
     test_no_samples_yet();

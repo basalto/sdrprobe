@@ -313,6 +313,17 @@ struct startup_session {
     int first_ppm;              /* what the first one suggested */
     int first_arfcn;
     int first_bsic;
+    /* The first measurement whole, put back when it is the answer: a
+       suggestion from one carrier beside the residuals and the frequency of
+       another would describe neither. */
+    struct {
+        struct calibration_tracker track;
+        uint32_t expected_hz;
+        double measured_hz;
+        double offset_hz;
+        double started_at;
+        float quality;
+    } first;
     int second_ppm;             /* and the second, once there is one */
     int second_arfcn;
     int rejected[SCAN_ARFCN_LAST + 1];  /* channels a verify pass turned down */

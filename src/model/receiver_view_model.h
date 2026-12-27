@@ -90,6 +90,18 @@ struct receiver_view_model {
     /* The signal picked off a waterfall, and the report on it. */
     struct signal_view_model signal;
 
+    /*
+     * What the correction in force is worth, for every tab: a Viewer on any
+     * screen reads frequencies through it. `correction` is a whole sentence,
+     * naming what it was measured against, how long ago it was last checked
+     * and any drift found since; `correction_health` is that health by name.
+     */
+    char correction_health[16];
+    char correction[256];
+    /* What the newest block measured to, and whether the converter is being
+       driven too hard. Empty until one was measured. */
+    char levels[160];
+    char level_verdict[16];
     /* The build's version, "v<major>.<minor>.<patch>" -- what the window
        draws in its own corner (SDRPROBE_SIGNATURE), so a Viewer's footer can
        say which program it is a view of. A constant rather than a measurement,
@@ -129,6 +141,13 @@ void receiver_view_model_build(const struct receiver_applied *applied,
                                int tab, int decode, int settings_open,
                                int calibration_open, int fft_size,
                                float waterfall_floor_dbfs,
+                               struct receiver_view_model *out);
+
+struct calibration;
+
+/* The correction's part, filled after the rest. `now` is on the clock the
+   drift check keeps. */
+void receiver_correction_build(const struct calibration *cal, double now,
                                struct receiver_view_model *out);
 
 #endif

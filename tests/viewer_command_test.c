@@ -466,6 +466,8 @@ static void test_calibrate_names_its_reference(void) {
     check_int("channel zero", parse("calibrate arfcn 0", &cmd, error), -1);
     check_int("a scan", parse("calibrate scan-gsm", &cmd, error), 0);
     check_int("of GSM", cmd.reference, VIEWER_CALIBRATE_SCAN_GSM);
+    check_int("a search", parse("calibrate auto", &cmd, error), 0);
+    check_int("for any reference", cmd.reference, VIEWER_CALIBRATE_AUTO);
     check_int("a band", parse("calibrate scan-lte 20", &cmd, error), 0);
     check_int("of LTE", cmd.reference, VIEWER_CALIBRATE_SCAN_LTE);
     check_int("by its number", cmd.value, 20);
@@ -574,6 +576,9 @@ static void test_survey_actions(void) {
     check_int("ask", parse("survey ask", &cmd, error), 0);
     check_int("is a survey command", cmd.type, VIEWER_COMMAND_SURVEY);
     check_int("asking again", cmd.survey_action, VIEWER_SURVEY_ASK);
+
+    check_int("ask stop", parse("survey ask stop", &cmd, error), 0);
+    check_int("ends it", cmd.survey_action, VIEWER_SURVEY_ASK_STOP);
 
     check_int("watch", parse("survey watch", &cmd, error), 0);
     check_int("starts a watch", cmd.survey_action, VIEWER_SURVEY_WATCH);

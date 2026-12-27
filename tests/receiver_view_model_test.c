@@ -154,7 +154,52 @@ static void test_an_overlay_outranks_the_tab_underneath(void) {
               name, "settings");
 }
 
+/* What the correction is worth, as every tab says it. */
+static void test_what_the_correction_is_worth(void) {
+    struct calibration cal;
+    struct receiver_view_model rvm;
+
+    memset(&cal, 0, sizeof(cal));
+    memset(&rvm, 0, sizeof(rvm));
+    receiver_correction_build(&cal, 100.0, &rvm);
+    check_str("nothing measured", rvm.correction, "not measured in this run");
+    check_str("and no health claimed", rvm.correction_health, "unknown");
+
+    cal.gsm_valid = 1;
+    cal.gsm_ppm = 34;
+    cal.gsm_arfcn = 113;
+    cal.drift_health = CAL_HEALTH_GOOD;
+    cal.drift_last_check_at = 100.0;
+    receiver_correction_build(&cal, 130.0, &rvm);
+    check_str("a GSM one, checked", rvm.correction,
+              "+34 ppm from GSM ARFCN 113, checked 30 s ago");
+    check_str("is good", rvm.correction_health, "good");
+    receiver_correction_build(&cal, 700.0, &rvm);
+    check_str("ten minutes on", rvm.correction,
+              "+34 ppm from GSM ARFCN 113, checked 10 min ago");
+
+    cal.drift_health = CAL_HEALTH_DRIFT;
+    snprintf(cal.drift_notice, sizeof(cal.drift_notice), "drifted");
+    receiver_correction_build(&cal, 700.0, &rvm);
+    check_str("a drift is said", rvm.correction,
+              "+34 ppm from GSM ARFCN 113, checked 10 min ago: drifted");
+
+    memset(&cal, 0, sizeof(cal));
+    cal.lte_valid = 1;
+    cal.lte_ppm = 33;
+    cal.lte_earfcn = 6200;
+    rvm.ppm = 33;
+    receiver_correction_build(&cal, 700.0, &rvm);
+    check_str("an LTE one has no age", rvm.correction,
+              "+33 ppm from LTE EARFCN 6200");
+    rvm.ppm = 5;
+    receiver_correction_build(&cal, 700.0, &rvm);
+    check_str("and is not the one typed over it", rvm.correction,
+              "not measured in this run");
+}
+
 int main(void) {
+    test_what_the_correction_is_worth();
     test_an_overlay_outranks_the_tab_underneath();
     test_the_applied_state_passes_through();
     test_nothing_applied_yet();

@@ -52,6 +52,19 @@ void scope_view_model_build(const struct scope_view_model_input *in,
 
     out->signal_stats_ready = in->frame->signal_stats_ready;
     out->signal_stats = in->frame->signal_stats;
+    if (out->signal_stats_ready) {
+        const struct sdr_signal_stats *st = &out->signal_stats;
+
+        snprintf(out->receiver.levels, sizeof(out->receiver.levels),
+                 "noise (p10) %.2f   signal (p99.5) %.2f   SNR %.1f dB   "
+                 "clipping %.4f%%   headroom %.1f dB",
+                 (double)st->noise_magnitude, (double)st->signal_magnitude,
+                 (double)st->snr_db, (double)st->clipping_percent,
+                 (double)st->headroom_db);
+        snprintf(out->receiver.level_verdict,
+                 sizeof(out->receiver.level_verdict), "%s",
+                 sdr_dsp_level_verdict(st));
+    }
 
     out->waterfall_ready = in->sv->waterfall_ready;
     /* advance_waterfall_row() (view_scope.c) shifts the ring toward higher

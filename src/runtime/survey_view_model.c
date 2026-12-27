@@ -23,6 +23,9 @@ static unsigned survey_view_model_suspect(const struct survey_session *ss,
                           t->remove_dc);
 }
 
+typedef char survey_missing_fit[(SURVEY_SESSION_MISSING_MAX <=
+                                 SURVEY_VIEW_MODEL_MISSING) ? 1 : -1];
+
 void survey_view_model_build(const struct survey_session *ss,
                              const struct survey_record_tuning *tuning,
                              struct survey_view_model *out) {
@@ -35,6 +38,22 @@ void survey_view_model_build(const struct survey_session *ss,
     out->can_go_back = survey_session_has_kept(ss) &&
                        !survey_session_sweeping(ss) &&
                        !survey_session_confirming(ss);
+    if (survey_session_sweeping(ss)) {
+        out->step = ss->step + 1;
+        out->step_count = ss->step_count;
+    }
+    if (survey_session_confirming(ss)) {
+        out->asking = ss->confirm.index + 1;
+        out->ask_count = ss->confirm.count;
+    }
+    out->change_count = survey_session_change_count(ss);
+    out->watch_sweeps = ss->watch_sweeps;
+    out->missing_count = ss->missing_count;
+    for (i = 0; i < out->missing_count; i++) {
+        out->missing[i].hz = ss->missing[i]->hz;
+        site_history_line(&ss->history, ss->missing[i], out->missing[i].heard,
+                          sizeof(out->missing[i].heard));
+    }
     snprintf(out->status, sizeof(out->status), "%s", ss->status);
     out->lower_hz = ss->lower_hz;
     out->upper_hz = ss->upper_hz;

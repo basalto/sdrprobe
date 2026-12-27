@@ -96,11 +96,40 @@ const struct lte_band *lte_band_for_number(int number) {
     return number == 20 ? &bands[0] : number == 3 ? &bands[1] : NULL;
 }
 
+/* The search's machine, as far as this unit sees it. */
+static int begun_with, released, nothing_to_find;
+
+int startup_begin(struct app *a, int cross_check) {
+    begun_with = cross_check;
+    if (nothing_to_find) {
+        snprintf(a->startup.session.status, sizeof(a->startup.session.status),
+                 "nothing in reach");
+        return -1;
+    }
+    a->startup.session.phase = STARTUP_SCAN_GSM;
+    snprintf(a->startup.session.status, sizeof(a->startup.session.status),
+             "looking");
+    return 0;
+}
+
+void startup_release(struct app *a) { (void)a; released++; }
+
+int startup_session_running(const struct startup_session *s) {
+    return s->phase != STARTUP_IDLE && s->phase < STARTUP_LOCKED;
+}
+
+void startup_session_skip(struct startup_session *s,
+                          struct startup_session_event *ev) {
+    (void)ev;
+    s->phase = STARTUP_SKIPPED;
+}
+
 static void begin(void) {
     memset(&app, 0, sizeof(app));
     app.receiver_mode = 1;
     app.applied.sample_rate_hz = 2000000;
     returned = started = refuse_rate = refuse_scan = 0;
+    begun_with = released = nothing_to_find = 0;
 }
 
 static void test_a_named_channel_is_measured(void) {
@@ -153,9 +182,100 @@ static void test_a_refusal_keeps_nothing(void) {
     check_int("a capture", calibration_scan_lte(&app, 20), -1);
 }
 
+/* A measurement that passes the gate, on `channel`. */
+static void measured(struct startup_session *s, int arfcn, int ppm) {
+    s->arfcn = arfcn;
+    s->expected_hz = 957600000U;
+    s->measured_hz = 957569000.0;
+    s->offset_hz = -31000.0;
+    s->suggested_ppm = ppm;
+    s->track.source = CALIBRATION_SOURCE_FCCH;
+    s->track.recent_count = 64;
+    s->track.stable = 1;
+}
+
+/*
+ * Auto: the search is shown like any measurement, but its answer may not be
+ * staged while a second reference may still refuse it.
+ */
+static void test_a_search_answers_only_when_it_is_over(void) {
+    struct startup_session *s = &app.startup.session;
+
+    begin();
+    check_int("begins", calibration_search(&app), 0);
+    check_int("asking for a second opinion", begun_with, 1);
+    check_int("is searching", app.cal.searching, 1);
+    check_int("and nothing else runs", app.cal.running, 0);
+
+    s->phase = STARTUP_MEASURE_GSM;
+    measured(s, 113, 34);
+    calibration_follow_search(&app, s);
+    check_str("shows the channel", app.cal.channel, "113");
+    check_int("its residuals", app.cal.track.recent_count, 64);
+    check_int("but no lock yet", app.cal.track.stable, 0);
+
+    s->phase = STARTUP_LOCKED;
+    calibration_follow_search(&app, s);
+    check_int("then it locks", app.cal.track.stable, 1);
+    check_int("on its answer", app.cal.suggested_ppm, 34);
+    check_int("tuned beside the carrier", (int)app.cal.tune_hz, 957200000);
+    check_int("and is over", app.cal.searching, 0);
+}
+
+static void test_a_search_that_fails_leaves_nothing(void) {
+    struct startup_session *s = &app.startup.session;
+
+    begin();
+    app.applied.ppm = 7;
+    calibration_search(&app);
+    measured(s, 63, 50);
+    s->phase = STARTUP_FAILED;
+    snprintf(s->status, sizeof(s->status), "they disagree");
+    calibration_follow_search(&app, s);
+    check_int("no lock", app.cal.track.stable, 0);
+    check_int("nothing to suggest", app.cal.suggested_ppm, 7);
+    check_str("but the reason", app.cal.status, "they disagree");
+
+    begin();
+    calibration_search(&app);
+    s->phase = STARTUP_MEASURE_GSM;
+    measured(s, 113, 34);
+    calibration_follow_search(&app, s);
+    check_int("stopped", calibration_stop_measuring(&app), 0);
+    check_int("gives the receiver back", released, 1);
+    check_int("is over", app.cal.searching, 0);
+    check_int("with nothing kept", app.cal.track.recent_count, 0);
+
+    begin();
+    nothing_to_find = 1;
+    check_int("nothing in reach", calibration_search(&app), -1);
+    check_str("is said", app.cal.status, "nothing in reach");
+    app.receiver_mode = 0;
+    check_int("nor on a capture", calibration_search(&app), -1);
+    check_int("which is not searching", app.cal.searching, 0);
+}
+
+static void test_a_search_can_end_on_lte(void) {
+    struct startup_session *s = &app.startup.session;
+
+    begin();
+    calibration_search(&app);
+    measured(s, 0, 33);
+    s->earfcn = 6200;
+    s->track.source = CALIBRATION_SOURCE_LTE;
+    s->phase = STARTUP_LOCKED;
+    calibration_follow_search(&app, s);
+    check_int("4G", app.cal.technology, 1);
+    check_str("its channel", app.cal.channel, "6200");
+    check_int("tuned on the carrier", (int)app.cal.tune_hz, 957600000);
+}
+
 int main(void) {
     test_a_named_channel_is_measured();
     test_scans_give_way_to_each_other();
     test_a_refusal_keeps_nothing();
+    test_a_search_answers_only_when_it_is_over();
+    test_a_search_that_fails_leaves_nothing();
+    test_a_search_can_end_on_lte();
     return check_report("choosing what to calibrate against");
 }

@@ -132,6 +132,19 @@ static void confirm_tone_begin(struct startup_session *s,
 static void verify_gsm_rejected(struct startup_session *s,
                                 struct startup_session_event *out, double now);
 
+/* Make the first reference the answer, with everything measured on it. */
+static void keep_first_reference(struct startup_session *s) {
+    s->arfcn = s->first_arfcn;
+    s->suggested_ppm = s->first_ppm;
+    s->bsic = s->first_bsic;
+    s->track = s->first.track;
+    s->expected_hz = s->first.expected_hz;
+    s->measured_hz = s->first.measured_hz;
+    s->offset_hz = s->first.offset_hz;
+    s->measure_started_at = s->first.started_at;
+    s->quality = s->first.quality;
+}
+
 static void measure_gsm_begin(struct startup_session *s,
                               struct startup_session_event *out, double now) {
     uint32_t channel_hz = 0;
@@ -198,9 +211,7 @@ static void verify_gsm_begin(struct startup_session *s,
          * `no-cell` with 123 measurements behind it.
          */
         if (s->references >= 1) {
-            s->arfcn = s->first_arfcn;
-            s->suggested_ppm = s->first_ppm;
-            s->bsic = s->first_bsic;
+            keep_first_reference(s);
             finish(s, STARTUP_LOCKED, STARTUP_REASON_LOCKED, out);
             snprintf(s->status, sizeof(s->status),
                      "Calibrated %+d ppm from ARFCN %d. No second broadcast "
@@ -795,6 +806,12 @@ static void reference_settled(struct startup_session *s, double now,
         s->first_ppm = s->suggested_ppm;
         s->first_arfcn = s->arfcn;
         s->first_bsic = s->bsic;
+        s->first.track = s->track;
+        s->first.expected_hz = s->expected_hz;
+        s->first.measured_hz = s->measured_hz;
+        s->first.offset_hz = s->offset_hz;
+        s->first.started_at = s->measure_started_at;
+        s->first.quality = s->quality;
         /* Take this channel out of the running and ask the next best. */
         if (s->arfcn > 0 && s->arfcn <= SCAN_ARFCN_LAST)
             s->bcch_conf[s->arfcn] = 0.0f;
@@ -827,7 +844,7 @@ static void reference_settled(struct startup_session *s, double now,
         /* The first is kept rather than the mean or the second: averaging two
            numbers that agree buys nothing measurable and would make the
            correction depend on the order the band happened to be scanned. */
-        s->suggested_ppm = s->first_ppm;
+        keep_first_reference(s);
         finish(s, STARTUP_LOCKED, STARTUP_REASON_LOCKED, out);
         snprintf(s->status, sizeof(s->status),
                  "Calibrated %+d ppm. ARFCN %d and ARFCN %d agree (%+d and "
@@ -880,6 +897,20 @@ void startup_session_tick(struct startup_session *s,
     }
     if (now - s->measure_started_at > s->measure_budget) {
         enum startup_reason why = unmet_clause(s);
+
+        /* A second opinion that never settled says nothing against the first,
+           the same as one that turned out not to be a cell. */
+        if (s->references == 1) {
+            int second = s->arfcn;
+
+            keep_first_reference(s);
+            finish(s, STARTUP_LOCKED, STARTUP_REASON_LOCKED, out);
+            snprintf(s->status, sizeof(s->status),
+                     "Calibrated %+d ppm from ARFCN %d. ARFCN %d never "
+                     "settled, so nothing checked it", s->first_ppm,
+                     s->first_arfcn, second);
+            return;
+        }
         finish(s, STARTUP_FAILED, why, out);
         snprintf(s->status, sizeof(s->status),
                  "Could not settle on a correction: %s after %d measurements",

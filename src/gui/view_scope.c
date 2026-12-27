@@ -434,16 +434,12 @@ void draw_base_hud(const struct app *app,
                   (Color){ 250, 190, 74, 255 });
     } else if (app->frame.signal_stats_ready) {
         const struct sdr_signal_stats *stats = &app->frame.signal_stats;
-        const char *quality = "healthy";
-        Color quality_color = (Color){ 90, 220, 164, 255 };
-        if (stats->clipping_percent >= 0.1f || stats->headroom_db < 1.0f) {
-            quality = "clipping";
-            quality_color = (Color){ 255, 102, 94, 255 };
-        } else if (stats->clipping_percent > 0.0f ||
-                   stats->headroom_db < 3.0f) {
-            quality = "low headroom";
-            quality_color = (Color){ 250, 190, 74, 255 };
-        }
+        const char *quality = sdr_dsp_level_verdict(stats);
+        Color quality_color = !strcmp(quality, "clipping")
+                                  ? (Color){ 255, 102, 94, 255 }
+                              : !strcmp(quality, "low headroom")
+                                  ? (Color){ 250, 190, 74, 255 }
+                                  : (Color){ 90, 220, 164, 255 };
         snprintf(text, sizeof(text),
                  "noise (p10) %.2f   signal (p99.5) %.2f   estimated SNR %.1f dB   clipping %.4f%%   headroom %.1f dB   %s",
                  stats->noise_magnitude, stats->signal_magnitude,

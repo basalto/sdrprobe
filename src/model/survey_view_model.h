@@ -152,6 +152,8 @@ static inline const char *survey_detail_tone_name(enum survey_detail_tone tone) 
 /* At least CONFIG_SITES_MAX and CONFIG_ANTENNAS_MAX, which a model may not
    see. The builder asserts it. */
 #define SURVEY_VIEW_MODEL_PLACES 16
+/* As many as the session keeps, which the builder asserts too. */
+#define SURVEY_VIEW_MODEL_MISSING 32
 struct survey_band_view {
     char name[48];
     double from_hz;     /* the range a sweep of it should cover, clipped to */
@@ -180,6 +182,21 @@ struct survey_view_model {
     /* Whether a narrowing sweep set an earlier one aside that can be gone
        back to now -- not while the receiver is walking or asking again. */
     int can_go_back;
+    /* Where a sweep, or the pass that asks again, has got to: counted from
+       one, and zero when it is not running. */
+    int step, step_count;
+    int asking, ask_count;
+    /* How many of the marks are changes worth asking about, and how many
+       sweeps a watch has folded in. */
+    int change_count;
+    int watch_sweeps;
+    /* What this site has heard before inside the range and this sweep did
+       not. */
+    int missing_count;
+    struct survey_missing_view {
+        double hz;
+        char heard[96];
+    } missing[SURVEY_VIEW_MODEL_MISSING];
     char status[200];
 
     /* The range actually swept, and its own spectrum -- power against

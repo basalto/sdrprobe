@@ -33,7 +33,17 @@ void calibration_view_model_build(const struct calibration *cal, double now,
     snprintf(out->channel, sizeof(out->channel), "%s", cal->channel);
     out->band = cal->band;
     out->scanning = cal->lte_scanning || gsm_scanning;
+    out->searching = cal->searching;
     out->expected_hz = cal->expected_hz;
+    out->measured_hz = cal->measured_hz;
+    out->offset_hz = cal->offset_hz;
+    out->have_level = cal->technology == 0 && !cal->searching &&
+                      cal->measured_hz > 0.0 && cal->peak_dbfs < 0.0f;
+    if (out->have_level) {
+        out->peak_dbfs = cal->peak_dbfs;
+        out->floor_dbfs = cal->floor_dbfs;
+        out->prominence_db = cal->prominence_db;
+    }
     snprintf(out->status, sizeof(out->status), "%s", cal->status);
 
     /*
@@ -65,7 +75,9 @@ void calibration_view_model_build(const struct calibration *cal, double now,
                        ? (double)cal->fcch_confidence
                        : (double)cal->prominence_db;
 
-    out->locked = calibration_is_stable(elapsed, t->measurements,
+    /* A search is not over while a second reference may still refuse it. */
+    out->locked = !cal->searching &&
+                  calibration_is_stable(elapsed, t->measurements,
                                         t->recent_count, t->recent_sem,
                                         t->source, (float)out->quality);
     /*

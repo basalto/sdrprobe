@@ -447,3 +447,22 @@ int site_history_save_path(const char *path,
     free(text);
     return 0;
 }
+
+void site_history_line(const struct site_history *history,
+                       const struct site_entry *entry, char *out,
+                       size_t size) {
+    if (!entry) {
+        snprintf(out, size, "new here -- this site has not heard it before");
+        return;
+    }
+    if (entry->last_sweep >= history->sweeps)
+        snprintf(out, size, "heard in %d of %d sweeps here", entry->sweeps,
+                 history->sweeps);
+    else
+        snprintf(out, size,
+                 "heard in %d of %d sweeps, last %d sweep%s ago at %.1f dBFS",
+                 entry->sweeps, history->sweeps,
+                 history->sweeps - entry->last_sweep,
+                 history->sweeps - entry->last_sweep == 1 ? "" : "s",
+                 (double)entry->dbfs);
+}
