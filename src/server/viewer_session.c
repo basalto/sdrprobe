@@ -8,6 +8,7 @@
 #include <stdlib.h>
 
 #include "server/browser.h"
+#include "server/loop_watch.h"
 #include "model/fm_view_model.h"
 #include "model/adsb_view_model.h"
 #include "model/gsm_view_model.h"
@@ -604,6 +605,22 @@ static enum viewer_screen screen_of_view(enum start_view view) {
     return VIEWER_SCREEN_SCOPE;
 }
 
+/* One pass of the loop, into the debug log when there is anything to say. */
+static void watch_the_loop(struct loop_watch *watch, const struct app *app,
+                           const struct loop_pass *pass, double now) {
+    char screen[16], line[200];
+
+    receiver_screen_name(screen, sizeof(screen), app->tab, app->decode,
+                         app->set.open, app->cal.open);
+    if (strcmp(screen, watch->screen) != 0) {
+        if (loop_watch_summary(watch, line, sizeof(line)))
+            debug_log_write("loop", "%s", line);
+        loop_watch_begin(watch, screen);
+    }
+    if (loop_watch_pass(watch, pass, now, line, sizeof(line)))
+        debug_log_write("loop", "%s", line);
+}
+
 int viewer_session_run(struct app *app) {
     /* struct viewer_link is ~12 MB (VIEWER_LINK_MAX_CLIENTS clients, each
        carrying a slot per stream sized to the largest message this link
@@ -617,6 +634,7 @@ int viewer_session_run(struct app *app) {
     int port = app->options.serve_port > 0 ? app->options.serve_port
                                            : VIEWER_SESSION_DEFAULT_PORT;
     int retuned = 0;
+    struct loop_watch watch;
     struct process_cpu_sample cpu_previous;
     double cpu_percent = 0.0;
     /* Negative is "never published" -- see viewer_update_due(). A loop timing
@@ -658,6 +676,7 @@ int viewer_session_run(struct app *app) {
     memset(&gsm_svm, 0, sizeof(gsm_svm));
     memset(&lte_svm, 0, sizeof(lte_svm));
     process_cpu_sample_now(&cpu_previous);
+    loop_watch_begin(&watch, "");
 
     sdr_dsp_init(&app->frame.dsp);
     app->tab = TAB_SCOPE;
@@ -810,6 +829,8 @@ int viewer_session_run(struct app *app) {
         struct survey_detail_view survey_detail;
         const struct receiver_view_model *rvm;
         uint64_t now_ms;
+        uint32_t generation = app->applied.generation;
+        double advanced, published;
 
         /*
          * A scripted, one-shot retune for exercising the tuning generation
@@ -827,6 +848,7 @@ int viewer_session_run(struct app *app) {
 
         spectrum_updated = frame_advance(app, &snapshot, now,
                                          scope_requested_fft_size(app));
+        advanced = monotonic_seconds() - started;
         {
             struct scope_view_model_input in;
             struct acquisition_recording recording;
@@ -1167,7 +1189,26 @@ int viewer_session_run(struct app *app) {
             health_published_at = now;
         }
 
+        published = monotonic_seconds() - started;
         viewer_link_poll(&link, VIEWER_SESSION_POLL_MS);
+        if (debug_log_active()) {
+            struct loop_pass pass;
+            double end = monotonic_seconds() - started;
+            double waited = VIEWER_SESSION_POLL_MS / 1000.0;
+
+            /* The poll sleeps when nothing is happening, which is not work. */
+            pass.seconds[LOOP_ADVANCE] = advanced - now;
+            pass.seconds[LOOP_PUBLISH] = published - advanced;
+            pass.seconds[LOOP_LINK] =
+                end - published > waited ? end - published - waited : 0.0;
+            pass.block_seconds = app->applied.sample_rate_hz
+                                     ? (double)SAMPLE_BLOCK_PAIRS /
+                                           app->applied.sample_rate_hz
+                                     : 0.0;
+            pass.had_block = spectrum_updated;
+            pass.retuned = app->applied.generation != generation;
+            watch_the_loop(&watch, app, &pass, end);
+        }
 
         if (snapshot.worker_failed) {
             fprintf(stderr, "Acquisition failed: %s\n",
@@ -1183,6 +1224,12 @@ int viewer_session_run(struct app *app) {
             break;
     }
 
+    {
+        char line[200];
+
+        if (loop_watch_summary(&watch, line, sizeof(line)))
+            debug_log_write("loop", "%s", line);
+    }
     viewer_link_close(&link);
     return 0;
 }
