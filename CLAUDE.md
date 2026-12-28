@@ -196,36 +196,37 @@ process, and the ticket says what would do that.
 costs.** `core -> tech -> model -> runtime -> server -> app`; a layer
 may include only what is beneath it, `check-layers` holds that, and every
 include names its layer (ADR-0028). Measured on this machine 2026-12-28,
-against a 138 s gate:
+against a gate of 126 to 140 s:
 
 | changed | suites picked | `check-touched` |
 |---|---|---|
-| `runtime/frame_advance.c` | 3 | 27 s |
-| `model/survey_view_model.h` | 9 | 101 s |
-| `tech/gsm_dsp.c` | 9 | 81 s |
-| `core/sdr_dsp.c` | 29 | 167 s |
+| `runtime/frame_advance.c` | 3 | 24 s |
+| `model/survey_view_model.h` | 11 | 58 s |
+| `tech/gsm_dsp.c` | 9 | 33 s |
+| `core/sdr_dsp.c` | 31 | 74 s |
 
-Two things in that are worth knowing before reaching for `check-touched`.
 **There is a 24-second floor**: any change under `src/` pulls in
-`check-pipelines`, which runs the built program over every capture. And **a
-`core/` change costs more than the gate** -- 29 suites one after another take
-167 s where `make check` runs all of them in parallel in 138 -- so for anything
-in `core/` there is nothing to pick and `make check` is the honest command. The
-saving is real only for a leaf: the layering does not change these numbers, it
-explains their shape.
+`check-pipelines`, which runs the built program over every capture. The
+picked suites run `CHECK_JOBS` at a time, as the gate's do; until 2026-12-28
+they ran one after another, and a `core/` change cost more than the gate.
 
 The loop is three sizes:
 `make check-<one>` while iterating, `make check-touched` before committing --
-it asks `make` for each check rule's own prerequisites to pick, and prints how many
-suites it skipped -- and `make check` as the gate, which `make hooks` makes git
-run for you: it points `core.hooksPath` at `scripts/hooks/`, whose `pre-push`
-refuses a push whose tree does not pass. `git push --no-verify` is the escape
+it picks by each check rule's prerequisites, by what the compiler (`-MM`) says
+the suite includes, and by the captures its source names, and prints how many
+suites it skipped -- and `make check` as the gate, which `make hooks` makes
+git run for you: it points `core.hooksPath` at `scripts/hooks/`, whose
+`pre-push` refuses a push whose tree does not pass. `git push --no-verify` is the escape
 hatch. Nobody should have to type `make check`; the hook is what remembers it,
 and it is the only gate this repository has -- there is no CI behind it.
 
 A picked run is worth what it says and no more: three of twenty-eight suites
 green is three suites green. That is enough while working and is not a claim
-that a change is sound. **ADR-0012
+that a change is sound. One gap is known: a change under `src/` does not pick
+`check-web-layout` or `check-no-graphics`, though both run the built program;
+the first alone takes over a minute. Captures are not in git, so a changed one
+has to be named: `FILES=testfiles/...`.
+**ADR-0012
 governs what belongs in it: every decision the program makes must be reachable
 by a check that needs no receiver and no person — drawing is
 exempt, deciding is not.** The rule that keeps that true is that a function

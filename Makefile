@@ -1311,16 +1311,18 @@ check-dsp: check-sdr-dsp check-gsm-dsp check-adsb-dsp check-lte-dsp \
 	check-lte-mib check-band-plan check-srd-dsp
 
 # The checks that cover what changed, and a count of what was skipped. The
-# full suite is the gate on push; this is what to run while working, because
-# a suite takes under a second and all of them take the better part of a
-# minute. FILES overrides what git thinks changed.
+# full suite is the gate on push; this is what to run while working. What a
+# suite covers is its prerequisites here plus what the compiler says it
+# includes. FILES overrides what git thinks changed.
 #: [Gate] only the suites covering what git says changed, and a count of what it skipped (FILES= overrides git)
 check-touched:
-	$(Q)python3 scripts/check_touched.py $(FILES)
+	$(Q)CHECK_JOBS=$(CHECK_JOBS) python3 scripts/check_touched.py $(FILES)
 
+# The page is built first because gcc cannot list the includes of a suite whose
+# generated header is not there yet, as on a fresh clone.
 #: [Checks] a changed file picks the suites that cover it
-check-touched-picks: scripts/check_touched.py Makefile
-	$(Q)CHECK_TALLY=$(CHECK_TALLY) python3 scripts/check_touched.py --self-test
+check-touched-picks: scripts/check_touched.py Makefile | $(BUILD)/viewer_page.h
+	$(Q)CHECK_JOBS=$(CHECK_JOBS) CHECK_TALLY=$(CHECK_TALLY) python3 scripts/check_touched.py --self-test
 
 # White-box diagnostic walk through the GSM SCH chain (not a unit test). It
 # compiles gsm_dsp.c in (to reach its statics), so it links only sdr_dsp.c.
