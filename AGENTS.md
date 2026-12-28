@@ -369,8 +369,10 @@ C sources and headers live in `src/`; hardware-free DSP test sources live in
   and the blocks they assign; the second is the grid, the channel and the
   search. `src/tech/lte_sib1_message.{c,h}` reads the block: operators, tracking
   area code, LTE cell identity, barred status and band, out of ASN.1's unaligned
-  packed encoding. The program does not call them yet (`.scratch/lte-sib1/`);
-  `make probe-lte-sib1 FILE_SIB1= RATE_SIB1=` does.
+  packed encoding. `src/tech/lte_sib1_session.{c,h}` decides when to look and
+  forgets a cell's message when the cell changes. A `--file` at 2, 4 or 8 times
+  1.92 MS/s prints a `SIB1` line; live reading is `.scratch/lte-sib1/` 06;
+  `make probe-lte-sib1 FILE_SIB1= RATE_SIB1=` walks a recording.
 - `src/tech/lte_turbo.{c,h}` / `src/tech/lte_transport.{c,h}` — the chain above the MIB,
   which `lte_sib1` (above) runs.
   Turbo is rate 1/3 with a quadratic permutation polynomial between two

@@ -119,7 +119,10 @@ all: sdrprobe
 
 DSP_SRC=$(SRC)/tech/gsm_session.c $(SRC)/tech/tetra_session.c $(SRC)/tech/lte_session.c $(SRC)/tech/adsb_session.c $(SRC)/tech/fm_session.c $(SRC)/tech/srd_session.c $(SRC)/core/signal_probe.c $(SRC)/core/sdr_dsp.c $(SRC)/tech/gsm_dsp.c $(SRC)/tech/gsm_bcch.c $(SRC)/tech/adsb_dsp.c \
 	$(SRC)/tech/lte_dsp.c $(SRC)/tech/lte_mib.c $(SRC)/tech/fm_dsp.c $(SRC)/tech/rds.c \
-	$(SRC)/tech/tetra_dsp.c $(SRC)/tech/tetra_sync.c $(SRC)/tech/srd_dsp.c $(SRC)/tech/srd_frame.c
+	$(SRC)/tech/tetra_dsp.c $(SRC)/tech/tetra_sync.c $(SRC)/tech/srd_dsp.c $(SRC)/tech/srd_frame.c \
+	$(SRC)/tech/lte_sib1_session.c $(SRC)/tech/lte_sib1_message.c \
+	$(SRC)/tech/lte_sib1.c $(SRC)/tech/lte_control.c \
+	$(SRC)/tech/lte_transport.c $(SRC)/tech/lte_turbo.c
 #
 # Every application source but main(), so a check can link them all.
 CORE_SRC=$(SRC)/runtime/installation.c $(SRC)/runtime/backend_rtlsdr.c $(SRC)/runtime/backend_capture.c \
@@ -163,7 +166,10 @@ CORE_HDR=$(SRC)/core/ppm.h $(SRC)/runtime/options.h $(SRC)/runtime/config.h $(SR
 	$(SRC)/runtime/version.h $(SRC)/tech/lte_stats.h $(SRC)/tech/lte_confirm.h \
 	$(SRC)/tech/lte_findings.h $(SRC)/tech/fm_scan.h $(SRC)/core/iq_ring.h \
 	$(SRC)/core/survey_bands.h $(SRC)/model/survey_mark.h $(SRC)/runtime/acquisition.h
-DSP_HDR=$(SRC)/tech/gsm_session.h $(SRC)/tech/tetra_session.h $(SRC)/tech/lte_session.h $(SRC)/tech/adsb_session.h $(SRC)/tech/fm_session.h $(SRC)/core/device_profile.h $(SRC)/core/signal_probe.h $(SRC)/core/signal_findings.h $(SRC)/core/sdr_dsp.h $(SRC)/tech/gsm_dsp.h $(SRC)/tech/gsm_bcch.h $(SRC)/tech/adsb_dsp.h \
+DSP_HDR=$(SRC)/tech/lte_sib1_session.h $(SRC)/tech/lte_sib1_message.h \
+	$(SRC)/tech/lte_sib1.h $(SRC)/tech/lte_control.h \
+	$(SRC)/tech/lte_transport.h $(SRC)/tech/lte_turbo.h \
+	$(SRC)/tech/gsm_session.h $(SRC)/tech/tetra_session.h $(SRC)/tech/lte_session.h $(SRC)/tech/adsb_session.h $(SRC)/tech/fm_session.h $(SRC)/core/device_profile.h $(SRC)/core/signal_probe.h $(SRC)/core/signal_findings.h $(SRC)/core/sdr_dsp.h $(SRC)/tech/gsm_dsp.h $(SRC)/tech/gsm_bcch.h $(SRC)/tech/adsb_dsp.h \
 	$(SRC)/tech/lte_dsp.h $(SRC)/tech/lte_mib.h $(SRC)/tech/lte_gold.h $(SRC)/tech/lte_scan.h \
 	$(SRC)/tech/fm_dsp.h $(SRC)/tech/rds.h $(SRC)/tech/tetra_dsp.h $(SRC)/tech/tetra_sync.h \
 	$(SRC)/tech/srd_dsp.h $(SRC)/tech/srd_frame.h $(SRC)/tech/srd_record.h
@@ -1236,7 +1242,7 @@ CHECK_UNITS=check-signal-probe check-layers check-no-graphics check-signal-frame
 	check-gsm-dsp check-rds \
 	check-lte-scan check-tetra-dsp check-srd-dsp check-srd-frame check-srd-record check-srd-session check-adsb-session \
 	check-sdr-dsp check-sample-format check-survey-store check-survey-record \
-	check-lte-transport check-lte-turbo check-lte-control check-lte-sib1 check-lte-sib1-message check-options check-tetra-sync \
+	check-lte-transport check-lte-turbo check-lte-control check-lte-sib1 check-lte-sib1-message check-lte-sib1-session check-options check-tetra-sync \
 	check-gsm-bcch check-adsb-dsp check-suspect check-acquisition check-iq-ring check-config \
 	check-signal-findings check-signal-analysis check-device-backend check-site-history \
 	check-installation check-survey-installation check-survey-handoff check-decode-controls check-calibration-reference check-signal-pick check-calibration check-device-profile \
@@ -1442,6 +1448,15 @@ check-lte-sib1-message: $(TESTS)/lte_sib1_message_test.c $(TESTS)/check.h \
 	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/lte_sib1_message_test \
 		$(TESTS)/lte_sib1_message_test.c $(SRC)/tech/lte_sib1_message.c
 	$(Q)./$(BUILD)/lte_sib1_message_test
+
+check-lte-sib1-session: $(TESTS)/lte_sib1_session_test.c $(TESTS)/check.h \
+		$(SRC)/tech/lte_sib1_session.c $(SRC)/tech/lte_sib1_session.h \
+		$(SRC)/tech/lte_sib1_message.h $(SRC)/tech/lte_sib1.h \
+		$(SRC)/tech/lte_control.h $(SRC)/tech/lte_session.h
+	@mkdir -p $(BUILD)
+	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/lte_sib1_session_test \
+		$(TESTS)/lte_sib1_session_test.c $(SRC)/tech/lte_sib1_session.c
+	$(Q)./$(BUILD)/lte_sib1_session_test
 
 #: walk the GSM SCH chain, stage by stage (FILE=)
 probe-gsm-chain: scripts/gsm_chain_probe.c $(PROBE_HDR) $(SRC)/tech/gsm_dsp.c $(SRC)/tech/gsm_dsp.h \

@@ -23,3 +23,17 @@ reads takes, with margin. `does-it-help` has how.
 
 30.72 MS/s is to be streamed once here, on any 100-block carrier or none, to
 see whether it loses samples. Until then the ADR's last line stands.
+
+## Comments
+
+**2026-12-28, from 05.** Two things to design for:
+
+- **EARFCN 6300 holds two real cells.** One live walk confirmed both, 101
+  blocks of one and 15 of the other. `lte_sib1_session` forgets a message when
+  the identity changes, so a carrier that alternates would borrow the rate
+  again at each change. One read per cell has to mean per identity, remembered,
+  and not per change.
+- **While the rate is borrowed, do not run the narrow chain as well.** Playing
+  the wide capture in the Viewer does both on every block, takes a whole core
+  and handled about 330 blocks where some 1000 went by. SIB1 alone is about
+  5 ms of each 8.5.

@@ -31,6 +31,15 @@ int lte_rate_factor(int prb) {
 /* Samples to a grid.                                                  */
 /* ------------------------------------------------------------------ */
 
+int lte_rate_multiple(double sample_rate) {
+    int factor;
+
+    for (factor = 1; factor <= LTE_MAX_RATE_FACTOR; factor *= 2)
+        if (fabs(sample_rate - factor * LTE_SAMPLE_RATE_HZ) <= 1.0)
+            return factor;
+    return 0;
+}
+
 size_t lte_decimate(const float *i_samples, const float *q_samples,
                     size_t pair_count, int factor, float *i_out, float *q_out,
                     size_t max) {
@@ -562,8 +571,8 @@ int lte_sib1_find(const float *i_samples, const float *q_samples,
         !lte_control_config_valid(cfg))
         return -1;
     memset(out, 0, sizeof(*out));
-    factor = lte_rate_factor(cfg->prb);
-    if (fabs(sample_rate - factor * LTE_SAMPLE_RATE_HZ) > 1.0)
+    factor = lte_rate_multiple(sample_rate);
+    if (factor < lte_rate_factor(cfg->prb))
         return -1;
     length = (size_t)LTE_SUBFRAME_SAMPLES * (size_t)factor;
     narrow = lte_decimate(i_samples, q_samples, pair_count, factor,

@@ -83,7 +83,8 @@ void usage(const char *program) {
             "  --arfcn           tune to a GSM 900 downlink channel (its\n"
             "                    carrier sits 400 kHz above the tuned centre)\n"
             "  --earfcn          tune to an LTE downlink carrier, centred on\n"
-            "                    it, and set the 1.92 MS/s LTE sample grid\n"
+            "                    it, and set the 1.92 MS/s LTE sample grid; a\n"
+            "                    --file may be at 2, 4 or 8 times that\n"
             "  --lte-scan        headless: walk an LTE band's channels and\n"
             "                    print the cells found (band 8, 20 or 28)\n"
             "  --gsm-features    SCH decoder refinements to enable: any of\n"
@@ -926,9 +927,18 @@ int parse_options(int argc, char **argv, struct options *options) {
         options->technology = "lte";
     }
     if (options->technology && strcmp(options->technology, "lte") == 0) {
-        if (sample_rate_seen && options->sample_rate != LTE_SAMPLE_RATE_HZ_U32)
+        /* A capture may be of the whole cell, at 2, 4 or 8 times that. A live
+           run may not ask for it: the program borrows the wide rate itself,
+           when it knows how wide the cell is (ADR-0030). Sixteen times leaves
+           less than half a frame in a block, too little to find a cell in. */
+        if (!sample_rate_seen)
+            options->sample_rate = LTE_SAMPLE_RATE_HZ_U32;
+        else if (options->sample_rate != LTE_SAMPLE_RATE_HZ_U32 &&
+                 (!options->file_path ||
+                  (options->sample_rate != 2 * LTE_SAMPLE_RATE_HZ_U32 &&
+                   options->sample_rate != 4 * LTE_SAMPLE_RATE_HZ_U32 &&
+                   options->sample_rate != 8 * LTE_SAMPLE_RATE_HZ_U32)))
             return -1;
-        options->sample_rate = LTE_SAMPLE_RATE_HZ_U32;
     }
     return 0;
 }

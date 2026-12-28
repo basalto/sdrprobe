@@ -29,6 +29,9 @@
    0 for a width LTE does not have. */
 int lte_rate_factor(int prb);
 
+/* Which of those multiples a sample rate is; 0 for any other rate. */
+int lte_rate_multiple(double sample_rate);
+
 enum lte_sib1_status {
     LTE_SIB1_NO_SUBFRAME,    /* no whole subframe 5 in these samples */
     LTE_SIB1_NO_MESSAGE,     /* one, and nothing addressed to everybody */
@@ -73,7 +76,7 @@ struct lte_sib1_work {
 
 /*
  * `frequency_offset_hz` is what the narrow phase measured, whole subcarriers
- * included. Returns 1 when a block was read, 0 when not, -1 for a rate that
+ * included. The rate may be more than the cell needs. Returns 1 when a block was read, 0 when not, -1 for a rate that
  * does not cover the cell or a configuration LTE does not have.
  */
 int lte_sib1_find(const float *i_samples, const float *q_samples,

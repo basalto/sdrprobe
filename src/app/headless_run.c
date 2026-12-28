@@ -111,6 +111,8 @@ static void print_lte(struct app *app, double now)
     uint64_t confirmed_before = app->lte.session.mibs_confirmed;
     const struct lte_cell *cell = &app->lte.session.cell;
     const struct lte_mib *mib = &app->lte.session.mib;
+    const struct lte_sib1_message *said = &app->lte.sib1.message;
+    int had_sib1 = app->lte.sib1.valid, n;
 
     update_lte(app, now);
 
@@ -135,6 +137,17 @@ static void print_lte(struct app *app, double now)
                lte_phich_resource_name(mib->phich_resource_sixths),
                mib->system_frame_number, mib->antenna_ports,
                mib->antenna_ports == 1 ? "" : "s");
+    /* Once a cell: the message does not change, and it is read once. */
+    if (app->lte.sib1.valid && !had_sib1) {
+        printf("SIB1 ");
+        for (n = 0; n < said->plmn_count; n++)
+            printf("%s MCC %s MNC %s%s", n ? "," : "", said->plmn[n].mcc,
+                   said->plmn[n].mnc,
+                   said->plmn[n].reserved ? " (reserved)" : "");
+        printf("  TAC %d  cell identity %u  band %d  %s\n",
+               said->tracking_area, said->cell_identity, said->band,
+               said->barred ? "barred" : "not barred");
+    }
 }
 
 /*

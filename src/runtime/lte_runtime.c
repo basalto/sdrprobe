@@ -14,7 +14,11 @@
 #include "runtime/runtime.h"
 
 int lte_on_grid(const struct app *app) {
-    return app->applied.sample_rate_hz == (uint32_t)LTE_SAMPLE_RATE_HZ;
+    int factor = lte_rate_multiple((double)app->applied.sample_rate_hz);
+
+    /* A capture of a whole cell is read through a decimated copy. A receiver
+       is put on the narrow rate, which is what the measurements want. */
+    return app->receiver_mode ? factor == 1 : factor != 0;
 }
 
 void view_lte_defaults(struct app *app) {
@@ -136,6 +140,7 @@ void lte_choose_band(struct app *app, int index) {
     app->lte.scan.confirm_dropped = 0;
     app->lte.session.cell_valid = 0;
     app->lte.session.mib_valid = 0;
+    lte_sib1_session_reset(&app->lte.sib1);
     park_in_band(app);
 }
 
@@ -156,6 +161,7 @@ int scan_start(struct app *app, double now) {
     scan->confirm_dropped = 0;
     app->lte.session.cell_valid = 0;
     app->lte.session.mib_valid = 0;
+    lte_sib1_session_reset(&app->lte.sib1);
     if (scan_tune(app, lte_scan_candidate(band, 0), now) < 0) {
         scan->running = 0;
         return -1;
@@ -258,6 +264,7 @@ void scan_select(struct app *app, int row) {
     scan->selected = row;
     app->lte.session.cell_valid = 0;
     app->lte.session.mib_valid = 0;
+    lte_sib1_session_reset(&app->lte.sib1);
     app->lte.announced_pci = -1;
     retune_receiver(app, scan->found[row].frequency_hz, app->applied.ppm);
 }
@@ -434,11 +441,36 @@ void update_lte(struct app *app, double now) {
        search already found, plus a copy of the candidate scores), and a
        computation should not answer to which reader happens to be drawing. */
     struct lte_trace *trace = &app->lte.trace;
+    const float *i_samples = app->frame.i_samples;
+    const float *q_samples = app->frame.q_samples;
+    size_t pairs = app->frame.pair_count;
+    double rate = (double)app->applied.sample_rate_hz;
+    int factor = lte_rate_multiple(rate);
+
+    if (factor > 1) {
+        struct lte_sib1_work *work = &app->lte.sib1_work;
+        pairs = lte_decimate(i_samples, q_samples, pairs, factor,
+                             work->narrow_i, work->narrow_q,
+                             LTE_SIB1_NARROW_MAX);
+        i_samples = work->narrow_i;
+        q_samples = work->narrow_q;
+        rate = LTE_SAMPLE_RATE_HZ;
+    }
 
     app->lte.earfcn = lte_earfcn_for_hz((double)app->applied.frequency_hz);
-    lte_session_feed(&app->lte.session, app->frame.i_samples, app->frame.q_samples,
-                     app->frame.pair_count, (double)app->applied.sample_rate_hz,
+    lte_session_feed(&app->lte.session, i_samples, q_samples, pairs, rate,
                      app->device.full_scale, now, trace, &event);
+    lte_sib1_session_observe(&app->lte.sib1, &app->lte.session, &event);
+    /* The whole block this time, and not the copy. */
+    if (lte_sib1_session_feed(&app->lte.sib1, app->frame.i_samples,
+                              app->frame.q_samples, app->frame.pair_count,
+                              (double)app->applied.sample_rate_hz,
+                              &app->lte.sib1_work))
+        debug_log_write("lte", "pci %d sib1 mcc %s mnc %s after %llu blocks",
+                        app->lte.sib1.cell.pci,
+                        app->lte.sib1.message.plmn[0].mcc,
+                        app->lte.sib1.message.plmn[0].mnc,
+                        (unsigned long long)app->lte.sib1.blocks_tried);
 
     if (event.cell_found) {
         if (app->lte.session.mib_valid) {

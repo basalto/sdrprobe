@@ -445,7 +445,7 @@ static void test_from_samples(void) {
     }
 
     check_int("another cell's identity reads nothing", 0,
-              (cfg.pci = 159,
+              (cfg.pci = 303,
                lte_sib1_find(air_i, air_q, AIR_PAIRS, rate, &cfg, offset, &work,
                              &out)));
     cfg.pci = 300;
@@ -506,6 +506,10 @@ static void test_the_rate_for_a_width(void) {
                    factor == 1 || 64 * factor < needed);
     }
     check_int("no such width", lte_rate_factor(20), 0);
+    check_int("the narrow rate", lte_rate_multiple(1920000.0), 1);
+    check_int("the widest", lte_rate_multiple(30720000.0), 16);
+    check_int("three times is not a multiple", lte_rate_multiple(5760000.0), 0);
+    check_int("nor is the house rate", lte_rate_multiple(2000000.0), 0);
 }
 
 int main(void) {

@@ -175,6 +175,15 @@ static void test_conflicting_flags(void) {
        contradiction rather than something to quietly override (ADR-0014). */
     rejects("--earfcn 6200 --sample-rate 2M");
     rejects("--technology lte --sample-rate 2400000");
+    /* The whole-cell rates are for a capture; live, the rate is borrowed
+       (ADR-0030). */
+    rejects("--earfcn 6300 --sample-rate 15360000");
+    accepts("--earfcn 6300 --sample-rate 15360000 --file x.bin");
+    accepts("--technology lte --sample-rate 3840000 --file x.bin");
+    accepts("--technology lte --sample-rate 7680000 --file x.bin");
+    rejects("--technology lte --sample-rate 5760000 --file x.bin");
+    rejects("--technology lte --sample-rate 30720000 --file x.bin");
+    rejects("--technology lte --sample-rate 2M --file x.bin");
     /* A band scan walks the band; a decode reads one tuning; a survey prints
        its own list. No two of them share a stdout or a receiver. */
     rejects("--lte-scan 20");                       /* needs headless */

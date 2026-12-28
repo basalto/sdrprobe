@@ -40,6 +40,7 @@ make check-lte-transport # CRC-24A, the fillers, and the circular buffer
 make check-lte-control # the LTE control region, laid out and read
 make check-lte-sib1   # a subframe 5 to a transport block, every arrangement
 make check-lte-sib1-message # whose cell SIB1 says it is
+make check-lte-sib1-session # when SIB1 is looked for, and whose it is called
 make check-tetra-dsp  # a TETRA carrier to dibits
 make check-srd-dsp    # SRD 430-440 MHz OOK/Manchester DSP
 make check-srd-frame  # SRD 430-440 MHz frame extraction
@@ -1419,8 +1420,12 @@ Tabs are presentation only, not the boundary (ADR-0010, ADR-0021).
   all of those and so says the reader never lost its place. **The tracking
   area code and cell identity name a mast and this repository is public**: do
   not commit them. `make probe-lte-sib1` walks a recording and prints them only
-  with `SHOW_SIB1=identity`. **The program calls none of this yet**: a wide
-  capture, the borrowed rate and the view are `.scratch/lte-sib1/` 05 to 07. An RTL-SDR cannot use them on any cell wider
+  with `SHOW_SIB1=identity`. `src/tech/lte_sib1_session.{c,h}` is what the
+  program calls: it waits for a believed Master Information Block, reads one
+  message a cell, and forgets it when the identity changes. **Only a wide
+  capture reaches it today**: the live rate and the view are
+  `.scratch/lte-sib1/` 06 and 07. A capture may be at 2, 4 or 8 times 1.92 and
+  not 16, where a block holds less than half a frame and no cell is found. An RTL-SDR cannot use them on any cell wider
   than six blocks.
 - `src/tech/lte_turbo.{c,h}` and `src/tech/lte_transport.{c,h}` — the coding of every
   LTE shared channel, which `lte_sib1` is the first to use. The turbo code is rate 1/3 with a quadratic
@@ -2036,7 +2041,13 @@ share the header -- which is exactly what makes it hard to notice.
   interleaved I/Q with 127.5 = zero, 2 MS/s (1 sample = 0.5 µs), block size
   `16*16384`.
 - Test captures are `testfiles/<tech>_<detail>.bin`, each with a `.json`
-  sidecar. `lte_b20_pci28.bin` is at **1.92 MS/s**, not the house rate, and
+  sidecar. `lte_b20_wide.bin` is a whole 10 MHz cell at **15.36 MS/s**, 16-bit,
+  204.8 ms, and must read MCC 268 MNC 01 and band 20. **It is the only check
+  that catches a misplaced control channel**: the unit suites write their
+  subframe with the reader's own layout, and with the acknowledgement
+  channel's spacing wrong they stay green while this reads nothing. Its sidecar
+  holds the three numbers that name the mast; `check-pipelines` compares them
+  and prints none of them. `lte_b20_pci28.bin` is at **1.92 MS/s**, not the house rate, and
   must keep reading **cell 28** under the normal cyclic prefix in **29 of its
   30 blocks** — that identity is the check a conjugated PSS cannot pass. Both
   those numbers were wrong here until `check-lte-session` measured them: this

@@ -26,6 +26,7 @@
 #include "tech/gsm_session.h"
 #include "tech/tetra_session.h"
 #include "tech/lte_session.h"
+#include "tech/lte_sib1_session.h"
 #include "tech/adsb_session.h"
 #include "tech/fm_session.h"
 #include "runtime/installation.h"
@@ -573,6 +574,9 @@ struct lte_view {
        the rule that decides when a broadcast is believed. It takes samples and
        gives back events (lte_session.h). */
     struct lte_session session;
+    /* Whose cell it is, once a block sampled wide enough has said. */
+    struct lte_sib1_session sib1;
+    struct lte_sib1_work sib1_work;
     /* The identity a scripted run has already printed. The search finds the
        same cell in every block, and a line each would bury the message. This
        is the printer's business, not the decode's, so it stays here. */
