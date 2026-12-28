@@ -1,6 +1,6 @@
 # 09 - Viewer subscriptions drive Scope computation
 
-Status: ready-for-human -- recommendation: do not build it, narrow the ADR's sentence instead; see the last comment
+Status: wontfix -- ADR-0027 amended 2026-12-28 to say what is built; see the last comment
 
 ## Description
 
@@ -256,7 +256,5 @@ recommendation above was waiting for.
 - Against it: one more condition on the path everything reads from, whose
   failure is a decoder quietly fed nothing.
 
-**Recommendation: do not build it.** `viewer_link.h` and `CLAUDE.md` now say what
-the code does. ADR-0027's "A Viewer's subscription takes over what the active
-tab decides today" is still not so and is the owner's to amend; when it is, this
-closes as `wontfix`.
+**Not built, decided by the owner 2026-12-28.** ADR-0027, `viewer_link.h` and
+`CLAUDE.md` now say what the code does: a subscription decides what is sent.

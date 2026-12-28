@@ -36,8 +36,7 @@
  * A subscription says what is sent, and not what is computed. Nothing goes
  * to a client for a stream it has not asked for; which decoder runs is
  * decided by the open tab, and the Scope's own path runs on every block.
- * ADR-0027 says the subscription takes that over, which was not built
- * (.scratch/web-visualization/issues/09-*).
+ * See ADR-0027 as amended, and .scratch/web-visualization/issues/09-*.
  *
  * Binary down, text up: `spectrum` and `waterfall_row` are binary WS
  * frames with a small fixed header (below); `receiver_state`,

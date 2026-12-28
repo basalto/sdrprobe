@@ -2,7 +2,7 @@
 
 ## Status
 
-accepted; amended 2026-12-27 by ADR-0029
+accepted; amended 2026-12-27 by ADR-0029, and 2026-12-28 on subscriptions
 
 ## Context and decision
 
@@ -86,9 +86,13 @@ pointed somewhere nobody asked for.
   `update_scatter()`'s texture upload into the draw phase is ADR-0012's own
   rule -- a function that draws may not also decide -- arriving by a different
   route.
-- A Viewer's subscription takes over what the active tab decides today. With
-  no screen there is nothing else to gate expensive per-block work with, and
-  the block budget does not allow computing every technology for every Viewer.
+- A Viewer's subscription decides what is sent to it, and not what is computed.
+  The block budget does not allow computing every technology for every Viewer,
+  and the open tab is what holds it to one decoder: a Viewer sets the tab by
+  opening it. The Scope's own path runs on every block, watched or not.
+  (Amended 2026-12-28. This said the subscription would take over from the tab.
+  It was not built, and `.scratch/web-visualization/issues/09-*` has what it
+  would have saved and why that was not worth it.)
 - Raw I/Q over the Viewer link is a separate capability, permitted for capture
   playback or an experimental WebAssembly worker, and never the path ordinary
   viewing takes.
