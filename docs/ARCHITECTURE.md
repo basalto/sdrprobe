@@ -375,7 +375,8 @@ most:
   rejected the proposed fix is recorded with it
 - **0012** every decision the program makes is reachable by a check that needs
   no receiver and no person
-- **0014** LTE runs on LTE's own 1.92 MS/s grid and refuses anything else
+- **0014** LTE runs on LTE's own 1.92 MS/s grid; what 0030 borrows is for one
+  message
 - **0015** the band plan is a lookup; a carrier inside an allocation has not
   thereby been identified
 - **0018** calibration profiles identify both receiver and receiving site
@@ -387,3 +388,4 @@ most:
 - **0027** the Viewer link carries derived state, not raw I/Q
 - **0028** folders are link boundaries, and a layer includes only what is beneath
 - **0029** the browser is the only live interface
+- **0030** LTE borrows the whole-cell rate to read SIB1, and gives it back

@@ -24,6 +24,7 @@
 #include "check.h"
 
 #include "runtime/device_backend.h"
+#include "runtime/stream_gate.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -347,7 +348,25 @@ static void test_a_missing_capture_is_refused(void) {
               device_backend_capture()->open(&s, 0, &p), -1);
 }
 
+/* A stop that comes before the stream has to be asked for again, and one that
+   comes while it is being set up has to survive that. */
+static void test_a_stop_is_never_lost(void) {
+    struct stream_gate g = {0, 0};
+
+    check_int("nothing to stop yet", stream_gate_stop(&g), -1);
+    stream_gate_open(&g);
+    check_int("nor is that remembered", stream_gate_stopping(&g), 0);
+    check_int("open is enough, before a block has come", stream_gate_stop(&g),
+              0);
+    check_int("and it stops", stream_gate_stopping(&g), 1);
+    stream_gate_close(&g);
+    check_int("once", stream_gate_stop(&g), -1);
+    stream_gate_open(&g);
+    check_int("the next stream starts clean", stream_gate_stopping(&g), 0);
+}
+
 int main(void) {
+    test_a_stop_is_never_lost();
     test_the_contract_round_trips();
     test_a_refused_tune_changes_nothing();
     test_a_closed_or_sparse_session_refuses();

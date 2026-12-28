@@ -205,7 +205,9 @@ int lte_on_grid(const struct app *app);
 /* The whole-cell rate (ADR-0030). A step takes one block and returns 1 when it
    settled the current cell, one way or another. */
 int lte_sib1_step(struct app *app);
-void lte_sib1_give_back(struct app *app);
+int lte_sib1_give_back(struct app *app);
+void lte_sib1_let_go(struct app *app);
+struct lte_sib1_samples lte_sib1_samples_of(const struct app *app);
 
 /*
  * The Settings panel, without the drawing: seed the staged set from what is

@@ -578,7 +578,9 @@ struct lte_view {
        borrowing's own and sits on top of the view's (receiver_lease.h). */
     struct lte_sib1_session sib1;
     struct receiver_lease_token sib1_token;
+    uint32_t sib1_tuned_hz;     /* where the borrowing left the receiver */
     struct lte_sib1_work sib1_work;
+    struct lte_narrow_run narrow;   /* a wide capture, for the narrow chain */
     /* The identity a scripted run has already printed. The search finds the
        same cell in every block, and a line each would bury the message. This
        is the printer's business, not the decode's, so it stays here. */

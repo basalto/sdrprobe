@@ -51,18 +51,14 @@ int acquisition_recording_status(struct acquisition *acq, uint64_t *bytes,
 
 int lte_rate_factor(int prb) { (void)prb; return 8; }
 
-int lte_sib1_find_combined(const float *i_samples, const float *q_samples,
-                  size_t pair_count, double sample_rate,
+int lte_sib1_find(const struct lte_sib1_samples *in,
                   const struct lte_control_config *cfg,
-                  double frequency_offset_hz, double seconds,
-                  struct lte_sib1_work *work,
+                  double frequency_offset_hz, struct lte_sib1_work *work,
                   struct lte_sib1_combine *combine,
                   struct lte_sib1_block *out) {
-    (void)seconds; (void)combine;
-    (void)i_samples; (void)q_samples; (void)pair_count; (void)cfg;
-    (void)frequency_offset_hz; (void)work;
+    (void)cfg; (void)frequency_offset_hz; (void)work; (void)combine;
     memset(out, 0, sizeof(*out));
-    return sample_rate == WIDE ? answer : -1;
+    return in->rate == WIDE ? answer : -1;
 }
 
 int lte_sib1_parse(const uint8_t *bits, int count,
@@ -155,6 +151,29 @@ static void test_somebody_else_wants_it(void) {
     step_after(0);
     narrow_on("a new tuning loses the rate and not the place",
               CARRIER + 5000000);
+
+    begin();
+    step_after(0);
+    retune_receiver(&app, CARRIER + 20000, 0.0);
+    lte_sib1_give_back(&app);
+    narrow_on("however small the move", CARRIER + 20000);
+}
+
+/* Leaving the view, with a receiver that refuses once. No block asks again
+   after that, and the view's own claim has to be reachable. */
+static void test_leaving_after_a_refusal(void) {
+    begin();
+    step_after(0);
+    refuse = 1;
+    check_int("refused", lte_sib1_give_back(&app), -1);
+    lte_sib1_let_go(&app);
+    refuse = 0;
+    check_int("the view returns", receiver_return(&app, &app.lte.lease_token),
+              0);
+    check_int("to the operator's rate", (long)app.applied.sample_rate_hz,
+              2000000);
+    check_int("and place", (long)app.applied.frequency_hz, HOME);
+    check_int("nothing claimed", receiver_lease_depth(&app.lease), 0);
 }
 
 static void test_a_return_that_fails(void) {
@@ -187,6 +206,7 @@ int main(void) {
     test_a_read();
     test_no_read();
     test_somebody_else_wants_it();
+    test_leaving_after_a_refusal();
     test_a_return_that_fails();
     test_it_waits_its_turn();
     return check_report("LTE SIB1: the borrowed rate always goes back");

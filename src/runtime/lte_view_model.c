@@ -120,12 +120,14 @@ void lte_view_model_build(const struct lte_view *lte,
     {
         const struct lte_sib1_cell *cell = lte_sib1_session_current(&lte->sib1);
 
+        if (!cell && s->cell_valid && s->cell.extended_cp)
+            lte_sib1_session_status(&lte->sib1, out->sib1_note,
+                                    sizeof(out->sib1_note));
         if (cell && s->cell_valid && cell->cell.pci == s->cell.pci &&
             lte_sib1_session_on_carrier(&lte->sib1, centre_hz)) {
             const struct lte_sib1_message *said = &cell->message;
-            size_t used = 0;
 
-            out->sib1_reading = lte->sib1.borrowed;
+            out->sib1_reading = lte_sib1_session_borrowing(&lte->sib1);
             /* A source too narrow for the cell stays too narrow. */
             out->sib1_can_read_again =
                 cell->outcome != LTE_SIB1_WAITING &&
@@ -133,13 +135,9 @@ void lte_view_model_build(const struct lte_view *lte,
             lte_sib1_session_status(&lte->sib1, out->sib1_note,
                                     sizeof(out->sib1_note));
             out->sib1_valid = cell->outcome == LTE_SIB1_ANSWERED;
-            for (i = 0; out->sib1_valid && i < said->plmn_count; i++)
-                used += (size_t)snprintf(
-                    out->operators + used, sizeof(out->operators) - used,
-                    "%s%s / %s%s", i ? ", " : "", said->plmn[i].mcc,
-                    said->plmn[i].mnc,
-                    said->plmn[i].reserved ? " (reserved)" : "");
             if (out->sib1_valid) {
+                lte_sib1_operators(said, "", " / ", out->operators,
+                                   sizeof(out->operators));
                 out->tracking_area = said->tracking_area;
                 out->lte_cell_identity = said->cell_identity;
                 out->barred = said->barred;

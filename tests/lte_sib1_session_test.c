@@ -23,17 +23,14 @@ int lte_rate_factor(int prb) { return prb == 50 ? 8 : prb == 6 ? 1 : 16; }
 static int pile_found;             /* copies there when asked */
 static double asked_seconds;
 
-int lte_sib1_find_combined(const float *i_samples, const float *q_samples,
-                           size_t pair_count, double sample_rate,
-                           const struct lte_control_config *cfg,
-                           double frequency_offset_hz, double seconds,
-                           struct lte_sib1_work *work,
-                           struct lte_sib1_combine *combine,
-                           struct lte_sib1_block *out) {
-    (void)i_samples; (void)q_samples; (void)pair_count; (void)sample_rate;
+int lte_sib1_find(const struct lte_sib1_samples *in,
+                  const struct lte_control_config *cfg,
+                  double frequency_offset_hz, struct lte_sib1_work *work,
+                  struct lte_sib1_combine *combine,
+                  struct lte_sib1_block *out) {
     (void)work;
     asked++;
-    asked_seconds = seconds;
+    asked_seconds = in->started_at;
     pile_found = combine->copies++;
     asked_cell = *cfg;
     asked_offset = frequency_offset_hz;
@@ -79,10 +76,11 @@ static void observe(struct lte_sib1_session *s, int pci, double offset,
     observe_at(s, CARRIER, pci, offset, prb);
 }
 
+/* A block of 0.1 s, which is what it adds to a clock of signal tried. */
 static int feed(struct lte_sib1_session *s, double now) {
-    static const float samples[1];
-    return lte_sib1_session_feed(s, samples, samples, 1, WIDE, now, now,
-                                 NULL);
+    struct lte_sib1_samples in = {NULL, NULL, WIDE / 10, WIDE, 0.0};
+    in.started_at = now;
+    return lte_sib1_session_feed(s, &in, now, NULL);
 }
 static int outcome(const struct lte_sib1_session *s) {
     const struct lte_sib1_cell *c = lte_sib1_session_current(s);
@@ -231,8 +229,8 @@ static void test_a_source_already_wide_enough(void) {
               (long)lte_sib1_session_wants(&s, WIDE, WIDE), 0);
     set_answer(0, LTE_SIB1_NO_MESSAGE, 1);
     feed(&s, 1000.0);
-    check_int("with nothing borrowed there is no clock", outcome(&s),
-              LTE_SIB1_WAITING);
+    check_int("with nothing borrowed the time of day is no limit",
+              outcome(&s), LTE_SIB1_WAITING);
     set_answer(-1, LTE_SIB1_NO_SUBFRAME, 1);
     feed(&s, 0.0);
     check_int("a rate that does not cover the cell is not a try",
@@ -243,7 +241,6 @@ static void test_a_source_already_wide_enough(void) {
 
 /* Copies are of one cell's message; another's on the same pile are noise. */
 static void test_whose_copies_they_are(void) {
-    static const float samples[1];
     struct lte_sib1_session s;
 
     lte_sib1_session_reset(&s);
@@ -271,11 +268,54 @@ static void test_whose_copies_they_are(void) {
     feed(&s, 1.2);
     check_int("and so does asking again", pile_found, 0);
     set_answer(1, LTE_SIB1_READ, 1);
-    lte_sib1_session_feed(&s, samples, samples, 131072, WIDE, 50.0, 1.3, NULL);
+    feed(&s, 1.3);
     check_close("placed by when its first sample was on air", asked_seconds,
-                50.0 - 131072.0 / WIDE, 1e-9);
+                1.3, 1e-9);
     check_int("and how many it took is kept",
               lte_sib1_session_current(&s)->copies, 2);
+}
+
+/* A recording is read at any speed, so its limit is the signal in it. */
+static void test_a_limit_with_nothing_borrowed(void) {
+    struct lte_sib1_session s;
+    int n;
+
+    lte_sib1_session_reset(&s);
+    observe(&s, 8, 0.0, 50);
+    set_answer(0, LTE_SIB1_NO_MESSAGE, 1);
+    for (n = 0; n < LTE_SIB1_LIMIT_SECONDS / 0.1 - 1; n++)
+        feed(&s, 0.0);
+    check_int("still trying", outcome(&s), LTE_SIB1_WAITING);
+    feed(&s, 0.0);
+    feed(&s, 0.0);
+    check_int("then it says so", outcome(&s), LTE_SIB1_TIMED_OUT);
+    check_int("with nothing to give back", lte_sib1_session_done(&s), 0);
+    lte_sib1_session_again(&s);
+    check_int("and can be asked again", outcome(&s), LTE_SIB1_WAITING);
+}
+
+static void test_an_extended_prefix(void) {
+    struct lte_sib1_session s;
+    struct lte_cell cell;
+
+    lte_sib1_session_reset(&s);
+    memset(&cell, 0, sizeof(cell));
+    cell.extended_cp = 1;
+    lte_sib1_session_observe(&s, CARRIER, &cell, NULL);
+    check_str("said why there is nothing", said(&s),
+              "SIB1 is not read from a cell with the extended cyclic prefix.");
+    cell.extended_cp = 0;
+    cell.pci = 1;
+    lte_sib1_session_observe(&s, CARRIER, &cell, NULL);
+    check_str("and not of the next cell", said(&s), "");
+}
+
+static void test_every_outcome_has_a_word(void) {
+    check_str("read", lte_sib1_outcome_name(LTE_SIB1_ANSWERED), "read");
+    check_str("reach", lte_sib1_outcome_name(LTE_SIB1_OUT_OF_REACH),
+              "out-of-reach");
+    check_str("refused", lte_sib1_outcome_name(LTE_SIB1_REFUSED), "refused");
+    check_str("time", lte_sib1_outcome_name(LTE_SIB1_TIMED_OUT), "timed-out");
 }
 
 static void test_more_cells_than_it_keeps(void) {
@@ -303,6 +343,9 @@ int main(void) {
     test_the_ways_of_not_answering();
     test_a_source_already_wide_enough();
     test_whose_copies_they_are();
+    test_a_limit_with_nothing_borrowed();
+    test_an_extended_prefix();
+    test_every_outcome_has_a_word();
     test_more_cells_than_it_keeps();
     return check_report("LTE SIB1: when to widen, when to stop, whose it is");
 }

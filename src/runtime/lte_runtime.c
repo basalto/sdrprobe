@@ -18,8 +18,9 @@ int lte_on_grid(const struct app *app) {
 
     /* A capture of a whole cell is read through a decimated copy. A receiver
        is put on the narrow rate, which is what the measurements want. */
-    return app->receiver_mode ? factor == 1 || app->lte.sib1.borrowed
-                              : factor != 0;
+    if (!app->receiver_mode)
+        return factor != 0;
+    return factor == 1 || lte_sib1_session_borrowing(&app->lte.sib1);
 }
 
 void view_lte_defaults(struct app *app) {
@@ -102,7 +103,11 @@ void enter_lte(struct app *app) {
 
 void leave_lte(struct app *app) {
     app->lte.scan.running = 0;
-    lte_sib1_give_back(app);
+    /* If the rate will not go back by itself, let go of it: nothing asks again
+       once this view is left, and its claim would stand in the way of the
+       view's own, which puts back the rate as well. */
+    if (lte_sib1_give_back(app) < 0)
+        lte_sib1_let_go(app);
     /* Both halves of the snapshot: the frequency the operator was on and the
        rate they were sampling at, neither of which this view chose. */
     receiver_return(app, &app->lte.lease_token);
@@ -452,15 +457,16 @@ int update_lte(struct app *app, double now) {
 
     /* A borrowed rate is for the message alone: the narrow chain as well would
        cost more than a block of 8.5 ms has. */
-    if (app->lte.sib1.borrowed)
+    if (lte_sib1_session_borrowing(&app->lte.sib1))
         return lte_sib1_step(app);
     if (factor > 1) {
-        struct lte_sib1_work *work = &app->lte.sib1_work;
-        pairs = lte_decimate(i_samples, q_samples, pairs, factor,
-                             work->narrow_i, work->narrow_q,
-                             LTE_SIB1_NARROW_MAX);
-        i_samples = work->narrow_i;
-        q_samples = work->narrow_q;
+        struct lte_sib1_samples block = lte_sib1_samples_of(app);
+
+        pairs = lte_narrow_add(&app->lte.narrow, &block);
+        if (!pairs)
+            return lte_sib1_step(app);
+        i_samples = app->lte.narrow.i;
+        q_samples = app->lte.narrow.q;
         rate = LTE_SAMPLE_RATE_HZ;
     }
 

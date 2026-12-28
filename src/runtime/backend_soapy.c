@@ -28,6 +28,7 @@
  */
 
 #include "runtime/device_backend.h"
+#include "runtime/stream_gate.h"
 
 #ifdef HAVE_SOAPY
 
@@ -43,7 +44,7 @@
 
 /*
  * The backend's own handle. The device is SoapySDR's; the RX stream and the
- * stop flag are ours. `stop` is set from another thread (the caller's `stop`)
+ * stop flag are ours. `stop` is asked for from another thread (stream_gate.h)
  * while `stream` loops on the worker thread, exactly as the capture backend's
  * flag is -- a single word polled, no queue (ADR-0002).
  */
@@ -55,8 +56,7 @@ struct soapy_handle {
     uint32_t tuned_hz;  /* the frequency wanted, 0 before the first tuning */
     int has_gps;        /* a GPS the driver can read */
     int gps_pulse;      /* and its pulse is the one being timed */
-    volatile int stop;
-    int streaming;      /* from another thread too, so through __atomic */
+    struct stream_gate gate;
 };
 
 /* RX channel 0. MIMO is out of scope for this ticket (07, "Not in scope"). */
@@ -338,9 +338,9 @@ static int stream_blocks(struct soapy_handle *h, device_block_fn cb, void *ctx,
         return -1;
     }
 
-    while (!h->stop) {
+    while (!stream_gate_stopping(&h->gate)) {
         size_t filled = 0;   /* pairs */
-        while (filled < elems_per_block && !h->stop) {
+        while (filled < elems_per_block && !stream_gate_stopping(&h->gate)) {
             void *buffs[1];
             int flags = 0;
             long long time_ns = 0;
@@ -367,11 +367,6 @@ static int stream_blocks(struct soapy_handle *h, device_block_fn cb, void *ctx,
     return 0;
 }
 
-/*
- * `stop` is cleared before `streaming` says there is anything to stop. Cleared
- * after the stream was set up, it could wipe out a stop that had come first,
- * and the caller then waited for ever for a worker that never ended.
- */
 static int soapy_stream(struct device_session *s, device_block_fn cb, void *ctx,
                         uint32_t block_bytes) {
     struct soapy_handle *h = s ? s->handle : NULL;
@@ -379,20 +374,16 @@ static int soapy_stream(struct device_session *s, device_block_fn cb, void *ctx,
 
     if (!h)
         return -1;
-    h->stop = 0;
-    __atomic_store_n(&h->streaming, 1, __ATOMIC_SEQ_CST);
+    stream_gate_open(&h->gate);
     result = stream_blocks(h, cb, ctx, block_bytes);
-    __atomic_store_n(&h->streaming, 0, __ATOMIC_SEQ_CST);
+    stream_gate_close(&h->gate);
     return result;
 }
 
-/* Refuses while nothing streams, as librtlsdr's does, and callers try again. */
 static int soapy_stop(struct device_session *s) {
     struct soapy_handle *h = s ? s->handle : NULL;
-    if (!h || !__atomic_load_n(&h->streaming, __ATOMIC_SEQ_CST))
-        return -1;
-    h->stop = 1;
-    return 0;
+
+    return h ? stream_gate_stop(&h->gate) : -1;
 }
 
 /*

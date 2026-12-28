@@ -354,6 +354,8 @@ void *file_worker(void *arg) {
     }
 
     const size_t block_bytes = acquisition_block_bytes(acq);
+    const double byte_rate =
+        (double)(block_bytes / SAMPLE_BLOCK_PAIRS) * acq->sample_rate;
 
     while (!worker_stop_requested(acq)) {
         size_t filled = 0;
@@ -381,12 +383,9 @@ void *file_worker(void *arg) {
                    report a clean end, so a script decoding a capture stops
                    instead of decoding it again. */
                 if (!acq->capture_loop) {
-                    published_pairs += filled * SAMPLE_BLOCK_PAIRS /
-                                       block_bytes;
                     if (filled > 0)
                         publish_block_at(acq, block, (uint32_t)filled,
-                                         (double)published_pairs /
-                                             acq->sample_rate);
+                                         (double)position / byte_rate);
                     finish_worker(acq, NULL);
                     return NULL;
                 }
@@ -407,7 +406,8 @@ void *file_worker(void *arg) {
            real time is measured in. */
         published_pairs += SAMPLE_BLOCK_PAIRS;
         publish_block_at(acq, block, (uint32_t)block_bytes,
-                         (double)published_pairs / acq->sample_rate);
+                         (double)(position ? position
+                                           : acq->capture_bytes) / byte_rate);
         /* Pacing exists so playback looks like a receiver. A lossless run has
            no display to feed and publish_block already waits for the consumer,
            so pacing would only make the check slower. */

@@ -337,6 +337,46 @@ static void test_file_worker_reads_a_capture_whole(void) {
     teardown();
 }
 
+/* Going round again is a jump back, and said so: a place in the recording is
+   what the block's time is. */
+static void test_a_loop_goes_back(void) {
+    const char *path = "testfiles/adsb_cpr_pair.bin";
+    FILE *capture = fopen(path, "rb");
+    struct slot_snapshot snap;
+    pthread_t thread;
+    double last = 0.0, length;
+    int guard = 0, back = 0;
+
+    if (!capture) {
+        check_skip(path);
+        return;
+    }
+    setup();
+    fseek(capture, 0, SEEK_END);
+    acq.capture_bytes = (uint64_t)ftell(capture);
+    fseek(capture, 0, SEEK_SET);
+    length = (double)acq.capture_bytes / 2.0 / 2000000.0;
+    acquisition_set_lossless(&acq, 1);
+    acquisition_attach_source(&acq, NULL, capture, 2000000U, 2, path, 1);
+    pthread_create(&thread, NULL, file_worker, &acq);
+    while (!back && guard++ < 1000000) {
+        struct timespec pause = { 0, 200000L };
+
+        if (!take(&snap)) {
+            nanosleep(&pause, NULL);
+            continue;
+        }
+        check_true("never past the end", acq.raw_ended_at <= length + 1e-9);
+        back = acq.raw_ended_at < last;
+        last = acq.raw_ended_at;
+    }
+    check_int("it went back", back, 1);
+    request_worker_stop(&acq);
+    pthread_join(thread, NULL);
+    fclose(capture);
+    teardown();
+}
+
 /*
  * A block is SAMPLE_BLOCK_PAIRS pairs, so how many *bytes* that is depends on
  * the source's container -- and a container wider than the buffers is refused
@@ -553,6 +593,7 @@ int main(void) {
     test_lossless_delivers_every_block();
     test_stop_wakes_a_waiting_publisher();
     test_file_worker_reads_a_capture_whole();
+    test_a_loop_goes_back();
 
     return check_report("acquisition slot");
 }

@@ -108,8 +108,8 @@ receiver has started, and on the B210 the program then never ended. The stop
 came before the SoapySDR worker had set its stream up, and the worker cleared
 the stop flag on its way in. `soapy_stop()` now refuses until there is a stream
 to stop, as librtlsdr's does, and the caller tries again. An interrupt in the
-first moments of any run could have done the same. There is no check for it:
-the backend needs the device, and it was tried live.
+first moments of any run could have done the same. It was tried live.
+
 
 ## Comments
 
@@ -123,3 +123,18 @@ runs each. Its reads with the offset fixed are from two recordings, 94 and 95.
 `--lte-scan 3` took 4 min 56 s and listed 1500, 1875 and 1297. The last is probably the
 cell at 1300, three channels off, so a scan's channel is not always the centre
 of a wide cell. 1700 was not in it.
+
+**2026-12-28, after a review of the branch.** v0.80.0. What it found, fixed:
+
+- A tuning of less than 50 kHz made during a read was undone when the rate went
+  back. Any change of place is kept now.
+- A receiver that refused to give the rate back as the LTE tab was left was
+  never asked again, and the claim blocked the view's own return.
+- With nothing borrowed there was no time limit, so a recording that never read
+  said "not yet" for ever. It is 4 s of signal.
+- A recording's time ran on across the loop, so copies could be added in the
+  wrong version. It is the place in the recording, and going back starts over.
+- A 30.72 MS/s recording was refused (ticket 05).
+- An extended-cyclic-prefix cell gave no reason for having no answer.
+- The stop above has a check: `src/runtime/stream_gate.h`,
+  `check-device-backend`.

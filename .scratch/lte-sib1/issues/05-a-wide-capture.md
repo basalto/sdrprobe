@@ -41,5 +41,6 @@ testfiles/lte_b20_wide.bin --earfcn 6300 --sample-rate 15360000 --decode
 - **30.72 MS/s is refused, which is less than this ticket asked.** A block is
   4.3 ms there, under half a frame, so the narrow chain finds no cell in one.
   A capture that wide would need blocks joined first, and there is none.
+  **Accepted since v0.80.0**, with them joined (`lte_narrow_add()`).
 - A capture sampled wider than its cell needs is read too.
 - The sidecar holds the physical cell identity beside the other two numbers.

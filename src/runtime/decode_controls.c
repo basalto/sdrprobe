@@ -148,7 +148,9 @@ int decode_lte_read_again(struct app *app, char *error, size_t cap) {
         return -1;
     }
     if (!cell) {
-        snprintf(error, cap, "no cell here has said how wide it is yet");
+        lte_sib1_session_status(&app->lte.sib1, error, cap);
+        if (!error[0])
+            snprintf(error, cap, "no cell here has said how wide it is yet");
         return -1;
     }
     if (acquisition_recording_status(&app->acq, NULL, NULL, 0)) {

@@ -1406,7 +1406,8 @@ Tabs are presentation only, not the boundary (ADR-0010, ADR-0021).
   descramble (four offsets, since one transmission does not say which quarter
   of the 40 ms period it is) → rate dematch → tail-biting rate-1/3 Viterbi →
   CRC-16 masked by the antenna-port count → a Master Information Block.
-  `src/tech/lte_gold.h` holds the length-31 Gold sequence both sides need.
+  `src/tech/lte_gold.h` holds the length-31 Gold sequence both sides need, and
+  `src/tech/lte_convolutional.h` the code and parity `lte_control` shares.
 - `src/tech/lte_control.{c,h}` and `src/tech/lte_sib1.{c,h}` — System
   Information Block 1 as far as a parity-checked transport block, from one
   sample block at the **whole-cell rate**, 1.92 x 2^n MS/s (ADR-0030).
@@ -1439,9 +1440,9 @@ Tabs are presentation only, not the boundary (ADR-0010, ADR-0021).
   the LTE view says so. `lte_view_model_build()` shows an answer only while its
   identity **and** its carrier are the ones on screen.
   **A picture of that view over `lte_b20_wide.bin` or a live cell shows the
-  mast**: never commit one. A capture may be at 2, 4 or 8 times 1.92 and
-  not 16, where a block holds less than half a frame and no cell is found. An RTL-SDR cannot use them on any cell wider
-  than six blocks.
+  mast**: never commit one. A capture may be at 2, 4, 8 or 16 times 1.92;
+  at 16 a block holds less than half a frame, so `lte_narrow_add()` joins them
+  for the cell search. An RTL-SDR reads only a six-block cell's.
 - `src/tech/lte_turbo.{c,h}` and `src/tech/lte_transport.{c,h}` — the coding of every
   LTE shared channel, which `lte_sib1` is the first to use. The turbo code is rate 1/3 with a quadratic
   permutation polynomial between its two encoders, decoded max-log-MAP;

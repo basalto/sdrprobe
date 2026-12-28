@@ -122,7 +122,26 @@ static void test_what_is_refused(void) {
     refuse("a level outside its range", 80, "110001");
 }
 
+static void test_operators_as_text(void) {
+    struct lte_sib1_message m;
+    char text[64], tight[8];
+
+    memset(&m, 0, sizeof(m));
+    m.plmn_count = 2;
+    strcpy(m.plmn[0].mcc, "001");
+    strcpy(m.plmn[0].mnc, "01");
+    strcpy(m.plmn[1].mcc, "001");
+    strcpy(m.plmn[1].mnc, "002");
+    m.plmn[1].reserved = 1;
+    lte_sib1_operators(&m, "MCC ", " MNC ", text, sizeof(text));
+    check_str("every operator", text,
+              "MCC 001 MNC 01, MCC 001 MNC 002 (reserved)");
+    lte_sib1_operators(&m, "", " / ", tight, sizeof(tight));
+    check_str("cut short and no further", tight, "001 / 0");
+}
+
 int main(void) {
+    test_operators_as_text();
     test_one_network();
     test_everything_at_once();
     test_what_is_refused();

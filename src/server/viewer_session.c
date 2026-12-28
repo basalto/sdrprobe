@@ -1229,7 +1229,7 @@ int viewer_session_run(struct app *app) {
         published = monotonic_seconds() - started;
         /* A block at LTE's borrowed rate is 8.5 ms, and the usual wait would
            sleep through two of every three. It is held four seconds at most. */
-        viewer_link_poll(&link, app->lte.sib1.borrowed
+        viewer_link_poll(&link, lte_sib1_session_borrowing(&app->lte.sib1)
                                     ? 1 : VIEWER_SESSION_POLL_MS);
         if (debug_log_active()) {
             struct loop_pass pass;

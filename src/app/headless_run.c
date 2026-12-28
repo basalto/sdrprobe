@@ -102,35 +102,28 @@ static void print_sib1(const struct app *app)
 {
     const struct lte_sib1_cell *cell = lte_sib1_session_current(&app->lte.sib1);
     const struct lte_sib1_message *said = &cell->message;
-    char why[160];
-    int n;
+    char why[160], who[160];
 
     if (cell->outcome != LTE_SIB1_ANSWERED) {
         lte_sib1_session_status(&app->lte.sib1, why, sizeof(why));
         printf("SIB1  not read. %s\n", why);
         return;
     }
-    printf("SIB1 ");
-    for (n = 0; n < said->plmn_count; n++)
-        printf("%s MCC %s MNC %s%s", n ? "," : "", said->plmn[n].mcc,
-               said->plmn[n].mnc, said->plmn[n].reserved ? " (reserved)" : "");
-    printf("  TAC %d  cell identity %u  band %d  %s\n", said->tracking_area,
-           said->cell_identity, said->band,
+    lte_sib1_operators(said, "MCC ", " MNC ", who, sizeof(who));
+    printf("SIB1  %s  TAC %d  cell identity %u  band %d  %s\n", who,
+           said->tracking_area, said->cell_identity, said->band,
            said->barred ? "barred" : "not barred");
 }
 
 /* The same for --lte-chain, a field to a word. */
 static void print_chain_sib1(const struct app *app)
 {
-    static const char *const reasons[] = {
-        "waiting", "read", "out-of-reach", "refused", "timed-out"
-    };
     const struct lte_sib1_cell *cell = lte_sib1_session_current(&app->lte.sib1);
     const struct lte_sib1_message *said = &cell->message;
     int n;
 
     printf("lte-chain-sib1 pci %d %s rate_hz %u blocks %llu bad_parity %llu "
-           "seconds %.3f", cell->cell.pci, reasons[cell->outcome],
+           "seconds %.3f", cell->cell.pci, lte_sib1_outcome_name(cell->outcome),
            cell->rate_needed_hz, (unsigned long long)cell->blocks_tried,
            (unsigned long long)cell->parity_failures, cell->seconds);
     if (cell->outcome == LTE_SIB1_ANSWERED) {
@@ -671,7 +664,7 @@ int run_headless(struct app *app) {
         /* A read in progress is let finish; it has a limit of its own. */
         while (!stop_requested() &&
                (monotonic_seconds() - began < limit ||
-                app->lte.sib1.borrowed)) {
+                lte_sib1_session_borrowing(&app->lte.sib1))) {
             struct timespec tick = { 0, 5 * 1000000L };
             struct slot_snapshot snapshot;
             struct lte_chain_block input;
@@ -692,7 +685,7 @@ int run_headless(struct app *app) {
             }
             /* A borrowed rate's blocks are for SIB1 and are not walked, so the
                counts below are of the narrow rate alone. */
-            if (app->lte.sib1.borrowed) {
+            if (lte_sib1_session_borrowing(&app->lte.sib1)) {
                 if (lte_sib1_step(app))
                     print_chain_sib1(app);
                 continue;

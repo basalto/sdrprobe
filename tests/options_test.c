@@ -182,7 +182,9 @@ static void test_conflicting_flags(void) {
     accepts("--technology lte --sample-rate 3840000 --file x.bin");
     accepts("--technology lte --sample-rate 7680000 --file x.bin");
     rejects("--technology lte --sample-rate 5760000 --file x.bin");
-    rejects("--technology lte --sample-rate 30720000 --file x.bin");
+    accepts("--technology lte --sample-rate 30720000 --file x.bin");
+    rejects("--technology lte --sample-rate 61440000 --file x.bin");
+    rejects("--earfcn 6300 --sample-rate 30720000");
     rejects("--technology lte --sample-rate 2M --file x.bin");
     /* A band scan walks the band; a decode reads one tuning; a survey prints
        its own list. No two of them share a stdout or a receiver. */

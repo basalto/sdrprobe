@@ -82,36 +82,6 @@ size_t lte_decimate(const float *i_samples, const float *q_samples,
     return count;
 }
 
-static void fft(float *re, float *im, int size) {
-    int i, j = 0, length, k;
-
-    for (i = 1; i < size; i++) {
-        int bit = size >> 1;
-        for (; j & bit; bit >>= 1)
-            j ^= bit;
-        j ^= bit;
-        if (i < j) {
-            float t = re[i]; re[i] = re[j]; re[j] = t;
-            t = im[i]; im[i] = im[j]; im[j] = t;
-        }
-    }
-    for (length = 2; length <= size; length *= 2) {
-        double step = -2.0 * M_PI / length;
-        for (k = 0; k < length / 2; k++) {
-            float wr = (float)cos(step * k), wi = (float)sin(step * k);
-            for (i = k; i < size; i += length) {
-                int o = i + length / 2;
-                float tr = re[o] * wr - im[o] * wi;
-                float ti = re[o] * wi + im[o] * wr;
-                re[o] = re[i] - tr;
-                im[o] = im[i] - ti;
-                re[i] += tr;
-                im[i] += ti;
-            }
-        }
-    }
-}
-
 /* Where a symbol's useful part begins, in a subframe `factor` times as dense
    as the narrow grid. */
 static size_t useful_offset(int symbol, int factor) {
@@ -142,7 +112,7 @@ static void read_grid(const float *si, const float *sq, int factor,
             re[n] = si[at] * cr - sq[at] * ci;
             im[n] = si[at] * ci + sq[at] * cr;
         }
-        fft(re, im, size);
+        lte_fft(re, im, size, 0);
         for (k = 0; k < 2 * half; k++) {
             int subcarrier = k < half ? k - half : k - half + 1;
             int bin = subcarrier < 0 ? subcarrier + size : subcarrier;
@@ -610,8 +580,13 @@ static void say_assignment(struct lte_sib1_block *out,
  * nothing to back it, or after four in a row disagree, the grid starts again.
  */
 static int on_grid(struct lte_sib1_combine *c, double seconds) {
-    double steps = (seconds - c->last_seconds) / 0.010;
-    double whole = floor(steps + 0.5);
+    double steps, whole;
+
+    /* A recording that began again: nothing says which version is next. */
+    if (seconds < c->last_seconds)
+        memset(c, 0, sizeof(*c));
+    steps = (seconds - c->last_seconds) / 0.010;
+    whole = floor(steps + 0.5);
 
     if (c->hits && (whole < 1.0 ||
                     fabs(steps - whole) * 0.010 > LTE_SIB1_GRID_SECONDS)) {
@@ -628,15 +603,10 @@ static int on_grid(struct lte_sib1_combine *c, double seconds) {
     return 1;
 }
 
-int lte_sib1_from_grid(const struct lte_control_config *cfg,
-                       struct lte_sib1_work *w, struct lte_sib1_block *out) {
-    return lte_sib1_from_grid_combined(cfg, 0.0, w, NULL, out);
-}
-
-int lte_sib1_from_grid_combined(const struct lte_control_config *cfg,
-                                double seconds, struct lte_sib1_work *w,
-                                struct lte_sib1_combine *combine,
-                                struct lte_sib1_block *out) {
+int lte_sib1_from_grid(const struct lte_control_config *cfg, double seconds,
+                       struct lte_sib1_work *w,
+                       struct lte_sib1_combine *combine,
+                       struct lte_sib1_block *out) {
     int first[LTE_COMMON_CANDIDATES], level[LTE_COMMON_CANDIDATES];
     float soft[8 * LTE_BITS_PER_CCE];
     int port, regs, candidates, c, f, n;
@@ -771,36 +741,24 @@ static long find_primary(const float *si, const float *sq, size_t count,
     return found;
 }
 
-int lte_sib1_find(const float *i_samples, const float *q_samples,
-                  size_t pair_count, double sample_rate,
+int lte_sib1_find(const struct lte_sib1_samples *in,
                   const struct lte_control_config *cfg,
                   double frequency_offset_hz, struct lte_sib1_work *w,
+                  struct lte_sib1_combine *combine,
                   struct lte_sib1_block *out) {
-    return lte_sib1_find_combined(i_samples, q_samples, pair_count,
-                                  sample_rate, cfg, frequency_offset_hz, 0.0,
-                                  w, NULL, out);
-}
-
-int lte_sib1_find_combined(const float *i_samples, const float *q_samples,
-                           size_t pair_count, double sample_rate,
-                           const struct lte_control_config *cfg,
-                           double frequency_offset_hz, double seconds,
-                           struct lte_sib1_work *w,
-                           struct lte_sib1_combine *combine,
-                           struct lte_sib1_block *out) {
     int factor;
     size_t narrow, length;
     long primary, start;
 
-    if (!i_samples || !q_samples || !w || !out ||
+    if (!in || !in->i || !in->q || !w || !out ||
         !lte_control_config_valid(cfg))
         return -1;
     memset(out, 0, sizeof(*out));
-    factor = lte_rate_multiple(sample_rate);
+    factor = lte_rate_multiple(in->rate);
     if (factor < lte_rate_factor(cfg->prb))
         return -1;
     length = (size_t)LTE_SUBFRAME_SAMPLES * (size_t)factor;
-    narrow = lte_decimate(i_samples, q_samples, pair_count, factor,
+    narrow = lte_decimate(in->i, in->q, in->count, factor,
                           w->narrow_i, w->narrow_q, LTE_SIB1_NARROW_MAX);
     primary = find_primary(w->narrow_i, w->narrow_q, narrow, cfg->pci,
                            frequency_offset_hz);
@@ -811,7 +769,7 @@ int lte_sib1_find_combined(const float *i_samples, const float *q_samples,
        reference signals do not. A failure in one subframe 5 leaves whatever
        the best of them reached in `out`. */
     for (start = (primary - LTE_PSS_USEFUL_OFFSET) * factor;
-         start < 0 || (size_t)start + length <= pair_count;
+         start < 0 || (size_t)start + length <= in->count;
          start += LTE_HALF_FRAME_SAMPLES * factor) {
         struct lte_sib1_block was = *out;
         const float *si, *sq;
@@ -819,19 +777,19 @@ int lte_sib1_find_combined(const float *i_samples, const float *q_samples,
 
         if (start < 0)
             continue;
-        si = i_samples + start;
-        sq = q_samples + start;
-        read_grid(si, sq, factor, frequency_offset_hz, sample_rate, cfg->prb,
+        si = in->i + start;
+        sq = in->q + start;
+        read_grid(si, sq, factor, frequency_offset_hz, in->rate, cfg->prb,
                   w);
         if (reference_fit(cfg, SUBFRAME5_SLOT, w) <= reference_fit(cfg, 0, w))
             continue;
         offset = frequency_offset_hz + reference_offset(cfg, w);
-        read_grid(si, sq, factor, offset, sample_rate, cfg->prb, w);
+        read_grid(si, sq, factor, offset, in->rate, cfg->prb, w);
         out->subframes++;
         out->subframe_start = (size_t)start;
         out->frequency_offset_hz = offset;
-        if (lte_sib1_from_grid_combined(cfg, seconds + start / sample_rate, w,
-                                        combine, out))
+        if (lte_sib1_from_grid(cfg, in->started_at + start / in->rate, w,
+                               combine, out))
             return 1;
         if (was.status > out->status) {
             was.subframes = out->subframes;
@@ -839,4 +797,19 @@ int lte_sib1_find_combined(const float *i_samples, const float *q_samples,
         }
     }
     return 0;
+}
+
+size_t lte_narrow_add(struct lte_narrow_run *run,
+                      const struct lte_sib1_samples *in) {
+    /* Half a sample of the narrow grid: anything more is a gap or a jump. */
+    if (run->taken ||
+        fabs(in->started_at - run->ended_at) > 0.5 / LTE_SAMPLE_RATE_HZ)
+        run->count = 0;
+    run->count += lte_decimate(in->i, in->q, in->count,
+                               lte_rate_multiple(in->rate),
+                               run->i + run->count, run->q + run->count,
+                               LTE_SIB1_NARROW_MAX - run->count);
+    run->ended_at = in->started_at + (double)in->count / in->rate;
+    run->taken = run->count >= LTE_NARROW_ENOUGH;
+    return run->taken ? run->count : 0;
 }

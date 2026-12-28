@@ -1,5 +1,6 @@
 #include "tech/lte_sib1_message.h"
 
+#include <stdio.h>
 #include <string.h>
 
 /* Bits still to come. Running out is remembered rather than tested at every
@@ -92,4 +93,18 @@ int lte_sib1_parse(const uint8_t *bits, int count,
         take(&r, 6);
     out->band = (int)take(&r, 6) + 1;
     return !r.short_of;
+}
+
+void lte_sib1_operators(const struct lte_sib1_message *m, const char *before,
+                        const char *between, char *out, size_t cap) {
+    size_t used = 0;
+    int n;
+
+    if (cap)
+        out[0] = '\0';
+    for (n = 0; n < m->plmn_count && used < cap; n++)
+        used += (size_t)snprintf(out + used, cap - used, "%s%s%s%s%s%s",
+                                 n ? ", " : "", before, m->plmn[n].mcc,
+                                 between, m->plmn[n].mnc,
+                                 m->plmn[n].reserved ? " (reserved)" : "");
 }

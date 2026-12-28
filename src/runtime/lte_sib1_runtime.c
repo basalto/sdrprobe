@@ -12,15 +12,18 @@
  *
  * Whoever wants the receiver next calls this first, whatever the read had got
  * to: everything else LTE does is at 1.92 MS/s. If somebody retuned meanwhile,
- * only the rate goes back. The place they chose stays.
+ * by however little, only the rate goes back. The place they chose stays.
+ *
+ * Returns -1 when the receiver refuses. The claim then stands, and the next
+ * block of this view asks again.
  */
-void lte_sib1_give_back(struct app *app) {
+int lte_sib1_give_back(struct app *app) {
     struct lte_sib1_session *s = &app->lte.sib1;
     int back;
 
-    if (!s->borrowed)
-        return;
-    if (lte_sib1_session_on_carrier(s, app->applied.frequency_hz)) {
+    if (!lte_sib1_session_borrowing(s))
+        return 0;
+    if (app->applied.frequency_hz == app->lte.sib1_tuned_hz) {
         back = receiver_return(app, &app->lte.sib1_token);
     } else {
         back = retune_receiver_at_rate(app, app->applied.frequency_hz,
@@ -29,9 +32,27 @@ void lte_sib1_give_back(struct app *app) {
         if (back == 0)
             receiver_commit(app, &app->lte.sib1_token);
     }
-    /* A refusal leaves the claim standing, and the next block asks again. */
     if (back == 0)
         lte_sib1_session_returned(s);
+    return back;
+}
+
+/* Give the claim up with the rate as it is, for a caller about to set it. */
+void lte_sib1_let_go(struct app *app) {
+    receiver_commit(app, &app->lte.sib1_token);
+    lte_sib1_session_returned(&app->lte.sib1);
+}
+
+/* The block just taken. */
+struct lte_sib1_samples lte_sib1_samples_of(const struct app *app) {
+    struct lte_sib1_samples in;
+
+    in.i = app->frame.i_samples;
+    in.q = app->frame.q_samples;
+    in.count = app->frame.pair_count;
+    in.rate = (double)app->applied.sample_rate_hz;
+    in.started_at = app->acq.raw_ended_at - (double)in.count / in.rate;
+    return in;
 }
 
 /* Look for the message in this block, and move the receiver if that is what
@@ -44,20 +65,17 @@ int lte_sib1_step(struct app *app) {
     struct lte_sib1_session *s = &app->lte.sib1;
     const struct lte_sib1_cell *cell;
     enum lte_sib1_outcome was;
+    struct lte_sib1_samples in = lte_sib1_samples_of(app);
     uint32_t want;
 
-    if (s->borrowed &&
-        !lte_sib1_session_on_carrier(s, app->applied.frequency_hz)) {
+    if (lte_sib1_session_borrowing(s) &&
+        app->applied.frequency_hz != app->lte.sib1_tuned_hz) {
         lte_sib1_give_back(app);
         return 0;
     }
     cell = lte_sib1_session_current(s);
     was = cell ? cell->outcome : LTE_SIB1_WAITING;
-    lte_sib1_session_feed(s, app->frame.i_samples, app->frame.q_samples,
-                          app->frame.pair_count,
-                          (double)app->applied.sample_rate_hz,
-                          app->acq.raw_ended_at, monotonic_seconds(),
-                          &app->lte.sib1_work);
+    lte_sib1_session_feed(s, &in, monotonic_seconds(), &app->lte.sib1_work);
     if (lte_sib1_session_done(s))
         lte_sib1_give_back(app);
 
@@ -70,8 +88,10 @@ int lte_sib1_step(struct app *app) {
         if (receiver_borrow_at(app, &app->lte.sib1_token,
                                app->applied.frequency_hz, want) < 0)
             lte_sib1_session_refused(s);
-        else
+        else {
+            app->lte.sib1_tuned_hz = app->applied.frequency_hz;
             lte_sib1_session_borrowed(s, monotonic_seconds());
+        }
     }
 
     cell = lte_sib1_session_current(s);

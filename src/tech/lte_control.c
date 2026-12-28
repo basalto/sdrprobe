@@ -1,5 +1,7 @@
 #include "tech/lte_control.h"
 
+#include "tech/lte_convolutional.h"
+
 #include <string.h>
 
 int lte_control_config_valid(const struct lte_control_config *cfg) {
@@ -67,13 +69,6 @@ void lte_reg_at(const struct lte_control_config *cfg, int symbol, int first,
             out->subcarrier[n++] = k;
 }
 
-/* The column permutation of the convolutional sub-block interleaver (36.212
-   table 5.1.4-2), which the control channel's groups go through as well. */
-static const int column_order[32] = {
-    1, 17, 9, 25, 5, 21, 13, 29, 3, 19, 11, 27, 7, 23, 15, 31,
-    0, 16, 8, 24, 4, 20, 12, 28, 2, 18, 10, 26, 6, 22, 14, 30
-};
-
 /* order[j] is which of `count` inputs comes out j-th. The padding goes in
    front and never comes out. */
 static void interleave_order(int count, int *order) {
@@ -82,7 +77,7 @@ static void interleave_order(int count, int *order) {
 
     for (column = 0; column < 32; column++)
         for (row = 0; row < rows; row++) {
-            int source = row * 32 + column_order[column];
+            int source = row * 32 + lte_convolutional_column(column);
             if (source >= padding)
                 order[written++] = source - padding;
         }
@@ -169,38 +164,13 @@ int lte_common_candidates(int cces, int first[LTE_COMMON_CANDIDATES],
 /* The code a control message is sent in.                              */
 /* ------------------------------------------------------------------ */
 
-#define STATES 64
-
-/* The register holds the six previous bits, the most recent lowest; the
-   generators are 133, 171 and 165 octal. As lte_mib.c's, which
-   check-lte-control compares it with. */
-static void encoder_step(int state, int input, int output[3]) {
-    int s1 = state & 1, s2 = (state >> 1) & 1, s3 = (state >> 2) & 1;
-    int s4 = (state >> 3) & 1, s5 = (state >> 4) & 1, s6 = (state >> 5) & 1;
-
-    output[0] = input ^ s2 ^ s3 ^ s5 ^ s6;
-    output[1] = input ^ s1 ^ s2 ^ s3 ^ s6;
-    output[2] = input ^ s1 ^ s2 ^ s4 ^ s6;
-}
-
-static unsigned int crc16(const uint8_t *bits, int count) {
-    unsigned int reg = 0;
-    int i;
-
-    for (i = 0; i < count; i++) {
-        unsigned int feedback = ((reg >> 15) ^ bits[i]) & 1u;
-        reg = (reg << 1) & 0xffffu;
-        if (feedback)
-            reg ^= 0x1021u;
-    }
-    return reg;
-}
+#define STATES LTE_CONVOLUTIONAL_STATES
 
 void lte_dci_encode(const uint8_t *bits, int count, unsigned int rnti,
                     uint8_t *out, int coded_bits) {
     uint8_t block[LTE_DCI_MAX_BLOCK], coded[3][LTE_DCI_MAX_BLOCK];
     int order[LTE_DCI_MAX_BLOCK];
-    unsigned int parity = crc16(bits, count) ^ rnti;
+    unsigned int parity = lte_crc16(bits, count) ^ rnti;
     int length = count + 16, state = 0, i;
 
     memcpy(block, bits, (size_t)count);
@@ -210,10 +180,9 @@ void lte_dci_encode(const uint8_t *bits, int count, unsigned int rnti,
         state |= block[length - 1 - i] << i;
     for (i = 0; i < length; i++) {
         int output[3], s;
-        encoder_step(state, block[i], output);
+        state = lte_convolutional_step(state, block[i], output);
         for (s = 0; s < 3; s++)
             coded[s][i] = (uint8_t)output[s];
-        state = ((state << 1) | block[i]) & (STATES - 1);
     }
     interleave_order(length, order);
     for (i = 0; i < coded_bits; i++) {
@@ -246,7 +215,7 @@ int lte_dci_decode(const float *soft, int coded_bits, int count,
         metric[state] = 0.0f;
         for (input = 0; input < 2; input++) {
             int output[3], s;
-            encoder_step(state, input, output);
+            lte_convolutional_step(state, input, output);
             for (s = 0; s < 3; s++)
                 branch[state][input][s] = output[s] ? -1.0f : 1.0f;
         }
@@ -277,7 +246,7 @@ int lte_dci_decode(const float *soft, int coded_bits, int count,
 
     for (i = 0; i < 16; i++)
         parity = (parity << 1) | block[count + i];
-    if ((crc16(block, count) ^ parity) != rnti)
+    if ((lte_crc16(block, count) ^ parity) != rnti)
         return 0;
     memcpy(bits, block, (size_t)count);
     return 1;

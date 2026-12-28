@@ -45,6 +45,7 @@ void lte_sib1_session_observe(struct lte_sib1_session *s, uint32_t frequency_hz,
         s->frequency_hz = frequency_hz;
     }
     s->frequency_offset_hz = cell->frequency_offset_hz;
+    s->extended_cp = cell->extended_cp;
     for (at = 0; at < s->count; at++)
         if (s->cells[at].cell.pci == cell->pci)
             break;
@@ -111,9 +112,8 @@ void lte_sib1_session_refused(struct lte_sib1_session *s) {
         c->outcome = LTE_SIB1_REFUSED;
 }
 
-int lte_sib1_session_feed(struct lte_sib1_session *s, const float *i_samples,
-                          const float *q_samples, size_t pair_count,
-                          double sample_rate, double ended_at, double now,
+int lte_sib1_session_feed(struct lte_sib1_session *s,
+                          const struct lte_sib1_samples *in, double now,
                           struct lte_sib1_work *work) {
     struct lte_sib1_cell *c = current_cell(s);
     struct lte_sib1_block block;
@@ -123,12 +123,12 @@ int lte_sib1_session_feed(struct lte_sib1_session *s, const float *i_samples,
         return 0;
     if (s->borrowed)
         c->seconds = now - s->borrowed_at;
-    result = lte_sib1_find_combined(
-        i_samples, q_samples, pair_count, sample_rate, &c->cell,
-        s->frequency_offset_hz, ended_at - (double)pair_count / sample_rate,
-        work, &s->combine, &block);
+    result = lte_sib1_find(in, &c->cell, s->frequency_offset_hz, work,
+                           &s->combine, &block);
     if (result >= 0) {
         c->blocks_tried++;
+        if (!s->borrowed)
+            c->seconds += (double)in->count / in->rate;
         if (block.status == LTE_SIB1_BAD_PARITY)
             c->parity_failures++;
         if (result == 1 &&
@@ -138,7 +138,7 @@ int lte_sib1_session_feed(struct lte_sib1_session *s, const float *i_samples,
             return 1;
         }
     }
-    if (s->borrowed && c->seconds >= LTE_SIB1_LIMIT_SECONDS)
+    if (c->seconds >= LTE_SIB1_LIMIT_SECONDS)
         c->outcome = LTE_SIB1_TIMED_OUT;
     return 0;
 }
@@ -169,6 +169,17 @@ void lte_sib1_session_again(struct lte_sib1_session *s) {
     c->rate_needed_hz = needed;
 }
 
+const char *lte_sib1_outcome_name(enum lte_sib1_outcome outcome) {
+    switch (outcome) {
+    case LTE_SIB1_WAITING: return "waiting";
+    case LTE_SIB1_ANSWERED: return "read";
+    case LTE_SIB1_OUT_OF_REACH: return "out-of-reach";
+    case LTE_SIB1_REFUSED: return "refused";
+    case LTE_SIB1_TIMED_OUT: return "timed-out";
+    }
+    return "?";
+}
+
 void lte_sib1_session_status(const struct lte_sib1_session *s, char *out,
                              size_t cap) {
     const struct lte_sib1_cell *c = lte_sib1_session_current(s);
@@ -176,8 +187,12 @@ void lte_sib1_session_status(const struct lte_sib1_session *s, char *out,
     if (!out || cap == 0)
         return;
     out[0] = '\0';
-    if (!c)
+    if (!c) {
+        if (s && s->extended_cp)
+            snprintf(out, cap, "SIB1 is not read from a cell with the "
+                     "extended cyclic prefix.");
         return;
+    }
     switch (c->outcome) {
     case LTE_SIB1_WAITING:
         if (s->borrowed)

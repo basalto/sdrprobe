@@ -100,8 +100,10 @@ int main(int argc, char **argv) {
     FILE *file;
 
     if (argc < 3 || argc > 4 ||
-        (argc == 4 && strcmp(argv[3], "identity")) || (rate = atof(argv[2])) <= 0.0) {
-        fprintf(stderr, "usage: %s capture.bin sample_rate [identity]\n", argv[0]);
+        (argc == 4 && strcmp(argv[3], "identity")) ||
+        (rate = atof(argv[2])) <= 0.0) {
+        fprintf(stderr, "usage: %s capture.bin sample_rate [identity]\n",
+                argv[0]);
         return 2;
     }
     factor = (int)(rate / LTE_SAMPLE_RATE_HZ + 0.5);
@@ -123,8 +125,8 @@ int main(int argc, char **argv) {
                                      SAMPLE_BLOCK_PAIRS)) ==
            SAMPLE_BLOCK_PAIRS) {
         double began = seconds_now(), took;
-        int result = lte_sib1_find(si, sq, got, rate, &cfg, offset, &work,
-                                   &block);
+        struct lte_sib1_samples in = {si, sq, got, rate, 0.0};
+        int result = lte_sib1_find(&in, &cfg, offset, &work, NULL, &block);
         took = seconds_now() - began;
         spent += took;
         if (took > worst)

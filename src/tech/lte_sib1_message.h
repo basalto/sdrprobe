@@ -1,6 +1,7 @@
 #ifndef LTE_SIB1_MESSAGE_H
 #define LTE_SIB1_MESSAGE_H
 
+#include <stddef.h>
 #include <stdint.h>
 
 /*
@@ -41,5 +42,10 @@ struct lte_sib1_message {
 /* Returns 1 with `out` filled, or 0. `bits` is one bit a byte. */
 int lte_sib1_parse(const uint8_t *bits, int count,
                    struct lte_sib1_message *out);
+
+/* Its operators for a person to read, `before` ahead of each country code and
+   `between` it and the network's: "268 / 01, 268 / 06 (reserved)". */
+void lte_sib1_operators(const struct lte_sib1_message *m, const char *before,
+                        const char *between, char *out, size_t cap);
 
 #endif

@@ -265,7 +265,7 @@ static void read_back(const char *label, const struct lte_control_config *cfg,
     write_subframe(cfg, 10, m);
     receive(cfg, 0.1, work.grid_re, work.grid_im);
     memset(&out, 0, sizeof(out));
-    check_msg(lte_sib1_from_grid(cfg, &work, &out) == 1 &&
+    check_msg(lte_sib1_from_grid(cfg, 0.0, &work, NULL, &out) == 1 &&
                   out.bit_count == m->bit_count &&
                   !memcmp(out.bits, m->bits, (size_t)m->bit_count),
               "%s: cell %d, %d blocks, %d ports: status %d, cfi %d for %d\n",
@@ -410,6 +410,13 @@ static struct message plain_message(void) {
     return m;
 }
 
+static int find_in_air(size_t count, double rate,
+                       const struct lte_control_config *cfg, double offset_hz,
+                       struct lte_sib1_block *out) {
+    struct lte_sib1_samples in = {air_i, air_q, count, rate, 0.0};
+    return lte_sib1_find(&in, cfg, offset_hz, &work, NULL, out);
+}
+
 static void test_from_samples(void) {
     struct lte_control_config cfg = {300, 50, 2, 6, 0};
     struct message m = plain_message();
@@ -426,8 +433,8 @@ static void test_from_samples(void) {
     quiet_air(3.0);
     add_to_air(&cfg, 8, start, offset);
     check_int("read from samples",
-              lte_sib1_find(air_i, air_q, AIR_PAIRS, rate, &cfg, offset - 400.0,
-                            &work, &out), 1);
+              find_in_air(AIR_PAIRS, rate, &cfg, offset - 400.0,
+                          &out), 1);
     check_true("the same bits", out.bit_count == m.bit_count &&
                                     !memcmp(out.bits, m.bits,
                                             (size_t)m.bit_count));
@@ -448,15 +455,15 @@ static void test_from_samples(void) {
 
     check_int("another cell's identity reads nothing", 0,
               (cfg.pci = 303,
-               lte_sib1_find(air_i, air_q, AIR_PAIRS, rate, &cfg, offset, &work,
-                             &out)));
+               find_in_air(AIR_PAIRS, rate, &cfg, offset,
+                          &out)));
     cfg.pci = 300;
     check_int("a rate that does not cover the cell",
-              lte_sib1_find(air_i, air_q, AIR_PAIRS, LTE_SAMPLE_RATE_HZ, &cfg,
-                            offset, &work, &out), -1);
+              find_in_air(AIR_PAIRS, LTE_SAMPLE_RATE_HZ, &cfg, offset,
+                          &out), -1);
     check_int("samples too short to hold a subframe",
-              lte_sib1_find(air_i, air_q, 15359, rate, &cfg, offset, &work,
-                            &out), 0);
+              find_in_air(15359, rate, &cfg, offset,
+                          &out), 0);
     check_int("said so", (int)out.status, LTE_SIB1_NO_SUBFRAME);
 }
 
@@ -471,7 +478,8 @@ static void test_what_nothing_means(void) {
     add_sync(&cfg, 0);
     quiet_air(3.0);
     add_to_air(&cfg, 8, 60000, 0.0);
-    lte_sib1_find(air_i, air_q, AIR_PAIRS, rate, &cfg, 0.0, &work, &out);
+    find_in_air(AIR_PAIRS, rate, &cfg, 0.0,
+                          &out);
     check_int("subframe 0 is not subframe 5", (int)out.status,
               LTE_SIB1_NO_SUBFRAME);
 
@@ -480,7 +488,8 @@ static void test_what_nothing_means(void) {
     add_sync(&cfg, 1);
     quiet_air(3.0);
     add_to_air(&cfg, 8, 60000, 0.0);
-    lte_sib1_find(air_i, air_q, AIR_PAIRS, rate, &cfg, 0.0, &work, &out);
+    find_in_air(AIR_PAIRS, rate, &cfg, 0.0,
+                          &out);
     check_int("an odd frame carries no message", (int)out.status,
               LTE_SIB1_NO_MESSAGE);
 
@@ -491,8 +500,8 @@ static void test_what_nothing_means(void) {
     quiet_air(3.0);
     add_to_air(&cfg, 8, 60000, 0.0);
     check_int("a spoiled block is not read",
-              lte_sib1_find(air_i, air_q, AIR_PAIRS, rate, &cfg, 0.0, &work,
-                            &out), 0);
+              find_in_air(AIR_PAIRS, rate, &cfg, 0.0,
+                          &out), 0);
     check_int("and is called that", (int)out.status, LTE_SIB1_BAD_PARITY);
 }
 
@@ -523,9 +532,9 @@ static int add_up(const struct lte_control_config *cfg, struct message *m,
         m->again = 1;
         receive(cfg, sigma, work.grid_re, work.grid_im);
         memset(&one, 0, sizeof(one));
-        *alone += lte_sib1_from_grid(cfg, &work, &one);
+        *alone += lte_sib1_from_grid(cfg, 0.0, &work, NULL, &one);
         memset(&out, 0, sizeof(out));
-        if (lte_sib1_from_grid_combined(cfg, at, &work, &pile, &out) == 1) {
+        if (lte_sib1_from_grid(cfg, at, &work, &pile, &out) == 1) {
             check_true("the bits that were sent",
                        out.bit_count == m->bit_count &&
                            !memcmp(out.bits, m->bits, (size_t)m->bit_count));
@@ -573,22 +582,25 @@ static void test_a_copy_off_the_grid(void) {
     for (n = 0; n < 2; n++) {
         write_subframe(&cfg, 10, &m);
         receive(&cfg, 0.1, work.grid_re, work.grid_im);
-        lte_sib1_from_grid_combined(&cfg, 5.0 + 0.020 * n, &work, &pile, &out);
+        lte_sib1_from_grid(&cfg, 5.0 + 0.020 * n, &work, &pile, &out);
     }
     check_int("two on the grid", pile.copies, 2);
     before = pile;
-    lte_sib1_from_grid_combined(&cfg, 5.063, &work, &pile, &out);
+    lte_sib1_from_grid(&cfg, 5.063, &work, &pile, &out);
     check_int("one 3 ms off it is not added", pile.copies, 2);
     check_int("nor counted as a frame", (long)pile.frame, (long)before.frame);
-    lte_sib1_from_grid_combined(&cfg, 5.080, &work, &pile, &out);
+    lte_sib1_from_grid(&cfg, 5.080, &work, &pile, &out);
     check_int("the next one is", pile.copies, 3);
     check_int("in its place", (long)pile.frame, 8);
-    lte_sib1_from_grid_combined(&cfg, 4.0, &work, &pile, &out);
-    check_int("nor is one from before", pile.copies, 3);
-    for (n = 0; n < 3; n++)
-        lte_sib1_from_grid_combined(&cfg, 6.004 + 0.020 * n, &work, &pile,
+    for (n = 0; n < 4; n++)
+        lte_sib1_from_grid(&cfg, 6.004 + 0.020 * n, &work, &pile,
                                     &out);
     check_int("a grid that has moved starts the pile again", pile.copies, 1);
+    /* A looped recording. Ten milliseconds are ten milliseconds across the
+       join and the version that comes next is not. */
+    lte_sib1_from_grid(&cfg, 4.004, &work, &pile, &out);
+    check_int("and so does a clock that went back", pile.copies, 1);
+    check_int("from its first frame", (long)pile.frame, 0);
 }
 
 /* One parity in 65536 passes by chance, so an assignment can be a false one. */
@@ -605,7 +617,7 @@ static void test_a_false_assignment_gives_way(void) {
         m.start = starts[n];
         write_subframe(&cfg, 10, &m);
         receive(&cfg, 0.1, work.grid_re, work.grid_im);
-        lte_sib1_from_grid_combined(&cfg, 0.020 * n, &work, &pile, &out);
+        lte_sib1_from_grid(&cfg, 0.020 * n, &work, &pile, &out);
         if (n == 1)
             check_int("the true one replaces a false first",
                       pile.assignment.prb[0][0], 20);
@@ -647,9 +659,31 @@ static void test_a_louder_neighbour(void) {
     add_sync(&cfg, 1);
     add_to_air(&cfg, 8, 60000, 1000.0);
     check_int("read beside a louder cell",
-              lte_sib1_find(air_i, air_q, AIR_PAIRS, rate, &cfg, 900.0, &work,
-                            &out), 1);
+              find_in_air(AIR_PAIRS, rate, &cfg, 900.0,
+                          &out), 1);
     check_close("at its own offset", out.frequency_offset_hz, 1000.0, 60.0);
+}
+
+/* At 30.72 MS/s a block is 4.27 ms, and the cell search needs a subframe that
+   comes round every 10. */
+static void test_blocks_that_follow_on(void) {
+    static struct lte_narrow_run run;
+    const double rate = 16 * LTE_SAMPLE_RATE_HZ, block = AIR_PAIRS / rate;
+    struct lte_sib1_samples in = {air_i, air_q, AIR_PAIRS, rate, 7.0};
+
+    memset(&run, 0, sizeof(run));
+    check_size("one is not enough", lte_narrow_add(&run, &in), 0);
+    in.started_at += block;
+    check_size("two are", lte_narrow_add(&run, &in), 2 * AIR_PAIRS / 16);
+    in.started_at += block;
+    check_size("and are used once", lte_narrow_add(&run, &in), 0);
+    in.started_at += 2 * block;
+    check_size("a block missing starts again", lte_narrow_add(&run, &in), 0);
+    in.started_at += block;
+    check_size("from there", lte_narrow_add(&run, &in), 2 * AIR_PAIRS / 16);
+    in.rate = 8 * LTE_SAMPLE_RATE_HZ;
+    check_size("at half the rate one is enough", lte_narrow_add(&run, &in),
+               AIR_PAIRS / 8);
 }
 
 static void test_the_rate_for_a_width(void) {
@@ -680,5 +714,6 @@ int main(void) {
     test_a_copy_off_the_grid();
     test_a_false_assignment_gives_way();
     test_a_louder_neighbour();
+    test_blocks_that_follow_on();
     return check_report("LTE SIB1: a subframe 5 to a transport block");
 }

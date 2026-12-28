@@ -49,7 +49,8 @@ again only when the cell changes or somebody asks.
 - **Live LTE measurements pause while the rate is borrowed**, and the view has
   to say so rather than look stalled.
 - **A wide capture is read without any retune**, taking its cell and its
-  bandwidth from its own decimated copy. That is what lets a check reach the
+  bandwidth from its own decimated copy, joining blocks at 30.72 MS/s where
+  one is too short to hold a cell search. That is what lets a check reach the
   whole path without a receiver (ADR-0012).
 - **An RTL-SDR reads SIB1 only from a six-block cell.** For any other the view
   says the receiver cannot sample wide enough, which is a different sentence
@@ -61,4 +62,5 @@ again only when the cell changes or somebody asks.
   (`.scratch/lte-sib1/issues/08-*`). An earlier version of this said none had
   been found here, and nobody had looked: the scan refused those bands.
 - **The time limit is 4 s**, measured over 729 live reads
-  (`.scratch/lte-sib1/issues/06-borrowing-the-rate.md`).
+  (`.scratch/lte-sib1/issues/06-borrowing-the-rate.md`). With nothing borrowed
+  it is 4 s of signal, since a recording can be read at any speed.

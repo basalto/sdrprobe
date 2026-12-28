@@ -595,6 +595,9 @@ int lte_crs_subcarriers(int pci, int slot, int symbol, int port, int *indices);
  * DC, which LTE does not use. Index it through lte_subcarrier_bin(), which is
  * where the skip over DC lives.
  */
+/* In place, for any power of two. The inverse divides by the size. */
+void lte_fft(float *re, float *im, int size, int inverse);
+
 void lte_symbol_fft(const float *i_samples, const float *q_samples,
                     float *real_out, float *imag_out);
 /* The FFT bin a physical subcarrier lands in. DC (0) is unused by LTE, so

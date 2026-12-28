@@ -53,7 +53,7 @@ struct lte_sib1_cell {
     uint64_t blocks_tried;
     uint64_t parity_failures;
     int copies;                         /* added up to read it */
-    double seconds;                     /* with the rate borrowed */
+    double seconds;                     /* spent on it */
 };
 
 struct lte_sib1_session {
@@ -63,6 +63,7 @@ struct lte_sib1_session {
     int have_current;                   /* the cell last seen is cells[current] */
     int current;
     double frequency_offset_hz;
+    int extended_cp;                    /* and so cannot be read here */
 
     int borrowed;
     double borrowed_at;
@@ -98,15 +99,20 @@ void lte_sib1_session_borrowed(struct lte_sib1_session *s, double now);
 void lte_sib1_session_refused(struct lte_sib1_session *s);
 
 /*
- * Try a block at the rate it was sampled at, whose last sample arrived at
- * `ended_at`: copies are added up by when they were on air, and that clock
- * need not be the one `now` is on. Returns 1 only for the block that
- * gave the message. A rate that does not cover the cell is not a try.
+ * Try a block. Returns 1 only for the one that gave the message. A rate that
+ * does not cover the cell is not a try. `now` is what the time limit is
+ * measured on while the rate is borrowed; with nothing borrowed it is the
+ * signal tried that counts, since a recording can be read at any speed.
  */
-int lte_sib1_session_feed(struct lte_sib1_session *s, const float *i_samples,
-                          const float *q_samples, size_t pair_count,
-                          double sample_rate, double ended_at, double now,
+int lte_sib1_session_feed(struct lte_sib1_session *s,
+                          const struct lte_sib1_samples *in, double now,
                           struct lte_sib1_work *work);
+
+/* Whether the whole-cell rate is being held for this. */
+static inline int
+lte_sib1_session_borrowing(const struct lte_sib1_session *s) {
+    return s->borrowed;
+}
 
 /* Whether the borrowed rate has served its purpose. */
 int lte_sib1_session_done(const struct lte_sib1_session *s);
@@ -117,8 +123,11 @@ void lte_sib1_session_returned(struct lte_sib1_session *s);
 /* Forget the current cell's answer, so that it is read again. */
 void lte_sib1_session_again(struct lte_sib1_session *s);
 
-/* What there is instead of an answer, as a sentence; empty when there is one or when no
-   cell's broadcast has been believed. */
+/* An outcome as one word, for a report a script reads. */
+const char *lte_sib1_outcome_name(enum lte_sib1_outcome outcome);
+
+/* What there is instead of an answer, as a sentence; empty when there is one
+   or when no cell's broadcast has been believed. */
 void lte_sib1_session_status(const struct lte_sib1_session *s, char *out,
                              size_t cap);
 

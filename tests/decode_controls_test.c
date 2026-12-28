@@ -87,9 +87,10 @@ void scan_select(struct app *a, int row) {
 
 static int rate_given_back;
 
-void lte_sib1_give_back(struct app *a) {
+int lte_sib1_give_back(struct app *a) {
     (void)a;
     rate_given_back++;
+    return 0;
 }
 
 static int recording, record_fails, record_arfcn;
