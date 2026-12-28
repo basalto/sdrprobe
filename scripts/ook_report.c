@@ -33,9 +33,8 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "core/device_profile.h"
-#include "core/sdr_dsp.h"
 #include "core/signal_probe.h"
+#include "probe_capture.h"
 
 /* One scan chunk. 1024 pairs is 512 us at 2 MS/s, which resolves the start of
    a transmission to well inside the shortest press worth finding, and gives
@@ -78,57 +77,12 @@ static struct transmission found[MAX_TRANSMISSIONS];
 static int found_count;
 
 /*
- * Samples, through the program's own byte-to-float seam.
- *
- * `sdr_dsp_convert_iq()` calls itself the one such seam and CLAUDE.md rests an
- * argument on there being exactly one: identical floats downstream means
- * identical answers by construction rather than by measurement. A diagnostic
- * that converts its own bytes is outside that argument, and the first
- * *absolute* statistic it grows -- a dBFS level, a clipping count -- reads
- * wrong with nothing on screen to say so, in the tool a reader reaches for to
- * find out why. This file did convert its own, having copied the pattern from
- * `signal_report.c`, which was already the exception (ticket 05).
- *
- * The profile supplies the container and the full scale, so the floats come
- * out in the device's own counts and are **not** normalised to +/-1. Nothing
- * here notices: every statistic this tool prints is a ratio -- a line over a
- * median, a percentile over a percentile, a coefficient of variation -- so a
- * constant scale cancels out of all of them. That was measured rather than
- * assumed, by diffing the whole report across the change.
- *
- * The DC offset is left in, because that is what the program's own sample
- * arrays carry; only the spectrum path removes it, and a tool that quietly
- * cleaned the samples would answer a question the program never asks.
+ * What the capture's sidecar says it holds. The samples come through the
+ * program's own seam (probe_capture.h) in the device's own counts, **not**
+ * normalised to +/-1. Nothing here notices: every statistic this tool prints
+ * but the envelope's peak is a ratio, so a constant scale cancels.
  */
 static struct device_profile g_device;
-
-/*
- * The seam wants a magnitude array and refuses the call without one -- a NULL
- * there returns 0 pairs rather than skipping the work, which reads exactly
- * like an empty capture. This tool has no use for the magnitudes, so it keeps
- * a scratch buffer to satisfy the contract and throws the answer away.
- */
-static float *g_magnitude_scratch;
-static size_t g_magnitude_pairs;
-
-static int convert(const unsigned char *raw, float *i_out, float *q_out,
-                   size_t pairs) {
-    if (pairs > g_magnitude_pairs) {
-        float *grown = realloc(g_magnitude_scratch, pairs * sizeof *grown);
-        if (!grown) {
-            fprintf(stderr, "out of memory for %zu magnitudes\n", pairs);
-            return -1;
-        }
-        g_magnitude_scratch = grown;
-        g_magnitude_pairs = pairs;
-    }
-    if (sdr_dsp_convert_iq(&g_device, raw, pairs * g_device.bytes_per_pair,
-                           i_out, q_out, g_magnitude_scratch, pairs) != pairs) {
-        fprintf(stderr, "the sample seam refused %zu pairs\n", pairs);
-        return -1;
-    }
-    return 0;
-}
 
 static int compare_double(const void *a, const void *b) {
     double x = *(const double *)a, y = *(const double *)b;
@@ -193,19 +147,17 @@ static int chunk_peak(double sample_rate, double *peak_hz_out,
  */
 static int scan_capture(FILE *file, double sample_rate, double bar_db,
                         double gap_seconds) {
-    unsigned char raw[SCAN_SIZE * 2];
     double chunk_seconds = (double)SCAN_SIZE / sample_rate;
     double peaks[MAX_TRANSMISSIONS];
     long chunk = 0, last_busy = -1;
     int in_run = 0, peak_count = 0;
 
     found_count = 0;
-    while (fread(raw, 2, SCAN_SIZE, file) == (size_t)SCAN_SIZE) {
+    while (probe_capture_read(file, &g_device, scan_i, scan_q, NULL,
+                              SCAN_SIZE) == (size_t)SCAN_SIZE) {
         double peak_hz, over_db;
         double at = (double)chunk * chunk_seconds;
 
-        if (convert(raw, scan_i, scan_q, SCAN_SIZE) < 0)
-            return -1;
         if (chunk_peak(sample_rate, &peak_hz, &over_db) < 0)
             return -1;
 
@@ -246,27 +198,13 @@ static int scan_capture(FILE *file, double sample_rate, double bar_db,
 /* Load `pairs` pairs starting at `at_seconds`. Returns how many it got. */
 static size_t load_window(FILE *file, double sample_rate, double at_seconds,
                           size_t pairs) {
-    unsigned char raw[65536 * 2];
-    size_t got = 0;
-    off_t start = (off_t)(at_seconds * sample_rate) * 2;
+    off_t start = (off_t)(at_seconds * sample_rate) * g_device.bytes_per_pair;
 
     if (pairs > WINDOW_MAX_PAIRS)
         pairs = WINDOW_MAX_PAIRS;
     if (fseeko(file, start, SEEK_SET) != 0)
         return 0;
-    while (got < pairs) {
-        size_t want = pairs - got;
-        size_t n;
-        if (want > 65536)
-            want = 65536;
-        n = fread(raw, 2, want, file);
-        if (!n)
-            break;
-        if (convert(raw, window_i + got, window_q + got, n) < 0)
-            break;
-        got += n;
-    }
-    return got;
+    return probe_capture_read(file, &g_device, window_i, window_q, NULL, pairs);
 }
 
 /*
@@ -548,16 +486,9 @@ int main(int argc, char **argv) {
                         " [runs]\n");
         return 2;
     }
-    /* The receiver these captures were taken with: an 8-bit container at
-       127.5 full scale. A function rather than an initialiser, so it is set
-       here. */
-    g_device = device_profile_rtlsdr("probe", DEVICE_TUNER_R820T, NULL, 0);
-
-    file = fopen(path, "rb");
-    if (!file) {
-        perror(path);
+    file = probe_capture_open(path, sample_rate, &g_device);
+    if (!file)
         return 2;
-    }
     sdr_dsp_init(&dsp);
 
     printf("%s\n  %.3f MS/s, chunks of %d pairs (%.0f us), a chunk counts as "

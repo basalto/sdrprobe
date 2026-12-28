@@ -2,7 +2,7 @@
  * dsp_bench.c - what the DSP actually costs, per sample block.
  *
  * The question this answers is whether any of it is near the budget. One
- * block is 256 KB, 131072 I/Q pairs, 65.5 ms of signal at 2 MS/s, and blocks
+ * block is 131072 I/Q pairs, 65.5 ms of signal at 2 MS/s, and blocks
  * arrive at about 15 per second. Everything the program does to a block --
  * conversion, statistics, spectrum, decode -- has to fit inside that 65.5 ms,
  * or the acquisition slot starts overwriting blocks before they are looked at,
@@ -27,18 +27,16 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
-#include "core/device_profile.h"
+#include "probe_capture.h"
 
-#define BLOCK_BYTES (16 * 16384)
-#define BLOCK_PAIRS (BLOCK_BYTES / 2)
+#define BLOCK_PAIRS SAMPLE_BLOCK_PAIRS
 #define SAMPLE_RATE 2000000.0
 #define BLOCK_MS (BLOCK_PAIRS / SAMPLE_RATE * 1000.0)
 #define SURVEY_BINS 8192
 
-/* The receiver these were written against: an 8-bit container at 127.5 full
-   scale. Set in main() rather than initialised here, because it comes from
-   device_profile_rtlsdr() and that is a function. */
+/* What the block load_block() last filled holds, and its length in bytes. */
 static struct device_profile g_probe_device;
+static size_t g_block_bytes;
 
 static double now_ms(void) {
     struct timespec t;
@@ -52,19 +50,31 @@ static void report(const char *stage, double total_ms, int runs) {
            100.0 * per / BLOCK_MS);
 }
 
-/* Fill a block from a capture, looping it if the file is short. */
+/* Fill a block from a capture, looping it if the file is short. Raw bytes,
+   because the conversion is one of the stages timed. */
 static void load_block(const char *path, unsigned char *raw) {
-    FILE *f = fopen(path, "rb");
+    FILE *f;
     size_t filled = 0;
 
+    if (probe_capture_profile(path, SAMPLE_RATE, &g_probe_device) < 0)
+        exit(1);
+    f = fopen(path, "rb");
     if (!f) {
+        g_probe_device = device_profile_capture(
+            "noise", SAMPLE_FORMAT_U8,
+            device_default_full_scale(SAMPLE_FORMAT_U8), 0.0, 0);
+        g_block_bytes = BLOCK_PAIRS * g_probe_device.bytes_per_pair;
         fprintf(stderr, "Cannot open %s; using noise instead.\n", path);
-        for (size_t i = 0; i < BLOCK_BYTES; i++)
+        for (size_t i = 0; i < g_block_bytes; i++)
             raw[i] = (unsigned char)(127 + (rand() % 9) - 4);
         return;
     }
-    while (filled < BLOCK_BYTES) {
-        size_t got = fread(raw + filled, 1, BLOCK_BYTES - filled, f);
+    g_block_bytes = BLOCK_PAIRS * g_probe_device.bytes_per_pair;
+    while (filled < g_block_bytes) {
+        /* Whole pairs, so a short file wraps between two and not inside one. */
+        size_t width = g_probe_device.bytes_per_pair;
+        size_t got = width * fread(raw + filled, width,
+                                   (g_block_bytes - filled) / width, f);
         if (got == 0) {
             if (filled == 0 || fseek(f, 0, SEEK_SET) != 0)
                 break;
@@ -76,8 +86,7 @@ static void load_block(const char *path, unsigned char *raw) {
 }
 
 int main(int argc, char **argv) {
-    g_probe_device = device_profile_rtlsdr("check", DEVICE_TUNER_R820T, NULL, 0);
-    static unsigned char raw[BLOCK_BYTES];
+    static unsigned char raw[SAMPLE_BLOCK_BYTES_MAX];
     static float i_samples[BLOCK_PAIRS];
     static float q_samples[BLOCK_PAIRS];
     static float magnitudes[BLOCK_PAIRS];
@@ -104,7 +113,7 @@ int main(int argc, char **argv) {
 
     start = now_ms();
     for (int r = 0; r < runs; r++)
-        pairs = sdr_dsp_convert_iq(&g_probe_device, raw, BLOCK_BYTES, i_samples, q_samples,
+        pairs = sdr_dsp_convert_iq(&g_probe_device, raw, g_block_bytes, i_samples, q_samples,
                                    magnitudes, BLOCK_PAIRS);
     report("byte -> I/Q + magnitude", now_ms() - start, runs);
 
@@ -156,7 +165,7 @@ int main(int argc, char **argv) {
 
     /* GSM is a different capture and only runs in its own view. */
     load_block(gsm_path, raw);
-    pairs = sdr_dsp_convert_iq(&g_probe_device, raw, BLOCK_BYTES, i_samples, q_samples,
+    pairs = sdr_dsp_convert_iq(&g_probe_device, raw, g_block_bytes, i_samples, q_samples,
                                magnitudes, BLOCK_PAIRS);
     struct gsm_sch_result sch;
     struct gsm_sch_symbols symbols;
@@ -184,7 +193,7 @@ int main(int argc, char **argv) {
     /* FM runs three passes over every sample of the block, and a listener
        hears each block that is lost. */
     load_block("testfiles/fm_rds_tsf.bin", raw);
-    pairs = sdr_dsp_convert_iq(&g_probe_device, raw, BLOCK_BYTES, i_samples,
+    pairs = sdr_dsp_convert_iq(&g_probe_device, raw, g_block_bytes, i_samples,
                                q_samples, magnitudes, BLOCK_PAIRS);
     {
         static float multiplex[BLOCK_PAIRS];
@@ -224,7 +233,7 @@ int main(int argc, char **argv) {
      * at 1.92 MS/s rather than 65.5 at 2. It is reported against its own.
      */
     load_block("testfiles/lte_b20_pci28.bin", raw);
-    pairs = sdr_dsp_convert_iq(&g_probe_device, raw, BLOCK_BYTES, i_samples, q_samples,
+    pairs = sdr_dsp_convert_iq(&g_probe_device, raw, g_block_bytes, i_samples, q_samples,
                                magnitudes, BLOCK_PAIRS);
     {
         const double lte_budget_ms =

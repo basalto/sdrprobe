@@ -30,18 +30,14 @@
    one. */
 #define PBCH_LAGS 5
 
-#include "lte_dsp.c"
+#include "tech/lte_dsp.c"
+#include "probe_capture.h"
 /* For SAMPLE_BLOCK_PAIRS alone, so the line below cannot drift from the
    program's actual block. `acquisition.h` compiles -Wall -W clean and links
    with -lm since <rtl-sdr.h> went behind backend_rtlsdr.c. */
 #include "runtime/acquisition.h"
 #include "tech/lte_chain_analysis.h"
 #include "tech/lte_mib.h"
-
-/* These captures are the house 8-bit container. The multi-cell search
-   takes full scale only for the two dBFS readings it ranks cells by, so
-   nothing here depends on it beyond the order of a tie. */
-#define DEVICE_FULL_SCALE_U8 127.5f
 
 /*
  * **This probe's block, and it is deliberately not the program's.**
@@ -76,7 +72,6 @@
 
 static float i_samples[PROBE_BLOCK_PAIRS];
 static float q_samples[PROBE_BLOCK_PAIRS];
-static uint8_t raw[2 * PROBE_BLOCK_PAIRS];
 
 /* The best each Zadoff-Chu root manages anywhere in the search window, which
    the public result only summarises. */
@@ -405,6 +400,7 @@ int main(int argc, char **argv) {
        a second implementation. */
     struct lte_chain_run chain;
     struct lte_chain_result chain_result;
+    struct device_profile device;
     int swept = 0;
     int dist_sum[3] = { 0, 0, 0 }, dist_min[3] = { 0, 0, 0 };
     int dist_n[3] = { 0, 0, 0 };
@@ -420,11 +416,9 @@ int main(int argc, char **argv) {
         fprintf(stderr, "usage: %s <capture.bin>\n", argv[0]);
         return 1;
     }
-    f = fopen(path, "rb");
-    if (!f) {
-        fprintf(stderr, "cannot open %s\n", path);
+    f = probe_capture_open(path, LTE_SAMPLE_RATE_HZ, &device);
+    if (!f)
         return 1;
-    }
     printf("LTE chain over %s, 1.92 MS/s assumed\n", path);
     /*
      * The block, in its own output, because every per-block figure below is
@@ -440,8 +434,9 @@ int main(int argc, char **argv) {
            PROBE_MAX_BLOCKS, SAMPLE_BLOCK_PAIRS);
 
     while (block < PROBE_MAX_BLOCKS) {
-        size_t read = fread(raw, 1, sizeof(raw), f);
-        size_t pairs = read / 2, n;
+        size_t pairs = probe_capture_read(f, &device, i_samples, q_samples,
+                                          NULL, PROBE_BLOCK_PAIRS);
+        size_t n;
         double mean_i = 0.0, mean_q = 0.0, power = 0.0;
         float best[LTE_N_ID_2_COUNT];
         size_t where[LTE_N_ID_2_COUNT];
@@ -450,9 +445,8 @@ int main(int argc, char **argv) {
 
         if (pairs < LTE_HALF_FRAME_SAMPLES + LTE_FFT_SIZE)
             break;
+        probe_capture_normalise(&device, i_samples, q_samples, pairs);
         for (n = 0; n < pairs; n++) {
-            i_samples[n] = ((float)raw[2 * n] - 127.5f) / 127.5f;
-            q_samples[n] = ((float)raw[2 * n + 1] - 127.5f) / 127.5f;
             mean_i += i_samples[n];
             mean_q += q_samples[n];
         }
@@ -510,7 +504,7 @@ int main(int argc, char **argv) {
             input.q_samples = q_samples;
             input.pair_count = pairs;
             input.sample_rate_hz = LTE_SAMPLE_RATE_HZ;
-            input.full_scale = DEVICE_FULL_SCALE_U8;
+            input.full_scale = 1.0f; /* normalised above */
             if (lte_chain_analyse(&chain, &input, &chain_result) >= 0) {
                 printf("          on this carrier: %d cell(s)",
                        chain_result.cell_count);

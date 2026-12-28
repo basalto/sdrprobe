@@ -23,6 +23,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "probe_capture.h"
 #include "tech/fm_dsp.h"
 #include "tech/rds.h"
 
@@ -102,37 +103,29 @@ int main(int argc, char **argv) {
        anecdote: the difference being looked for is a decibel, and a single
        seed can move a block count further than that on its own. */
     const int seeds = 6;
-    FILE *f = fopen(path, "rb");
-    uint8_t *raw;
+    struct device_profile device;
+    FILE *f;
     float *fi, *fq, *ni, *nq;
     size_t pairs, k, n;
-    long bytes;
     double power = 0.0;
 
-    if (!f) {
-        fprintf(stderr, "cannot open %s\n", path);
+    f = probe_capture_open(path, rate, &device);
+    if (!f)
         return 1;
-    }
-    fseek(f, 0, SEEK_END);
-    bytes = ftell(f);
-    fseek(f, 0, SEEK_SET);
-    pairs = (size_t)bytes / 2;
-    raw = malloc((size_t)bytes);
+    pairs = probe_capture_pairs(f, &device);
     fi = malloc(pairs * sizeof(float));
     fq = malloc(pairs * sizeof(float));
     ni = malloc(pairs * sizeof(float));
     nq = malloc(pairs * sizeof(float));
-    if (!raw || !fi || !fq || !ni || !nq ||
-        fread(raw, 1, (size_t)bytes, f) != (size_t)bytes) {
+    if (!fi || !fq || !ni || !nq ||
+        probe_capture_read(f, &device, fi, fq, NULL, pairs) != pairs) {
         fprintf(stderr, "cannot read %s\n", path);
         return 1;
     }
     fclose(f);
-    for (k = 0; k < pairs; k++) {
-        fi[k] = ((float)raw[2 * k] - 127.5f) / 127.5f;
-        fq[k] = ((float)raw[2 * k + 1] - 127.5f) / 127.5f;
+    probe_capture_normalise(&device, fi, fq, pairs);
+    for (k = 0; k < pairs; k++)
         power += (double)fi[k] * fi[k] + (double)fq[k] * fq[k];
-    }
     power /= (double)pairs;
 
     printf("%s\n%zu pairs at %.0f S/s, %.2f s, mean power %.4f\n\n", path,

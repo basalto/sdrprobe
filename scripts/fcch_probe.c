@@ -36,6 +36,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "probe_capture.h"
 #include "tech/gsm_dsp.h"
 
 #define MAX_PAIRS 4000000
@@ -43,23 +44,20 @@
 static float samples_i[MAX_PAIRS];
 static float samples_q[MAX_PAIRS];
 
-/* The house format: unsigned 8-bit interleaved I/Q with 127.5 = zero, DC left
-   in, exactly as `app->i_samples` carries it. */
-static size_t load(const char *path) {
-    FILE *file = fopen(path, "rb");
-    unsigned char pair[2];
-    size_t count = 0;
+/* As fractions of full scale, because the amplitude below is printed. DC is
+   left in, exactly as `app->i_samples` carries it. */
+static size_t load(const char *path, double rate) {
+    struct device_profile device;
+    FILE *file;
+    size_t count;
 
-    if (!file) {
-        perror(path);
+    file = probe_capture_open(path, rate, &device);
+    if (!file)
         exit(2);
-    }
-    while (count < MAX_PAIRS && fread(pair, 1, 2, file) == 2) {
-        samples_i[count] = ((float)pair[0] - 127.5f) / 127.5f;
-        samples_q[count] = ((float)pair[1] - 127.5f) / 127.5f;
-        count++;
-    }
+    count = probe_capture_read(file, &device, samples_i, samples_q, NULL,
+                               MAX_PAIRS);
     fclose(file);
+    probe_capture_normalise(&device, samples_i, samples_q, count);
     return count;
 }
 
@@ -98,7 +96,7 @@ int main(int argc, char **argv) {
                 "usage: fcch_probe FILE [rate] [carrier_hz] [span] [step]\n");
         return 2;
     }
-    pairs = load(path);
+    pairs = load(path, rate);
     if (!pairs) {
         fprintf(stderr, "%s: no samples\n", path);
         return 2;

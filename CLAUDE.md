@@ -44,6 +44,9 @@ make check-acquisition # the block slot, both its modes, and its shutdown
 make check-sample-format # the same signal in an 8- and a 16-bit container
 make check-device-profile # what a receiver is, in the terms the numbers need
 make check-capture-sidecar # what a capture says about its own bytes
+make check-probe-capture # the probes read the container a capture has
+make check-probe-sources # every C file in scripts/ still compiles
+make check-touched-picks # a changed file picks the suites that cover it
 make check-device-backend # the contract a receiver has to satisfy
 make check-installation # what a measurement belongs to
 make check-survey-installation # a change of site takes the installation with it
@@ -191,27 +194,28 @@ process, and the ticket says what would do that.
 **`src/` is six layers, and which one you change is most of what a check
 costs.** `core -> tech -> model -> runtime -> server -> app`; a layer
 may include only what is beneath it, `check-layers` holds that, and every
-include names its layer (ADR-0028). Measured on this machine against the
-220 s gate:
+include names its layer (ADR-0028). Measured on this machine 2026-12-28,
+against a 138 s gate:
 
 | changed | suites picked | `check-touched` |
 |---|---|---|
-| `runtime/frame_advance.c` | 2 | 67 s |
-| `model/survey_view_model.h` | 3 | 78 s |
-| `tech/gsm_dsp.c` | 4 | 101 s |
-| `core/sdr_dsp.c` | 21 | 215 s |
+| `runtime/frame_advance.c` | 3 | 27 s |
+| `model/survey_view_model.h` | 9 | 101 s |
+| `tech/gsm_dsp.c` | 9 | 81 s |
+| `core/sdr_dsp.c` | 29 | 167 s |
 
 Two things in that are worth knowing before reaching for `check-touched`.
-**There is a 55-second floor**: any change under `src/` pulls in
-`check-pipelines`, which runs the built program over every capture, so one
-suite costs a quarter of the gate. And **a `core/` change is the gate** -- 21 suites and 98% of the
-time -- so for anything in `core/` there is nothing to pick and `make check`
-is the honest command. The saving is real only for a leaf: the layering does
-not change these numbers, it explains their shape.
+**There is a 24-second floor**: any change under `src/` pulls in
+`check-pipelines`, which runs the built program over every capture. And **a
+`core/` change costs more than the gate** -- 29 suites one after another take
+167 s where `make check` runs all of them in parallel in 138 -- so for anything
+in `core/` there is nothing to pick and `make check` is the honest command. The
+saving is real only for a leaf: the layering does not change these numbers, it
+explains their shape.
 
 The loop is three sizes:
 `make check-<one>` while iterating, `make check-touched` before committing --
-it reads each check rule's own prerequisites to pick, and prints how many
+it asks `make` for each check rule's own prerequisites to pick, and prints how many
 suites it skipped -- and `make check` as the gate, which `make hooks` makes git
 run for you: it points `core.hooksPath` at `scripts/hooks/`, whose `pre-push`
 refuses a push whose tree does not pass. `git push --no-verify` is the escape
@@ -1840,29 +1844,34 @@ omitting it shifts every positional after it. And **`STEP_FCCH` and
 few-kHz effect meant stepping in a few-kHz stride and the answer came out
 quantised to the size of the thing being measured.
 
-**No `probe-*` or `bench-*` target is built by `make check`, and four of them
-had stopped compiling.** `device_profile_rtlsdr()` gained a tuner argument and
-every *test* was updated because tests are in `CHECK_UNITS`; `gsm_chain_probe`,
-`adsb_chain_probe`, `dsp_bench` and `survey_threshold_probe` were not, and it
-was found only by reaching for one mid-diagnosis. Same shape as
-`check-signal-probe` existing and never being gated.
+**No `probe-*` or `bench-*` target was built by `make check`, and four of them
+had stopped compiling** -- and then three again, when `src/` grew folders,
+which is why `check-probe-sources` compiles every C file in `scripts/` now. It
+checks syntax, not linking and not output. `device_profile_rtlsdr()` gained a
+tuner argument and every *test* was updated because tests are in `CHECK_UNITS`;
+`gsm_chain_probe`, `adsb_chain_probe`, `dsp_bench` and `survey_threshold_probe`
+were not, and it was found only by reaching for one mid-diagnosis. Same shape
+as `check-signal-probe` existing and never being gated.
 
-**A probe that stops compiling is the benign case.** Both reporters carried
-their own byte-to-float conversion until `.scratch/srd-434-decode/issues/05-*`
-put them through `sdr_dsp_convert_iq()`, and getting that seam wrong twice
-produced no error at all -- it produced **confident empty reports**, which is
-the worst failure available to a tool whose job is to say whether a band is
-empty. `sdr_dsp_convert_iq()` **requires `magnitude_out`** and returns 0 pairs
-for a NULL rather than skipping the work, so `probe-ook` announced "no
-transmission anywhere in this capture" about a capture holding four; and
-`sdr_dsp_spectrum()` takes a **`full_scale`** that was left at `1.0f` while
-the samples moved to counts, putting every bin 42 dB high until peak and
-median met, which prints the same sentence for an unrelated reason. What
-caught both was diffing the *whole* report across the change and requiring it
-to be identical -- every statistic in these tools is a ratio, so the one line
-that legitimately moved (a peak, now labelled in counts) moved by exactly
-127.5. Do that on any change to a diagnostic's loader; there is no check that
-will.
+**A probe that stops compiling is the benign case.** Every diagnostic that
+takes a capture opens it through `scripts/probe_capture.h`, which asks the
+sidecar for the container; until 2026-12-28 they all assumed 8-bit, and a
+16-bit capture came back as twice as much noise under a confident report. Both
+reporters carried their own byte-to-float conversion until
+`.scratch/srd-434-decode/issues/05-*` put them through `sdr_dsp_convert_iq()`,
+and getting that seam wrong twice produced no error at all -- it produced
+**confident empty reports**, which is the worst failure available to a tool
+whose job is to say whether a band is empty. `sdr_dsp_convert_iq()` **requires
+`magnitude_out`** and returns 0 pairs for a NULL rather than skipping the work,
+so `probe-ook` announced "no transmission anywhere in this capture" about a
+capture holding four; and `sdr_dsp_spectrum()` takes a **`full_scale`** that
+was left at `1.0f` while the samples moved to counts, putting every bin 42 dB
+high until peak and median met, which prints the same sentence for an unrelated
+reason. What caught both was diffing the *whole* report across the change and
+requiring it to be identical -- every statistic in these tools is a ratio, so
+the one line that legitimately moved (a peak, now labelled in counts) moved by
+exactly 127.5. Do that on any change to a diagnostic's loader; there is no
+check that will.
 
 **A tone is not a broadcast carrier, and the scan takes the loudest.**
 `GSM_FCCH_SEARCH_HALF_HZ` is 50 kHz, so the detector reports any coherent line

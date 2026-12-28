@@ -36,6 +36,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "probe_capture.h"
 #include "tech/lte_dsp.h"
 
 #define NPSS_SUBCARRIERS 11
@@ -80,8 +81,8 @@ int main(int argc, char **argv) {
     static float ref_im[NPSS_SYMBOLS][LTE_FFT_SIZE];
     static float i_samples[FRAME_SAMPLES * 4];
     static float q_samples[FRAME_SAMPLES * 4];
-    unsigned char *raw;
-    size_t pairs, want = FRAME_SAMPLES * 4, got;
+    struct device_profile device;
+    size_t pairs;
     FILE *file;
     double best = -1.0, sum = 0.0, sumsq = 0.0;
     size_t best_at = 0, start, count = 0;
@@ -134,30 +135,16 @@ int main(int argc, char **argv) {
         goto correlate;
     }
 
-    file = fopen(path, "rb");
-    if (!file) {
-        fprintf(stderr, "cannot open %s\n", path);
+    file = probe_capture_open(path, LTE_SAMPLE_RATE_HZ, &device);
+    if (!file)
         return 1;
-    }
-    raw = malloc(want * 2);
-    if (!raw) {
-        fclose(file);
-        return 1;
-    }
-    got = fread(raw, 1, want * 2, file);
+    pairs = probe_capture_read(file, &device, i_samples, q_samples, NULL,
+                               FRAME_SAMPLES * 4);
     fclose(file);
-    pairs = got / 2;
     if (pairs < FRAME_SAMPLES * 2) {
         fprintf(stderr, "need at least two frames, got %zu pairs\n", pairs);
-        free(raw);
         return 1;
     }
-    for (start = 0; start < pairs; start++) {
-        i_samples[start] = (float)raw[2 * start] - 127.5f;
-        q_samples[start] = (float)raw[2 * start + 1] - 127.5f;
-    }
-    free(raw);
-
     for (l = 0; l < NPSS_SYMBOLS; l++)
         npss_symbol(l, ref_re[l], ref_im[l]);
 

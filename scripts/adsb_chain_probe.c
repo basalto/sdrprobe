@@ -17,16 +17,13 @@
 #include <string.h>
 
 /* Pull in the plugin's implementation directly to access statics. */
-#include "adsb_dsp.c"
-#include "core/device_profile.h"
+#include "tech/adsb_dsp.c"
+#include "probe_capture.h"
 
-#define BLOCK_BYTES (16 * 16384)
-#define BLOCK_PAIRS (BLOCK_BYTES / 2)
+#define BLOCK_PAIRS SAMPLE_BLOCK_PAIRS
 #define SAMPLE_RATE_HZ 2000000.0
 
-/* The receiver these were written against: an 8-bit container at 127.5 full
-   scale. Set in main() rather than initialised here, because it comes from
-   device_profile_rtlsdr() and that is a function. */
+/* What the capture's sidecar says it holds. */
 static struct device_profile g_probe_device;
 
 static void print_hex(const uint8_t *bytes, int len) {
@@ -35,13 +32,11 @@ static void print_hex(const uint8_t *bytes, int len) {
 }
 
 /* Find and walk through the first valid preamble in the block. */
-static int probe_block(const unsigned char *raw, size_t bytes) {
-    static float I[BLOCK_PAIRS], Q[BLOCK_PAIRS], M[BLOCK_PAIRS];
-    size_t pairs = sdr_dsp_convert_iq(&g_probe_device, raw, bytes, I, Q, M, BLOCK_PAIRS);
-
+static int probe_block(const float *M, size_t pairs) {
     puts("========================================================================");
     puts("STAGE 1  byte->float I/Q conversion & magnitude (generic core)");
-    puts("  Unsigned 8-bit interleaved I/Q -> per-pair magnitude.");
+    printf("  %s interleaved I/Q -> per-pair magnitude.\n",
+           probe_capture_format_name(&g_probe_device));
     printf("  pairs=%zu  sample_rate=%.0f S/s\n", pairs, SAMPLE_RATE_HZ);
 
     size_t i = 0;
@@ -142,7 +137,6 @@ static void consistency_sweep(FILE *f) {
     puts("");
     puts("========================================================================");
     puts("SWEEP  Whole-file decode statistics");
-    static unsigned char raw[BLOCK_BYTES];
     static float I[BLOCK_PAIRS], Q[BLOCK_PAIRS], M[BLOCK_PAIRS];
     
     struct adsb_decoder dec;
@@ -160,8 +154,9 @@ static void consistency_sweep(FILE *f) {
     memset(&last_trace, 0, sizeof(last_trace));
 
     rewind(f);
-    while (fread(raw, 1, BLOCK_BYTES, f) == BLOCK_BYTES) {
-        size_t pairs = sdr_dsp_convert_iq(&g_probe_device, raw, BLOCK_BYTES, I, Q, M, BLOCK_PAIRS);
+    while (probe_capture_read(f, &g_probe_device, I, Q, M, BLOCK_PAIRS) ==
+           BLOCK_PAIRS) {
+        size_t pairs = BLOCK_PAIRS;
         memset(&trace, 0, sizeof(trace));
         size_t count = adsb_demod(&dec, M, pairs, t, out, 128, &trace, &stats);
         totals.preambles += stats.preambles;
@@ -265,18 +260,16 @@ static void consistency_sweep(FILE *f) {
 }
 
 int main(int argc, char **argv) {
-    g_probe_device = device_profile_rtlsdr("check", DEVICE_TUNER_R820T, NULL, 0);
     const char *path = argc > 1 ? argv[1] : "testfiles/adsb_modes1.bin";
-    FILE *f = fopen(path, "rb");
-    if (!f) {
-        fprintf(stderr, "cannot open %s\n", path);
+    FILE *f = probe_capture_open(path, SAMPLE_RATE_HZ, &g_probe_device);
+    if (!f)
         return 2;
-    }
     printf("ADS-B chain probe on %s\n", path);
 
-    static unsigned char raw[BLOCK_BYTES];
-    if (fread(raw, 1, BLOCK_BYTES, f) == BLOCK_BYTES)
-        probe_block(raw, BLOCK_BYTES);
+    static float I[BLOCK_PAIRS], Q[BLOCK_PAIRS], M[BLOCK_PAIRS];
+    if (probe_capture_read(f, &g_probe_device, I, Q, M, BLOCK_PAIRS) ==
+        BLOCK_PAIRS)
+        probe_block(M, BLOCK_PAIRS);
     else
         puts("(file shorter than one block; skipping single-block walk)");
 
