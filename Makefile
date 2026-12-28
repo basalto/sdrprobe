@@ -1318,8 +1318,10 @@ check-dsp: check-sdr-dsp check-gsm-dsp check-adsb-dsp check-lte-dsp \
 check-touched:
 	$(Q)CHECK_JOBS=$(CHECK_JOBS) python3 scripts/check_touched.py $(FILES)
 
+# The page is built first because gcc cannot list the includes of a suite whose
+# generated header is not there yet, as on a fresh clone.
 #: [Checks] a changed file picks the suites that cover it
-check-touched-picks: scripts/check_touched.py Makefile
+check-touched-picks: scripts/check_touched.py Makefile | $(BUILD)/viewer_page.h
 	$(Q)CHECK_JOBS=$(CHECK_JOBS) CHECK_TALLY=$(CHECK_TALLY) python3 scripts/check_touched.py --self-test
 
 # White-box diagnostic walk through the GSM SCH chain (not a unit test). It

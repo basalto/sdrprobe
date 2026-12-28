@@ -212,16 +212,21 @@ they ran one after another, and a `core/` change cost more than the gate.
 
 The loop is three sizes:
 `make check-<one>` while iterating, `make check-touched` before committing --
-it picks by each check rule's prerequisites and by what `gcc -MM` says the
-suite includes, and prints how many suites it skipped -- and `make check` as the gate, which `make hooks` makes git
-run for you: it points `core.hooksPath` at `scripts/hooks/`, whose `pre-push`
-refuses a push whose tree does not pass. `git push --no-verify` is the escape
+it picks by each check rule's prerequisites, by what the compiler (`-MM`) says
+the suite includes, and by the captures its source names, and prints how many
+suites it skipped -- and `make check` as the gate, which `make hooks` makes
+git run for you: it points `core.hooksPath` at `scripts/hooks/`, whose
+`pre-push` refuses a push whose tree does not pass. `git push --no-verify` is the escape
 hatch. Nobody should have to type `make check`; the hook is what remembers it,
 and it is the only gate this repository has -- there is no CI behind it.
 
 A picked run is worth what it says and no more: three of twenty-eight suites
 green is three suites green. That is enough while working and is not a claim
-that a change is sound. **ADR-0012
+that a change is sound. One gap is known: a change under `src/` does not pick
+`check-web-layout` or `check-no-graphics`, though both run the built program;
+the first alone takes over a minute. Captures are not in git, so a changed one
+has to be named: `FILES=testfiles/...`.
+**ADR-0012
 governs what belongs in it: every decision the program makes must be reachable
 by a check that needs no receiver and no person — drawing is
 exempt, deciding is not.** The rule that keeps that true is that a function
