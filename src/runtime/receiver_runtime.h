@@ -80,6 +80,13 @@ struct receiver_lifecycle {
      * "stopped early: ".
      */
     void (*samples_break)(void *ctx, const char *why);
+    /*
+     * The device has moved under a worker that was not stopped, so what comes
+     * next is the rest of a block at the old tuning and then the tuner
+     * settling. Called after every write a live retune makes, a rollback's
+     * included. May be NULL.
+     */
+    void (*samples_settle)(void *ctx);
     void *ctx;
 };
 

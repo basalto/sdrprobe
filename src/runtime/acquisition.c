@@ -125,6 +125,27 @@ static void record_capture(struct acquisition *acq, const unsigned char *data,
     pthread_mutex_unlock(&acq->record_mutex);
 }
 
+void acquisition_wait_out(struct acquisition *acq, double settle_seconds) {
+    uint64_t block = acquisition_block_bytes(acq);
+    uint64_t pairs = settle_seconds > 0.0
+                         ? (uint64_t)(settle_seconds * acq->sample_rate) : 0;
+
+    pthread_mutex_lock(&acq->record_mutex);
+    acq->settle_bytes = block + pairs * (block / SAMPLE_BLOCK_PAIRS);
+    pthread_mutex_unlock(&acq->record_mutex);
+}
+
+/* Whether this block arrived too soon after a retune to be kept. */
+static int still_settling(struct acquisition *acq, uint32_t len) {
+    int settling;
+
+    pthread_mutex_lock(&acq->record_mutex);
+    settling = acq->settle_bytes > 0;
+    acq->settle_bytes -= len < acq->settle_bytes ? len : acq->settle_bytes;
+    pthread_mutex_unlock(&acq->record_mutex);
+    return settling;
+}
+
 void publish_block(struct acquisition *acq, const unsigned char *data,
                           uint32_t len) {
     struct latest_block *latest = &acq->latest;
@@ -165,6 +186,8 @@ void publish_block(struct acquisition *acq, const unsigned char *data,
     latest->ready = 1;
     pthread_mutex_unlock(&latest->mutex);
 
+    if (still_settling(acq, valid_len))
+        return;
     iq_ring_push(&acq->ring, data, valid_len, 0.0);
     record_capture(acq, data, valid_len);
 }

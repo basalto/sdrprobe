@@ -474,7 +474,67 @@ static void test_a_recording_cut_short_says_why(void) {
     teardown();
 }
 
+/*
+ * The block being filled when a live receiver is retuned straddles it, and the
+ * tuner takes its settle after that. None of it may open a recording or the
+ * samples kept for the signal menu; what is on screen is not held up.
+ */
+static void test_a_retune_is_waited_out(void) {
+    struct acquisition_record_request req = {
+        .frequency_hz = 948400000, .sample_rate = 2000000,
+        .seconds = 0.05, .format = SAMPLE_FORMAT_U8, .full_scale = 127.5f
+    };
+    struct acquisition_recording r;
+    struct slot_snapshot snap;
+    unsigned char first = 0;
+    FILE *f;
+    int i;
+
+    setup();
+    acq.sample_rate = 2000000;
+    check_int("the ring opens", iq_ring_init(&acq.ring, 1.0), 0);
+    check_int("and is configured",
+              iq_ring_configure(&acq.ring, 2000000, SAMPLE_FORMAT_U8, 127.5f,
+                                948400000, 0, GAIN_UNIT_TENTHS_DB, 0, 0.0,
+                                "a check", "none"), 0);
+    acquisition_wait_out(&acq, 0.10);
+    check_int("a recording starts at once", acquisition_start_recording(&acq,
+              "build/acquisition_settle.bin", &req), 0);
+    /* 0.10 s at 2 MS/s is 200000 pairs, and one block more for the one that
+       was being filled: three blocks of 131072. */
+    for (i = 1; i <= 3; i++) {
+        fill((unsigned char)i);
+        publish_block(&acq, block, acquisition_block_bytes(&acq));
+        check_int("the screen still gets it", take(&snap), 1);
+    }
+    acquisition_recording_report(&acq, &r);
+    check_int("and is still waiting", r.active, 1);
+    check_close("with nothing written", r.seconds, 0.0, 1e-9);
+    check_close("nor kept", iq_ring_available_seconds(&acq.ring), 0.0, 1e-9);
+    fill(4);
+    publish_block(&acq, block, acquisition_block_bytes(&acq));
+    acquisition_recording_report(&acq, &r);
+    check_int("the next block is the recording", r.active, 0);
+    check_str("and nothing is wrong with it", r.error, "");
+    check_close("whole", r.seconds, 0.0655, 0.0005);
+    f = fopen("build/acquisition_settle.bin", "rb");
+    check_true("the file opens", f != NULL);
+    if (f) {
+        check_size("and has a first byte", fread(&first, 1, 1, f), 1);
+        fclose(f);
+    }
+    check_int("of the new tuning", first, 4);
+    check_close("the ring starts there too",
+                iq_ring_available_seconds(&acq.ring), 0.0655, 0.0005);
+
+    iq_ring_free(&acq.ring);
+    unlink("build/acquisition_settle.bin");
+    unlink("build/acquisition_settle.json");
+    teardown();
+}
+
 int main(void) {
+    test_a_retune_is_waited_out();
     test_a_recording_cut_short_says_why();
     test_a_recording_says_how_it_went();
     test_block_bytes_follow_the_container();

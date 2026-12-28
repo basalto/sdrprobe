@@ -136,6 +136,7 @@ struct acquisition {
     unsigned char raw[SAMPLE_BLOCK_BYTES_MAX];
     unsigned char file_block[SAMPLE_BLOCK_BYTES_MAX];
     uint32_t raw_len;
+    uint64_t settle_bytes;  /* not yet worth keeping, under record_mutex */
     uint64_t consumed_generation;
     pthread_mutex_t record_mutex;
     FILE *record_file;
@@ -251,6 +252,18 @@ void *file_worker(void *arg);
 void receiver_callback(void *ctx, const uint8_t *buffer, uint32_t len);
 int worker_stop_requested(struct acquisition *acq);
 void request_worker_stop(struct acquisition *acq);
+
+/*
+ * The receiver was just retuned with its worker running. Keep nothing until
+ * the block being filled has gone and `settle_seconds` more have followed it:
+ * neither the recording, which waits and is still full length, nor the ring.
+ * The block slot is not held up.
+ *
+ * Measured on the B210, 2026-12-28, recording straight after a retune: a
+ * 3 MHz step opened with up to 50 ms of the old tuning and then 3.5 ms of
+ * zeros, a 344 MHz step with 10 to 63 ms of zeros.
+ */
+void acquisition_wait_out(struct acquisition *acq, double settle_seconds);
 
 /* Recording. start returns 0 on success; the worker closes the file itself
    when the limit is reached and writes the sidecar beside it. */
