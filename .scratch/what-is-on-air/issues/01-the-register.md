@@ -157,7 +157,8 @@ not a capture of it.**
 `.scratch/lte-sib1/` -- System Information Block 1 does not fit. The cell is
 50 resource blocks and 1.92 MS/s sees six, so the control message that locates
 SIB1 cannot be assembled. The turbo code and CRC-24 were built anyway and are
-kept, deliberately consumer-less.
+kept, deliberately consumer-less. **Reopened 2026-12-28 for the B210**, which
+does take in the whole cell (ADR-0030).
 
 Extended-cyclic-prefix LTE -- the cell search reports it, the broadcast
 channel declines it, no commercial FDD cell uses it and there is no capture to

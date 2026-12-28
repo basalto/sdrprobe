@@ -220,6 +220,35 @@ four antenna ports carry the broadcast channel; undoing it recovers both
 symbols with the interference between them cancelled.
 _Avoid_: MIMO decode, diversity combining, beamforming
 
+**Control format indicator**:
+The number, from one to three, of symbols at the start of a subframe that
+carry control rather than data, sent across the cell's whole width.
+_Avoid_: PCFICH value, control region size, header length
+
+**Downlink control information**:
+The short message in a subframe's control region that says which resource
+blocks carry a transmission and how it is coded. Its parity is masked with the
+identity it is addressed to.
+_Avoid_: DCI packet, grant, scheduling header
+
+**System Information Block 1**:
+The LTE broadcast message that says whose cell this is: its operators, tracking
+area code and LTE cell identity, and whether handsets may camp on it. Unlike
+the Master Information Block it has to be located through downlink control
+information first.
+_Avoid_: SIB, System Information message, MIB extension
+
+**Tracking area code**:
+The 16-bit number an LTE operator gives a group of cells within which a handset
+need not announce that it has moved.
+_Avoid_: LAC, location area, TAC region
+
+**LTE cell identity**:
+The 28-bit number that names one cell within its operator's network, carried in
+System Information Block 1. It names a mast; the physical cell identity is
+reused by many cells and names none.
+_Avoid_: Physical cell identity, PCI, CI, eNodeB number
+
 ## FM broadcast and RDS
 
 **FM multiplex**:

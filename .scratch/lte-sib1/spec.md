@@ -1,5 +1,71 @@
 # LTE: whose network is this?
 
+**Reopened 2026-12-28.** "It does not fit the receiver", below, is true of an
+RTL-SDR and false of the B210. The section after this one is the current plan;
+the rest is how it was closed, kept as it was written.
+
+## It fits the B210
+
+`does it fit the receiver` was skipped once and cost tickets 01 and 02 their
+consumer, so it was measured before anything was planned. EARFCN 6300
+(806 MHz), 50 resource blocks and two antenna ports by its own Master
+Information Block, recorded through this program:
+
+```sh
+./sdrprobe headless --driver soapy --frequency 806M --sample-rate 15360000 \
+    --gain 45 --technology raw --record-seconds 1
+/usr/bin/python3 .scratch/lte-sib1/premise.py captures/<file>.bin <pci>
+```
+
+| gain index | rms, of 32767 | timing jumps | reference signals, by 5 blocks | control format indicator |
+| --- | --- | --- | --- | --- |
+| 76 (`max`) | 15149, railed | 0 of 398 half-frames | 6.7 to 9.7 dB | mean score 0.950 |
+| 60 | 1968 | 0 of 198 | 6.7 to 12.8 dB | 0.943 |
+| 45 | 351 | 0 of 198 | 6.6 to 12.1 dB | 0.962 |
+
+- **No samples are lost.** The primary sequence lands where it should in every
+  half-frame. It drifts 110 samples in two seconds, 3.6 ppm, which is the
+  crystal: the correction moves the tuning and not the sample clock. Over one
+  block that is half a sample.
+- **The whole width is there**, level to about 3 dB from edge to edge.
+- **The control format indicator decodes.** Its sixteen symbols are spread over
+  the whole band, so it is the first thing read here that 1.92 MS/s could not
+  have. The score is agreement with the best of three codewords, 1 being exact.
+- **The decibels are not a signal-to-noise ratio.** They do not move with 31
+  steps of gain, so the noise in them is not the receiver's. The estimator
+  interpolates between references 90 kHz apart and this channel is dispersive
+  (1.3 us of spread), so its own error is probably what is being read. RS-SINR
+  from the shipping chain is 28 dB on the same cell.
+
+**And the message reads.** A throwaway decode of the gain 45 recording passed
+CRC-24A on 50 of 50 opportunities and says MCC 268, MNC 01; ticket 03 has the
+controls and what it leaves unproven.
+
+EARFCN 6200, which the closed version was built on, gave no cell in 117 blocks
+that day. 6300 replaces it.
+
+## What was decided
+
+- **Scope is what GSM already does**: for the tuned cell, the operators, the
+  tracking area code, the LTE cell identity and whether it is barred, headless
+  and in the LTE view. Every operator listed is shown. Nothing that fails its
+  CRC is reported. No other System Information Block, and the primary cell only.
+- **The rate is borrowed after the Master Information Block and given back**
+  (ADR-0030).
+- **Only the operator is committed.** This repository is public, and an LTE
+  cell identity names one mast that anyone can look up. Checks, tickets and
+  documents carry MCC and MNC; the tracking area code and cell identity are
+  compared with fields in the capture's sidecar, which is gitignored. The
+  program itself shows everything.
+- **Two things corroborate an answer that share no code with it**: MCC 268,
+  which GSM reads from another technology on another band, and the operator the
+  band plan gives 801-811 MHz, which is Vodafone.
+
+## Order
+
+03, its scratch decode first, then 04, 05, 06, 07. The capture 05 commits to
+is cut from the recording that scratch decode reads, so keep that recording.
+
 The LTE side finds a cell and reads its Master Information Block: bandwidth,
 acknowledgement channel, antenna ports, frame number. It never learns **whose
 cell it is**.

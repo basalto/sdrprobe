@@ -1405,10 +1405,9 @@ Tabs are presentation only, not the boundary (ADR-0010, ADR-0021).
 - `src/lte_turbo.{c,h}` and `src/lte_transport.{c,h}` — experimental
   groundwork for the transport layer above the MIB, **with no consumer and
   outside the supported Decoder outcomes**. Built for System Information Block 1:
-  SIB1 does not fit this receiver, because the cell is 50 resource blocks and
-  1.92 MS/s sees six of them, so the control message that locates it cannot be
-  assembled (`.scratch/lte-sib1/spec.md`). Kept because turbo coding and
-  CRC-24 are the transport layer of every LTE shared channel. The turbo code is rate 1/3 with a quadratic
+  it does not fit an RTL-SDR, whose 1.92 MS/s sees six of a cell's 50 resource
+  blocks, and it does fit a B210 at 15.36. Reading it is ticketed and not built
+  (`.scratch/lte-sib1/spec.md`, ADR-0030). The turbo code is rate 1/3 with a quadratic
   permutation polynomial between its two encoders, decoded max-log-MAP;
   `lte_transport` is the layer between that codeword and the air — CRC-24A,
   the filler bits, the 32-column sub-block interleaver and the circular

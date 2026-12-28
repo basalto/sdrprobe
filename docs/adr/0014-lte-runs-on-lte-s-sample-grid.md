@@ -2,7 +2,8 @@
 
 ## Status
 
-accepted
+accepted, amended by ADR-0030: a receiver that can reaches past 1.92 MS/s for
+System Information Block 1, and comes back
 
 ## Context
 

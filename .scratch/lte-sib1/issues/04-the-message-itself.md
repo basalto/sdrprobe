@@ -1,6 +1,6 @@
 # 04 — SystemInformationBlockType1, and what it says
 
-Status: wontfix
+Status: ready-for-agent
 Blocked by: 03
 
 The ASN.1 unaligned packed encoding of 36.331, far enough to report what the
@@ -36,3 +36,12 @@ mind independently of SIB1 -- it is how every RRC message is encoded, so a bit
 reader for constrained integers, optional presence and sequence-of lengths
 would not be wasted if that ever becomes reachable. But there is nothing to
 decode today and a decoder with no input is not worth checking.
+
+**2026-12-28 -- reopened**, with two changes. The live cell is pinned by MCC
+and MNC only, for the reason in the spec. The fixed vector must not be a real
+message with the numbers left in: build one by hand from 36.331 with invented
+values. The SI window length is dropped, since no other block is being read.
+
+The operator list can hold up to six, and an operator after the first may omit
+its country code, which then means the one before it. A reader that takes the
+first and stops would never notice.

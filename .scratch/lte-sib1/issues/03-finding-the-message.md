@@ -1,6 +1,6 @@
 # 03 — PCFICH, PDCCH, and the resource blocks SIB1 sits in
 
-Status: wontfix
+Status: ready-for-agent
 Blocked by: 02
 
 Where the MIB is at a fixed place a receiver can find from the synchronisation
@@ -48,3 +48,56 @@ SIB1 never uses. The ticket's "pure arithmetic over the cell identity" was
 wrong about which space it meant.
 
 Reopen if a six-resource-block cell turns up. Nothing else changes this.
+
+**2026-12-28 -- reopened.** The B210 takes in the whole cell; the spec has the
+measurement.
+
+**First, a throwaway decode.** Extend `.scratch/lte-sib1/premise.py` over the
+same recording until a transport block passes CRC-24A, before writing any C. If
+it cannot be made to, that is the finding and nothing below is worth building.
+Print the operator and the parity, and keep the tracking area code and cell
+identity out of anything committed.
+
+Then in C, one block in and transport-block bits out:
+
+- Cell search on a decimated copy, then the wide grid of subframe 5, the
+  channel for one, two or four ports, and the control format indicator.
+- The control region needs the acknowledgement channel's groups removed before
+  its elements are numbered, and the Master Information Block gives their
+  count (`phich ... 1`, `1/6`). Getting it wrong shifts every candidate.
+- The six common candidates, both formats. Format 1A carries its redundancy
+  version. **1C does not**: it follows from the frame number, 0, 2, 3, 1 over
+  successive even frames, so without a frame number all four are tried.
+- The existing `lte_rate_dematch()` and turbo decoder, then CRC-24A.
+
+What must also be checkable: a block without a whole subframe 5 is "not in this
+block" and not a failure, and an odd frame finds nothing. The comment at the
+top of `lte_dsp.h` saying SIB1 is not in these samples needs amending here.
+
+**2026-12-28 -- the throwaway decode reads it.** `.scratch/lte-sib1/scratch_decode.py`,
+over one second at gain index 45:
+
+| | result |
+| --- | --- |
+| subframe 5 of even frames | control message found 50 of 50, CRC-24A passed 50 of 50 |
+| subframe 5 of odd frames | nothing, 0 of 49 |
+| the same search for another address | nothing, 0 of 99 |
+| redundancy versions, in order | 1, 0, 2, 3, 1, 0, 2, 3 ... |
+| the message | 144 bits, identical all 50 times |
+| operator | **MCC 268, MNC 01**, not barred |
+
+Neither prediction shares code with the decode: 268 is what GSM reads, and 01 is
+Vodafone, which the band plan gives 801-811 MHz. The versions step through the
+standard's 0, 2, 3, 1 though each was read from its own control message. Rate
+matching, CRC-24A and the turbo decoder were this repository's own C, built as
+a library, so tickets 01 and 02 have now met a real signal.
+
+**Read one transmission at a time, with no combining**, so one sample block is
+enough, as ADR-0030 assumes. It was run over the continuous recording, though,
+and not over 8.5 ms blocks.
+
+**One path is proven, and this cell exercises no other**: format 1A, aggregation
+level 4, three resource blocks, localised and two ports.
+Format 1C, level 8, distributed blocks, one and four ports and every
+other bandwidth are transcription until a synthetic check or another cell
+reaches them.
