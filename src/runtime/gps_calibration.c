@@ -54,8 +54,10 @@ void update_gps_calibration(struct app *app) {
     cal->reference_quality = gps_reading_usable(reading) ? 1.0f : 0.0f;
     /* What comes back after a gap is a new run: kept, the old pulses would lock
        again on the first look, however long ago they were. */
-    if (!gps_reading_usable(reading))
+    if (!gps_reading_usable(reading)) {
         calibration_restart_residuals(app);
+        cal->suggested_ppm = app->applied.ppm;
+    }
     if (reading == GPS_READING_MEASURED) {
         calibration_tracker_use(&cal->track, CALIBRATION_SOURCE_GPS);
         calibration_tracker_observe(

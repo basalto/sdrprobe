@@ -28,8 +28,10 @@ block's, which rounding to a whole ppm had hidden.
 What reads differently: `suggested_ppm` and `applied_ppm` in the headless
 reports, `ppm` in a capture's sidecar and the Viewer's streams can carry
 decimals. Whole numbers are written as they were. In the config
-`calibration` stays a whole number and `calibration_fine` follows it, because
-an older build drops a profile whose number it cannot read.
+`calibration` stays a whole number with `calibration_fine` before it, because
+an older build drops a profile whose number it cannot read. That build moves
+the fine line to the end when it saves, and there it is ignored: following the
+whole one, as first written, it could refine a -4 measured since as -4.3.
 
 **Not tried on an RTL-SDR**: none is attached here. `check-device-profile`
 covers the split and not the driver.

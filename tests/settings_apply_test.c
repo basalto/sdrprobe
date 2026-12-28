@@ -297,6 +297,19 @@ static void test_a_gps_lock_is_saved(void) {
     settings_stage_ppm(&app, -4);
     check_int("typed back", apply(), 0);
     check_int("nothing measured it", app.cal.gps_valid, 0);
+
+    /* Nor when another reference was applied in between. */
+    begin();
+    lock(CALIBRATION_SOURCE_LTE, 6300, -3);
+    settings_stage_lock(&app);
+    apply();
+    lock(CALIBRATION_SOURCE_GPS, 0, -4);
+    settings_stage_lock(&app);
+    apply();
+    check_int("the cell stands beside the pulse", app.cal.lte_valid, 1);
+    settings_stage_ppm(&app, -3);
+    check_int("typing the cell's number", apply(), 0);
+    check_int("is not the cell measuring it", app.cal.lte_valid, 0);
 }
 
 static void test_an_lte_lock_is_saved_and_not_green(void) {

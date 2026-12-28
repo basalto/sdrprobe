@@ -75,6 +75,8 @@ in a second bounded context (see `CONTEXT-MAP.md`). No CI.
 - `make check-settings-apply` — pressing Apply, read back off disk: a locked
   calibration staged and applied is on file for that receiver and site, and a
   typed number is not, including one equal to the suggestion.
+- `make check-gps-calibration` — calibrating on the GPS pulse, from Start to a
+  lock, and starting over when the pulse or the fix goes away.
 - `make check-calibration` — the rule that decides whether a frequency
   correction may be applied, and the robust statistics behind it, from
   `src/runtime/calibration_gate.h`. Each clause of the gate is refused on its own, and
@@ -407,6 +409,10 @@ C sources and headers live in `src/`; hardware-free DSP test sources live in
   site. Apply (`settings_apply()`) ends here. A typed correction, and one
   restored for a site, only pass through `calibration_correction_moved()`: the
   old reference is dropped and nothing is recorded, so a typed one lasts one run.
+- `src/core/ppm.h` — a correction, held to a hundredth: every one measured,
+  typed or read from a file is rounded here, so equal ones compare equal.
+- `src/runtime/gps_calibration.c` — a calibration on the GPS pulse. It tunes
+  nothing, so it borrows nothing.
 - `src/runtime/drift_check.c` — the periodic re-check of an FCCH-backed
   correction (ADR-0006). `drift_check_end()` gives one up, and comes before
   anything else that moves the receiver. `update_pulse_drift()` asks the same

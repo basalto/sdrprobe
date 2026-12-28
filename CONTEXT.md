@@ -146,7 +146,7 @@ which available reference it was measured.
 _Avoid_: Site correction, global PPM, calibration result
 
 **Channel calibration**:
-A guided procedure that measures a known transmitter's carrier to estimate and suggest a frequency correction.
+A guided procedure that measures a known transmitter's carrier, or the GPS pulse, to estimate and suggest a frequency correction.
 _Avoid_: Auto-tune, alignment
 
 **GPS pulse**:

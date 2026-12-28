@@ -1786,8 +1786,9 @@ borrows nothing, and Auto does not use it.
 never `%d`: a double through `%d` is garbage, and the two variadic writers that
 hid that carry the format attribute now. In whole ppm the B210 kept 0.36 ppm of
 error, 340 Hz at 950 MHz. With -3.64 applied GSM ARFCN 9 read -0.01 of residual
-and LTE EARFCN 6300 read 0.00. In the config a fraction is a second line,
-`calibration_fine`, so an older build still finds its whole number.
+and LTE EARFCN 6300 read 0.00. In the config a fraction is a line of its
+own, `calibration_fine`, **before** the whole-number one: an older build moves
+lines it does not know to the end, so hundredths it left behind are told apart.
 
 **The pulse then watches the correction in force**, whoever measured it
 (`update_pulse_drift()`). Each look at the clock, every five seconds, gives one

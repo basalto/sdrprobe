@@ -326,11 +326,12 @@ check-survey-view-model: $(TESTS)/survey_view_model_test.c $(TESTS)/check.h \
 # What the GSM screen says -- four SCH sentences and three BCCH ones, chosen
 # inside `DrawText` calls until `web-visualization/07`. Two plain structs in,
 # so `-lm` alone; no `struct app`.
-#: [Checks] Calibration's source, gate clause and two references
+#: [Checks] Calibration's source, gate clause and references
 check-calibration-view-model: $(TESTS)/calibration_view_model_test.c \
 		$(TESTS)/check.h $(SRC)/runtime/calibration_view_model.c \
 		$(SRC)/model/calibration_view_model.h $(SRC)/runtime/app.h \
-		$(SRC)/runtime/calibration_gate.h
+		$(SRC)/runtime/calibration_gate.h \
+		$(SRC)/core/ppm.h
 	@mkdir -p $(BUILD)
 	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -I$(TESTS) \
 		-o $(BUILD)/calibration_view_model_test \
@@ -341,7 +342,8 @@ check-calibration-view-model: $(TESTS)/calibration_view_model_test.c \
 #: [Checks] the Settings panel's staged set against what is applied
 check-settings-view-model: $(TESTS)/settings_view_model_test.c $(TESTS)/check.h \
 		$(SRC)/runtime/settings_view_model.c \
-		$(SRC)/model/settings_view_model.h $(SRC)/runtime/app.h
+		$(SRC)/model/settings_view_model.h $(SRC)/runtime/app.h \
+		$(SRC)/core/ppm.h
 	@mkdir -p $(BUILD)
 	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -I$(TESTS) \
 		-o $(BUILD)/settings_view_model_test \
@@ -362,7 +364,9 @@ check-settings-apply: $(TESTS)/settings_apply_test.c $(TESTS)/check.h \
 		$(SRC)/core/signal_frame.c $(SRC)/core/sdr_dsp.c \
 		$(SRC)/tech/gsm_dsp.c $(SRC)/runtime/app.h $(SRC)/runtime/runtime.h \
 		$(SRC)/runtime/receiver_lease.h $(SRC)/runtime/calibration_gate.h $(SRC)/model/settings_view_model.h \
-		$(SRC)/runtime/installation.h $(SRC)/runtime/config.h
+		$(SRC)/runtime/installation.h $(SRC)/runtime/config.h \
+		$(SRC)/core/ppm.h $(SRC)/runtime/gps_reference.h \
+		$(SRC)/runtime/receiver_clock.h
 	@mkdir -p $(BUILD)
 	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -I$(TESTS) \
 		-o $(BUILD)/settings_apply_test \
@@ -501,7 +505,8 @@ check-process-cpu: $(TESTS)/process_cpu_test.c $(TESTS)/check.h \
 # struct app, no receiver -- what it accepts and, deliberately more of
 # what it rejects.
 check-viewer-command: $(TESTS)/viewer_command_test.c $(TESTS)/check.h \
-		$(SRC)/server/viewer_command.c $(SRC)/server/viewer_command.h
+		$(SRC)/server/viewer_command.c $(SRC)/server/viewer_command.h \
+		$(SRC)/core/ppm.h
 	@mkdir -p $(BUILD)
 	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -I$(TESTS) -o $(BUILD)/viewer_command_test \
 		$(TESTS)/viewer_command_test.c $(SRC)/server/viewer_command.c -lm
@@ -636,7 +641,8 @@ check-installation: $(TESTS)/installation_test.c $(TESTS)/check.h \
 check-config: $(TESTS)/config_test.c $(TESTS)/check.h $(SRC)/runtime/config.c \
 		$(SRC)/runtime/debug_log.c $(SRC)/runtime/debug_log.h \
 		$(SRC)/runtime/config.h $(SRC)/core/sdr_dsp.h \
-		$(SRC)/core/device_profile.h
+		$(SRC)/core/device_profile.h \
+		$(SRC)/core/ppm.h
 	@mkdir -p $(BUILD)
 	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/config_test \
 		$(TESTS)/config_test.c $(SRC)/runtime/config.c $(SRC)/runtime/debug_log.c -lm
@@ -722,7 +728,8 @@ check-survey-carrier: $(TESTS)/survey_carrier_test.c $(TESTS)/check.h \
 		$(TESTS)/survey_carrier_test.c -lm
 	$(Q)./$(BUILD)/survey_carrier_test
 
-check-options: $(TESTS)/options_test.c $(TESTS)/check.h $(SRC)/runtime/options.c $(SRC)/runtime/options.h
+check-options: $(TESTS)/options_test.c $(TESTS)/check.h $(SRC)/runtime/options.c $(SRC)/runtime/options.h \
+		$(SRC)/core/ppm.h
 	@mkdir -p $(BUILD)
 	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/options_test \
 		$(TESTS)/options_test.c $(SRC)/runtime/options.c -lm
@@ -1080,7 +1087,8 @@ check-startup-session: $(TESTS)/startup_session_test.c $(TESTS)/check.h \
 		$(SRC)/runtime/scan_plan.h $(SRC)/tech/lte_scan.h $(SRC)/runtime/calibration_gate.h \
 		$(SRC)/tech/gsm_dsp.c $(SRC)/tech/gsm_dsp.h \
 		$(SRC)/tech/lte_dsp.c $(SRC)/tech/lte_dsp.h \
-		$(SRC)/core/sdr_dsp.c $(SRC)/core/sdr_dsp.h
+		$(SRC)/core/sdr_dsp.c $(SRC)/core/sdr_dsp.h \
+		$(SRC)/core/ppm.h
 	@mkdir -p $(BUILD)
 	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/startup_session_test \
 		$(TESTS)/startup_session_test.c $(SRC)/runtime/startup_session.c \

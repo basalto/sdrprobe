@@ -84,11 +84,13 @@ void calibration_correction_moved(struct app *app, double was) {
     if (app->applied.ppm != was ||
         (app->cal.gsm_valid && app->applied.ppm != app->cal.gsm_ppm))
         forget_health(app);
-    if (app->applied.ppm != app->cal.gsm_ppm)
+    /* A reference to another number may still stand beside the one applied, so
+       typing that number must not bring it back: a change drops them all. */
+    if (app->applied.ppm != was || app->applied.ppm != app->cal.gsm_ppm)
         app->cal.gsm_valid = 0;
-    if (app->applied.ppm != app->cal.lte_ppm)
+    if (app->applied.ppm != was || app->applied.ppm != app->cal.lte_ppm)
         app->cal.lte_valid = 0;
-    if (app->applied.ppm != app->cal.gps_ppm)
+    if (app->applied.ppm != was || app->applied.ppm != app->cal.gps_ppm)
         app->cal.gps_valid = 0;
     /* Residuals measured against the old correction would combine with the new
        one into a suggestion belonging to neither -- and a lock standing on

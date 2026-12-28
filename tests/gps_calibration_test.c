@@ -93,6 +93,8 @@ static void a_gap_starts_over(const char *what, const char *says) {
     check_msg(!app.cal.track.stable, "%s: the lock stands\n", what);
     check_msg(app.cal.track.measurements == 0, "%s: %d pulses are kept\n",
               what, app.cal.track.measurements);
+    check_msg(app.cal.suggested_ppm == app.applied.ppm,
+              "%s: it still suggests %+g\n", what, app.cal.suggested_ppm);
     check_msg(strstr(app.cal.status, says) != NULL, "%s: it says \"%s\"\n",
               what, app.cal.status);
     clock_now += 7200.0;

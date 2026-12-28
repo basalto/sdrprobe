@@ -467,11 +467,26 @@ static void test_a_calibration_with_hundredths(void) {
     check_true("exactly as it was", ppm == -3.64);
     check_int("and none of it unknown", back.unknown_count, 0);
 
-    config_parse("calibration receiver-a 7 home\n"
+    /* An older build puts the line it does not know at the end. It may have
+       measured -4.3 since, which is -4 as well. */
+    config_parse("calibration receiver-a -4 home\n"
                  "calibration_fine receiver-a -3.64 home\n", &back);
     config_calibration_ppm(&back, "receiver-a", "home", &ppm);
-    check_true("an older build measured since: its number stands",
-               ppm == 7.0);
+    check_true("saved by an older build since: its number stands",
+               ppm == -4.0);
+    config_parse("calibration_fine receiver-a -3.64 home\n"
+                 "calibration receiver-a 7 home\n", &back);
+    config_calibration_ppm(&back, "receiver-a", "home", &ppm);
+    check_true("and so does one edited by hand", ppm == 7.0);
+    config_parse("calibration_fine receiver-a -3.64 home\n"
+                 "calibration receiver-b -4 home\n", &back);
+    config_calibration_ppm(&back, "receiver-b", "home", &ppm);
+    check_true("another receiver's are not taken", ppm == -4.0);
+    config_parse("known_site -3.64 home\nknown_site 12b Rua\n", &back);
+    check_str("a legacy one is read the same way", back.sites[0].label,
+              "home");
+    check_true("hundredths and all", back.sites[0].ppm == -3.64);
+    check_str("and a door number is a label", back.sites[1].label, "12b Rua");
     config_parse("calibration_fine receiver-a -3.64 home\n", &back);
     check_int("alone it is no profile", back.calibration_count, 0);
 }

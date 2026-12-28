@@ -76,6 +76,9 @@ struct config_site {
  * build still reads correctly in an older one -- it keeps the site list and
  * ignores what it does not know -- and so a legacy value stays visibly legacy
  * rather than being silently given an owner.
+ *
+ * A correction with hundredths has a `calibration_fine` line before it, for
+ * the same reason: an older build finds the whole number.
  */
 struct config_calibration {
     char receiver[CONFIG_VALUE_MAX];

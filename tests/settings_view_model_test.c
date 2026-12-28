@@ -227,10 +227,10 @@ static void test_the_error_travels_verbatim(void) {
     check_str("nothing has failed", m.error, "");
 
     snprintf(set.error, sizeof(set.error),
-             "PPM must be a signed integer from -1000 to 1000");
+             "PPM must be a number from -1000 to 1000");
     m = build();
     check_str("and when it has, in the panel's own words", m.error,
-              "PPM must be a signed integer from -1000 to 1000");
+              "PPM must be a number from -1000 to 1000");
 }
 
 /*

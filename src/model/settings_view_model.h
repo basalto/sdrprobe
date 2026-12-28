@@ -3,6 +3,8 @@
 
 #include <stdint.h>
 
+#include "core/ppm.h"
+
 /*
  * What the Settings panel says, as plain data (`web-visualization/17`).
  *
@@ -44,8 +46,8 @@
  * it and says so, and the view model carries it so a reader is told the range
  * before they type rather than only after an Apply refuses.
  */
-#define SETTINGS_PPM_MIN (-1000)
-#define SETTINGS_PPM_MAX 1000
+#define SETTINGS_PPM_MAX ((int)PPM_LIMIT)
+#define SETTINGS_PPM_MIN (-SETTINGS_PPM_MAX)
 
 struct settings_view_model {
     /* Whether the panel is up. A Viewer follows it the way it follows a decode

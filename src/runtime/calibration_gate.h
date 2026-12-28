@@ -30,9 +30,10 @@
 /*
  * The offset an LTE cell search measures.
  *
- * The source rule below matters more with each one added: an FCCH residual and an LTE residual are measurements of the
- * same crystal, but taken at different frequencies against different
- * references, and a buffer holding both has a centre belonging to neither.
+ * The source rule below matters more with each one added: an FCCH residual and
+ * an LTE residual are measurements of the same crystal, but taken at different
+ * frequencies against different references, and a buffer holding both has a
+ * centre belonging to neither.
  */
 #define CALIBRATION_SOURCE_LTE 2
 /* The GPS's pulse, against the device's own clock (gps_reference.h). */

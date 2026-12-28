@@ -173,8 +173,11 @@ static int rtl_set_ppm(struct device_session *s, double ppm) {
     /* librtlsdr returns -2 for "already that value", which is success. */
     int result = rtlsdr_set_freq_correction(h->dev, device_ppm_whole(ppm));
 
-    if (result < 0 && result != -2)
+    if (result < 0 && result != -2) {
+        /* It keeps the new value even when putting it to use failed. */
+        rtlsdr_set_freq_correction(h->dev, device_ppm_whole(old));
         return -1;
+    }
     h->ppm = ppm;
     if (h->tuned_hz && device_ppm_rest(ppm) != device_ppm_rest(old) &&
         rtl_set_frequency(s, h->tuned_hz) < 0) {

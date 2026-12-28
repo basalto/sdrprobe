@@ -1,5 +1,5 @@
 // The Calibration view (web-visualization/17): the staged reference, the
-// residual buffer filling, the verdict, and what the two references make of
+// residual buffer filling, the verdict, and what the references make of
 // each other -- wrapped in an IIFE so `CalibrationView` is the only name
 // this file adds to the shared global scope.
 //
