@@ -54,4 +54,10 @@ correction in whole ppm does not notice.
 
 Left: re-checking the drift from the pulse, which needs no retune, and a
 correction finer than 1 ppm. Losing the fix part way was not tried on the
-board; the check covers it.
+board.
+
+**2026-12-28, after review.** Losing the fix and getting it back locked again at
+once on the pulses from before, and a pulse that stopped under a standing fix
+was never noticed. Either starts the run over now, and `check-gps-calibration`
+drives both. A measured number typed again after another no longer reads as
+measured.

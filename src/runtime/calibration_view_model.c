@@ -73,7 +73,7 @@ void calibration_view_model_build(const struct calibration *cal, double now,
        confidence, or a carrier's prominence over its floor. */
     out->quality = t->source == CALIBRATION_SOURCE_CENTROID
                        ? (double)cal->prominence_db
-                       : (double)cal->fcch_confidence;
+                       : (double)cal->reference_quality;
 
     /* A search is not over while a second reference may still refuse it. */
     out->locked = !cal->searching &&

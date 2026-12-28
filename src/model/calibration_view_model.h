@@ -20,10 +20,9 @@
  *    calibration that will not lock cannot tell "it needs four more seconds"
  *    from "the scatter is too wide to ever settle" -- different situations,
  *    and only one is worth waiting out.
- *  - **What the two references make of each other.** Two references
- *    measuring one crystal: when they agree the correction is worth
- *    trusting, and when they do not, that is the most useful thing either
- *    of them has said.
+ *  - **What the references make of each other.** They measure one crystal:
+ *    when they agree the correction is worth trusting, and when they do not,
+ *    that is the most useful thing any of them has said.
  *
  * Takes the structs it reads rather than a `const struct app *`, so
  * `check-calibration-view-model` links `-lm` alone.

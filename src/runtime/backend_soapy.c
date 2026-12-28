@@ -53,8 +53,8 @@ struct soapy_handle {
     int ppm;            /* last requested; SoapyUHD has no reliable readback */
     int own_ppm;        /* the driver corrects for itself */
     uint32_t tuned_hz;  /* the frequency wanted, 0 before the first tuning */
-    int has_gps;        /* a GPS the driver can read, and its pulse selected */
-    int gps_pulse;
+    int has_gps;        /* a GPS the driver can read */
+    int gps_pulse;      /* and its pulse is the one being timed */
     volatile int stop;
 };
 

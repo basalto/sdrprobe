@@ -149,6 +149,10 @@ _Avoid_: Site correction, global PPM, calibration result
 A guided procedure that measures a known transmitter's carrier to estimate and suggest a frequency correction.
 _Avoid_: Auto-tune, alignment
 
+**GPS pulse**:
+The once-a-second pulse a receiver's own GPS sends. Timed on the receiver's clock it measures the crystal itself, with nothing on air, and it is believed only while the GPS has a fix.
+_Avoid_: PPS (outside the driver), GPS signal, GPS time
+
 **ARFCN**:
 The GSM 900 downlink channel number (1-124) whose expected carrier frequency anchors channel calibration.
 _Avoid_: Channel index, band slot

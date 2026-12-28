@@ -31,6 +31,7 @@ make check-clock-chain # a clock family in octaves, not harmonics
 make check-lte-chain-analysis # one LTE chain walk, over both LTE captures
 make check-calibration # the lock gate, and the machine that fills its buffer
 make check-settings-apply # what is measured is saved and what is typed is not
+make check-gps-calibration # calibrating on the GPS's pulse, and losing it
 make check-scan       # the band scan's coverage and the channel it chooses
 make check-adsb-analysis # trace latching, the message log, the funnel
 make check-gsm-continuity # whether consecutive SCH decodes hang together
@@ -1758,11 +1759,11 @@ whether it locked and, if not, which clause of the gate was still unsatisfied.
 Every measurement rather than a summary, because the verdict is one bit and the
 sequence is what shows whether the scatter is the estimator or the crystal.
 
-Calibration takes two references. GSM measures an FCCH tone; LTE takes the
+Over the air, calibration takes two references. GSM measures an FCCH tone; LTE takes the
 offset `lte_cell_search` already measures -- coarsely from the primary
 sequence, then the whole subcarriers by search, which is the half that matters
 because an uncalibrated dongle is two subcarriers out at 800 MHz. Both feed the
-same gate through a third source, `CALIBRATION_SOURCE_LTE`, and the source rule
+same gate, LTE through a source of its own, `CALIBRATION_SOURCE_LTE`, and the source rule
 matters more with three than with two: residuals from different references have
 different centres and a buffer holding both passes the gate while suggesting a
 correction belonging to neither. An LTE calibration borrows 1.92 MS/s

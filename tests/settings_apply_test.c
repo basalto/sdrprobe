@@ -270,6 +270,13 @@ static void test_a_gps_lock_is_saved(void) {
     check_int("at its correction", app.cal.gps_ppm, -4);
     check_int("and no cell claims it", app.cal.lte_valid || app.cal.gsm_valid,
               0);
+
+    /* The same number typed later is not that measurement (ADR-0006). */
+    settings_stage_ppm(&app, 10);
+    apply();
+    settings_stage_ppm(&app, -4);
+    check_int("typed back", apply(), 0);
+    check_int("nothing measured it", app.cal.gps_valid, 0);
 }
 
 static void test_an_lte_lock_is_saved_and_not_green(void) {

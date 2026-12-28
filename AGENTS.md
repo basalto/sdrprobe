@@ -195,8 +195,8 @@ in a second bounded context (see `CONTEXT-MAP.md`). No CI.
   The ADS-B view has the same button; recording is shared
   (`start_capture_record()`), because it is not a property of either decode
   view. The
-  Calibration tab is GSM 900 (ARFCN 1-124) and LTE
-  cellular calibration, with **Auto** to find its own reference,
+  Calibration tab is GSM 900 (ARFCN 1-124), LTE and, on a receiver with one,
+  GPS pulse calibration, with **Auto** to find its own reference,
   including expected/measured carrier markers and a stability-gated PPM
   suggestion. The ADS-B view decodes 1090 MHz Mode S extended squitters
   (DF17/18) and shows a newest-first log of decoded messages (time, ICAO, decoded
@@ -686,7 +686,7 @@ A round trip proves the code agrees with itself, not with the standard.
 corroboration of a real-signal answer, the two faults that hid behind green
 checks, and which diagnostic tool answers which question.
 
-### Calibrating against two references
+### Calibrating against a reference
 
 `--lte-chain` walks the decode chain over a live cell and prints what every
 stage produced per block, which is what `probe-lte-chain` does for a capture.
@@ -695,11 +695,12 @@ stage produced per block, which is what `probe-lte-chain` does for a capture.
 being told an EARFCN. The lock gate decides whether a correction may be
 applied, so it has to be reachable without somebody clicking Start.
 
-The Calibration tab takes 2G or 4G. GSM measures an FCCH tone; LTE takes
-the offset the cell search already measures, and borrows 1.92 MS/s to do it.
-Two circles in the receiver bar, one per reference, because two independent
-measurements of one crystal are worth more than either alone -- and the moment
-they stop agreeing is the moment to distrust the correction.
+The Calibration tab takes 2G, 4G or the GPS's pulse. GSM measures an FCCH tone;
+LTE takes the offset the cell search already measures, and borrows 1.92 MS/s to
+do it; the pulse is timed on the receiver's own clock and borrows nothing. The
+tab lists what each one last measured, because independent measurements of one
+crystal are worth more than any alone -- and the moment they stop agreeing is
+the moment to distrust the correction.
 
 ### The RF environment
 

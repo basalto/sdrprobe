@@ -130,6 +130,15 @@ static int fake_stop(struct device_session *s) {
     return 0;
 }
 
+static int fake_clock_status(struct device_session *s,
+                             struct device_clock *out) {
+    struct fake_device *f = s->handle;
+    if (!f || !f->has_clock)
+        return -1;
+    *out = f->clock;
+    return 0;
+}
+
 static const struct device_backend fake = {
     "fake",
     fake_open,
@@ -145,7 +154,7 @@ static const struct device_backend fake = {
     fake_flush,
     fake_stream,
     fake_stop,
-    NULL
+    fake_clock_status
 };
 
 const struct device_backend *fake_backend(void) { return &fake; }

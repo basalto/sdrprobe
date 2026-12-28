@@ -666,16 +666,16 @@ int parse_options(int argc, char **argv, struct options *options) {
             if (options->calibrate || i + 1 >= argc)
                 return -1;
             if (!strcmp(argv[i + 1], "gsm"))
-                options->calibrate = 1;
+                options->calibrate = CALIBRATE_GSM;
             else if (!strcmp(argv[i + 1], "lte"))
-                options->calibrate = 2;
+                options->calibrate = CALIBRATE_LTE;
             else if (!strcmp(argv[i + 1], "auto"))
                 /* What the browser's Auto runs: GSM 900 for a broadcast
                    carrier, and an LTE band only if there is none. A new value
                    rather than a change to what the two existing ones mean. */
-                options->calibrate = 3;
+                options->calibrate = CALIBRATE_AUTO;
             else if (!strcmp(argv[i + 1], "gps"))
-                options->calibrate = 4;
+                options->calibrate = CALIBRATE_GPS;
             else
                 return -1;
             i++;
@@ -832,14 +832,14 @@ int parse_options(int argc, char **argv, struct options *options) {
      * A calibration needs to know what to point at: an ARFCN for GSM, and for
      * LTE either an EARFCN or a band to find one in.
      */
-    if (options->calibrate == 1 && !options->arfcn)
+    if (options->calibrate == CALIBRATE_GSM && !options->arfcn)
         return -1;
-    if (options->calibrate == 2 && !options->earfcn &&
+    if (options->calibrate == CALIBRATE_LTE && !options->earfcn &&
         !options->calibrate_band)
         return -1;
-    if (options->calibrate == 2 && options->earfcn && options->calibrate_band)
+    if (options->calibrate == CALIBRATE_LTE && options->earfcn && options->calibrate_band)
         return -1;   /* two answers to one question */
-    if (options->calibrate_band && options->calibrate != 2)
+    if (options->calibrate_band && options->calibrate != CALIBRATE_LTE)
         return -1;
     if (options->calibrate_seconds > 0.0 && !options->calibrate)
         return -1;

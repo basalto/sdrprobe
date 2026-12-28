@@ -259,6 +259,11 @@ void calibration_restart_residuals(struct app *app);
 void open_calibration(struct app *app);
 void close_calibration(struct app *app);
 int start_calibration(struct app *app);
+/* The GPS's half of starting and of a block's work (gps_calibration.c). */
+int start_gps_calibration(struct app *app);
+void update_gps_calibration(struct app *app);
+/* One line of the debug log for a residual just recorded. */
+void calibration_log_measure(const struct app *app);
 /* Ends a measurement or either reference scan, and returns the tuning and the
    rate that were borrowed for it. */
 int calibration_stop_measuring(struct app *app);
@@ -271,8 +276,8 @@ void calibration_follow_search(struct app *app,
                                const struct startup_session *s);
 /* Choosing the reference (calibration_reference.c). Each drops what was being
    measured, opens calibration if it is not open, and returns -1 with the
-   reason in `cal.status`. `technology` is an enum calibration_technology; a channel
-   of 0 is that technology's default. */
+   reason in `cal.status`. `technology` is an enum calibration_technology; a
+   channel of 0 is that technology's default. */
 int calibration_measure_on(struct app *app, int technology, int channel);
 int calibration_scan_gsm(struct app *app);
 int calibration_scan_lte(struct app *app, int band_number);

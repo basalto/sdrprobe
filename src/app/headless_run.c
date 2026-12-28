@@ -406,10 +406,12 @@ static int calibrate_on_gps(struct app *app) {
             return -1;
         }
         update_calibration_measurement(app);
+        if (t->measurements < reported)
+            reported = 0;            /* the fix was lost: a new run */
         if (t->measurements != reported) {
             reported = t->measurements;
             print_measure(t, calibration_tracker_latest(t),
-                          app->cal.fcch_confidence);
+                          app->cal.reference_quality);
         } else if (!reported && strcmp(said, app->cal.status) != 0) {
             snprintf(said, sizeof(said), "%s", app->cal.status);
             printf("calibrate %s\n", said);
@@ -420,7 +422,7 @@ static int calibrate_on_gps(struct app *app) {
     unmet = calibration_gate_unmet(monotonic_seconds() - app->cal.started_at,
                                    t->measurements, t->recent_count,
                                    t->recent_sem, t->source,
-                                   app->cal.fcch_confidence);
+                                   app->cal.reference_quality);
     print_calibrate_result(t, t->stable, app->cal.suggested_ppm,
                            t->stable ? "locked" : unmet ? unmet : "stopped");
     return stop_acquisition(app) < 0 ? -1 : 0;
@@ -817,7 +819,7 @@ int run_headless(struct app *app) {
      * converging, and if they are not, whether the scatter is in the estimator
      * or in the crystal.
      */
-    if (app->options.calibrate == 4)
+    if (app->options.calibrate == CALIBRATE_GPS)
         return calibrate_on_gps(app);
     if (app->options.calibrate) {
         /*
@@ -848,7 +850,7 @@ int run_headless(struct app *app) {
 
         sdr_dsp_init(&app->frame.dsp);
 
-        if (app->options.calibrate == 3) {
+        if (app->options.calibrate == CALIBRATE_AUTO) {
             /*
              * The machine's own search: GSM 900 first, an LTE band only if
              * nothing there carried a broadcast carrier. `--calibrate-band`
@@ -870,7 +872,7 @@ int run_headless(struct app *app) {
                     app->device.tune_upper_hz >= SCAN_BAND_UPPER_HZ,
                 band, began, &ev);
             printf("calibrate searching, gsm first\n");
-        } else if (app->options.calibrate == 2 &&
+        } else if (app->options.calibrate == CALIBRATE_LTE &&
                    app->options.calibrate_band) {
             /*
              * Find something to calibrate against rather than being told --
@@ -921,7 +923,7 @@ int run_headless(struct app *app) {
             started = startup_session_measure_lte(
                 session, app->lte.scan.found[0].earfcn, app->applied.ppm,
                 began, &ev);
-        } else if (app->options.calibrate == 2) {
+        } else if (app->options.calibrate == CALIBRATE_LTE) {
             started = startup_session_measure_lte(
                 session, (unsigned int)app->options.earfcn, app->applied.ppm,
                 began, &ev);
@@ -953,8 +955,8 @@ int run_headless(struct app *app) {
         }
         printf("calibrate technology %s channel %s expected_hz %u "
                "applied_ppm %d\n",
-               app->options.calibrate == 1 ? "gsm"
-                   : app->options.calibrate == 2 ? "lte" : "auto",
+               app->options.calibrate == CALIBRATE_GSM ? "gsm"
+                   : app->options.calibrate == CALIBRATE_LTE ? "lte" : "auto",
                session->arfcn > 0 ? int_text(session->arfcn)
                                   : int_text((int)session->earfcn),
                session->expected_hz, app->applied.ppm);

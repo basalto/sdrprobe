@@ -310,7 +310,9 @@ struct calibration {
     float floor_dbfs;
     float prominence_db;
     double started_at;
-    float fcch_confidence;
+    /* What the gate weighs, in the source's own terms: a tone's confidence, a
+       cell's correlation, or 1 while a GPS's pulse may be believed. */
+    float reference_quality;
     /* Which source the residuals came from, the ring of them, and whether the
        gate is satisfied -- all in calibration_gate.h, where it can be
        checked. */
@@ -337,9 +339,9 @@ struct calibration {
     char status[160];
 
     /* What each reference last measured, and whether it is worth trusting.
-       Two references measuring one crystal: when they agree the correction is
-       worth trusting, and when they do not that is the most useful thing
-       either of them has said. */
+       They measure one crystal: when they agree the correction is worth
+       trusting, and when they do not that is the most useful thing any of
+       them has said. */
     int gsm_valid;                 /* an FCCH-backed GSM calibration exists */
     int gsm_ppm;                   /* PPM applied at calibration */
     int gsm_arfcn;                 /* channel, for the notice text */

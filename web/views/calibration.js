@@ -186,6 +186,7 @@ const CalibrationView = (function () {
     // The server's own status line, verbatim.
     e.status.textContent = s.status || '';
 
+    const onPulses = s.source === 'gps';
     const mhz = (hz) => hz > 0 ? (hz / 1e6).toFixed(6) + ' MHz' : '--';
     renderRows(e.rows, [
       row('Expected at', mhz(s.expected_hz), EXPECTED),
@@ -196,7 +197,8 @@ const CalibrationView = (function () {
       // Both numbers, because the sequence is what shows whether the
       // scatter is the estimator or the crystal -- which is why
       // `--calibrate` prints every residual rather than a summary.
-      row(s.source === 'gps' ? 'This pulse' : 'This block', signed(s.observed_ppm) + ' ppm'),
+      row(onPulses ? 'This pulse' : 'This block',
+        signed(s.observed_ppm) + ' ppm'),
       row('Median of the run', signed(s.centre_ppm) + ' ppm'),
       row('Standard error', s.sem_ppm.toFixed(2) + ' ppm'),
       row('Spread', s.spread_ppm.toFixed(2) + ' ppm'),
@@ -205,7 +207,7 @@ const CalibrationView = (function () {
       // these is not a detail.
       row('Measured by', s.source),
       row('Readings', s.residuals + ' of ' + s.measurements
-        + (s.source === 'gps' ? ' pulses' : ' blocks')),
+        + (onPulses ? ' pulses' : ' blocks')),
       row('Verdict', s.locked
         ? 'locked'
         : (UNMET_TEXT[s.unmet] || s.unmet || 'not measuring'),
@@ -214,9 +216,9 @@ const CalibrationView = (function () {
       row('Applied now', signed(s.applied_ppm, 0) + ' ppm', MUTED),
     ]);
 
-    // Two references measuring one crystal: when they agree the correction
+    // They measure one crystal: when they agree the correction
     // is worth trusting, and when they do not that is the most useful thing
-    // either of them has said. One that has measured is *not* a
+    // any of them has said. One that has measured is *not* a
     // disagreement, which is why `have_both` is its own field.
     const refs = [];
     if (s.gsm.valid)
@@ -231,7 +233,7 @@ const CalibrationView = (function () {
       refs.push(s.apart_ppm <= 2
         ? '— they agree to ' + s.apart_ppm.toFixed(1) + ' ppm'
         : '— they disagree by ' + s.apart_ppm.toFixed(1)
-          + ' ppm, which is the most useful thing either has said');
+          + ' ppm, which is the most useful thing any has said');
     e.refs.textContent = refs.length ? refs.join('   ')
       : 'no reference has measured this receiver yet';
 

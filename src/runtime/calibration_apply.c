@@ -44,13 +44,45 @@ void calibration_restart_residuals(struct app *app) {
     app->cal.started_at = monotonic_seconds();
 }
 
+/*
+ * One line per residual, in the field names `--calibrate` already prints.
+ *
+ * The same names deliberately: `cal-measure` on stdout and `cal measure` in
+ * the log describe one measurement, and two vocabularies for it would mean a
+ * grep stops working at the seam between the log and the command line.
+ *
+ * Every residual rather than a summary, for the reason the headless report
+ * gives: the verdict is one bit, and the sequence is what shows whether the
+ * scatter is the estimator or the crystal. It is called once per
+ * calibration_tracker_observe(), so a block that records nothing logs
+ * nothing, and the whole thing costs nothing with the log closed.
+ */
+void calibration_log_measure(const struct app *app) {
+    if (!debug_log_active())
+        return;
+    debug_log_write("cal",
+                    "measure %d observed_ppm %.2f centre_ppm %.2f "
+                    "sem_ppm %.2f spread_ppm %.2f source %s quality %.2f",
+                    app->cal.track.measurements,
+                    calibration_tracker_latest(&app->cal.track),
+                    app->cal.track.recent_center, app->cal.track.recent_sem,
+                    app->cal.track.recent_spread,
+                    calibration_source_name(app->cal.track.source),
+                    (double)app->cal.reference_quality);
+}
+
 void calibration_correction_moved(struct app *app, int was) {
-    /* No longer FCCH-backed: drop to grey. */
+    /* Nothing measured this one: drop to grey, and stay there if the measured
+       number is typed again (ADR-0006). */
     if (app->cal.gsm_valid && app->applied.ppm != app->cal.gsm_ppm) {
         app->cal.gsm_valid = 0;
         app->cal.drift_health = CAL_HEALTH_UNKNOWN;
         app->cal.drift_notice[0] = '\0';
     }
+    if (app->applied.ppm != app->cal.lte_ppm)
+        app->cal.lte_valid = 0;
+    if (app->applied.ppm != app->cal.gps_ppm)
+        app->cal.gps_valid = 0;
     /* Residuals measured against the old correction would combine with the new
        one into a suggestion belonging to neither -- and a lock standing on
        them could be recorded. */

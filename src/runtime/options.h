@@ -53,6 +53,16 @@ enum start_command {
     COMMAND_HEADLESS          /* no link; prints to stdout */
 };
 
+/* What `--calibrate` was asked to measure against. */
+enum calibrate_request {
+    CALIBRATE_NOT_ASKED = 0,
+    CALIBRATE_GSM,
+    CALIBRATE_LTE,
+    CALIBRATE_AUTO,           /* GSM, then LTE where no broadcast carrier is
+                                 found */
+    CALIBRATE_GPS             /* the GPS's pulse */
+};
+
 enum gain_request_kind {
     GAIN_REQUEST_DEFAULT,   /* nearest supported to DEFAULT_GAIN_TENTHS */
     GAIN_REQUEST_MAX,
@@ -205,8 +215,7 @@ struct options {
     /*
      * Run a calibration and print what it measures.
      *
-     * 0 none, 1 GSM, 2 LTE, 3 auto -- GSM, then LTE where no broadcast
-     * carrier is found -- and 4 the GPS's pulse.
+     * An enum calibrate_request.
      */
     int calibrate;
     /* Scan this LTE band and calibrate against the strongest cell, instead of

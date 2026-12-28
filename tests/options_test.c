@@ -420,7 +420,7 @@ static void test_headless_calibration(void) {
 
     check_int("GSM with a channel",
               parse_options(6, (char **)gsm, &options), 0);
-    check_int("names the technology", options.calibrate, 1);
+    check_int("names the technology", options.calibrate, CALIBRATE_GSM);
     /* Without one there is nothing to point at, and guessing a channel would
        calibrate against whatever happened to be there. */
     check_true("GSM without one is refused",
@@ -436,7 +436,7 @@ static void test_headless_calibration(void) {
 
     check_int("the GPS needs no channel",
               parse_options(4, (char **)gps, &options), 0);
-    check_int("and is its own reference", options.calibrate, 4);
+    check_int("and is its own reference", options.calibrate, CALIBRATE_GPS);
     check_true("an unknown technology is refused",
                parse_options(4, (char **)nonsense, &options) < 0);
     check_true("a band with nothing to calibrate is refused",

@@ -114,7 +114,7 @@ void calibration_follow_search(struct app *app,
                                           : s->expected_hz - 400000U;
     cal->measured_hz = s->measured_hz;
     cal->offset_hz = s->offset_hz;
-    cal->fcch_confidence = s->quality;
+    cal->reference_quality = s->quality;
     cal->track = s->track;
     cal->started_at = s->measure_started_at;
     cal->suggested_ppm = s->suggested_ppm;

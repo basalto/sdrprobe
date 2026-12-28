@@ -165,7 +165,7 @@ static void test_a_weak_reference_is_named_for_what_it_is(void) {
     residuals(CALIBRATION_MIN_RESIDUALS, 0.2);
 
     cal.track.source = CALIBRATION_SOURCE_LTE;
-    cal.fcch_confidence = CALIBRATION_MIN_PSS - 0.1f;
+    cal.reference_quality = CALIBRATION_MIN_PSS - 0.1f;
     m = build();
     check_str("a cell the search barely found", m.unmet, "weak-cell");
 
@@ -177,7 +177,7 @@ static void test_a_weak_reference_is_named_for_what_it_is(void) {
     /* The tone, which needs nothing further: the detector locking *is* the
        quality gate. */
     cal.track.source = CALIBRATION_SOURCE_FCCH;
-    cal.fcch_confidence = 0.0f;
+    cal.reference_quality = 0.0f;
     m = build();
     check_int("a tone lock needs no second opinion on quality", m.locked, 1);
     check_str("and names no clause", m.unmet, "");
@@ -300,7 +300,7 @@ static void test_what_was_measured_is_shown(void) {
     blank();
     cal.track.source = CALIBRATION_SOURCE_FCCH;
     cal.started_at = now - 20.0;
-    cal.fcch_confidence = 0.99f;
+    cal.reference_quality = 0.99f;
     residuals(64, 0.2);
     cal.expected_hz = 957600000U;
     cal.measured_hz = 957569000.0;
@@ -343,7 +343,7 @@ static void test_a_gps_measures_too(void) {
     check_close("the last pulse, with no carrier to measure it by",
                 m.observed_ppm, 3.62, 1e-9);
     check_str("no lock without a fix", m.unmet, "no-fix");
-    cal.fcch_confidence = 1.0f;
+    cal.reference_quality = 1.0f;
     m = build();
     check_int("and one with", m.locked, 1);
 

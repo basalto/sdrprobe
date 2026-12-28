@@ -437,38 +437,38 @@ static void test_a_pulse_measures_the_crystal(void) {
 
     memset(&g, 0, sizeof(g));
     memset(&c, 0, sizeof(c));
-    check_int("no GPS", gps_reference_observe(&g, &c, &ppm),
+    check_int("no GPS", gps_reference_observe(&g, &c, 0.0, &ppm),
               GPS_READING_SILENT);
     c.has_gps = c.gps_answered = c.has_pulse = 1;
     c.pulse_at = 5000000000LL;
     check_int("a pulse without a fix is not believed",
-              gps_reference_observe(&g, &c, &ppm), GPS_READING_NO_FIX);
+              gps_reference_observe(&g, &c, 0.0, &ppm), GPS_READING_NO_FIX);
     c.gps_fix = 1;
     c.pulse_at += 999996375LL;
     check_int("nor is one timed from it",
-              gps_reference_observe(&g, &c, &ppm), GPS_READING_WAITING);
+              gps_reference_observe(&g, &c, 0.0, &ppm), GPS_READING_WAITING);
     check_int("the same pulse again is not another",
-              gps_reference_observe(&g, &c, &ppm), GPS_READING_WAITING);
+              gps_reference_observe(&g, &c, 0.0, &ppm), GPS_READING_WAITING);
     check_close("and nothing was reported", ppm, 99.0, 0.0);
     c.pulse_at += 999996375LL;
-    check_int("the next one measures", gps_reference_observe(&g, &c, &ppm),
+    check_int("the next one measures", gps_reference_observe(&g, &c, 0.0, &ppm),
               GPS_READING_MEASURED);
     check_close("a slow crystal", ppm, -3.625, 1e-6);
     c.pulse_at += 3 * 999996375LL;
-    check_int("two missed", gps_reference_observe(&g, &c, &ppm),
+    check_int("two missed", gps_reference_observe(&g, &c, 0.0, &ppm),
               GPS_READING_MEASURED);
     check_close("change nothing", ppm, -3.625, 1e-6);
 
     ppm = 99.0;
     c.pulse_at += 1400000000LL;
     check_int("a clock that was set is no measurement",
-              gps_reference_observe(&g, &c, &ppm), GPS_READING_WAITING);
+              gps_reference_observe(&g, &c, 0.0, &ppm), GPS_READING_WAITING);
     c.pulse_at = 1000;
     check_int("nor one that went back",
-              gps_reference_observe(&g, &c, &ppm), GPS_READING_WAITING);
+              gps_reference_observe(&g, &c, 0.0, &ppm), GPS_READING_WAITING);
     check_close("and neither reported", ppm, 99.0, 0.0);
     c.pulse_at += 1000010000LL;
-    check_int("the one after is good", gps_reference_observe(&g, &c, &ppm),
+    check_int("the one after is good", gps_reference_observe(&g, &c, 0.0, &ppm),
               GPS_READING_MEASURED);
     check_close("a fast crystal", ppm, 10.0, 1e-6);
 
