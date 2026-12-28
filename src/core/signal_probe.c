@@ -138,19 +138,20 @@ static double constant_fraction(const float *i_samples, const float *q_samples,
 }
 
 void signal_coarse_lines(const float *i_samples, const float *q_samples,
-                         double low_hz, double sample_rate, double *re,
-                         double *im) {
+                         size_t count, size_t size, double low_hz,
+                         double sample_rate, double *re, double *im) {
     static double cosine[SIGNAL_COARSE_PAIRS / 2];
     static double sine[SIGNAL_COARSE_PAIRS / 2];
     static int ready;
-    const size_t size = SIGNAL_COARSE_PAIRS;
     double w = -2.0 * M_PI * low_hz / sample_rate;
     size_t n, reversed = 0, half, start;
 
     if (!ready) {
-        for (n = 0; n < size / 2; n++) {
-            cosine[n] = cos(2.0 * M_PI * (double)n / (double)size);
-            sine[n] = -sin(2.0 * M_PI * (double)n / (double)size);
+        for (n = 0; n < SIGNAL_COARSE_PAIRS / 2; n++) {
+            double turn = (double)n / (double)SIGNAL_COARSE_PAIRS;
+
+            cosine[n] = cos(2.0 * M_PI * turn);
+            sine[n] = -sin(2.0 * M_PI * turn);
         }
         ready = 1;
     }
@@ -160,8 +161,12 @@ void signal_coarse_lines(const float *i_samples, const float *q_samples,
         double c = cos(w * (double)n), s = sin(w * (double)n);
         size_t bit = size >> 1;
 
-        re[reversed] = (double)i_samples[n] * c - (double)q_samples[n] * s;
-        im[reversed] = (double)i_samples[n] * s + (double)q_samples[n] * c;
+        if (n < count) {
+            re[reversed] = (double)i_samples[n] * c - (double)q_samples[n] * s;
+            im[reversed] = (double)i_samples[n] * s + (double)q_samples[n] * c;
+        } else {
+            re[reversed] = im[reversed] = 0.0;
+        }
         while (bit && (reversed & bit)) {
             reversed ^= bit;
             bit >>= 1;
@@ -169,7 +174,7 @@ void signal_coarse_lines(const float *i_samples, const float *q_samples,
         reversed |= bit;
     }
     for (half = 1; half < size; half <<= 1) {
-        size_t stride = size / (2 * half);
+        size_t stride = SIGNAL_COARSE_PAIRS / (2 * half);
 
         for (start = 0; start < size; start += 2 * half) {
             for (n = 0; n < half; n++) {
@@ -221,19 +226,26 @@ int signal_find_carrier(const float *i_samples, const float *q_samples,
      * and had nulls between its probes.
      */
     size_t coarse = probe < SIGNAL_COARSE_PAIRS ? probe : SIGNAL_COARSE_PAIRS;
-    double coarse_spacing = sample_rate / (double)coarse;
+    size_t size = 1024;
+    double coarse_spacing;
     static double re[SIGNAL_COARSE_PAIRS], im[SIGNAL_COARSE_PAIRS];
-    /* The grid is a transform's own bins, unless the look is short or the
-       step was clamped; those are asked one frequency at a time. */
-    int transformed = coarse == SIGNAL_COARSE_PAIRS && coarse_spacing >= 1.0;
+    int transformed;
     size_t bin = 0;
+
+    /* The grid is a transform's own bins. A look that is not a power of two
+       is padded to the next, which only makes the grid finer than the line. */
+    while (size < coarse)
+        size <<= 1;
+    coarse_spacing = sample_rate / (double)size;
+    transformed = coarse_spacing >= 1.0;
 
     if (coarse_spacing < 1.0)
         coarse_spacing = 1.0;
     if (transformed)
-        signal_coarse_lines(i_samples, q_samples, low_hz, sample_rate, re, im);
+        signal_coarse_lines(i_samples, q_samples, coarse, size, low_hz,
+                            sample_rate, re, im);
     for (hz = low_hz; hz <= high_hz; hz += coarse_spacing, bin++) {
-        size_t k = bin % SIGNAL_COARSE_PAIRS;
+        size_t k = bin & (size - 1);
 
         if (fabs(hz) < guard_hz)
             continue;

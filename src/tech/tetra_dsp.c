@@ -89,6 +89,9 @@ static double rrc(double t, double symbol_rate, double rolloff) {
     return numerator / denominator;
 }
 
+/* A symbol at 9.2 MS/s, past anything tetra_channel() is handed. */
+#define TETRA_COARSE_WINDOW_MAX 512
+
 double tetra_coarse_offset_hz(const float *i_samples, const float *q_samples,
                               size_t pairs, double sample_rate,
                               double search_half_width_hz) {
@@ -102,26 +105,42 @@ double tetra_coarse_offset_hz(const float *i_samples, const float *q_samples,
      */
     double best_hz = 0.0, best_power = -1.0;
     double hz;
+    double c[TETRA_COARSE_WINDOW_MAX], s[TETRA_COARSE_WINDOW_MAX];
+    size_t window, start, n;
 
     if (!i_samples || !q_samples || pairs < 1024 || !(sample_rate > 0.0))
+        return 0.0;
+    /* The channel's energy is integrated over a boxcar the width of a symbol,
+       a crude but adequate low pass. */
+    window = (size_t)(sample_rate / TETRA_SYMBOL_RATE_HZ);
+    if (window < 1)
+        window = 1;
+    if (window > TETRA_COARSE_WINDOW_MAX)
         return 0.0;
     for (hz = -search_half_width_hz; hz <= search_half_width_hz;
          hz += 500.0) {
         double w = -2.0 * M_PI * hz / sample_rate;
-        double sr = 0.0, si = 0.0, power = 0.0;
-        size_t n, window = 0;
+        double power = 0.0;
 
-        /* Integrate the channel's energy after mixing this candidate to zero:
-           a boxcar the width of a symbol is a crude but adequate low pass. */
-        for (n = 0; n < pairs; n++) {
-            double c = cos(w * (double)n), s = sin(w * (double)n);
-            sr += (double)i_samples[n] * c - (double)q_samples[n] * s;
-            si += (double)i_samples[n] * s + (double)q_samples[n] * c;
-            if (++window >= (size_t)(sample_rate / TETRA_SYMBOL_RATE_HZ)) {
-                power += sr * sr + si * si;
-                sr = si = 0.0;
-                window = 0;
+        /*
+         * One window's worth of the mix serves every window: starting a later
+         * one at phase zero turns its sum as a whole and leaves its energy
+         * alone. Asked per sample it was 6.7 million sines and cosines a
+         * block, 155 ms of the 65.5 a block has.
+         */
+        for (n = 0; n < window; n++) {
+            c[n] = cos(w * (double)n);
+            s[n] = sin(w * (double)n);
+        }
+        for (start = 0; start + window <= pairs; start += window) {
+            const float *wi = i_samples + start, *wq = q_samples + start;
+            double sr = 0.0, si = 0.0;
+
+            for (n = 0; n < window; n++) {
+                sr += (double)wi[n] * c[n] - (double)wq[n] * s[n];
+                si += (double)wi[n] * s[n] + (double)wq[n] * c[n];
             }
+            power += sr * sr + si * si;
         }
         if (power > best_power) {
             best_power = power;

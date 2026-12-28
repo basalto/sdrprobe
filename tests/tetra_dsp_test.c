@@ -434,7 +434,53 @@ static void test_the_sync_word(void) {
               TETRA_SYNC_AT_SYMBOL, 107);
 }
 
+/*
+ * The coarse offset against the sum it stands for: every sample mixed at its
+ * own absolute phase, which is what the shipped one's per-window table has to
+ * come to. A tone off centre in noise, so the winner is not the middle or an
+ * end of the search.
+ */
+static void test_the_coarse_offset_is_the_direct_sum(void) {
+    enum { PAIRS = 20000, WINDOW = 111 };
+    static float is[PAIRS], qs[PAIRS];
+    const double rate = 2000000.0;
+    double best = -1.0, want = 0.0, hz;
+    unsigned int seed = 99;
+    size_t n;
+
+    for (n = 0; n < PAIRS; n++) {
+        double a = 2.0 * M_PI * 7100.0 * (double)n / rate;
+
+        seed = seed * 1103515245u + 12345u;
+        is[n] = (float)(30.0 * cos(a) + ((seed >> 16) & 0x3f) - 31.5);
+        seed = seed * 1103515245u + 12345u;
+        qs[n] = (float)(30.0 * sin(a) + ((seed >> 16) & 0x3f) - 31.5);
+    }
+    for (hz = -12500.0; hz <= 12500.0; hz += 500.0) {
+        double re = 0.0, im = 0.0, power = 0.0;
+
+        for (n = 0; n < PAIRS; n++) {
+            double a = -2.0 * M_PI * hz * (double)n / rate;
+
+            re += is[n] * cos(a) - qs[n] * sin(a);
+            im += is[n] * sin(a) + qs[n] * cos(a);
+            if ((n + 1) % WINDOW == 0) {
+                power += re * re + im * im;
+                re = im = 0.0;
+            }
+        }
+        if (power > best) {
+            best = power;
+            want = hz;
+        }
+    }
+    check_true("the tone is not at the middle", fabs(want) > 1000.0);
+    check_close("the same offset", tetra_coarse_offset_hz(is, qs, PAIRS, rate,
+                12500.0), want, 1e-9);
+}
+
 int main(void) {
+    test_the_coarse_offset_is_the_direct_sum();
     test_the_phase_steps();
     test_round_trips();
     test_the_fine_offset();

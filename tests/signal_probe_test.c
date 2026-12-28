@@ -1244,7 +1244,8 @@ static void test_the_coarse_transform_is_the_direct_sum(void) {
         seed = seed * 1103515245u + 12345u;
         qs[n] = (float)((seed >> 16) & 0xff) - 127.5f;
     }
-    signal_coarse_lines(is, qs, low, rate, re, im);
+    signal_coarse_lines(is, qs, SIGNAL_COARSE_PAIRS, SIGNAL_COARSE_PAIRS, low,
+                        rate, re, im);
     for (b = 0; b < sizeof(bins) / sizeof(bins[0]); b++) {
         double hz = low + bins[b] * rate / SIGNAL_COARSE_PAIRS;
         double want_re = 0.0, want_im = 0.0;
@@ -1258,10 +1259,52 @@ static void test_the_coarse_transform_is_the_direct_sum(void) {
         check_close("the real part", re[bins[b]], want_re, 1e-3);
         check_close("the imaginary part", im[bins[b]], want_im, 1e-3);
     }
+    /* A short look, padded: the same sum over fewer samples. */
+    signal_coarse_lines(is, qs, 3000, 4096, low, rate, re, im);
+    for (b = 0; b < 4096; b += 1365) {
+        double hz = low + (double)b * rate / 4096.0;
+        double want_re = 0.0, want_im = 0.0;
+
+        for (n = 0; n < 3000; n++) {
+            double a = -2.0 * M_PI * hz * (double)n / rate;
+
+            want_re += is[n] * cos(a) - qs[n] * sin(a);
+            want_im += is[n] * sin(a) + qs[n] * cos(a);
+        }
+        check_close("the padded real part", re[b], want_re, 1e-3);
+        check_close("the padded imaginary part", im[b], want_im, 1e-3);
+    }
+}
+
+/*
+ * Two lines in a look that is not a power of two, the stronger half way
+ * between the frequencies an unpadded grid would ask. That grid reads it
+ * 3.9 dB low and answers with the weaker, which is what five of the 46 bursts
+ * in srd_remote_control_fsk.bin came back as: the other tone, 7.8 kHz away.
+ */
+static void test_a_short_look_takes_the_stronger_of_two(void) {
+    enum { PAIRS = 45056 };
+    static float is[PAIRS], qs[PAIRS];
+    const double rate = 2000000.0, low = 390000.0, bin = rate / PAIRS;
+    const double weak = low + 80.0 * bin, strong = low + 250.5 * bin;
+    struct signal_carrier found;
+    size_t n;
+
+    for (n = 0; n < PAIRS; n++) {
+        double a = 2.0 * M_PI * weak * (double)n / rate;
+        double b = 2.0 * M_PI * strong * (double)n / rate;
+
+        is[n] = (float)(77.0 * cos(a) + 100.0 * cos(b));
+        qs[n] = (float)(77.0 * sin(a) + 100.0 * sin(b));
+    }
+    check_int("a line is found", signal_find_carrier(is, qs, PAIRS, rate, low,
+              low + 20000.0, 50000.0, 50000.0, &found), 1);
+    check_close("and it is the stronger", found.offset_hz, strong, 5.0);
 }
 
 int main(void) {
     test_the_coarse_transform_is_the_direct_sum();
+    test_a_short_look_takes_the_stronger_of_two();
     test_a_pure_tone_is_all_line();
     test_only_in_channel_energy_counts();
     test_dc_is_not_a_carrier();
