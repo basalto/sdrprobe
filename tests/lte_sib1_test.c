@@ -79,6 +79,7 @@ struct message {
     int start, length;
     int addressed;           /* 0 leaves the control message out */
     int spoiled;             /* 1 sends a block whose parity is wrong */
+    int again;               /* 1 sends the bits it already holds */
     int bit_count;
     uint8_t bits[LTE_SIB1_MAX_BITS];
 };
@@ -190,7 +191,8 @@ static void write_subframe(const struct lte_control_config *cfg, int slot,
     /* The block itself. */
     m->bit_count = a.transport_bits;
     for (n = 0; n < m->bit_count; n++)
-        block[n] = m->bits[n] = (uint8_t)(next_random() & 1u);
+        block[n] = m->bits[n] = m->again ? m->bits[n]
+                                         : (uint8_t)(next_random() & 1u);
     parity = lte_crc24a(block, m->bit_count) ^ (m->spoiled ? 0x10u : 0u);
     for (n = 0; n < 24; n++)
         block[m->bit_count + n] = (uint8_t)((parity >> (23 - n)) & 1u);
@@ -494,6 +496,162 @@ static void test_what_nothing_means(void) {
     check_int("and is called that", (int)out.status, LTE_SIB1_BAD_PARITY);
 }
 
+/*
+ * One message, over and over, too weak to be read from any one copy: a frame
+ * every 10 ms, the message in every other one and somebody else's traffic in
+ * the rest. Returns the copies it took, or 0 for never.
+ */
+static struct lte_sib1_combine pile;
+#define SIGMA_WEAK 1.6      /* reads at 1.4 to 1.8; at 1.0 one copy does */
+
+static int add_up(const struct lte_control_config *cfg, struct message *m,
+                  double sigma, int first_frame, double wrong_seconds,
+                  int *alone) {
+    static const int order[4] = {0, 2, 3, 1};
+    static struct lte_sib1_block out;
+    static struct lte_sib1_block one;
+    int frame;
+
+    memset(&pile, 0, sizeof(pile));
+    m->again = 0;
+    for (frame = first_frame; frame < first_frame + 80; frame++) {
+        double at = 100.0 + 0.010 * frame + (frame & 2 ? wrong_seconds : 0.0);
+
+        m->addressed = !(frame & 1);
+        m->redundancy = order[frame / 2 & 3];
+        write_subframe(cfg, 10, m);
+        m->again = 1;
+        receive(cfg, sigma, work.grid_re, work.grid_im);
+        memset(&one, 0, sizeof(one));
+        *alone += lte_sib1_from_grid(cfg, &work, &one);
+        memset(&out, 0, sizeof(out));
+        if (lte_sib1_from_grid_combined(cfg, at, &work, &pile, &out) == 1) {
+            check_true("the bits that were sent",
+                       out.bit_count == m->bit_count &&
+                           !memcmp(out.bits, m->bits, (size_t)m->bit_count));
+            check_int("in the version sent last", out.redundancy,
+                      m->redundancy);
+            return out.copies;
+        }
+    }
+    return 0;
+}
+
+static void test_copies_add_up(void) {
+    struct lte_control_config cfg = {300, 50, 2, 6, 0};
+    int format, first, alone = 0;
+
+    for (format = LTE_DCI_1A; format <= LTE_DCI_1C; format++)
+        /* Every version it can start in, from either half of the frames. */
+        for (first = 0; first < 8; first++) {
+            struct message m = {0};
+            int copies;
+
+            m.format = (enum lte_dci_format)format;
+            m.cfi = 2;
+            m.level = 4;
+            m.mcs = format == LTE_DCI_1A ? 8 : 12;
+            m.length = 4;
+            copies = add_up(&cfg, &m, SIGMA_WEAK, first, 0.0, &alone);
+            check_msg(copies > 1, "format %d from frame %d: %d copies\n",
+                      format, first, copies);
+        }
+    check_int("and none of them could be read by itself", alone, 0);
+}
+
+/* A subframe that is not a whole number of frames after the last is a false
+   detection or has a hole in it, and does not go on the pile. */
+static void test_a_copy_off_the_grid(void) {
+    struct lte_sib1_combine before;
+    struct lte_control_config cfg = {300, 50, 2, 6, 0};
+    struct message m = plain_message();
+    static struct lte_sib1_block out;
+    int n;
+
+    m.spoiled = 1;
+    memset(&pile, 0, sizeof(pile));
+    for (n = 0; n < 2; n++) {
+        write_subframe(&cfg, 10, &m);
+        receive(&cfg, 0.1, work.grid_re, work.grid_im);
+        lte_sib1_from_grid_combined(&cfg, 5.0 + 0.020 * n, &work, &pile, &out);
+    }
+    check_int("two on the grid", pile.copies, 2);
+    before = pile;
+    lte_sib1_from_grid_combined(&cfg, 5.063, &work, &pile, &out);
+    check_int("one 3 ms off it is not added", pile.copies, 2);
+    check_int("nor counted as a frame", (long)pile.frame, (long)before.frame);
+    lte_sib1_from_grid_combined(&cfg, 5.080, &work, &pile, &out);
+    check_int("the next one is", pile.copies, 3);
+    check_int("in its place", (long)pile.frame, 8);
+    lte_sib1_from_grid_combined(&cfg, 4.0, &work, &pile, &out);
+    check_int("nor is one from before", pile.copies, 3);
+    for (n = 0; n < 3; n++)
+        lte_sib1_from_grid_combined(&cfg, 6.004 + 0.020 * n, &work, &pile,
+                                    &out);
+    check_int("a grid that has moved starts the pile again", pile.copies, 1);
+}
+
+/* One parity in 65536 passes by chance, so an assignment can be a false one. */
+static void test_a_false_assignment_gives_way(void) {
+    struct lte_control_config cfg = {300, 50, 2, 6, 0};
+    static struct lte_sib1_block out;
+    static const int starts[6] = {4, 20, 20, 4, 20, 20};
+    int n;
+
+    memset(&pile, 0, sizeof(pile));
+    for (n = 0; n < 6; n++) {
+        struct message m = plain_message();
+        m.spoiled = 1;
+        m.start = starts[n];
+        write_subframe(&cfg, 10, &m);
+        receive(&cfg, 0.1, work.grid_re, work.grid_im);
+        lte_sib1_from_grid_combined(&cfg, 0.020 * n, &work, &pile, &out);
+        if (n == 1)
+            check_int("the true one replaces a false first",
+                      pile.assignment.prb[0][0], 20);
+        if (n == 3)
+            check_int("and outlasts a false one after it",
+                      pile.assignment.prb[0][0], 20);
+    }
+    check_int("with its copies still there", pile.copies, 5);
+}
+
+/*
+ * A stronger cell beside the wanted one, on the same channel and a few
+ * kilohertz off it. The cyclic prefix belongs to whoever is loudest; on air
+ * that put the wanted cell's offset 3.3 kHz out and nothing was read.
+ */
+#define LOUDER 1.2f
+static void test_a_louder_neighbour(void) {
+    struct lte_control_config cfg = {300, 50, 2, 6, 0};
+    struct lte_control_config other = {304, 50, 2, 6, 0};
+    static struct lte_sib1_block out;
+    const double rate = 8 * LTE_SAMPLE_RATE_HZ;
+    struct message m = plain_message(), theirs = plain_message();
+    int n, l, k, port;
+
+    quiet_air(3.0);
+    m.level = 4;
+    m.mcs = 0;
+    for (n = 0; n < 5; n++) {
+        write_subframe(&other, 2 * n, &theirs);
+        for (port = 0; port < 4; port++)
+            for (l = 0; l < LTE_SUBFRAME_SYMBOLS; l++)
+                for (k = 0; k < LTE_MAX_SUBCARRIERS; k++) {
+                    tx_re[port][l][k] *= LOUDER;
+                    tx_im[port][l][k] *= LOUDER;
+                }
+        add_to_air(&other, 8, 40000 + 15360 * (size_t)n, 4300.0);
+    }
+    write_subframe(&cfg, 10, &m);
+    add_sync(&cfg, 1);
+    add_to_air(&cfg, 8, 60000, 1000.0);
+    check_int("read beside a louder cell",
+              lte_sib1_find(air_i, air_q, AIR_PAIRS, rate, &cfg, 900.0, &work,
+                            &out), 1);
+    check_close("at its own offset", out.frequency_offset_hz, 1000.0, 60.0);
+}
+
 static void test_the_rate_for_a_width(void) {
     static const int widths[6] = {6, 15, 25, 50, 75, 100};
     int w;
@@ -518,5 +676,9 @@ int main(void) {
     test_every_arrangement();
     test_from_samples();
     test_what_nothing_means();
+    test_copies_add_up();
+    test_a_copy_off_the_grid();
+    test_a_false_assignment_gives_way();
+    test_a_louder_neighbour();
     return check_report("LTE SIB1: a subframe 5 to a transport block");
 }

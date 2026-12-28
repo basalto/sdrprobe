@@ -122,29 +122,6 @@ static size_t useful_offset(int symbol, int factor) {
                     in_slot * (LTE_FFT_SIZE + LTE_CP_REST_SAMPLES));
 }
 
-/* What is left of the frequency error, from every cyclic prefix against the
-   end of the symbol it copies. */
-static double prefix_offset(const float *si, const float *sq, int factor,
-                            double offset_hz, double sample_rate) {
-    int size = LTE_FFT_SIZE * factor, symbol, n;
-    double re = 0.0, im = 0.0, turn;
-
-    for (symbol = 0; symbol < LTE_SUBFRAME_SYMBOLS; symbol++) {
-        size_t end = useful_offset(symbol, factor);
-        /* Leave the first quarter, where the last symbol's echo is. */
-        for (n = 1; n <= LTE_CP_REST_SAMPLES * factor * 3 / 4; n++) {
-            size_t a = end - (size_t)n, b = a + (size_t)size;
-            re += (double)si[b] * si[a] + (double)sq[b] * sq[a];
-            im += (double)sq[b] * si[a] - (double)si[b] * sq[a];
-        }
-    }
-    /* The phase is modulo one subcarrier; take the reading nearest what is
-       already known. */
-    turn = atan2(im, re) / (2.0 * M_PI) - offset_hz * size / sample_rate;
-    turn -= floor(turn + 0.5);
-    return offset_hz + turn * sample_rate / size;
-}
-
 static void read_grid(const float *si, const float *sq, int factor,
                       double offset_hz, double sample_rate, int prb,
                       struct lte_sib1_work *w) {
@@ -203,17 +180,75 @@ int lte_crs_wide(int pci, int prb, int slot, int symbol, int port, int *first,
 }
 
 /*
+ * References to a channel: a Gaussian across frequency, taken about the mean
+ * delay so that the slope a delay gives is not smoothed away. SMOOTHING is its
+ * deviation in references, 45 kHz apart. Wider averages more noise, and no
+ * recording here is dispersive enough to show what it costs: that end is
+ * arithmetic. Two equal paths 3 us apart keep 0.70 of their size at 2.0 and
+ * 0.24 at 4.0. The table is in .scratch/lte-sib1/issues/08.
+ */
+#define SMOOTHING 2.0
+#define SMOOTHING_REACH 6
+
+static void smooth_channel(float *re, float *im, int first, int width) {
+    float r[LTE_MAX_SUBCARRIERS / 3], i[LTE_MAX_SUBCARRIERS / 3];
+    float kernel[3][2 * SMOOTHING_REACH + 1];
+    double sum_re = 0.0, sum_im = 0.0, slope;
+    int count = 0, k, n, m;
+
+    for (k = first; k < width; k += 3, count++) {
+        r[count] = re[k];
+        i[count] = im[k];
+        if (count) {
+            sum_re += r[count] * r[count - 1] + i[count] * i[count - 1];
+            sum_im += i[count] * r[count - 1] - r[count] * i[count - 1];
+        }
+    }
+    slope = atan2(sum_im, sum_re);
+    for (n = 0; n < count; n++) {
+        float cr = (float)cos(slope * n), ci = (float)-sin(slope * n);
+        float t = r[n] * cr - i[n] * ci;
+        i[n] = r[n] * ci + i[n] * cr;
+        r[n] = t;
+    }
+    for (k = 0; k < 3; k++)
+        for (m = -SMOOTHING_REACH; m <= SMOOTHING_REACH; m++) {
+            double away = (m - k / 3.0) / SMOOTHING;
+            kernel[k][m + SMOOTHING_REACH] = (float)exp(-0.5 * away * away);
+        }
+    for (k = 0; k < width; k++) {
+        /* The reference at or below, and how many thirds past it. */
+        int from = k - first + 3, past = from % 3, at = from / 3 - 1;
+        double turn = slope * (k - first) / 3.0;
+        float cr = (float)cos(turn), ci = (float)sin(turn);
+        float weight = 0.0f, sr = 0.0f, si = 0.0f;
+
+        for (m = -SMOOTHING_REACH; m <= SMOOTHING_REACH; m++) {
+            float w = kernel[past][m + SMOOTHING_REACH];
+            if (at + m < 0 || at + m >= count)
+                continue;
+            weight += w;
+            sr += w * r[at + m];
+            si += w * i[at + m];
+        }
+        sr /= weight;
+        si /= weight;
+        re[k] = sr * cr - si * ci;
+        im[k] = sr * ci + si * cr;
+    }
+}
+
+/*
  * One port's channel, one value a subcarrier for the whole subframe. A port's
  * references move by three subcarriers between the symbols that carry them,
- * so taking all of them halves the gap to interpolate over, which is what a
- * dispersive channel needs.
+ * so taking all of them leaves one every three.
  */
 static void estimate_channel(const struct lte_control_config *cfg, int port,
                              struct lte_sib1_work *w) {
     static const int symbols[2][2] = { {0, 4}, {1, -1} };
     float *re = w->channel_re[port], *im = w->channel_im[port];
     int seen[LTE_MAX_SUBCARRIERS] = {0};
-    int width = cfg->prb * LTE_SC_PER_PRB, slot, s, m, k, last = -1;
+    int width = cfg->prb * LTE_SC_PER_PRB, lowest = width, slot, s, m, k;
 
     memset(re, 0, sizeof(w->channel_re[0]));
     memset(im, 0, sizeof(w->channel_im[0]));
@@ -225,6 +260,8 @@ static void estimate_channel(const struct lte_control_config *cfg, int port,
                 continue;
             count = lte_crs_wide(cfg->pci, cfg->prb, SUBFRAME5_SLOT + slot, l,
                                  port, &first, pr, pi);
+            if (count && first < lowest)
+                lowest = first;
             for (m = 0; m < count; m++) {
                 float gr, gi;
                 k = first + 6 * m;
@@ -235,22 +272,48 @@ static void estimate_channel(const struct lte_control_config *cfg, int port,
                 seen[k]++;
             }
         }
-    for (k = 0; k < width; k++) {
-        if (!seen[k])
-            continue;
-        re[k] /= (float)seen[k];
-        im[k] /= (float)seen[k];
-        for (m = last + 1; m < k; m++) {
-            float t = last < 0 ? 1.0f : (float)(m - last) / (float)(k - last);
-            re[m] = last < 0 ? re[k] : re[last] * (1.0f - t) + re[k] * t;
-            im[m] = last < 0 ? im[k] : im[last] * (1.0f - t) + im[k] * t;
+    for (k = lowest; k < width; k += 3)
+        if (seen[k]) {
+            re[k] /= (float)seen[k];
+            im[k] /= (float)seen[k];
         }
-        last = k;
-    }
-    for (m = last + 1; last >= 0 && m < width; m++) {
-        re[m] = re[last];
-        im[m] = im[last];
-    }
+    smooth_channel(re, im, lowest, width);
+}
+
+/*
+ * What is left of the frequency error, from how far each reference turned
+ * between the subframe's two slots. It reaches 1 kHz either way.
+ *
+ * It is this cell's references and not the cyclic prefix, which is every
+ * signal's in the band: beside a stronger neighbour the prefix read 3.3 kHz
+ * out, time after time, on a 20 MHz cell whose own references were right.
+ */
+static double reference_offset(const struct lte_control_config *cfg,
+                               const struct lte_sib1_work *w) {
+    double re = 0.0, im = 0.0;
+    int port, l, m;
+
+    for (port = 0; port < cfg->ports && port < 2; port++)
+        for (l = 0; l < 5; l += 4) {
+            float pr[2][2 * LTE_MAX_PRB], pi[2][2 * LTE_MAX_PRB];
+            int first, count, slot;
+
+            for (slot = count = 0; slot < 2; slot++)
+                count = lte_crs_wide(cfg->pci, cfg->prb, SUBFRAME5_SLOT + slot,
+                                     l, port, &first, pr[slot], pi[slot]);
+            for (m = 0; m < count; m++) {
+                double h[2][2];
+                for (slot = 0; slot < 2; slot++) {
+                    float gr = w->grid_re[7 * slot + l][first + 6 * m];
+                    float gi = w->grid_im[7 * slot + l][first + 6 * m];
+                    h[slot][0] = gr * pr[slot][m] + gi * pi[slot][m];
+                    h[slot][1] = gi * pr[slot][m] - gr * pi[slot][m];
+                }
+                re += h[1][0] * h[0][0] + h[1][1] * h[0][1];
+                im += h[1][1] * h[0][0] - h[1][0] * h[0][1];
+            }
+        }
+    return atan2(im, re) / (2.0 * M_PI) * LTE_SAMPLE_RATE_HZ / LTE_SLOT_SAMPLES;
 }
 
 /* How well port 0's references of one slot number fit a symbol: near 1 when
@@ -361,21 +424,17 @@ static int read_cfi(const struct lte_control_config *cfg,
     return cfi;
 }
 
-/* One transport block, against its own 24 bits of parity. */
-static int read_transport(const float *soft, int count, int transport_bits,
-                          int redundancy, uint8_t *bits) {
-    float d[3][LTE_TURBO_MAX_K + LTE_TURBO_TAIL];
+/* Three coded streams to a transport block, against its own 24 bits of
+   parity. */
+static int decode_transport(const struct lte_rm_plan *plan, const float *d0,
+                            const float *d1, const float *d2,
+                            int transport_bits, uint8_t *bits) {
     uint8_t block[LTE_TURBO_MAX_K];
-    struct lte_rm_plan plan;
+    const uint8_t *start = block + plan->fillers;
     unsigned int parity = 0;
-    int whole = transport_bits + 24, k = lte_turbo_fit(whole), n, any = 0;
-    const uint8_t *start;
+    int n, any = 0;
 
-    if (!k || lte_rm_plan_make(&plan, k, k - whole) < 0)
-        return 0;
-    lte_rate_dematch(&plan, redundancy, soft, count, d[0], d[1], d[2]);
-    lte_turbo_decode(d[0], d[1], d[2], k, TURBO_ITERATIONS, block);
-    start = block + (k - whole);
+    lte_turbo_decode(d0, d1, d2, plan->k, TURBO_ITERATIONS, block);
     for (n = 0; n < transport_bits; n++)
         any |= start[n];
     for (n = 0; n < 24; n++)
@@ -387,44 +446,63 @@ static int read_transport(const float *soft, int count, int transport_bits,
     return 1;
 }
 
-static int read_assignment(const struct lte_control_config *cfg,
-                           const struct lte_assignment *a,
-                           struct lte_sib1_work *w,
-                           struct lte_sib1_block *out) {
-    /* Format 1C leaves its version to the frame number, which is not known
-       here. This is the order they are sent in. */
-    static const int versions[4] = { 0, 2, 3, 1 };
-    int symbol, count = 0, pair = 0, n, v;
-    double mean = 0.0;
+static int transport_plan(const struct lte_assignment *a,
+                          struct lte_rm_plan *plan) {
+    int whole = a->transport_bits + 24, k = lte_turbo_fit(whole);
+
+    return k && lte_rm_plan_make(plan, k, k - whole) == 0;
+}
+
+/* The order the versions are sent in, one every other frame. */
+static const int version_order[4] = { 0, 2, 3, 1 };
+
+/* An assignment's descrambled soft bits into w->soft. Returns how many. */
+static int assigned_bits(const struct lte_control_config *cfg, int cfi,
+                         const struct lte_assignment *a,
+                         struct lte_sib1_work *w) {
+    int symbol, count = 0, pair = 0;
 
     for (symbol = 0; symbol < LTE_SUBFRAME_SYMBOLS; symbol++) {
-        int here = lte_data_subcarriers(cfg, out->cfi, a, symbol,
-                                        w->subcarriers);
+        int here = lte_data_subcarriers(cfg, cfi, a, symbol, w->subcarriers);
         element_bits(cfg, w, symbol, w->subcarriers, here, &pair,
                      w->soft + count);
         count += 2 * here;
     }
-    if (!count)
-        return 0;
     descramble((uint32_t)(LTE_SI_RNTI * 16384u +
                           SUBFRAME5_SLOT / 2 * 512u + (unsigned)cfg->pci),
                w->soft, count, w->sequence);
+    return count;
+}
+
+static int read_assignment(const struct lte_control_config *cfg,
+                           const struct lte_assignment *a,
+                           struct lte_sib1_work *w,
+                           struct lte_sib1_block *out) {
+    float d[3][LTE_TURBO_MAX_K + LTE_TURBO_TAIL];
+    struct lte_rm_plan plan;
+    int count = assigned_bits(cfg, out->cfi, a, w), n, v;
+    double mean = 0.0;
+
     /* The fillers go in as a certainty of fixed size, so the rest has to be of
        a known one. */
     for (n = 0; n < count; n++)
         mean += fabsf(w->soft[n]);
-    mean /= count;
-    if (!(mean > 0.0))
+    if (!(mean > 0.0) || !transport_plan(a, &plan))
         return 0;
+    mean /= count;
     for (n = 0; n < count; n++)
         w->soft[n] = (float)(w->soft[n] / mean);
 
+    /* Format 1C leaves its version to the frame number, which is not known
+       here. */
     for (v = 0; v < 4; v++) {
-        int redundancy = a->redundancy >= 0 ? a->redundancy : versions[v];
-        if (read_transport(w->soft, count, a->transport_bits, redundancy,
-                           out->bits)) {
+        int redundancy = a->redundancy >= 0 ? a->redundancy : version_order[v];
+        lte_rate_dematch(&plan, redundancy, w->soft, count, d[0], d[1], d[2]);
+        if (decode_transport(&plan, d[0], d[1], d[2], a->transport_bits,
+                             out->bits)) {
             out->redundancy = redundancy;
             out->bit_count = a->transport_bits;
+            out->copies = 1;
             return 1;
         }
         if (a->redundancy >= 0)
@@ -433,12 +511,138 @@ static int read_assignment(const struct lte_control_config *cfg,
     return 0;
 }
 
+/* The same block as before, whichever version it comes in. */
+static int same_assignment(const struct lte_assignment *a,
+                           const struct lte_assignment *b) {
+    return a->format == b->format && a->distributed == b->distributed &&
+           a->transport_bits == b->transport_bits && a->count == b->count &&
+           !memcmp(a->prb[0], b->prb[0], (size_t)a->count * sizeof(int)) &&
+           !memcmp(a->prb[1], b->prb[1], (size_t)a->count * sizeof(int));
+}
+
+/*
+ * Sixteen bits of parity over this many tries let a wrong message through now
+ * and then. Each reading that agrees is a vote for the one held and each that
+ * does not is a vote against, so a wrong one that came first is replaced at
+ * once and a right one that has been seen again is not given up for it.
+ */
+static void keep_assignment(struct lte_sib1_combine *c,
+                            const struct lte_assignment *a) {
+    if (c->votes && c->half == (c->frame & 1u) &&
+        same_assignment(&c->assignment, a)) {
+        c->votes++;
+        return;
+    }
+    if (c->votes && --c->votes)
+        return;
+    c->votes = 1;
+    c->half = c->frame & 1u;
+    c->assignment = *a;
+    c->copies = 0;
+    memset(c->coded, 0, sizeof(c->coded));
+}
+
+/*
+ * One more copy onto the pile, and whether that is enough. The version it is
+ * in depends on where in the order the first one was, so there are four piles
+ * and one of them is right.
+ */
+static int add_copy(const struct lte_control_config *cfg,
+                    struct lte_sib1_combine *c, struct lte_sib1_work *w,
+                    struct lte_sib1_block *out) {
+    const struct lte_assignment *a = &c->assignment;
+    float d[3][LTE_SIB1_CODED_MAX];
+    struct lte_rm_plan plan;
+    int count, begun, stream, n;
+
+    if (!transport_plan(a, &plan) || plan.coded > LTE_SIB1_CODED_MAX)
+        return 0;
+    count = assigned_bits(cfg, out->cfi, a, w);
+    c->copies++;
+    for (begun = 0; begun < 4; begun++) {
+        int version = version_order[(begun + c->frame / 2) & 3u];
+        double mean = 0.0;
+        int known = 0;
+
+        lte_rate_dematch(&plan, version, w->soft, count, d[0], d[1], d[2]);
+        for (n = 0; n < plan.fillers; n++)
+            d[0][n] = 0.0f;
+        for (stream = 0; stream < 3; stream++)
+            for (n = 0; n < plan.coded; n++) {
+                float sum = c->coded[begun][stream][n] += d[stream][n];
+                d[stream][n] = sum;
+                mean += fabsf(sum);
+                known += sum != 0.0f;
+            }
+        if (!known)
+            return 0;
+        mean /= known;
+        for (stream = 0; stream < 3; stream++)
+            for (n = 0; n < plan.coded; n++)
+                d[stream][n] = (float)(d[stream][n] / mean);
+        for (n = 0; n < plan.fillers; n++)
+            d[0][n] = LTE_RM_KNOWN_LLR;
+        if (decode_transport(&plan, d[0], d[1], d[2], a->transport_bits,
+                             out->bits)) {
+            out->redundancy = version;
+            out->bit_count = a->transport_bits;
+            out->copies = c->copies;
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static void say_assignment(struct lte_sib1_block *out,
+                           const struct lte_assignment *a, int level) {
+    out->status = LTE_SIB1_BAD_PARITY;
+    out->format = a->format;
+    out->level = level;
+    out->distributed = a->distributed;
+    out->blocks = a->count;
+}
+
+/*
+ * Whether a subframe is where the ones before it say one should be. Every
+ * tenth millisecond has one, so a time that is not a whole number of frames
+ * later is a false detection, or a block with samples missing from the middle,
+ * and adding it would add noise. The first may itself be the false one: with
+ * nothing to back it, or after four in a row disagree, the grid starts again.
+ */
+static int on_grid(struct lte_sib1_combine *c, double seconds) {
+    double steps = (seconds - c->last_seconds) / 0.010;
+    double whole = floor(steps + 0.5);
+
+    if (c->hits && (whole < 1.0 ||
+                    fabs(steps - whole) * 0.010 > LTE_SIB1_GRID_SECONDS)) {
+        c->misses++;
+        if (c->hits > 1 && c->misses < 4)
+            return 0;
+        memset(c, 0, sizeof(*c));
+    }
+    if (c->hits)
+        c->frame += (unsigned int)whole;
+    c->hits++;
+    c->misses = 0;
+    c->last_seconds = seconds;
+    return 1;
+}
+
 int lte_sib1_from_grid(const struct lte_control_config *cfg,
                        struct lte_sib1_work *w, struct lte_sib1_block *out) {
+    return lte_sib1_from_grid_combined(cfg, 0.0, w, NULL, out);
+}
+
+int lte_sib1_from_grid_combined(const struct lte_control_config *cfg,
+                                double seconds, struct lte_sib1_work *w,
+                                struct lte_sib1_combine *combine,
+                                struct lte_sib1_block *out) {
     int first[LTE_COMMON_CANDIDATES], level[LTE_COMMON_CANDIDATES];
     float soft[8 * LTE_BITS_PER_CCE];
     int port, regs, candidates, c, f, n;
 
+    if (combine && !on_grid(combine, seconds))
+        combine = NULL;
     out->status = LTE_SIB1_NO_MESSAGE;
     for (port = 0; port < cfg->ports; port++)
         estimate_channel(cfg, port, w);
@@ -472,18 +676,27 @@ int lte_sib1_from_grid(const struct lte_control_config *cfg,
                 !lte_assignment_parse((enum lte_dci_format)f, bits, cfg->prb,
                                       &a))
                 continue;
-            out->status = LTE_SIB1_BAD_PARITY;
-            out->format = a.format;
-            out->level = level[c];
-            out->distributed = a.distributed;
-            out->blocks = a.count;
+            say_assignment(out, &a, level[c]);
             if (read_assignment(cfg, &a, w, out)) {
                 out->status = LTE_SIB1_READ;
                 return 1;
             }
+            if (combine)
+                keep_assignment(combine, &a);
             /* That overwrote the scrambling sequence. */
             lte_gold_sequence((uint32_t)(SUBFRAME5_SLOT / 2 * 512 + cfg->pci),
                               8 * regs, w->sequence);
+        }
+    }
+    /* The control message is lost more often than the block it points at. It is
+       the same every time, so once seen it is taken as read. */
+    if (combine && combine->votes &&
+        combine->half == (combine->frame & 1u)) {
+        if (out->status == LTE_SIB1_NO_MESSAGE)
+            say_assignment(out, &combine->assignment, 0);
+        if (add_copy(cfg, combine, w, out)) {
+            out->status = LTE_SIB1_READ;
+            return 1;
         }
     }
     return 0;
@@ -563,6 +776,18 @@ int lte_sib1_find(const float *i_samples, const float *q_samples,
                   const struct lte_control_config *cfg,
                   double frequency_offset_hz, struct lte_sib1_work *w,
                   struct lte_sib1_block *out) {
+    return lte_sib1_find_combined(i_samples, q_samples, pair_count,
+                                  sample_rate, cfg, frequency_offset_hz, 0.0,
+                                  w, NULL, out);
+}
+
+int lte_sib1_find_combined(const float *i_samples, const float *q_samples,
+                           size_t pair_count, double sample_rate,
+                           const struct lte_control_config *cfg,
+                           double frequency_offset_hz, double seconds,
+                           struct lte_sib1_work *w,
+                           struct lte_sib1_combine *combine,
+                           struct lte_sib1_block *out) {
     int factor;
     size_t narrow, length;
     long primary, start;
@@ -596,15 +821,17 @@ int lte_sib1_find(const float *i_samples, const float *q_samples,
             continue;
         si = i_samples + start;
         sq = q_samples + start;
-        offset = prefix_offset(si, sq, factor, frequency_offset_hz,
-                               sample_rate);
-        read_grid(si, sq, factor, offset, sample_rate, cfg->prb, w);
+        read_grid(si, sq, factor, frequency_offset_hz, sample_rate, cfg->prb,
+                  w);
         if (reference_fit(cfg, SUBFRAME5_SLOT, w) <= reference_fit(cfg, 0, w))
             continue;
+        offset = frequency_offset_hz + reference_offset(cfg, w);
+        read_grid(si, sq, factor, offset, sample_rate, cfg->prb, w);
         out->subframes++;
         out->subframe_start = (size_t)start;
         out->frequency_offset_hz = offset;
-        if (lte_sib1_from_grid(cfg, w, out))
+        if (lte_sib1_from_grid_combined(cfg, seconds + start / sample_rate, w,
+                                        combine, out))
             return 1;
         if (was.status > out->status) {
             was.subframes = out->subframes;

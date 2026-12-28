@@ -87,6 +87,7 @@ static void test_the_slot_overwrites(void) {
  * for a decoder means the same messages reported over and over.
  */
 static void test_a_block_is_taken_once(void) {
+    struct timespec after;
     struct slot_snapshot snap;
 
     setup();
@@ -96,6 +97,11 @@ static void test_a_block_is_taken_once(void) {
     check_int("the second does not", take(&snap), 0);
     check_int("nor the third", take(&snap), 0);
     check_int("processed once", (long)snap.processed_blocks, 1);
+    clock_gettime(CLOCK_MONOTONIC, &after);
+    check_true("stamped with this machine's clock",
+               acq.raw_ended_at > 0.0 &&
+                   acq.raw_ended_at <= (double)after.tv_sec +
+                                           (double)after.tv_nsec / 1e9);
 
     fill(0x55);
     publish_block(&acq, block, sizeof(block));
@@ -325,6 +331,8 @@ static void test_file_worker_reads_a_capture_whole(void) {
     check_int("every byte of the capture arrived", (long)bytes, size);
     check_int("nothing was overwritten", (long)snap.overwritten_blocks, 0);
     check_int("and nothing was malformed", (long)snap.malformed_blocks, 0);
+    check_close("the last block ends where the recording does",
+                acq.raw_ended_at, (double)size / 2.0 / 2000000.0, 1e-9);
     fclose(capture);
     teardown();
 }

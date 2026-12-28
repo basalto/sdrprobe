@@ -56,7 +56,7 @@ int lte_sib1_step(struct app *app) {
     lte_sib1_session_feed(s, app->frame.i_samples, app->frame.q_samples,
                           app->frame.pair_count,
                           (double)app->applied.sample_rate_hz,
-                          monotonic_seconds(),
+                          app->acq.raw_ended_at, monotonic_seconds(),
                           &app->lte.sib1_work);
     if (lte_sib1_session_done(s))
         lte_sib1_give_back(app);
@@ -79,9 +79,11 @@ int lte_sib1_step(struct app *app) {
         return 0;
     if (cell->outcome == LTE_SIB1_ANSWERED) {
         debug_log_write("lte", "pci %d sib1 mcc %s mnc %s after %llu blocks, "
-                        "%.3f s", cell->cell.pci, cell->message.plmn[0].mcc,
+                        "%d copies, %.3f s", cell->cell.pci,
+                        cell->message.plmn[0].mcc,
                         cell->message.plmn[0].mnc,
-                        (unsigned long long)cell->blocks_tried, cell->seconds);
+                        (unsigned long long)cell->blocks_tried, cell->copies,
+                        cell->seconds);
     } else {
         char why[160];
         lte_sib1_session_status(s, why, sizeof(why));

@@ -86,7 +86,8 @@ void usage(const char *program) {
             "                    it, and set the 1.92 MS/s LTE sample grid; a\n"
             "                    --file may be at 2, 4 or 8 times that\n"
             "  --lte-scan        headless: walk an LTE band's channels and\n"
-            "                    print the cells found (band 8, 20 or 28)\n"
+            "                    print the cells found (band 1, 3, 7, 8, 20 or\n"
+            "                    28, as far as the receiver reaches)\n"
             "  --gsm-features    SCH decoder refinements to enable: any of\n"
             "                    filter,finecfo,trellis, or none (default all)\n"
             "  --dc-filter       spectrum/waterfall DC-spike removal\n"
@@ -470,11 +471,9 @@ int parse_options(int argc, char **argv, struct options *options) {
             if (options->lte_scan_band || i + 1 >= argc ||
                 parse_int(argv[++i], &options->lte_scan_band) < 0)
                 return -1;
-            /* Only the bands a dongle can reach. The channel map knows more,
-               but a scan of a band the tuner cannot hear finds nothing and
-               takes a minute to say so. */
-            if (options->lte_scan_band != 8 && options->lte_scan_band != 20 &&
-                options->lte_scan_band != 28)
+            /* Which bands can be scanned is the receiver's to say, and it is
+               not open yet; lte_scan_begin() refuses one it cannot reach. */
+            if (options->lte_scan_band < 1 || options->lte_scan_band > 100)
                 return -1;
         } else if (strcmp(option, "--earfcn") == 0) {
             /* The range is every band the module knows, checked properly

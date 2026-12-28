@@ -42,7 +42,9 @@ again only when the cell changes or somebody asks.
   wide block through a decimated copy, and no fractional resampler appears.
 - **A SIB1 attempt fits in one sample block, so ADR-0002 stands.** SIB1 is in
   subframe 5, which carries both synchronisation signals, so the block that
-  holds it locates it. A block has to hold that whole subframe of an even
+  holds it locates it. A cell too weak to read from one block is read from
+  several, added up by when each was on air rather than by counting blocks, so
+  dropped ones cost time and not the answer. A block has to hold that whole subframe of an even
   frame: about 38% do at 15.36 MS/s and 16% at 30.72.
 - **Live LTE measurements pause while the rate is borrowed**, and the view has
   to say so rather than look stalled.
@@ -54,7 +56,9 @@ again only when the cell changes or somebody asks.
   from "nothing decoded".
 - **30.72 MS/s streams, with losses.** Three two-second recordings lost samples
   about twelve times a second on the B210 and still read a 50-block cell's SIB1
-  in 16 to 17% of blocks. 15.36 loses next to nothing. No 100-block cell has
-  been read: none has been found here.
+  in 16 to 17% of blocks. 15.36 loses next to nothing. Four 100-block cells at
+  this site are read live at this rate, in bands 3 and 7
+  (`.scratch/lte-sib1/issues/08-*`). An earlier version of this said none had
+  been found here, and nobody had looked: the scan refused those bands.
 - **The time limit is 4 s**, measured over 729 live reads
   (`.scratch/lte-sib1/issues/06-borrowing-the-rate.md`).

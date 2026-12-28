@@ -366,8 +366,8 @@ C sources and headers live in `src/`; hardware-free DSP test sources live in
 - `src/tech/lte_control.{c,h}` / `src/tech/lte_sib1.{c,h}` — one sample block at the
   whole-cell rate to a System Information Block 1 transport block that passed
   CRC-24A (ADR-0030). The first is the control region's layout, its messages
-  and the blocks they assign; the second is the grid, the channel and the
-  search. `src/tech/lte_sib1_message.{c,h}` reads the block: operators, tracking
+  and the blocks they assign; the second is the grid, the channel, the
+  search, and adding up the repeats of a message too weak to read from one. `src/tech/lte_sib1_message.{c,h}` reads the block: operators, tracking
   area code, LTE cell identity, barred status and band, out of ASN.1's unaligned
   packed encoding. `src/tech/lte_sib1_session.{c,h}` decides when to look and
   forgets a cell's message when the cell changes. A `--file` at 2, 4 or 8 times

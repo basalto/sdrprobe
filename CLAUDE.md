@@ -836,7 +836,7 @@ Walking an LTE band without a browser -- the scan is otherwise a button, and a
 button is not something a script can press:
 
 ```sh
-./sdrprobe headless --lte-scan 20          # bands 8, 20, 28; ~170 s for a band
+./sdrprobe headless --lte-scan 20          # any band the receiver reaches; ~170 s for 20
 ```
 
 One `cell` line per identity found, then a summary. The sweep takes three
@@ -1415,6 +1415,12 @@ Tabs are presentation only, not the boundary (ADR-0010, ADR-0021).
   `lte_sib1` turns samples into a grid and drives it. **It is told which cell
   it is reading**, because `lte_cell_search()` reports one only when a whole
   subframe 0 is present and an 8.5 ms block often has none.
+  **A cell too weak
+  to read at once is added up** over its repeats, `struct lte_sib1_combine`,
+  placed by `acq.raw_ended_at` because blocks are dropped. **The frequency
+  offset comes from this cell's reference signals and never from the cyclic
+  prefix**, which is whoever is loudest on the channel: it was 3.3 kHz out
+  beside a stronger cell and read as a weak signal.
   `src/tech/lte_sib1_message.{c,h}` is the Decoder side: the block's bits to the
   operators, tracking area code, LTE cell identity and barred status. The
   recorded cell reads MCC 268 MNC 01 and **band 20**, a field that comes after

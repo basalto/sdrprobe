@@ -53,6 +53,7 @@ struct lte_sib1_block {
     int distributed;
     int blocks;
     int redundancy;
+    int copies;                  /* how many it took: 1 when read alone */
     int bit_count;
     uint8_t bits[LTE_SIB1_MAX_BITS];
 };
@@ -75,6 +76,31 @@ struct lte_sib1_work {
 };
 
 /*
+ * What earlier copies of the message left behind.
+ *
+ * A cell sends the same block every 20 ms, in four redundancy versions taken
+ * in turn, assigned the same way each time. A receiver too weak to read any
+ * one of them can add them up once it has read one control message, which says
+ * where the block is and which half of the frames are the even ones. Which
+ * version came first is not known, so all four are tried.
+ *
+ * It belongs to one cell. Zero it for another, or after a message is read.
+ */
+#define LTE_SIB1_GRID_SECONDS 0.001
+#define LTE_SIB1_CODED_MAX (LTE_SIB1_MAX_BITS + 24 + 4)
+struct lte_sib1_combine {
+    int hits;                    /* subframes on the 10 ms grid so far */
+    int misses;                  /* and off it, in a row */
+    double last_seconds;         /* when the last one on it was on air */
+    unsigned int frame;          /* 10 ms steps since the first */
+    int votes;                   /* for the assignment below; 0 is none */
+    unsigned int half;           /* which half of the frames it came in */
+    struct lte_assignment assignment;
+    int copies;                  /* added up since the assignment was found */
+    float coded[4][3][LTE_SIB1_CODED_MAX];  /* by the version it began with */
+};
+
+/*
  * `frequency_offset_hz` is what the narrow phase measured, whole subcarriers
  * included. The rate may be more than the cell needs. Returns 1 when a block was read, 0 when not, -1 for a rate that
  * does not cover the cell or a configuration LTE does not have.
@@ -85,10 +111,25 @@ int lte_sib1_find(const float *i_samples, const float *q_samples,
                   double frequency_offset_hz, struct lte_sib1_work *work,
                   struct lte_sib1_block *out);
 
+/* The same, adding what cannot be read alone to `combine`. `seconds` is when
+   the first sample was on air, on any clock that does not jump: it has to
+   place a subframe to within LTE_SIB1_GRID_SECONDS. */
+int lte_sib1_find_combined(const float *i_samples, const float *q_samples,
+                           size_t pair_count, double sample_rate,
+                           const struct lte_control_config *cfg,
+                           double frequency_offset_hz, double seconds,
+                           struct lte_sib1_work *work,
+                           struct lte_sib1_combine *combine,
+                           struct lte_sib1_block *out);
+
 /* The same from a subframe 5 already in `work`'s grid, subcarrier 0 lowest and
    the unused middle one left out. Returns 1 or 0 as above. */
 int lte_sib1_from_grid(const struct lte_control_config *cfg,
                        struct lte_sib1_work *work, struct lte_sib1_block *out);
+int lte_sib1_from_grid_combined(const struct lte_control_config *cfg,
+                                double seconds, struct lte_sib1_work *work,
+                                struct lte_sib1_combine *combine,
+                                struct lte_sib1_block *out);
 
 /*
  * A whole-cell recording down to the 1.92 MS/s grid, so the narrow chain can

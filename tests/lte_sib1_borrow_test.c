@@ -51,11 +51,14 @@ int acquisition_recording_status(struct acquisition *acq, uint64_t *bytes,
 
 int lte_rate_factor(int prb) { (void)prb; return 8; }
 
-int lte_sib1_find(const float *i_samples, const float *q_samples,
+int lte_sib1_find_combined(const float *i_samples, const float *q_samples,
                   size_t pair_count, double sample_rate,
                   const struct lte_control_config *cfg,
-                  double frequency_offset_hz, struct lte_sib1_work *work,
+                  double frequency_offset_hz, double seconds,
+                  struct lte_sib1_work *work,
+                  struct lte_sib1_combine *combine,
                   struct lte_sib1_block *out) {
+    (void)seconds; (void)combine;
     (void)i_samples; (void)q_samples; (void)pair_count; (void)cfg;
     (void)frequency_offset_hz; (void)work;
     memset(out, 0, sizeof(*out));

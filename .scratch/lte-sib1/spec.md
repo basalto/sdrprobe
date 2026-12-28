@@ -63,7 +63,7 @@ that day. 6300 replaces it.
 
 ## Order
 
-03, its scratch decode first, then 04, 05, 06, 07. The capture 05 commits to
+03, its scratch decode first, then 04, 05, 06, 07, 08. The capture 05 commits to
 is cut from the recording that scratch decode reads, so keep that recording.
 
 The LTE side finds a cell and reads its Master Information Block: bandwidth,

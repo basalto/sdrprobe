@@ -191,8 +191,8 @@ static void test_conflicting_flags(void) {
     rejects("headless --lte-scan 20 --survey --survey-range 791M:821M");
     rejects("headless --lte-scan 20 --earfcn 6200");
     rejects("headless --lte-scan 20 --file testfiles/lte_b20_pci28.bin");
-    rejects("headless --lte-scan 3");             /* out of a dongle's reach */
     rejects("headless --lte-scan 0");
+    rejects("headless --lte-scan 101");
     rejects("headless --lte-scan 20 --technology gsm");
     rejects("--arfcn 73 --technology adsb");
     rejects("--arfcn 0");
@@ -241,6 +241,7 @@ static void test_conflicting_flags(void) {
             "--file testfiles/lte_b20_pci28.bin");
     accepts("--earfcn 6200 --sample-rate 1920000");
     accepts("headless --lte-scan 20");
+    accepts("headless --lte-scan 3");        /* the receiver says, later */
     accepts("--view spectrum --duration 5");
     accepts("headless --lte-scan 28 --gain max");
     accepts("headless --technology lte --record-seconds 2");

@@ -535,7 +535,10 @@ int run_headless(struct app *app) {
                 band = lte_band_at(i);
         if (!band || lte_scan_begin(app, app->options.lte_scan_band,
                                     monotonic_seconds() - began) < 0) {
-            fprintf(stderr, "Cannot scan band %d.\n",
+            fprintf(stderr, band ? "This receiver does not reach all of LTE "
+                                   "band %d.\n"
+                                 : "LTE band %d is not one this program "
+                                   "knows.\n",
                     app->options.lte_scan_band);
             stop_acquisition(app);
             return -1;

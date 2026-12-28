@@ -48,6 +48,8 @@ void lte_sib1_session_observe(struct lte_sib1_session *s, uint32_t frequency_hz,
     for (at = 0; at < s->count; at++)
         if (s->cells[at].cell.pci == cell->pci)
             break;
+    if (at >= s->count || !s->have_current || s->current != at)
+        memset(&s->combine, 0, sizeof(s->combine));
     s->have_current = at < s->count;
     if (s->have_current)
         s->current = at;
@@ -70,6 +72,7 @@ void lte_sib1_session_observe(struct lte_sib1_session *s, uint32_t frequency_hz,
         }
         at = s->count++;
     }
+    memset(&s->combine, 0, sizeof(s->combine));
     memset(&s->cells[at], 0, sizeof(s->cells[at]));
     s->cells[at].cell = config;
     s->cells[at].rate_needed_hz =
@@ -97,6 +100,7 @@ void lte_sib1_session_borrowed(struct lte_sib1_session *s, double now) {
     if (!s)
         return;
     s->borrowed = 1;
+    memset(&s->combine, 0, sizeof(s->combine));
     s->borrowed_at = now;
 }
 
@@ -109,7 +113,7 @@ void lte_sib1_session_refused(struct lte_sib1_session *s) {
 
 int lte_sib1_session_feed(struct lte_sib1_session *s, const float *i_samples,
                           const float *q_samples, size_t pair_count,
-                          double sample_rate, double now,
+                          double sample_rate, double ended_at, double now,
                           struct lte_sib1_work *work) {
     struct lte_sib1_cell *c = current_cell(s);
     struct lte_sib1_block block;
@@ -119,8 +123,10 @@ int lte_sib1_session_feed(struct lte_sib1_session *s, const float *i_samples,
         return 0;
     if (s->borrowed)
         c->seconds = now - s->borrowed_at;
-    result = lte_sib1_find(i_samples, q_samples, pair_count, sample_rate,
-                           &c->cell, s->frequency_offset_hz, work, &block);
+    result = lte_sib1_find_combined(
+        i_samples, q_samples, pair_count, sample_rate, &c->cell,
+        s->frequency_offset_hz, ended_at - (double)pair_count / sample_rate,
+        work, &s->combine, &block);
     if (result >= 0) {
         c->blocks_tried++;
         if (block.status == LTE_SIB1_BAD_PARITY)
@@ -128,6 +134,7 @@ int lte_sib1_session_feed(struct lte_sib1_session *s, const float *i_samples,
         if (result == 1 &&
             lte_sib1_parse(block.bits, block.bit_count, &c->message)) {
             c->outcome = LTE_SIB1_ANSWERED;
+            c->copies = block.copies;
             return 1;
         }
     }
@@ -156,6 +163,7 @@ void lte_sib1_session_again(struct lte_sib1_session *s) {
         return;
     config = c->cell;
     needed = c->rate_needed_hz;
+    memset(&s->combine, 0, sizeof(s->combine));
     memset(c, 0, sizeof(*c));
     c->cell = config;
     c->rate_needed_hz = needed;

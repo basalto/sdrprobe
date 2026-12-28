@@ -90,7 +90,7 @@ off TETRA.
 | NB-IoT, on the band 8 carriers | -- | -- | -- | Six carriers read 2.9 to 5.1 deviations of the narrowband primary sequence with 50-79% frame repeat, against a **known-empty** LTE capture at 4.0 and 68%. The detector fires at 12.8 deviations on `--self-test`, which is what makes the null worth anything. |
 | Aeronautical radionavigation | 5 | -45.5 | 17.9 | 75.0005 MHz is the first member of a **75 MHz x 2^n** family clocked with this receiver -- 75, 150 and 300 MHz present, 37.5, 175 and 225 absent, measured 2026-09-11; it was recorded here as 25 MHz x 3, which 175 and 225 being absent refutes.  Every ILS marker sideband -- 400, 1300, 3000 Hz, both sides -- sits within 3 dB of a control probe at an empty frequency, where a 30%-depth AM sideband would stand 42 dB up. `testfiles/carrier_75000_bare.bin` |
 | AIS | -- | -- | -- | Ten seconds at 162.0 MHz put both channels 0.5 and 0.7 dB over controls 200 kHz either side, with no window 6 dB over its own mean. See below. |
-| SIB1, on an RTL-SDR | -- | -- | -- | The cell is 50 resource blocks and 1.92 MS/s sees six, so the control message that locates SIB1 cannot be assembled. **Not true of a B210**, which takes in the whole cell at 15.36 MS/s: reopened 2026-12-28 and read by a throwaway script, not yet by the program (`.scratch/lte-sib1/`, ADR-0030). |
+| SIB1, on an RTL-SDR | -- | -- | -- | The cell is 50 resource blocks and 1.92 MS/s sees six, so the control message that locates SIB1 cannot be assembled. **Not true of a B210**, which takes in the whole cell at 15.36 MS/s: reopened 2026-12-28 and read live since v0.77.0, 20 MHz cells in bands 3 and 7 included (`.scratch/lte-sib1/`, ADR-0030). |
 
 ## Mislabelled: the receiver, bare carriers, or noise
 

@@ -52,6 +52,7 @@ struct lte_sib1_cell {
     uint32_t rate_reach_hz;             /* the source's, when out of reach */
     uint64_t blocks_tried;
     uint64_t parity_failures;
+    int copies;                         /* added up to read it */
     double seconds;                     /* with the rate borrowed */
 };
 
@@ -65,6 +66,7 @@ struct lte_sib1_session {
 
     int borrowed;
     double borrowed_at;
+    struct lte_sib1_combine combine;    /* of the current cell */
 };
 
 void lte_sib1_session_reset(struct lte_sib1_session *s);
@@ -96,12 +98,14 @@ void lte_sib1_session_borrowed(struct lte_sib1_session *s, double now);
 void lte_sib1_session_refused(struct lte_sib1_session *s);
 
 /*
- * Try a block at the rate it was sampled at. Returns 1 only for the block that
+ * Try a block at the rate it was sampled at, whose last sample arrived at
+ * `ended_at`: copies are added up by when they were on air, and that clock
+ * need not be the one `now` is on. Returns 1 only for the block that
  * gave the message. A rate that does not cover the cell is not a try.
  */
 int lte_sib1_session_feed(struct lte_sib1_session *s, const float *i_samples,
                           const float *q_samples, size_t pair_count,
-                          double sample_rate, double now,
+                          double sample_rate, double ended_at, double now,
                           struct lte_sib1_work *work);
 
 /* Whether the borrowed rate has served its purpose. */

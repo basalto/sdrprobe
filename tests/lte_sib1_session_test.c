@@ -20,18 +20,26 @@ static enum lte_sib1_status answer_status;
 
 int lte_rate_factor(int prb) { return prb == 50 ? 8 : prb == 6 ? 1 : 16; }
 
-int lte_sib1_find(const float *i_samples, const float *q_samples,
-                  size_t pair_count, double sample_rate,
-                  const struct lte_control_config *cfg,
-                  double frequency_offset_hz, struct lte_sib1_work *work,
-                  struct lte_sib1_block *out) {
+static int pile_found;             /* copies there when asked */
+static double asked_seconds;
+
+int lte_sib1_find_combined(const float *i_samples, const float *q_samples,
+                           size_t pair_count, double sample_rate,
+                           const struct lte_control_config *cfg,
+                           double frequency_offset_hz, double seconds,
+                           struct lte_sib1_work *work,
+                           struct lte_sib1_combine *combine,
+                           struct lte_sib1_block *out) {
     (void)i_samples; (void)q_samples; (void)pair_count; (void)sample_rate;
     (void)work;
     asked++;
+    asked_seconds = seconds;
+    pile_found = combine->copies++;
     asked_cell = *cfg;
     asked_offset = frequency_offset_hz;
     memset(out, 0, sizeof(*out));
     out->status = answer_status;
+    out->copies = combine->copies;
     return answer;
 }
 
@@ -73,7 +81,8 @@ static void observe(struct lte_sib1_session *s, int pci, double offset,
 
 static int feed(struct lte_sib1_session *s, double now) {
     static const float samples[1];
-    return lte_sib1_session_feed(s, samples, samples, 1, WIDE, now, NULL);
+    return lte_sib1_session_feed(s, samples, samples, 1, WIDE, now, now,
+                                 NULL);
 }
 static int outcome(const struct lte_sib1_session *s) {
     const struct lte_sib1_cell *c = lte_sib1_session_current(s);
@@ -232,6 +241,43 @@ static void test_a_source_already_wide_enough(void) {
     check_int("nor is another message an answer", feed(&s, 0.0), 0);
 }
 
+/* Copies are of one cell's message; another's on the same pile are noise. */
+static void test_whose_copies_they_are(void) {
+    static const float samples[1];
+    struct lte_sib1_session s;
+
+    lte_sib1_session_reset(&s);
+    set_answer(0, LTE_SIB1_BAD_PARITY, 1);
+    observe(&s, 7, 0.0, 50);
+    feed(&s, 0.1);
+    observe(&s, 7, 0.0, 50);
+    feed(&s, 0.2);
+    check_int("the same cell's add up", pile_found, 1);
+    observe(&s, 8, 0.0, 50);
+    feed(&s, 0.3);
+    check_int("another's start again", pile_found, 0);
+    observe(&s, 7, 0.0, 50);
+    feed(&s, 0.4);
+    check_int("and so does the first, come back to", pile_found, 0);
+    observe(&s, 7, 0.0, 25);
+    feed(&s, 0.5);
+    check_int("and a cell that turns out another width", pile_found, 0);
+    feed(&s, 0.6);
+    lte_sib1_session_borrowed(&s, 1.0);
+    feed(&s, 1.1);
+    check_int("a new borrowing starts again", pile_found, 0);
+    lte_sib1_session_returned(&s);
+    lte_sib1_session_again(&s);
+    feed(&s, 1.2);
+    check_int("and so does asking again", pile_found, 0);
+    set_answer(1, LTE_SIB1_READ, 1);
+    lte_sib1_session_feed(&s, samples, samples, 131072, WIDE, 50.0, 1.3, NULL);
+    check_close("placed by when its first sample was on air", asked_seconds,
+                50.0 - 131072.0 / WIDE, 1e-9);
+    check_int("and how many it took is kept",
+              lte_sib1_session_current(&s)->copies, 2);
+}
+
 static void test_more_cells_than_it_keeps(void) {
     struct lte_sib1_session s;
     int pci;
@@ -256,6 +302,7 @@ int main(void) {
     test_another_carrier_forgets();
     test_the_ways_of_not_answering();
     test_a_source_already_wide_enough();
+    test_whose_copies_they_are();
     test_more_cells_than_it_keeps();
     return check_report("LTE SIB1: when to widen, when to stop, whose it is");
 }
