@@ -20,6 +20,7 @@ const CalibrationView = (function () {
         refs: document.getElementById('cal-refs'),
         health: document.getElementById('cal-health'),
         notice: document.getElementById('cal-notice'),
+        passed: document.getElementById('cal-passed'),
         auto: document.getElementById('cal-auto'),
         search: document.getElementById('cal-search'),
         wf: document.getElementById('cal-waterfall'),
@@ -245,6 +246,11 @@ const CalibrationView = (function () {
     e.health.textContent = 'correction health: ' + s.health;
     e.health.style.color = HEALTH_COLOR[s.health] || MUTED;
     e.notice.textContent = s.notice || '';
+    const passed = s.passed || [], n = s.passed_count || 0;
+    const text = n ? ['Auto passed over ' + n + (n === 1 ? ' channel'
+        : ' channels') + (n > passed.length ? ', the last of them' : '') + ':']
+      .concat(passed).join('\n') : '';
+    if (e.passed.textContent !== text) e.passed.textContent = text;
 
     cal = s;
     renderStop();
@@ -385,6 +391,9 @@ const CalibrationView = (function () {
       + '<div id="cal-health" style="font-size:13px"></div>'
       + '<div id="cal-notice" style="font-size:12px;color:' + MUTED + ';'
       + 'min-height:1.2em"></div>'
+      // Last, so that a longer list moves nothing.
+      + '<div id="cal-passed" style="font-size:12px;color:' + LABEL + ';'
+      + 'margin-top:10px;white-space:pre-line"></div>'
       + '</div>'
       + '<div style="flex:1 1 0;min-width:0;display:flex;'
       + 'flex-direction:column">'

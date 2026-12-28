@@ -60,6 +60,11 @@ void open_settings(struct app *app) {
     app->set.open = 1;
 }
 
+void settings_cancel(struct app *app) {
+    app->set.staged_lock.valid = 0;
+    seed(app);
+}
+
 void settings_stage_ppm(struct app *app, double ppm) {
     put_ppm(app, ppm);
     app->set.staged_lock.valid = 0;

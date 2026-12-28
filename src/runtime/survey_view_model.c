@@ -4,6 +4,7 @@
 #include <string.h>
 
 #include "runtime/config.h"
+#include "runtime/installation.h"
 #include "model/survey_view_model.h"
 #include "model/band_plan_view.h"
 #include "runtime/survey_session.h"
@@ -282,14 +283,21 @@ typedef char survey_places_fit[(CONFIG_SITES_MAX <= SURVEY_VIEW_MODEL_PLACES &&
                                     SURVEY_VIEW_MODEL_PLACES) ? 1 : -1];
 
 void survey_places_build(const struct config *config,
+                         const struct installation *inst,
                          struct survey_view_model *out) {
+    double ppm;
     int i;
 
     out->site = config->site;
     out->antenna = config->antenna;
     out->site_count = config->site_count;
-    for (i = 0; i < config->site_count; i++)
+    for (i = 0; i < config->site_count; i++) {
         out->sites[i] = config->sites[i].label;
+        out->site_ppm[i][0] = '\0';
+        if (installation_ppm_at(inst, config->sites[i].label, &ppm))
+            snprintf(out->site_ppm[i], sizeof(out->site_ppm[i]), "%+g ppm",
+                     ppm);
+    }
     out->antenna_count = config->antenna_count;
     for (i = 0; i < config->antenna_count; i++)
         out->antennas[i] = config->antennas[i];

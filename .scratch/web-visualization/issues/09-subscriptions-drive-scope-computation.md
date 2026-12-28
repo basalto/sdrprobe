@@ -1,6 +1,6 @@
 # 09 - Viewer subscriptions drive Scope computation
 
-Status: needs-info -- the premise holds and the cost case is spent; see "What is left to decide"
+Status: ready-for-human -- recommendation: do not build it, narrow the ADR's sentence instead; see the last comment
 
 ## Description
 
@@ -239,3 +239,24 @@ itself.
 
 Recommendation: **2**, with these numbers recorded so whoever picks it up
 starts from them rather than from the cost argument that is now spent.
+
+### 2026-12-28, after the window went
+
+Read again now that every decode view is served, which is what the
+recommendation above was waiting for.
+
+- **The case that motivated the rule is met another way.** Which decoder runs is
+  decided by the open tab (`enum active_tab`, `enum decode_kind`), and a Viewer
+  sets that by opening one. A decoder nobody looks at does not run.
+- **What is left is the Scope path**, `process_block()`, which runs on every
+  block. Every decoder, the survey, both scans and calibration read what it
+  fills, so it could be skipped only with no spectrum subscriber *and* none of
+  those running: Settings, or nobody connected. That is the 9% of one core
+  measured above, in the states where nobody is waiting for anything.
+- Against it: one more condition on the path everything reads from, whose
+  failure is a decoder quietly fed nothing.
+
+**Recommendation: do not build it.** `viewer_link.h` and `CLAUDE.md` now say what
+the code does. ADR-0027's "A Viewer's subscription takes over what the active
+tab decides today" is still not so and is the owner's to amend; when it is, this
+closes as `wontfix`.

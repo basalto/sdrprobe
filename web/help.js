@@ -73,10 +73,12 @@ const HELP = {
 
   survey: [
     ['Survey: what is on a range wider than the receiver hears', [
-      ['Range, dwell, Sweep', 'walks the receiver across the range and keeps '
+      ['Range, dwell, Sweep, Sweep zoomed range', 'walks the receiver across the range and keeps '
         + 'the highest level heard at each frequency. The dwell is how long it '
         + 'listens at each step: a short one misses anything that transmits '
-        + 'now and then. The button stops a sweep that is running.',
+        + 'now and then. Zoomed in, it sweeps only what the chart shows, and '
+        + 'the wider sweep can be put back; a range you type is swept as '
+        + 'typed. The button stops a sweep that is running.',
         'survey-from survey-to survey-dwell survey-sweep'],
       ['Band…', 'fills the range and dwell from an allocation this receiver '
         + 'can reach.', 'survey-band'],
@@ -89,7 +91,8 @@ const HELP = {
       ['site, antenna', 'where the receiver is and what it is listening with. '
         + 'Sweeps are only compared within one pair, so pick a name used '
         + 'before from the menu beside the field rather than spelling it '
-        + 'again. A name is taken when you leave the field.',
+        + 'again. A name is taken when you leave the field. Beside a site is '
+        + 'the correction this receiver was given there.',
         'survey-site survey-site-menu survey-antenna survey-antenna-menu'],
       ['Save survey', 'writes the sweep to a file and adds it to the history. '
         + 'It needs a site.', 'survey-save'],
@@ -247,6 +250,8 @@ const HELP = {
         + 'the correction all the time, and moves nothing.', 'set-drift'],
       ['Apply', 'nothing above takes effect until it is pressed. The table '
         + 'shows what is chosen beside what is in force.', 'set-apply'],
+      ['Cancel', 'forgets what is chosen and not applied, a correction from '
+        + 'Calibration included.', 'set-cancel'],
     ]]],
 
   calibration: [
@@ -254,7 +259,9 @@ const HELP = {
       ['Auto', 'finds a cell by itself, GSM first and then LTE, and measures '
         + 'against it. Then it measures against a second one, and offers '
         + 'nothing if the two disagree. The line at the top says which cells '
-        + 'it used, or that there was no second one to check with.', 'cal-auto'],
+        + 'it used, or that there was no second one to check with. The '
+        + 'channels it passed over are listed at the foot, with the reason.',
+        'cal-auto'],
       ['GSM ARFCN, Measure', 'measures against the tone of a GSM cell on that '
         + 'channel.', 'cal-arfcn cal-gsm'],
       ['Scan GSM 900', 'finds the channels. Green ones carry the tone; click '

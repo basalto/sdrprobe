@@ -105,6 +105,27 @@ static void cloud_fill(struct gsm_symbol_cloud *cloud, const float *x,
     }
 }
 
+/* The strongest broadcast channel, or only the strongest one: a channel with
+   no broadcast on it is worth a try and is not an answer. */
+static void scan_note(const struct band_scan *scan,
+                      struct gsm_view_model *out) {
+    int arfcn = scan_select_bcch(scan->power, scan->bcch_conf);
+
+    if (scan->running || !out->have_scan)
+        return;
+    if (arfcn > 0) {
+        snprintf(out->scan_note, sizeof(out->scan_note),
+                 "strongest cell ARFCN %d at %.1f dBFS (tone %.2f); click a "
+                 "green channel to inspect it", arfcn,
+                 (double)scan->power[arfcn], (double)scan->bcch_conf[arfcn]);
+        return;
+    }
+    arfcn = scan_select_strongest(scan->power);
+    snprintf(out->scan_note, sizeof(out->scan_note),
+             "no cell found; strongest channel ARFCN %d at %.1f dBFS, click a "
+             "channel to try it", arfcn, (double)scan->power[arfcn]);
+}
+
 void gsm_view_model_build(const struct gsm_view *gsm,
                           const struct band_scan *scan,
                           const struct sdr_signal_stats *stats,
@@ -170,6 +191,9 @@ void gsm_view_model_build(const struct gsm_view *gsm,
         if (scan->power[arfcn] > SCAN_SENTINEL_DBFS)
             out->have_scan = 1;
     }
+    scan_note(scan, out);
+    out->channel_base_hz = GSM900_BASE_HZ;
+    out->channel_spacing_hz = GSM900_ARFCN_SPACING_HZ;
 
     /*
      * The analysis charts: the SCH burst's correlation, soft magnitudes and

@@ -213,6 +213,44 @@ static void test_an_unvisited_band_is_not_a_quiet_one(void) {
                 SCAN_SENTINEL_DBFS, 1e-6);
 }
 
+/* What a scan came to, in the order an operator wants it: a cell, however much
+   louder something else is. */
+static void test_what_a_scan_came_to(void) {
+    struct gsm_view_model m;
+    int i;
+
+    blank();
+    for (i = 0; i < GSM_VIEW_MODEL_CHANNELS; i++)
+        scan.power[i] = SCAN_SENTINEL_DBFS;
+    m = build(0, 0, 1);
+    check_str("nothing measured, nothing to say", m.scan_note, "");
+
+    scan.power[17] = -20.0f;
+    m = build(0, 0, 1);
+    check_str("a loud channel is not called a cell", m.scan_note,
+              "no cell found; strongest channel ARFCN 17 at -20.0 dBFS, click "
+              "a channel to try it");
+    scan.power[69] = -42.0f;
+    scan.bcch_conf[69] = 0.9f;
+    m = build(0, 0, 1);
+    check_str("a quieter cell is what is named", m.scan_note,
+              "strongest cell ARFCN 69 at -42.0 dBFS (tone 0.90); click a "
+              "green channel to inspect it");
+    scan.running = 1;
+    m = build(0, 0, 1);
+    check_str("and nothing before the scan is over", m.scan_note, "");
+}
+
+/* The grid, against the frequency the module gives a channel. */
+static void test_the_channel_grid(void) {
+    struct gsm_view_model m;
+
+    blank();
+    m = build(0, 0, 1);
+    check_close("ARFCN 69 is at 948.8 MHz",
+                m.channel_base_hz + 69 * m.channel_spacing_hz, 948.8e6, 0.5);
+}
+
 /* The header's statistics, and the flag that says whether to believe them. */
 static void test_the_signal_statistics(void) {
     struct gsm_view_model m;
@@ -302,6 +340,8 @@ int main(void) {
     test_stale_fields_do_not_survive();
     test_an_implausible_frame_number_travels();
     test_an_unvisited_band_is_not_a_quiet_one();
+    test_what_a_scan_came_to();
+    test_the_channel_grid();
     test_the_signal_statistics();
     test_every_reading_has_a_name();
     return check_report("what the GSM screen says, decided without a screen");

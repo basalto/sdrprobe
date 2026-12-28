@@ -1622,6 +1622,14 @@ void viewer_link_publish_survey_state(struct viewer_link *link,
         json[len++] = ']';      /* close allocations */
     len = add_places(json, sizeof(json), len, "sites", svm->site_count,
                      svm->sites);
+    {
+        const char *ppm[SURVEY_VIEW_MODEL_PLACES];
+
+        for (i = 0; i < svm->site_count; i++)
+            ppm[i] = svm->site_ppm[i];
+        len = add_places(json, sizeof(json), len, "site_ppm", svm->site_count,
+                         ppm);
+    }
     len = add_places(json, sizeof(json), len, "antennas", svm->antenna_count,
                      svm->antennas);
     len = add_places(json, sizeof(json), len, "installation",
@@ -1857,7 +1865,8 @@ void viewer_link_publish_gsm_state(struct viewer_link *link,
                     "\"snr_db\":%.1f,\"clipping_percent\":%.4f,"
                     "\"headroom_db\":%.1f,"
                     "\"scanning\":%s,\"step\":%d,\"step_count\":%d,"
-                    "\"have_scan\":%s,"
+                    "\"have_scan\":%s,\"scan_note\":\"%s\","
+                    "\"channel_base_hz\":%.0f,\"channel_spacing_hz\":%.0f,"
                     "\"filter\":%s,\"fncfo\":%s,\"trellis\":%s",
                     (unsigned long long)now_ms,
                     gvm->selected_arfcn, gvm->selected_hz,
@@ -1877,7 +1886,8 @@ void viewer_link_publish_gsm_state(struct viewer_link *link,
                     (double)gvm->signal_stats.headroom_db,
                     gvm->scanning ? "true" : "false",
                     gvm->step, gvm->step_count,
-                    gvm->have_scan ? "true" : "false",
+                    gvm->have_scan ? "true" : "false", gvm->scan_note,
+                    gvm->channel_base_hz, gvm->channel_spacing_hz,
                     gvm->filter ? "true" : "false",
                     gvm->fine_cfo ? "true" : "false",
                     gvm->trellis ? "true" : "false");
@@ -2353,10 +2363,25 @@ void viewer_link_publish_settings_state(struct viewer_link *link,
 void viewer_link_publish_cal_state(struct viewer_link *link,
                                    const struct calibration_view_model *cvm,
                                    uint64_t now_ms) {
-    char json[2304];
+    char json[4096];
     char status[384];
     char notice[384];
+    /* Every sentence at its longest, with its quotes and comma. */
+    char passed[CALIBRATION_VIEW_PASSED_MAX *
+                (2 * sizeof(cvm->passed[0]) + 3) + 1] = "";
     int json_len, i;
+    int kept = cvm->passed_count < CALIBRATION_VIEW_PASSED_MAX
+                   ? cvm->passed_count : CALIBRATION_VIEW_PASSED_MAX;
+
+    for (i = 0; i < kept; i++) {
+        size_t at = strlen(passed);
+        char why[2 * sizeof(cvm->passed[0])];
+
+        json_escape_into(why, sizeof(why), cvm->passed[i],
+                         strlen(cvm->passed[i]));
+        snprintf(passed + at, sizeof(passed) - at, "%s\"%s\"", i ? "," : "",
+                 why);
+    }
 
     json_escape_into(status, sizeof(status), cvm->status,
                      strlen(cvm->status));
@@ -2387,6 +2412,7 @@ void viewer_link_publish_cal_state(struct viewer_link *link,
                         "\"gps\":{\"offered\":%s,\"valid\":%s,"
                         "\"ppm\":%g},"
                         "\"have_both\":%s,\"apart_ppm\":%.2f,"
+                        "\"passed_count\":%d,\"passed\":[%s],"
                         "\"health\":\"%s\",\"notice\":\"%s\"}",
                         (unsigned long long)now_ms,
                         cvm->open ? "true" : "false",
@@ -2413,6 +2439,7 @@ void viewer_link_publish_cal_state(struct viewer_link *link,
                         cvm->gps_valid ? "true" : "false", cvm->gps_ppm,
                         cvm->have_both ? "true" : "false",
                         cvm->references_apart_ppm,
+                        cvm->passed_count, passed,
                         cvm->health, notice);
     if (json_len <= 0 || (size_t)json_len >= sizeof(json))
         return; /* truncated: a half-written object is not JSON */
@@ -2641,10 +2668,11 @@ void viewer_link_publish_scatter(struct viewer_link *link,
 void viewer_link_publish_receiver_state(struct viewer_link *link,
                                         const struct receiver_view_model *rvm,
                                         uint64_t now_ms) {
-    char json[5888];
+    char json[7168];
     char path[512], error[192], notice[400];
     char correction[sizeof(rvm->correction) * 2];
     char clock[sizeof(rvm->clock) * 2];
+    char source[sizeof(rvm->source) * 2], failure[sizeof(rvm->failure) * 2];
     /* Every line at its longest: a label, a text and the names around. */
     char signal[SIGNAL_REPORT_LINES * 300 + 64];
     int json_len;
@@ -2659,6 +2687,9 @@ void viewer_link_publish_receiver_state(struct viewer_link *link,
     json_escape_into(correction, sizeof(correction), rvm->correction,
                      strlen(rvm->correction));
     json_escape_into(clock, sizeof(clock), rvm->clock, strlen(rvm->clock));
+    json_escape_into(source, sizeof(source), rvm->source, strlen(rvm->source));
+    json_escape_into(failure, sizeof(failure), rvm->failure,
+                     strlen(rvm->failure));
     signal_json(&rvm->signal, signal, sizeof(signal));
     json_len = snprintf(json, sizeof(json),
                         "{\"type\":\"receiver_state\",\"screen\":\"%s\","
@@ -2672,6 +2703,7 @@ void viewer_link_publish_receiver_state(struct viewer_link *link,
                         "\"fft_size\":%d,\"version\":\"%s\","
                         "\"correction\":{\"health\":\"%s\","
                         "\"text\":\"%s\"},\"clock\":\"%s\","
+                        "\"source\":\"%s\",\"failure\":\"%s\","
                         "\"levels\":{\"text\":\"%s\",\"verdict\":\"%s\"},"
                         "\"waterfall_floor_dbfs\":%.1f,"
                         "\"waterfall_top_dbfs\":%.1f,"
@@ -2686,6 +2718,7 @@ void viewer_link_publish_receiver_state(struct viewer_link *link,
                         (double)rvm->full_scale,
                         rvm->fft_size, rvm->version,
                         rvm->correction_health, correction, clock,
+                        source, failure,
                         rvm->levels, rvm->level_verdict,
                         (double)rvm->waterfall_floor_dbfs,
                         (double)rvm->waterfall_top_dbfs,

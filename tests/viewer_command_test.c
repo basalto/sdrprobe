@@ -411,6 +411,10 @@ static void test_set_and_apply_are_refused_when_malformed(void) {
     check_int("and is an apply", cmd.type, VIEWER_COMMAND_APPLY);
     check_int("so a trailing field is refused",
               parse("apply now", &cmd, error), -1);
+    check_int("cancel takes nothing", parse("cancel", &cmd, error), 0);
+    check_int("and is a cancel", cmd.type, VIEWER_COMMAND_CANCEL);
+    check_int("so a trailing field is refused there too",
+              parse("cancel now", &cmd, error), -1);
 }
 
 /* The two overlays are screens, because that is what `receiver_state.screen`
@@ -622,6 +626,14 @@ static void test_survey_actions(void) {
     check_str("carried as typed", cmd.sweep_dwell, "0.50");
     check_int("and nothing after that",
               parse("survey around 0.50 now", &cmd, error), -1);
+    check_int("zoom", parse("survey zoom 90M 92.5M 0.10", &cmd, error), 0);
+    check_int("sweeps that part", cmd.survey_action, VIEWER_SURVEY_ZOOM);
+    check_str("from here", cmd.sweep_from, "90M");
+    check_str("to there", cmd.sweep_to, "92.5M");
+    check_int("needing all three",
+              parse("survey zoom 90M 92.5M", &cmd, error), -1);
+    check_int("and nothing after them",
+              parse("survey zoom 90M 92.5M 0.10 now", &cmd, error), -1);
     check_int("back", parse("survey back", &cmd, error), 0);
     check_int("goes back", cmd.survey_action, VIEWER_SURVEY_BACK);
     check_int("waterfall", parse("survey waterfall", &cmd, error), 0);
@@ -750,6 +762,7 @@ static void test_which_commands_take_the_receiver(void) {
         { "adsb home", 1 },        { "gsm back", 1 },
         /* These end it themselves, or refuse because of it. */
         { "apply", 0 },            { "survey site roof", 0 },
+        { "cancel", 0 },           { "survey zoom 90M 92M 0.1", 1 },
         { "calibrate claim", 0 },  { "gsm record", 0 },
         /* And these touch no receiver. */
         { "set ppm 3", 0 },        { "fft 4096", 0 },

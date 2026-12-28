@@ -249,6 +249,46 @@ function drawFreqAxis(ctx, plot, canvasHeight, lowerHz, upperHz, overPlot) {
   ctx.textAlign = 'left';
 }
 
+// The channel a frequency falls in, or 0 outside the grid (see setChannels()
+// in freqchart.js).
+function channelAt(grid, hz) {
+  const n = Math.round((hz - grid.baseHz) / grid.spacingHz);
+  return n >= 1 && n <= grid.last ? n : 0;
+}
+
+// The strip under a waterfall in channels: a tick at each centre, and as many
+// numbers as there is room for. False when the window holds no channel.
+function drawChannelAxis(ctx, plot, canvasHeight, lowerHz, upperHz, grid) {
+  const first = Math.max(1, Math.ceil((lowerHz - grid.baseHz)
+                                      / grid.spacingHz));
+  const last = Math.min(grid.last, Math.floor((upperHz - grid.baseHz)
+                                              / grid.spacingHz));
+  if (!(upperHz > lowerHz) || first > last) return false;
+  const perHz = plot.width / (upperHz - lowerHz);
+  const every = [1, 2, 5, 10, 20].find(
+    (n) => n * grid.spacingHz * perHz >= 32) || 50;
+  const bottom = plot.y + plot.height;
+
+  ctx.font = '12px monospace';
+  ctx.strokeStyle = ctx.fillStyle = AXIS_COLOR;
+  ctx.textAlign = 'center';
+  ctx.beginPath();
+  for (let n = first; n <= last; n++) {
+    const at = plot.x + (grid.baseHz + n * grid.spacingHz - lowerHz) * perHz;
+    const x = Math.round(at) + 0.5, labelled = n % every === 0;
+    ctx.moveTo(x, bottom);
+    ctx.lineTo(x, bottom + (labelled ? 5 : 3));
+    if (labelled)
+      ctx.fillText(n, Math.max(plot.x + 11, Math.min(plot.x + plot.width - 11,
+                                                     at)), canvasHeight - 4);
+  }
+  ctx.stroke();
+  ctx.textAlign = 'right';
+  ctx.fillText(grid.name, plot.x - 6, canvasHeight - 4);
+  ctx.textAlign = 'left';
+  return true;
+}
+
 // The waterfall's time scale: newest at the top (0 s), older downward, a
 // labelled major tick and a shorter minor one every nice number of seconds.
 // `secPerRow` is how long one pixel-row stands for -- fixed by the tuning (one

@@ -377,14 +377,15 @@ int viewer_command_parse(const char *line, size_t len, struct viewer_command *ou
                  which);
         return -1;
     }
-    if (strcmp(word, "apply") == 0) {
+    if (strcmp(word, "apply") == 0 || strcmp(word, "cancel") == 0) {
         for (i = (size_t)word_consumed; buf[i] != '\0'; i++) {
             if (!isspace((unsigned char)buf[i])) {
                 set_error(error, error_cap, "unexpected trailing field");
                 return -1;
             }
         }
-        out->type = VIEWER_COMMAND_APPLY;
+        out->type = word[0] == 'a' ? VIEWER_COMMAND_APPLY
+                                   : VIEWER_COMMAND_CANCEL;
         return 0;
     }
     if (strcmp(word, "set") == 0) {
@@ -615,6 +616,24 @@ int viewer_command_parse(const char *line, size_t len, struct viewer_command *ou
             out->survey_action = VIEWER_SURVEY_AROUND;
             return 0;
         }
+        if (strcmp(action, "zoom") == 0) {
+            int zc = 0;
+
+            if (sscanf(value_start + ac, "%23s %23s %11s%n", out->sweep_from,
+                       out->sweep_to, out->sweep_dwell, &zc) != 3) {
+                set_error(error, error_cap,
+                          "survey zoom requires 'from to dwell'");
+                return -1;
+            }
+            for (i = (size_t)(ac + zc); value_start[i] != '\0'; i++)
+                if (!isspace((unsigned char)value_start[i])) {
+                    set_error(error, error_cap, "unexpected trailing field");
+                    return -1;
+                }
+            out->type = VIEWER_COMMAND_SURVEY;
+            out->survey_action = VIEWER_SURVEY_ZOOM;
+            return 0;
+        }
         /* The two that go on until they are told to stop. */
         if (strcmp(action, "watch") == 0 || strcmp(action, "ask") == 0) {
             int watch = action[0] == 'w';
@@ -792,6 +811,7 @@ int viewer_command_moves_receiver(const struct viewer_command *cmd) {
         return 0;
     case VIEWER_COMMAND_SET:
     case VIEWER_COMMAND_APPLY:
+    case VIEWER_COMMAND_CANCEL:
     case VIEWER_COMMAND_FFT:
         return 0;
     }

@@ -45,6 +45,8 @@ static inline const char *calibration_health_name(int health) {
     return "unknown";            /* CAL_HEALTH_UNKNOWN */
 }
 
+#define CALIBRATION_VIEW_PASSED_MAX 6
+
 struct calibration_view_model {
     /* Whether the overlay is up, and whether a measurement is under way.
        They are different: the overlay opens on a staged reference and
@@ -107,6 +109,11 @@ struct calibration_view_model {
        receiver has one of its own here, or has no name to put on it. */
     char claim_label[32];
 
+    /* The channels Auto passed over and why, a sentence each, newest last. The
+       count is of all of them; the sentences are the last few. */
+    int passed_count;
+    char passed[CALIBRATION_VIEW_PASSED_MAX][96];
+
     /* The references. `have_both` is 0 when fewer than two have measured,
        which is its own answer and not "they disagree"; with three, the two
        furthest apart are compared. */
@@ -143,6 +150,12 @@ struct receiver_clock;
 /* Whether the GPS is on offer, filled after the rest. */
 void calibration_gps_build(const struct receiver_clock *clock,
                            struct calibration_view_model *out);
+
+struct startup_session;
+
+/* What Auto passed over, filled after the rest. */
+void calibration_passed_build(const struct startup_session *search,
+                              struct calibration_view_model *out);
 
 struct installation;
 

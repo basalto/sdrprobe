@@ -70,7 +70,9 @@ file runs: `viewer.js` is concatenated last and inserts it at
   Today: `format.js`, `chart.js` (`dbfsToY`, `plot`, `colorFor`,
   `fitCanvas`, `measure`), `waterfall.js`, `table.js` (`renderRows`), and
   the shared controls: `tunefield.js`, `record.js`, `signalmenu.js`,
-  `scanchart.js`, `scopecharts.js`, `sound.js`. Look there before writing a
+  `scanchart.js`, `scopecharts.js` (`drawSeriesChart` and
+  `drawPointsChart`: an analysis chart drawn through one of these answers the
+  pointer, one drawn by hand does not), `sound.js`. Look there before writing a
   control; `escapeHtml` is in `format.js`. A drawing there takes plain data;
   a shared control may also call `sendCommand`, and nothing else of the
   shell's.
@@ -499,6 +501,9 @@ Each of these cost real time in this repository.
 - **Colours are shared.** Take them from the constants in `web/lib/`, not a new
   hex. A panel that is nearly the colour of its neighbours is one a reader
   looks at twice.
+- **A chart fed by `onTuning()` keeps its zoom through a retune; one fed by
+  `onDataSpan()` forgets it.** The survey reads its zoom as "sweep this", so a
+  window left over from the last range would be a range nobody chose.
 - **The subscribe parser and the screen names are tables.** Ticket 07 found
   the hand-written version two names short: a client subscribed to
   `survey_spectrum` received nothing, silently, with no refusal.

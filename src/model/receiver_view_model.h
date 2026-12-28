@@ -104,6 +104,11 @@ struct receiver_view_model {
        driven too hard. Empty until one was measured. */
     char levels[160];
     char level_verdict[16];
+    /* What is playing: the receiver by name, or the capture's file. */
+    char source[320];
+    /* Why the samples stopped, in the last message before the program ends.
+       Empty while they arrive. */
+    char failure[256];
     /* The build's version, "v<major>.<minor>.<patch>" -- so a Viewer's footer
        can say which program it is a view of. A constant rather than a
        measurement, carried here because `receiver_state` is the one message

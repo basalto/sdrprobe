@@ -50,6 +50,7 @@ function createFreqChart(opts) {
 
   const wf = createWaterfall();
   let lastAverage = null, lastPeak = null;
+  let channels = null;              // see setChannels()
 
   let ref = null;                   // attached canvases + contexts
   let isActive = () => false;
@@ -77,7 +78,8 @@ function createFreqChart(opts) {
       const i = Math.floor((hz - fw.dataLowerHz) / span * values.length);
       return values[Math.max(0, Math.min(values.length - 1, i))].toFixed(1);
     };
-    let text = where;
+    const channel = channels ? channelAt(channels, hz) : 0;
+    let text = where + (channel ? '   ' + channels.name + ' ' + channel : '');
     if (canvas === ref.wfCanvas) {
       const back = Math.floor(y - plot.y);
       const row = wf.rows[wf.rows.length - 1 - back];
@@ -144,7 +146,9 @@ function createFreqChart(opts) {
                c.height - (plot.y + plot.height));
     drawTimeAxis(x, plot, secPerRow());
     // Strip ticks, not lines across the plot: the waterfall scrolls.
-    drawFreqAxis(x, plot, c.height, fw.viewLowerHz, fw.viewUpperHz, false);
+    if (!channels || !drawChannelAxis(x, plot, c.height, fw.viewLowerHz,
+                                      fw.viewUpperHz, channels))
+      drawFreqAxis(x, plot, c.height, fw.viewLowerHz, fw.viewUpperHz, false);
   }
 
   function drawCaption() {
@@ -421,7 +425,8 @@ function createFreqChart(opts) {
     onDataSpan(lowerHz, upperHz) {
       if (!(upperHz > lowerHz)) return false;
       const changed = syncTuning((lowerHz + upperHz) / 2, upperHz - lowerHz);
-      if (changed) redrawAll();
+      // A window on another range has nothing to say about this one.
+      if (changed) { fwReset(fw); redrawAll(); }
       return changed;
     },
     renderRow(row, at) {
@@ -507,6 +512,15 @@ function createFreqChart(opts) {
       captionEl = el;
       captionText = text;
       drawCaption();
+    },
+    // Read the waterfall's axis in a service's channels: { name, baseHz,
+    // spacingHz, last }, channel n sitting at baseHz + n * spacingHz. Outside
+    // them it goes on in megahertz.
+    setChannels(grid) {
+      if (channels && channels.baseHz === grid.baseHz
+          && channels.spacingHz === grid.spacingHz) return;
+      channels = grid;
+      if (ref.wfCanvas) redrawWaterfall();
     },
     plotHeightFraction() {
       const c = ref.wfCanvas;

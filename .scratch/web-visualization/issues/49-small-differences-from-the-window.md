@@ -1,6 +1,6 @@
 # 49 - Small differences from the window
 
-Status: ready-for-agent
+Status: resolved
 Raised 2026-12-27, comparing the browser with the window before the window goes
 (ADR-0027). The window has it; the browser does not.
 
@@ -26,3 +26,23 @@ Not a difference, but seen on the same pictures: a waterfall over the full range
 in the list, the counts of receiver-like and empty candidates are beside the
 total, and ADS-B's marks sit at 1090 MHz wherever the receiver is. The rest
 stands.
+
+2026-12-28, 0.75.0: the rest is done.
+
+- **Readouts**: every analysis chart answers the pointer, through
+  `drawSeriesChart` and `drawPointsChart` in `web/lib/scopecharts.js`.
+- **Survey**: zoomed in, the button reads "Sweep zoomed range" and keeps the
+  wider sweep to go back to, unless a range was typed. A site's menu has the
+  correction this receiver was given there, a band's its range.
+- **GSM**: the scan's sentence, built in the view model, and ARFCNs along the
+  waterfall and under the pointer.
+- **Settings**: Cancel, which forgets a staged calibration too.
+- **Calibration**: the channels Auto passed over, with the reason; the last six.
+- **Scope**: the source, beside the levels. When the samples stop, the page says
+  why and keeps saying it after the link has gone.
+
+Looked at on the B210 at one site: a zoomed sweep of 88 - 108 MHz and back, a
+GSM scan, an Auto that passed over nine channels. The failure was a capture cut
+short while it played; a receiver unplugged was not tried.
+
+The waterfall's contrast at the full range, noted above, is as it was.

@@ -312,6 +312,10 @@ static struct scope_view_model a_view_model(void) {
     svm.receiver.recording_seconds = 1.25;
     snprintf(svm.receiver.recording_path,
              sizeof(svm.receiver.recording_path), "captures/a\"b.bin");
+    /* Two sentences of any length, beside everything else at its longest. */
+    memset(svm.receiver.failure, '"', sizeof(svm.receiver.failure) - 1);
+    memset(svm.receiver.source, '"', sizeof(svm.receiver.source) - 1);
+    memcpy(svm.receiver.source, "capture: a.bin", 14);
     svm.receiver.sample_rate_hz = 2000000;
     svm.receiver.ppm = 3;
     svm.receiver.tuning_generation = 1;
@@ -451,6 +455,7 @@ static void test_survey_state_wire_format(void) {
     svm.site_count = 2;
     svm.sites[0] = svm.site;
     svm.sites[1] = "desk";
+    snprintf(svm.site_ppm[0], sizeof(svm.site_ppm[0]), "+32 ppm");
     svm.antenna_count = 1;
     svm.antennas[0] = "whip";
     svm.step = 3;
@@ -482,7 +487,8 @@ static void test_survey_state_wire_format(void) {
               "\"inspect_label\":\"Listen in Decode > FM\""));
     check_true("carries the places named before, escaped",
               contains(payload, len, "\"sites\":[\"roof \\\"north\\\"\","
-              "\"desk\"],\"antennas\":[\"whip\"]"));
+              "\"desk\"],\"site_ppm\":[\"+32 ppm\",\"\"],"
+              "\"antennas\":[\"whip\"]"));
     check_true("and the ones in force", contains(payload, len,
               "\"installation\":[\"roof \\\"north\\\"\",\"whip\"]"));
     check_true("carries the status verbatim", contains(payload, len,
@@ -876,6 +882,14 @@ static void test_cal_state_says_what_is_staged(void) {
     cvm.offset_hz = -31000.0;
     snprintf(cvm.staged_note, sizeof(cvm.staged_note), "+32 PPM staged");
     snprintf(cvm.claim_label, sizeof(cvm.claim_label), "Claim -36 PPM");
+    /* More than there is room for, and every sentence at its worst: the
+       message must still arrive whole. */
+    cvm.passed_count = CALIBRATION_VIEW_PASSED_MAX + 3;
+    for (int n = 0; n < CALIBRATION_VIEW_PASSED_MAX; n++)
+        memset(cvm.passed[n], '"', sizeof(cvm.passed[n]) - 1);
+    snprintf(cvm.passed[0], sizeof(cvm.passed[0]), "ARFCN 17 is not one");
+    memset(cvm.status, '"', sizeof(cvm.status) - 1);
+    memset(cvm.drift_notice, '"', sizeof(cvm.drift_notice) - 1);
 
     client_connect(&tc, port);
     client_pump(&tc, 10);
@@ -896,6 +910,9 @@ static void test_cal_state_says_what_is_staged(void) {
                         "\"suggested_ppm\":32,\"applied_ppm\":0,"
                         "\"staged_note\":\"+32 PPM staged\","
                         "\"claim_label\":\"Claim -36 PPM\",\"gsm\""));
+    check_true("and what was passed over, counting them all",
+               contains(payload, len, "\"passed_count\":9,\"passed\":["
+                                      "\"ARFCN 17 is not one\",\"\\\""));
     client_close_conn(&tc);
     viewer_link_close(&vlink);
 }
@@ -1593,6 +1610,10 @@ static void test_upgrade_and_receiver_state(void) {
               contains(payload, len, "\"tuning_generation\":1"));
     check_true("it carries the build's version for the footer",
               contains(payload, len, "\"version\":\"v9.9.9\""));
+    check_true("it names what is playing",
+              contains(payload, len, "\"source\":\"capture: a.bin\\\""));
+    check_true("and why it stopped",
+              contains(payload, len, "\"failure\":\"\\\""));
     check_true("it names the transform size in use",
               contains(payload, len, "\"fft_size\":2048"));
     check_true("and the waterfall's colour range",

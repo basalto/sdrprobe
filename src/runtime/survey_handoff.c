@@ -109,6 +109,21 @@ int survey_sweep_around(struct app *app, double now) {
                              now);
 }
 
+int survey_sweep_zoom(struct app *app, const char *from, const char *to,
+                      const char *dwell, double now) {
+    struct survey_view *s = &app->survey;
+
+    if (survey_session_sweeping(&s->session))
+        return refuse(&s->session, "Stop this sweep before starting another.");
+    if (s->session.bins <= 0)
+        return refuse(&s->session, "Nothing has been swept yet.");
+    survey_keep_current(s);
+    snprintf(s->from, sizeof(s->from), "%s", from);
+    snprintf(s->to, sizeof(s->to), "%s", to);
+    snprintf(s->dwell, sizeof(s->dwell), "%s", dwell);
+    return survey_start(app, now);
+}
+
 /*
  * Put the earlier survey back, measurements and all. Restoring only the range
  * fields left the chart still showing the region, which is not what going

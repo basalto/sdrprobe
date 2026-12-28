@@ -514,6 +514,31 @@ async function run() {
         note:text('set-ppm-origin'),notice:text('set-error'),
         apply:document.getElementById('set-apply').disabled};
     })()`);
+    const undo = await evaluate(`(function(){
+      const q=(id)=>document.getElementById(id), sent=[], send=sendCommand;
+      sendCommand=(line)=>{ sent.push(line); };
+      const v={ppm:'32',ppm_note:'',gain:'a',fft:'f',fft_size:2048};
+      const st=(dirty)=>SettingsView.render({kind:'state',state:{
+        type:'settings_state',dirty,staged:v,error:'',notice:'',
+        applied:{ppm:32,gain:'a',fft_size:2048}}});
+      st(false); const idle=q('set-cancel').disabled;
+      st(true); q('set-cancel').click();
+      sendCommand=send;
+      const cal=(o)=>CalibrationView.render({kind:'state',state:Object.assign(
+        {type:'cal_state',status:'',source:'fcch',observed_ppm:0,centre_ppm:0,
+         sem_ppm:0,spread_ppm:0,measurements:0,residuals:0,unmet:'',
+         suggested_ppm:0,applied_ppm:0,gsm:{},lte:{},gps:{},health:'unknown'},
+        o)});
+      cal({passed_count:7,passed:['ARFCN 17 <b>no</b>','ARFCN 63 no']});
+      const passed=q('cal-passed').textContent;
+      cal({}); return {idle,sent:sent.join(),passed,
+        none:q('cal-passed').textContent}; })()`);
+    ok(`${size.w}x${size.h}: Cancel is there when there is something to cancel`,
+       undo.idle && undo.sent === 'cancel', JSON.stringify(undo));
+    ok(`${size.w}x${size.h}: Auto says which channels it passed over`,
+       undo.passed === 'Auto passed over 7 channels, the last of them:\n'
+         + 'ARFCN 17 <b>no</b>\nARFCN 63 no' && undo.none === '',
+       JSON.stringify(undo));
     ok(`${size.w}x${size.h}: a GPS is measured on where there is one`,
        calib.gps.hidden && calib.gps.shown && calib.gps.kept
          && calib.gps.sent === 'calibrate gps'
@@ -671,6 +696,21 @@ async function run() {
       x: survey.x, y: survey.y, deltaX: 0, deltaY: -240 });
     await sleep(200);
     const before = await evaluate(`SurveyView.chartLowerHz()`);
+    const zoomed = await evaluate(`(function(){
+      const q=(id)=>document.getElementById(id), b=q('survey-sweep');
+      window.__sent=[];
+      const label=b.textContent; b.click();
+      q('survey-from').value='90M';
+      q('survey-from').dispatchEvent(new Event('input'));
+      const typed=b.textContent; b.click();
+      q('survey-from').value='88M';
+      q('survey-from').dispatchEvent(new Event('input'));
+      return {label,typed,sent:window.__sent.slice()}; })()`);
+    ok(`${at}: zoomed in, Sweep takes the zoomed range, unless one was typed`,
+       zoomed.label === 'Sweep zoomed range' && zoomed.typed === 'Sweep'
+         && /^survey zoom 9\d[.\d]*M 1?[09]\d[.\d]*M 0\.10$/
+              .test(zoomed.sent[0])
+         && zoomed.sent[1] === 'sweep 90M 108M 0.10', JSON.stringify(zoomed));
     const drag = await press(survey.x, survey.x + 60);
     ok(`${at}: a drag from a mark pans and selects nothing`,
        drag.sent.length === 0 && drag.lower < before && before > 88e6,
@@ -892,8 +932,26 @@ async function run() {
       gsm({arfcn:69}); q('gsm-back').click();
       const shown=on('gsm-back');
       sendCommand=send;
-      return {capture,hidden,shown,sent:sent.join()};
+      const power=new Array(125).fill(-300), conf=new Array(125).fill(0);
+      power[69]=-42; conf[69]=0.9;
+      gsm({have_scan:true,power,bcch_confidence:conf,bcch_min_confidence:0.6,
+           scan_note:'NOTE'});
+      const note=q('gsm-scan-caption').textContent;
+      gsm({});
+      const grid={name:'ARFCN',baseHz:935e6,spacingHz:2e5,last:124};
+      const c=document.createElement('canvas'); c.width=700; c.height=200;
+      const x=c.getContext('2d'), plot=chartArea(700,200), drawn=[];
+      x.fillText=(t)=>drawn.push(String(t));
+      const inside=drawChannelAxis(x,plot,200,947.8e6,949.8e6,grid);
+      const outside=drawChannelAxis(x,plot,200,88e6,90e6,grid);
+      return {capture,hidden,shown,sent:sent.join(),note,inside,outside,
+        drawn:drawn.join(),at:channelAt(grid,948.85e6),off:channelAt(grid,9e8)};
     })()`);
+    ok(`${size.w}x${size.h}: GSM says what the scan came to, and reads its axis `
+       + `in channels`, /NOTE$/.test(scans.note) && scans.inside
+         && !scans.outside && scans.at === 69 && scans.off === 0
+         && scans.drawn === '64,65,66,67,68,69,70,71,72,73,74,ARFCN',
+       JSON.stringify(scans));
     ok(`${size.w}x${size.h}: GSM scans, stops and goes back to its scan`,
        !scans.capture && scans.hidden && scans.shown
          && scans.sent === 'scan gsm,scan stop,gsm back',

@@ -159,7 +159,9 @@ in a second bounded context (see `CONTEXT-MAP.md`). No CI.
   time. The candidate panel carries "Scan this frequency", which sweeps
   +/-2 MHz around the selection at the current dwell -- the drill-down the
   survey exists for -- and keeps the survey it replaced, so "Back to the wider sweep"
-  restores it without re-sweeping.
+  restores it without re-sweeping. With the chart zoomed in, Sweep reads
+  "Sweep zoomed range" and does the same for what the chart shows, unless
+  another range has been typed.
   Selecting a candidate also **measures what kind of thing it is**, not only
   that it is there: `signal_find_carrier()` over the raw samples says whether
   a standing carrier is present and how much of the channel stands still, and

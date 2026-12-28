@@ -264,6 +264,9 @@ const char *startup_phase_name(enum startup_phase phase);
 #define STARTUP_TONE_LOOK_BLOCKS (4 * STARTUP_TONE_BLOCKS)
 
 #define STARTUP_LTE_LOOKS LTE_SCAN_MIN_LOOKS
+/* The channels turned down that are kept with their reasons. */
+#define STARTUP_PASSED_MAX 6
+#define STARTUP_WHY_MAX 96
 #define STARTUP_LTE_AGREE LTE_SCAN_CONFIRMATIONS
 
 struct startup_session {
@@ -352,6 +355,9 @@ struct startup_session {
        what the first trace of this printed: "rejected arfcn 63: Checking
        ARFCN 17 is a GSM broadcast carrier". */
     char rejected_why[200];   /* as wide as `status`, so nothing truncates */
+    /* The last few of them, newest last, and how many there were in all. */
+    char passed[STARTUP_PASSED_MAX][STARTUP_WHY_MAX];
+    int passed_count;
 
     /* The LTE walk, when GSM had nothing. */
     const struct lte_band *band;

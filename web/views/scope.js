@@ -33,6 +33,7 @@ const ScopeView = (function () {
         scaleUp: document.getElementById('scope-scale-up'),
         reset: document.getElementById('scope-reset'),
         levels: document.getElementById('scope-levels'),
+        source: document.getElementById('scope-source'),
         figures: document.getElementById('scope-figures'),
         magnitude: document.getElementById('scope-magnitude'),
         scatter: document.getElementById('scope-scatter'),
@@ -300,8 +301,11 @@ const ScopeView = (function () {
       + ';border:1px solid ' + PANEL_EDGE + ';padding:4px 12px;font:inherit;'
       + 'cursor:pointer;margin-left:8px">Reset zoom</button>'
       + '</div>' +
-      '<div id="scope-levels" class="label" style="white-space:pre;'
-      + 'overflow:hidden;min-height:1.2em"></div>' +
+      '<div class="label" style="display:flex;gap:20px;'
+      + 'justify-content:space-between;white-space:pre;min-height:1.2em">'
+      + '<span id="scope-levels" style="flex:0 1 auto;overflow:hidden"></span>'
+      + '<span id="scope-source" style="flex:0 1 auto;min-width:0;'
+      + 'overflow:hidden;text-overflow:ellipsis"></span></div>' +
       BOX('spectrum', 'flex') +
       '<div class="label">spectrum (average: cyan, peak hold: orange) — scroll '
       + 'to zoom, drag to pan, shift-drag to pick a range; arrows zoom/pan, '
@@ -342,6 +346,8 @@ const ScopeView = (function () {
         e.levels.textContent = levels.verdict
           ? levels.verdict + '   ' + levels.text : 'waiting for samples';
         e.levels.style.color = LEVEL_COLOR[levels.verdict] || LABEL;
+        if (e.source.textContent !== msg.state.source)
+          e.source.textContent = e.source.title = msg.state.source || '';
         const fft = msg.state.fft_size;
         if (fft && fft !== lastFftSize) {
           e.fftValue.textContent = fft;

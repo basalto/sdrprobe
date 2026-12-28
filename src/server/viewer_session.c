@@ -529,6 +529,7 @@ static int viewer_session_handle_command(void *ctx, const struct viewer_command 
             }
             return 0;
         case VIEWER_SURVEY_AROUND:
+        case VIEWER_SURVEY_ZOOM:
         case VIEWER_SURVEY_BACK:
         case VIEWER_SURVEY_WATERFALL:
         case VIEWER_SURVEY_INSPECT: {
@@ -549,6 +550,10 @@ static int viewer_session_handle_command(void *ctx, const struct viewer_command 
                 }
                 done = survey_sweep_around(app, now);
                 break;
+            case VIEWER_SURVEY_ZOOM:
+                done = survey_sweep_zoom(app, cmd->sweep_from, cmd->sweep_to,
+                                         cmd->sweep_dwell, now);
+                break;
             case VIEWER_SURVEY_BACK:
                 done = survey_sweep_back(app);
                 break;
@@ -568,6 +573,9 @@ static int viewer_session_handle_command(void *ctx, const struct viewer_command 
         }
         return 0;
     }
+    case VIEWER_COMMAND_CANCEL:
+        settings_cancel(app);
+        return 0;
     case VIEWER_COMMAND_APPLY: {
         if (settings_apply(app) < 0) {
             snprintf(error, error_cap, "%s",
@@ -590,6 +598,21 @@ static int viewer_session_handle_command(void *ctx, const struct viewer_command 
    is not worth the seam. */
 static const char *environment(const char *name) {
     return getenv(name);
+}
+
+/* The page's last message: the program ends with the samples, and a page told
+   nothing can only say that it lost the connection. Tried for a fifth of a
+   second, because a socket may be holding an older message. */
+static void say_it_failed(struct viewer_link *link,
+                          struct receiver_view_model *rvm, const char *why) {
+    int i;
+
+    snprintf(rvm->failure, sizeof(rvm->failure), "%s", why);
+    for (i = 0; i < 10; i++) {
+        viewer_link_publish_receiver_state(
+            link, rvm, (uint64_t)(monotonic_seconds() * 1000.0));
+        viewer_link_poll(link, 20);
+    }
 }
 
 static enum viewer_screen screen_of_view(enum start_view view) {
@@ -879,6 +902,8 @@ int viewer_session_run(struct app *app) {
             receiver_correction_build(&app->cal, monotonic_seconds(),
                                       &svm.receiver);
             receiver_clock_build(&app->clock, &svm.receiver);
+            snprintf(svm.receiver.source, sizeof(svm.receiver.source), "%s",
+                     app->source_label);
         }
         /* The shell's half of what a Viewer is told -- the screen, the
            tuning and ADR-0027's generation. Named here because the three
@@ -942,7 +967,8 @@ int viewer_session_run(struct app *app) {
 
         survey_tuning_from(&tuning, app);
         survey_view_model_build(&app->survey.session, &tuning, &survey_svm);
-        survey_places_build(&app->config, &survey_svm);
+        survey_places_build(&app->config, &app->installation,
+                            &survey_svm);
         /* The detail panel's selected candidate is the survey view's, not the
            session's -- the session holds the measurement, the view the choice. */
         if (selected >= 0 && selected < app->survey.session.peak_count)
@@ -1085,6 +1111,7 @@ int viewer_session_run(struct app *app) {
                                          &app->set.staged_lock, &cvm);
             calibration_claim_build(&app->installation, &cvm);
             calibration_gps_build(&app->clock, &cvm);
+            calibration_passed_build(&app->startup.session, &cvm);
             viewer_link_publish_cal_state(&link, &cvm, now_ms);
             cal_published_at = now;
         }
@@ -1221,6 +1248,7 @@ int viewer_session_run(struct app *app) {
         if (snapshot.worker_failed) {
             fprintf(stderr, "Acquisition failed: %s\n",
                    snapshot.worker_error);
+            say_it_failed(&link, &svm.receiver, snapshot.worker_error);
             viewer_link_close(&link);
             return -1;
         }
