@@ -363,8 +363,14 @@ C sources and headers live in `src/`; hardware-free DSP test sources live in
   and a CRC-16 whose mask names the antenna-port count. `src/tech/lte_gold.h` holds
   the length-31 Gold sequence both sides of the split need, as a header so
   neither has to depend on the other.
+- `src/tech/lte_control.{c,h}` / `src/tech/lte_sib1.{c,h}` — one sample block at the
+  whole-cell rate to a System Information Block 1 transport block that passed
+  CRC-24A (ADR-0030). The first is the control region's layout, its messages
+  and the blocks they assign; the second is the grid, the channel and the
+  search. The program does not call them yet (`.scratch/lte-sib1/`);
+  `make probe-lte-sib1 FILE_SIB1= RATE_SIB1=` does.
 - `src/tech/lte_turbo.{c,h}` / `src/tech/lte_transport.{c,h}` — the chain above the MIB,
-  under construction for System Information Block 1 (`.scratch/lte-sib1/`).
+  which `lte_sib1` (above) runs.
   Turbo is rate 1/3 with a quadratic permutation polynomial between two
   eight-state recursive encoders, decoded max-log-MAP; `lte_transport` is what
   sits between that codeword and the air. It carries CRC-24A **and** CRC-24B,

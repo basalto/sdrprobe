@@ -1,0 +1,105 @@
+#ifndef LTE_SIB1_H
+#define LTE_SIB1_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+#include "tech/lte_control.h"
+
+/*
+ * Finding System Information Block 1 in one sample block: samples in, the
+ * bits of a transport block that passed its parity out (ADR-0030). What the
+ * bits say is another file's business.
+ *
+ * It runs at the whole-cell rate, 1.92 x 2^n MS/s, and it is told whose cell
+ * it is reading. That comes from the narrow phase, which has already found the
+ * cell and read its Master Information Block, and lte_cell_search() cannot
+ * stand in for it: it reports a cell only when a whole subframe 0 is present,
+ * and a block a few milliseconds long that holds subframe 5 often has none.
+ *
+ * SIB1 is in subframe 5 of even frames, so half of the subframe 5s that
+ * arrive hold no such message. "Nothing here" is the ordinary answer and not
+ * a fault, and the status says which kind of nothing it was.
+ */
+
+#define LTE_MAX_RATE_FACTOR 16
+#define LTE_SIB1_MAX_BITS 2216
+
+/* 1, 2, 4, 8 or 16 times 1.92 MS/s: the smallest that covers `prb` blocks.
+   0 for a width LTE does not have. */
+int lte_rate_factor(int prb);
+
+enum lte_sib1_status {
+    LTE_SIB1_NO_SUBFRAME,    /* no whole subframe 5 in these samples */
+    LTE_SIB1_NO_MESSAGE,     /* one, and nothing addressed to everybody */
+    LTE_SIB1_BAD_PARITY,     /* an assignment whose block did not pass */
+    LTE_SIB1_READ
+};
+
+struct lte_sib1_block {
+    enum lte_sib1_status status;
+    size_t subframe_start;       /* in the samples given */
+    double frequency_offset_hz;
+    int subframes;               /* how many subframe 5s were tried */
+
+    int cfi;
+    float cfi_score;             /* agreement with the codeword, to 1 */
+    int level;                   /* control channel elements it was read from;
+                                    one sent on eight can read from four */
+    enum lte_dci_format format;
+    int distributed;
+    int blocks;
+    int redundancy;
+    int bit_count;
+    uint8_t bits[LTE_SIB1_MAX_BITS];
+};
+
+/*
+ * Scratch space, too large for a stack: the caller keeps one and passes it in.
+ * Nothing in it survives a call.
+ */
+#define LTE_SIB1_NARROW_MAX 65536
+struct lte_sib1_work {
+    float narrow_i[LTE_SIB1_NARROW_MAX], narrow_q[LTE_SIB1_NARROW_MAX];
+    float grid_re[LTE_SUBFRAME_SYMBOLS][LTE_MAX_SUBCARRIERS];
+    float grid_im[LTE_SUBFRAME_SYMBOLS][LTE_MAX_SUBCARRIERS];
+    float channel_re[4][LTE_MAX_SUBCARRIERS];
+    float channel_im[4][LTE_MAX_SUBCARRIERS];
+    struct lte_reg regs[LTE_MAX_REGS];
+    float soft[2 * LTE_SUBFRAME_SYMBOLS * LTE_MAX_SUBCARRIERS];
+    uint8_t sequence[2 * LTE_SUBFRAME_SYMBOLS * LTE_MAX_SUBCARRIERS];
+    int subcarriers[LTE_MAX_SUBCARRIERS];
+};
+
+/*
+ * `frequency_offset_hz` is what the narrow phase measured, whole subcarriers
+ * included. Returns 1 when a block was read, 0 when not, -1 for a rate that
+ * does not cover the cell or a configuration LTE does not have.
+ */
+int lte_sib1_find(const float *i_samples, const float *q_samples,
+                  size_t pair_count, double sample_rate,
+                  const struct lte_control_config *cfg,
+                  double frequency_offset_hz, struct lte_sib1_work *work,
+                  struct lte_sib1_block *out);
+
+/* The same from a subframe 5 already in `work`'s grid, subcarrier 0 lowest and
+   the unused middle one left out. Returns 1 or 0 as above. */
+int lte_sib1_from_grid(const struct lte_control_config *cfg,
+                       struct lte_sib1_work *work, struct lte_sib1_block *out);
+
+/*
+ * A whole-cell recording down to the 1.92 MS/s grid, so the narrow chain can
+ * read it. Output sample n is centred on input sample n * factor. Returns how
+ * many were written.
+ */
+size_t lte_decimate(const float *i_samples, const float *q_samples,
+                    size_t pair_count, int factor, float *i_out, float *q_out,
+                    size_t max);
+
+/* lte_crs_sequence() across the cell's whole width: 2 * prb values, the first
+   on subcarrier *first and one every six after it. Returns how many, 0 when
+   the symbol has none for that port. */
+int lte_crs_wide(int pci, int prb, int slot, int symbol, int port, int *first,
+                 float *real, float *imag);
+
+#endif

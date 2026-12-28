@@ -25,7 +25,8 @@
  * in the central 1.08 MHz of a carrier whatever its real bandwidth, precisely
  * so a handset can find a cell before it knows how wide it is. Everything
  * above the MIB -- SIB1 and the rest -- is spread across the full bandwidth
- * and is simply not in these samples.
+ * and is simply not in these samples. lte_sib1.h reads it from samples taken
+ * at the whole-cell rate instead (ADR-0030).
  */
 
 /* The grid. 128 * 15 kHz = 1.92 MHz, and every count below follows from it. */

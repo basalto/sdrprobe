@@ -1236,7 +1236,7 @@ CHECK_UNITS=check-signal-probe check-layers check-no-graphics check-signal-frame
 	check-gsm-dsp check-rds \
 	check-lte-scan check-tetra-dsp check-srd-dsp check-srd-frame check-srd-record check-srd-session check-adsb-session \
 	check-sdr-dsp check-sample-format check-survey-store check-survey-record \
-	check-lte-transport check-lte-turbo check-options check-tetra-sync \
+	check-lte-transport check-lte-turbo check-lte-control check-lte-sib1 check-options check-tetra-sync \
 	check-gsm-bcch check-adsb-dsp check-suspect check-acquisition check-iq-ring check-config \
 	check-signal-findings check-signal-analysis check-device-backend check-site-history \
 	check-installation check-survey-installation check-survey-handoff check-decode-controls check-calibration-reference check-signal-pick check-calibration check-device-profile \
@@ -1415,6 +1415,27 @@ check-lte-transport: $(TESTS)/lte_transport_test.c $(TESTS)/check.h \
 		$(SRC)/tech/lte_turbo.c -lm
 	$(Q)./$(BUILD)/lte_transport_test
 
+LTE_SIB1_SRC=$(SRC)/tech/lte_sib1.c $(SRC)/tech/lte_control.c \
+	$(SRC)/tech/lte_transport.c $(SRC)/tech/lte_turbo.c $(SRC)/tech/lte_dsp.c
+LTE_SIB1_HDR=$(LTE_SIB1_SRC:.c=.h) $(SRC)/tech/lte_gold.h
+
+check-lte-control: $(TESTS)/lte_control_test.c $(TESTS)/check.h \
+		$(SRC)/tech/lte_control.c $(SRC)/tech/lte_control.h \
+		$(SRC)/tech/lte_mib.c $(SRC)/tech/lte_mib.h $(SRC)/tech/lte_gold.h \
+		$(SRC)/tech/lte_turbo.c $(SRC)/tech/lte_turbo.h
+	@mkdir -p $(BUILD)
+	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/lte_control_test \
+		$(TESTS)/lte_control_test.c $(SRC)/tech/lte_control.c \
+		$(SRC)/tech/lte_mib.c $(SRC)/tech/lte_turbo.c -lm
+	$(Q)./$(BUILD)/lte_control_test
+
+check-lte-sib1: $(TESTS)/lte_sib1_test.c $(TESTS)/check.h $(LTE_SIB1_SRC) \
+		$(LTE_SIB1_HDR)
+	@mkdir -p $(BUILD)
+	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/lte_sib1_test \
+		$(TESTS)/lte_sib1_test.c $(LTE_SIB1_SRC) -lm
+	$(Q)./$(BUILD)/lte_sib1_test
+
 #: walk the GSM SCH chain, stage by stage (FILE=)
 probe-gsm-chain: scripts/gsm_chain_probe.c $(PROBE_HDR) $(SRC)/tech/gsm_dsp.c $(SRC)/tech/gsm_dsp.h \
 		$(SRC)/core/sdr_dsp.c $(SRC)/core/sdr_dsp.h
@@ -1456,6 +1477,17 @@ probe-lte-chain: scripts/lte_chain_probe.c $(PROBE_HDR) $(SRC)/tech/lte_dsp.c $(
 		$(SRC)/tech/lte_session.c $(SRC)/tech/lte_mib.c \
 		$(SRC)/core/sdr_dsp.c -lm
 	$(Q)./$(BUILD)/lte_chain_probe $(FILE_LTE)
+
+RATE_SIB1 ?= 15360000
+#: SIB1 in a whole-cell recording, block by block (FILE_SIB1= RATE_SIB1=)
+probe-lte-sib1: scripts/lte_sib1_probe.c $(PROBE_HDR) $(LTE_SIB1_SRC) \
+		$(LTE_SIB1_HDR) $(SRC)/tech/lte_mib.c $(SRC)/tech/lte_mib.h \
+		$(SRC)/core/sdr_dsp.c
+	@mkdir -p $(BUILD)
+	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/lte_sib1_probe \
+		scripts/lte_sib1_probe.c $(LTE_SIB1_SRC) $(SRC)/tech/lte_mib.c \
+		$(SRC)/core/sdr_dsp.c -lm
+	$(Q)./$(BUILD)/lte_sib1_probe $(FILE_SIB1) $(RATE_SIB1)
 
 # Where the two-cell fixture stops separating two cells, and whether that is a
 # property of the fixture or of one draw of its interfering traffic. Built

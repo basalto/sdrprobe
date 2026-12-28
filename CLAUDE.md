@@ -37,6 +37,8 @@ make check-adsb-analysis # trace latching, the message log, the funnel
 make check-gsm-continuity # whether consecutive SCH decodes hang together
 make check-gsm-bcch   # four bursts to a System Information message
 make check-lte-transport # CRC-24A, the fillers, and the circular buffer
+make check-lte-control # the LTE control region, laid out and read
+make check-lte-sib1   # a subframe 5 to a transport block, every arrangement
 make check-tetra-dsp  # a TETRA carrier to dibits
 make check-srd-dsp    # SRD 430-440 MHz OOK/Manchester DSP
 make check-srd-frame  # SRD 430-440 MHz frame extraction
@@ -1402,12 +1404,20 @@ Tabs are presentation only, not the boundary (ADR-0010, ADR-0021).
   of the 40 ms period it is) → rate dematch → tail-biting rate-1/3 Viterbi →
   CRC-16 masked by the antenna-port count → a Master Information Block.
   `src/tech/lte_gold.h` holds the length-31 Gold sequence both sides need.
-- `src/lte_turbo.{c,h}` and `src/lte_transport.{c,h}` — experimental
-  groundwork for the transport layer above the MIB, **with no consumer and
-  outside the supported Decoder outcomes**. Built for System Information Block 1:
-  it does not fit an RTL-SDR, whose 1.92 MS/s sees six of a cell's 50 resource
-  blocks, and it does fit a B210 at 15.36. Reading it is ticketed and not built
-  (`.scratch/lte-sib1/spec.md`, ADR-0030). The turbo code is rate 1/3 with a quadratic
+- `src/tech/lte_control.{c,h}` and `src/tech/lte_sib1.{c,h}` — System
+  Information Block 1 as far as a parity-checked transport block, from one
+  sample block at the **whole-cell rate**, 1.92 x 2^n MS/s (ADR-0030).
+  `lte_control` is arithmetic and coding with no sample in it: where the
+  control channel's elements are, formats 1A and 1C, which blocks they assign.
+  `lte_sib1` turns samples into a grid and drives it. **It is told which cell
+  it is reading**, because `lte_cell_search()` reports one only when a whole
+  subframe 0 is present and an 8.5 ms block often has none.
+  `make probe-lte-sib1` walks a recording. **The program does not call either
+  yet**: reading the message, the borrowed rate and the view are
+  `.scratch/lte-sib1/` 04 to 07. An RTL-SDR cannot use them on any cell wider
+  than six blocks.
+- `src/tech/lte_turbo.{c,h}` and `src/tech/lte_transport.{c,h}` — the coding of every
+  LTE shared channel, which `lte_sib1` is the first to use. The turbo code is rate 1/3 with a quadratic
   permutation polynomial between its two encoders, decoded max-log-MAP;
   `lte_transport` is the layer between that codeword and the air — CRC-24A,
   the filler bits, the 32-column sub-block interleaver and the circular

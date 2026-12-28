@@ -1,6 +1,6 @@
 # 03 — PCFICH, PDCCH, and the resource blocks SIB1 sits in
 
-Status: ready-for-agent
+Status: resolved
 Blocked by: 02
 
 Where the MIB is at a fixed place a receiver can find from the synchronisation
@@ -101,3 +101,35 @@ level 4, three resource blocks, localised and two ports.
 Format 1C, level 8, distributed blocks, one and four ports and every
 other bandwidth are transcription until a synthetic check or another cell
 reaches them.
+
+**2026-12-28 -- resolved.** `src/tech/lte_control.{c,h}` and
+`src/tech/lte_sib1.{c,h}`, with `check-lte-control`, `check-lte-sib1` and
+`make probe-lte-sib1`.
+
+Over the three recordings, cut into blocks as the program cuts them:
+
+| gain index | blocks | read | message absent | no whole subframe 5 | bad parity |
+| --- | --- | --- | --- | --- | --- |
+| 76 | 235 | 89 | 90 | 56 | 0 |
+| 60 | 118 | 46 | 42 | 30 | 0 |
+| 45 | 118 | 45 | 45 | 28 | 0 |
+
+- **38% of blocks read**, which is the share that should hold the message. Every
+  one is the same 144 bits.
+- **About 5 ms a block, 6.5 at worst, against 8.5 ms of signal.**
+- **`lte_cell_search()` cannot be used on a short block.** It wants a whole
+  subframe 0, so the finder is told the cell and looks for its primary sequence
+  alone. 06 has to hand over the identity, the ports, the acknowledgement
+  channel's size and the frequency offset, all of which the narrow phase has.
+- **The scratch script had the second gap wrong**: its interleaver turned over
+  36 blocks where the standard says twice the gap, 18. srsRAN has a third
+  answer, 92 in a cell of 50. Only 18 keeps every block inside the cell and
+  used once, which is what the check asserts.
+- **The reported level is the lowest that reads.** A message sent on eight
+  elements begins with a whole one on four.
+
+**What no check can see**: the acknowledgement channel's spacing. The writer
+and the reader share it, and a wrong one passes both suites. The recording does
+not read with it wrong, so 05's capture is what guards it. The extended
+acknowledgement channel, one and four ports, and every width but 50 blocks are
+checked against themselves only, and no cell here has them.
