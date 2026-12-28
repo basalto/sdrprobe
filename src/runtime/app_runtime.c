@@ -614,6 +614,12 @@ static void runtime_samples_break(void *ctx, const char *why) {
     acquisition_stop_recording(&((struct app *)ctx)->acq, why);
 }
 
+static void runtime_samples_settle(void *ctx) {
+    struct app *app = ctx;
+
+    acquisition_wait_out(&app->acq, app->device.settle_seconds);
+}
+
 struct receiver_runtime runtime_over(struct app *app) {
     struct receiver_runtime rt;
 
@@ -635,6 +641,7 @@ struct receiver_runtime runtime_over(struct app *app) {
     rt.life.stop = runtime_stop;
     rt.life.start = runtime_start;
     rt.life.samples_break = runtime_samples_break;
+    rt.life.samples_settle = runtime_samples_settle;
     rt.life.ctx = app;
     return rt;
 }

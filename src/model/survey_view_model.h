@@ -224,6 +224,9 @@ struct survey_view_model {
     const char *antenna;
     int site_count;
     const char *sites[SURVEY_VIEW_MODEL_PLACES];
+    /* The correction this receiver would be given there, "+32 ppm" -- or
+       empty, for a place it was never calibrated at. */
+    char site_ppm[SURVEY_VIEW_MODEL_PLACES][24];
     int antenna_count;
     const char *antennas[SURVEY_VIEW_MODEL_PLACES];
 };
@@ -251,9 +254,11 @@ void survey_detail_view_build(const struct survey_session *ss,
                               struct survey_detail_view *out);
 
 struct config;
+struct installation;
 
 /* The installation part of the model, filled after the rest. */
 void survey_places_build(const struct config *config,
+                         const struct installation *inst,
                          struct survey_view_model *out);
 
 #endif

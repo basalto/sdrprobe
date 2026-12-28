@@ -49,6 +49,11 @@ static void life_break(struct receiver_runtime *rt, const char *why) {
         rt->life.samples_break(rt->life.ctx, why);
 }
 
+static void life_settle(struct receiver_runtime *rt) {
+    if (rt->life.samples_settle)
+        rt->life.samples_settle(rt->life.ctx);
+}
+
 static int life_start(struct receiver_runtime *rt) {
     return rt->life.start ? rt->life.start(rt->life.ctx) : 0;
 }
@@ -122,6 +127,7 @@ static int apply_locked(struct receiver_runtime *rt, uint32_t frequency_hz,
                 frequency_hz / 1e6, ppm);
             receiver_runtime_set_correction(rt->source, old_ppm);
             device_set_frequency_hz(rt->source, old_frequency);
+            life_settle(rt);
             rt->applied->frequency_hz = old_frequency;
             rt->applied->ppm = old_ppm;
             return -1;
@@ -131,6 +137,7 @@ static int apply_locked(struct receiver_runtime *rt, uint32_t frequency_hz,
             say(rt, "Could not read the tuning back from the receiver");
             receiver_runtime_set_correction(rt->source, old_ppm);
             device_set_frequency_hz(rt->source, old_frequency);
+            life_settle(rt);
             rt->applied->frequency_hz = old_frequency;
             rt->applied->ppm = old_ppm;
             return -1;
@@ -138,6 +145,7 @@ static int apply_locked(struct receiver_runtime *rt, uint32_t frequency_hz,
         rt->applied->frequency_hz = reported;
         rt->applied->ppm = read_ppm(rt->source);
         rt->applied->generation++;
+        life_settle(rt);
         return 0;
     }
 

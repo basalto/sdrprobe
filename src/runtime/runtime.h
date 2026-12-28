@@ -220,6 +220,8 @@ int lte_on_grid(const struct app *app);
 struct receiver_runtime runtime_over(struct app *app);
 
 void open_settings(struct app *app);
+/* Forget everything staged, a lock included. Nothing applied moves. */
+void settings_cancel(struct app *app);
 /* Stage a typed correction: applied for this run and never recorded. */
 void settings_stage_ppm(struct app *app, double ppm);
 /* Stage a locked calibration's suggestion, which Apply will also record.
@@ -456,14 +458,15 @@ void survey_select(struct app *app, int index, double now);
  * and the session's status line says why.
  */
 int survey_sweep_around(struct app *app, double now);
+/* Sweep a part of what was swept, keeping the whole for survey_sweep_back(). */
+int survey_sweep_zoom(struct app *app, const char *from, const char *to,
+                      const char *dwell, double now);
 int survey_sweep_back(struct app *app);
 int survey_open_waterfall(struct app *app, double now);
 int survey_inspect(struct app *app, double now);
 /* Set aside the survey a narrowing sweep is about to replace, for
    `survey_sweep_back()`. */
 void survey_keep_current(struct survey_view *s);
-/* Point the range fields at a span and sweep it. */
-int survey_sweep_span(struct app *app, double from, double to, double now);
 /* Re-anchor the frequency window on the range fields, when they changed. */
 void update_survey(struct app *app, double now, int spectrum_updated);
 

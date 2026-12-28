@@ -141,42 +141,18 @@ const SrdView = (function () {
     positionMarkers();
   }
 
-  function clearChart(x, w, h) {
-    x.fillStyle = '#0a0f16';
-    x.fillRect(0, 0, w, h);
-  }
-
   // The demodulated envelope (the work rate): a flat line is no signal, a
-  // burst is the transmission's amplitude over time. Normalised to its own
-  // peak, the way the window scales its y axis.
+  // burst is the transmission's amplitude over time.
   function drawEnvelope(data) {
-    const g = elements().cc.env, w = g.c.width, h = g.c.height, n = data.length;
-    clearChart(g.x, w, h);
-    if (n <= 0) return;
-    let max = 0;
-    for (let k = 0; k < n; k++) if (data[k] > max) max = data[k];
-    if (max <= 0) max = 1;
-    g.x.strokeStyle = TRACE;
-    g.x.beginPath();
-    for (let px = 0; px < w; px++) {
-      const i = Math.floor(px * n / w);
-      const y = h - (data[i] / max) * (h - 2);
-      if (px === 0) g.x.moveTo(px, y); else g.x.lineTo(px, y);
-    }
-    g.x.stroke();
+    drawSeriesChart(elements().cc.env.c, data, { lower: 0,
+      upper: niceCeiling(Math.max(...data)), color: TRACE, digits: 1,
+      name: (i) => 'sample ' + i });
   }
 
   // The discretised chips (preamble, delimiter, data): a bar per chip, 0 or 1.
   function drawChips(data) {
-    const g = elements().cc.chips, w = g.c.width, h = g.c.height, n = data.length;
-    clearChart(g.x, w, h);
-    if (n <= 0) return;
-    const bw = w / n;
-    g.x.fillStyle = BAR;
-    for (let k = 0; k < n; k++) {
-      const bh = Math.max(0, Math.min(1, data[k])) * (h - 2);
-      g.x.fillRect(k * bw, h - bh, Math.max(1, bw - 0.5), bh);
-    }
+    drawSeriesChart(elements().cc.chips.c, data, { lower: 0, upper: 1,
+      color: BAR, bars: true, digits: 0, name: (i) => 'chip ' + (i + 1) });
   }
 
   const ROW_LABEL = '#7e97a6';

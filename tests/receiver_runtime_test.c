@@ -34,6 +34,8 @@ static struct {
     int fail_start_in;
     int fail_stop_in;
     int breaks;
+    int settles;
+    uint32_t hz_at_settle;
     int running_at_break;
     uint32_t hz_at_break;
     uint32_t rate_at_break;
@@ -81,6 +83,12 @@ static void worker_samples_break(void *ctx, const char *why) {
     snprintf(worker.why, sizeof(worker.why), "%s", why);
 }
 
+static void worker_samples_settle(void *ctx) {
+    (void)ctx;
+    worker.settles++;
+    worker.hz_at_settle = fake_backend_state()->frequency_hz;
+}
+
 static struct receiver_runtime a_runtime(void) {
     struct receiver_runtime rt;
 
@@ -104,6 +112,7 @@ static struct receiver_runtime a_runtime(void) {
     rt.life.stop = worker_stop;
     rt.life.start = worker_start;
     rt.life.samples_break = worker_samples_break;
+    rt.life.samples_settle = worker_samples_settle;
     return rt;
 }
 
@@ -555,6 +564,38 @@ static void test_the_break_comes_before_the_change(void) {
               receiver_runtime_tune(&rt, 948400000, 0), 0);
 }
 
+/*
+ * A worker that was never stopped is part-way through a block of the old
+ * tuning, so a live retune says there are samples to wait out, once the device
+ * has moved. The other path stops, flushes and starts again.
+ */
+static void test_a_live_retune_has_samples_to_wait_out(void) {
+    struct receiver_runtime rt = a_runtime();
+
+    rt.live_retune = 1;
+    check_int("a live retune", receiver_runtime_tune(&rt, 948400000, 0), 0);
+    check_int("says so once", worker.settles, 1);
+    check_int("after the device moved", (int)worker.hz_at_settle, 948400000);
+
+    rt = a_runtime();
+    rt.live_retune = 1;
+    fake_backend_state()->fail_frequency_read_in = 1;
+    check_int("a refused one", receiver_runtime_tune(&rt, 948400000, 0), -1);
+    check_int("moved and came back", worker.settles, 1);
+    check_int("to where it was", (int)worker.hz_at_settle, 100000000);
+
+    rt = a_runtime();
+    check_int("a restarted worker", receiver_runtime_tune(&rt, 948400000, 0),
+              0);
+    check_int("has none", worker.settles, 0);
+
+    rt = a_runtime();
+    rt.live_retune = 1;
+    rt.life.samples_settle = NULL;
+    check_int("and nobody has to be listening",
+              receiver_runtime_tune(&rt, 948400000, 0), 0);
+}
+
 /* And what it refuses to be asked. */
 static void test_refusals(void) {
     struct receiver_runtime rt = a_runtime();
@@ -589,6 +630,7 @@ int main(void) {
     test_an_unchanged_rate_is_a_plain_retune();
     test_a_live_retune_keeps_the_worker_running();
     test_a_live_retune_that_cannot_be_read_back();
+    test_a_live_retune_has_samples_to_wait_out();
     test_a_gain_change_still_takes_the_full_transaction();
     test_a_capture_refuses_and_says_why();
     test_the_generation_advances_once_per_success();

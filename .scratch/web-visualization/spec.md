@@ -42,9 +42,8 @@ measured wrong.
 
 ## Still open
 
-- Subscription-driven computation. Ticket 09 makes the Viewer link's aggregate
-  demand reach frame advancement; today subscriptions suppress sends only,
-  after the Scope work has already run.
+- ~~Subscription-driven computation.~~ Ticket 09, wontfix 2026-12-28:
+  subscriptions decide what is sent, and the open tab which decoder runs.
 - **The input half of the seam, narrowed but not closed.** Switching the
   top-level tab now has an answer -- `view scope`/`view survey`
   (ticket 07, 2026-09-17), through the same `set_tab()` a click already

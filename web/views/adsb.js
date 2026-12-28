@@ -129,61 +129,32 @@ const AdsbView = (function () {
     positionMarkers();
   }
 
-  function clearChart(x, w, h) {
-    x.fillStyle = '#0a0f16';
-    x.fillRect(0, 0, w, h);
+  // What each value is, for the readout. A sample is half a microsecond at the
+  // 2 MS/s Mode S is decoded at, and the landscape is centred on the frame.
+  const us = (samples) => (samples / 2).toFixed(1) + ' us';
+  function drawLandscape(data) {
+    const middle = Math.floor(data.length / 2);
+    drawSeriesChart(elements().cc.land.c, data, { lower: 0,
+      upper: niceCeiling(Math.max(...data)), color: TRACE,
+      name: (i) => 'start ' + (i < middle ? '' : '+') + us(i - middle) });
   }
-
-  // A line over `data`, normalised to its own peak (or a fixed max). The
-  // landscape and envelope are both lines the window scales this way.
-  function drawLine(key, data, fixedMax) {
-    const g = elements().cc[key], w = g.c.width, h = g.c.height, n = data.length;
-    clearChart(g.x, w, h);
-    if (n <= 0) return;
-    let max = fixedMax || 0;
-    if (!fixedMax) for (let k = 0; k < n; k++) if (data[k] > max) max = data[k];
-    if (max <= 0) max = 1;
-    g.x.strokeStyle = TRACE;
-    g.x.beginPath();
-    for (let px = 0; px < w; px++) {
-      const i = Math.floor(px * n / w);
-      const y = h - (data[i] / max) * (h - 2);
-      if (px === 0) g.x.moveTo(px, y); else g.x.lineTo(px, y);
-    }
-    g.x.stroke();
+  function drawConfidence(data) {
+    drawSeriesChart(elements().cc.conf.c, data, { lower: 0, upper: 1,
+      color: BAR, bars: true, name: (i) => 'bit ' + (i + 1) });
   }
-
-  // A bar per value, 0 to 1 (the bit confidence).
-  function drawBars(key, data) {
-    const g = elements().cc[key], w = g.c.width, h = g.c.height, n = data.length;
-    clearChart(g.x, w, h);
-    if (n <= 0) return;
-    const bw = w / n;
-    g.x.fillStyle = BAR;
-    for (let k = 0; k < n; k++) {
-      const bh = Math.max(0, Math.min(1, data[k])) * (h - 2);
-      g.x.fillRect(k * bw, h - bh, Math.max(1, bw - 0.5), bh);
-    }
+  function drawEnvelope(data) {
+    drawSeriesChart(elements().cc.env.c, data, { lower: 0, upper: 1.2,
+      color: TRACE, name: us });
   }
 
   // The bit decisions: signed margin (x) against amplitude (y). Two clusters
   // left and right is a clean frame; the axis centres on the expected
   // amplitude, as the window's does.
   function drawScatter(px, py) {
-    const g = elements().cc.scatter, w = g.c.width, h = g.c.height;
-    clearChart(g.x, w, h);
-    g.x.strokeStyle = '#1b2531';
-    g.x.beginPath();
-    g.x.moveTo(w / 2 + 0.5, 0); g.x.lineTo(w / 2 + 0.5, h);
-    g.x.moveTo(0, h / 2 + 0.5); g.x.lineTo(w, h / 2 + 0.5);
-    g.x.stroke();
-    const half = 0.46 * Math.min(w, h);
-    g.x.fillStyle = TRACE;
-    for (let k = 0; k < px.length; k++) {
-      const x = w / 2 + (px[k] / 1.4) * half;
-      const y = h / 2 - (py[k] / 1.4) * half;
-      g.x.fillRect(x - 1, y - 1, 2, 2);
-    }
+    drawPointsChart(elements().cc.scatter.c, px, py, { xMax: 1.4, yMax: 1.4,
+      round: true, color: TRACE,
+      name: (x, y) => 'margin ' + x.toFixed(2) + '   amplitude '
+        + (y < 0 ? '' : '+') + y.toFixed(2) + ' from expected' });
   }
 
   // The window's own colours, as the hex of its exact RGB.
@@ -414,11 +385,11 @@ const AdsbView = (function () {
         // positioning only (no rebuild), so a click in flight survives.
         if (!charting) chart.renderRow(msg.row, msg.at);
       } else if (msg.kind === 'adsb_landscape') {
-        if (charting) drawLine('land', msg.data, 0);
+        if (charting) drawLandscape(msg.data);
       } else if (msg.kind === 'adsb_confidence') {
-        if (charting) drawBars('conf', msg.data);
+        if (charting) drawConfidence(msg.data);
       } else if (msg.kind === 'adsb_envelope') {
-        if (charting) drawLine('env', msg.data, 1.2);
+        if (charting) drawEnvelope(msg.data);
       } else if (msg.kind === 'adsb_scatter') {
         if (charting) drawScatter(msg.x, msg.y);
       } else if (msg.kind === 'state') {

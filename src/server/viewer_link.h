@@ -33,9 +33,10 @@
  * ADR-0002's freshness rule carried onto the wire, and it is why publishing
  * never blocks -- a slow Viewer falls behind on content, never on time.
  *
- * A subscription says what to compute. Nothing is sent to a client for a
- * stream it has not asked for, because with no screen there is nothing
- * else to gate a technology's per-block cost with (ticket 05's own point).
+ * A subscription says what is sent, and not what is computed. Nothing goes
+ * to a client for a stream it has not asked for; which decoder runs is
+ * decided by the open tab, and the Scope's own path runs on every block.
+ * See ADR-0027 as amended, and .scratch/web-visualization/issues/09-*.
  *
  * Binary down, text up: `spectrum` and `waterfall_row` are binary WS
  * frames with a small fixed header (below); `receiver_state`,

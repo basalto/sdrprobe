@@ -135,6 +135,25 @@ void calibration_view_model_build(const struct calibration *cal, double now,
              cal->drift_notice);
 }
 
+/* A sentence or a row the model has no room for would be cut without a word. */
+typedef char passed_over_fits[
+    sizeof(((struct calibration_view_model *)0)->passed) ==
+            sizeof(((struct startup_session *)0)->passed) ? 1 : -1];
+
+void calibration_passed_build(const struct startup_session *search,
+                              struct calibration_view_model *out) {
+    int n = search->passed_count;
+
+    out->passed_count = n;
+    if (n > 0)
+        snprintf(out->passed_note, sizeof(out->passed_note),
+                 "Auto passed over %d channel%s%s:", n, n == 1 ? "" : "s",
+                 n > STARTUP_PASSED_MAX ? ", the last of them" : "");
+    else
+        out->passed_note[0] = '\0';
+    memcpy(out->passed, search->passed, sizeof(out->passed));
+}
+
 void calibration_gps_build(const struct receiver_clock *clock,
                            struct calibration_view_model *out) {
     out->gps_offered = clock->known && clock->last.has_pulse;

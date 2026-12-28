@@ -116,43 +116,20 @@ const TetraView = (function () {
     }
   }
 
-  function clearChart(x, w, h) {
-    x.fillStyle = '#0a0f16';
-    x.fillRect(0, 0, w, h);
-  }
-
   // The phase steps as points on a circle: four clusters is a clean QPSK
   // lock, one blob a carrier not resolving. x and y are cos/sin of the step,
   // so they sit within the unit circle.
   function drawPhase(px, py) {
-    const g = elements().cc.phase, w = g.c.width, h = g.c.height;
-    clearChart(g.x, w, h);
-    g.x.strokeStyle = '#1b2531';
-    g.x.beginPath();
-    g.x.moveTo(w / 2 + 0.5, 0); g.x.lineTo(w / 2 + 0.5, h);
-    g.x.moveTo(0, h / 2 + 0.5); g.x.lineTo(w, h / 2 + 0.5);
-    g.x.stroke();
-    const half = 0.46 * Math.min(w, h);
-    g.x.fillStyle = TRACE;
-    for (let k = 0; k < px.length; k++) {
-      const x = w / 2 + px[k] * half;
-      const y = h / 2 - py[k] * half;
-      g.x.fillRect(x - 1, y - 1, 2, 2);
-    }
+    drawPointsChart(elements().cc.phase.c, px, py, { xMax: 1, yMax: 1,
+      round: true, color: TRACE,
+      name: (x, y) => 'phase step '
+        + (Math.atan2(y, x) * 180 / Math.PI).toFixed(0) + ' degrees' });
   }
 
   // How much of a 255-symbol slot repeats: a bar per position, 0 to 1.
   function drawProfile(data) {
-    const g = elements().cc.profile, w = g.c.width, h = g.c.height;
-    clearChart(g.x, w, h);
-    const n = data.length;
-    if (n <= 0) return;
-    const bw = w / n;
-    g.x.fillStyle = BAR;
-    for (let k = 0; k < n; k++) {
-      const bh = Math.max(0, Math.min(1, data[k])) * (h - 2);
-      g.x.fillRect(k * bw, h - bh, Math.max(1, bw - 0.5), bh);
-    }
+    drawSeriesChart(elements().cc.profile.c, data, { lower: 0, upper: 1,
+      color: BAR, bars: true, name: (i) => 'symbol ' + (i + 1) });
   }
 
   function renderAxis(state) {

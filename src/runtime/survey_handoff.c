@@ -75,12 +75,42 @@ void survey_keep_current(struct survey_view *s) {
     snprintf(s->kept_to, sizeof(s->kept_to), "%s", s->to);
 }
 
-int survey_sweep_span(struct app *app, double from, double to, double now) {
+/*
+ * A narrower sweep in place of this one, which is kept to go back to. A range
+ * or a dwell that will be refused replaces nothing: the sweep kept before
+ * stays kept, and the fields go back to what this one was swept with.
+ */
+static int sweep_inside(struct app *app, const char *from, const char *to,
+                        const char *dwell, double now) {
     struct survey_view *s = &app->survey;
+    char was_from[sizeof(s->from)], was_to[sizeof(s->to)];
+    char was_dwell[sizeof(s->dwell)];
+    struct survey_plan plan;
+    uint32_t lower, upper;
+    double seconds;
+    int runs = app->receiver_mode && parse_frequency(from, &lower) == 0 &&
+               parse_frequency(to, &upper) == 0 &&
+               parse_seconds(dwell, &seconds) == 0 &&
+               survey_plan_make(lower, upper, app->applied.sample_rate_hz,
+                                SDR_DSP_FFT_SIZE, seconds,
+                                &plan) == SURVEY_PLAN_OK;
 
-    survey_format_hz(s->from, sizeof(s->from), (uint32_t)llround(from));
-    survey_format_hz(s->to, sizeof(s->to), (uint32_t)llround(to));
-    return survey_start(app, now);
+    snprintf(was_from, sizeof(was_from), "%s", s->from);
+    snprintf(was_to, sizeof(was_to), "%s", s->to);
+    snprintf(was_dwell, sizeof(was_dwell), "%s", s->dwell);
+    if (runs)
+        survey_keep_current(s);
+    snprintf(s->from, sizeof(s->from), "%s", from);
+    snprintf(s->to, sizeof(s->to), "%s", to);
+    snprintf(s->dwell, sizeof(s->dwell), "%s", dwell);
+    if (survey_start(app, now) == 0)
+        return 0;
+    if (!runs) {
+        snprintf(s->from, sizeof(s->from), "%s", was_from);
+        snprintf(s->to, sizeof(s->to), "%s", was_to);
+        snprintf(s->dwell, sizeof(s->dwell), "%s", was_dwell);
+    }
+    return -1;
 }
 
 /*
@@ -94,19 +124,36 @@ int survey_sweep_span(struct app *app, double from, double to, double now) {
 int survey_sweep_around(struct app *app, double now) {
     struct survey_view *s = &app->survey;
     double centre;
-    double from;
+    double lower;
+    char from[sizeof(s->from)], to[sizeof(s->to)], dwell[sizeof(s->dwell)];
 
     if (require_candidate(s) < 0)
         return -1;
     if (survey_session_sweeping(&s->session))
         return refuse(&s->session, "Stop this sweep before starting another.");
     centre = candidate_hz(s);
-    from = centre - SURVEY_SCAN_HALF_SPAN_HZ;
-    if (from < 1000000.0)
-        from = 1000000.0;
-    survey_keep_current(s);
-    return survey_sweep_span(app, from, centre + SURVEY_SCAN_HALF_SPAN_HZ,
-                             now);
+    lower = centre - SURVEY_SCAN_HALF_SPAN_HZ;
+    if (lower < 1000000.0)
+        lower = 1000000.0;
+    survey_format_hz(from, sizeof(from), (uint32_t)llround(lower));
+    survey_format_hz(to, sizeof(to),
+                     (uint32_t)llround(centre + SURVEY_SCAN_HALF_SPAN_HZ));
+    snprintf(dwell, sizeof(dwell), "%s", s->dwell);
+    return sweep_inside(app, from, to, dwell, now);
+}
+
+int survey_sweep_zoom(struct app *app, const char *from, const char *to,
+                      const char *dwell, double now) {
+    struct survey_view *s = &app->survey;
+
+    if (survey_session_confirming(&s->session))
+        return refuse(&s->session,
+                      "Still asking again; wait for it to finish.");
+    if (survey_session_sweeping(&s->session))
+        return refuse(&s->session, "Stop this sweep before starting another.");
+    if (s->session.bins <= 0)
+        return refuse(&s->session, "Nothing has been swept yet.");
+    return sweep_inside(app, from, to, dwell, now);
 }
 
 /*

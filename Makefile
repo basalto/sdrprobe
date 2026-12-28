@@ -311,6 +311,7 @@ check-survey-view-model: $(TESTS)/survey_view_model_test.c $(TESTS)/check.h \
 		$(SRC)/runtime/survey_view_model.c $(SRC)/model/survey_view_model.h \
 		$(SRC)/model/band_plan_view.h $(SRC)/runtime/survey_session.c $(SRC)/runtime/survey_session.h \
 		$(SRC)/runtime/site_history.c $(SRC)/core/band_plan.c \
+		$(SRC)/runtime/installation.h $(SRC)/runtime/config.h \
 		$(SRC)/core/signal_probe.c $(SRC)/core/sdr_dsp.c
 	@mkdir -p $(BUILD)
 	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -I$(TESTS) \
@@ -330,7 +331,7 @@ check-survey-view-model: $(TESTS)/survey_view_model_test.c $(TESTS)/check.h \
 check-calibration-view-model: $(TESTS)/calibration_view_model_test.c \
 		$(TESTS)/check.h $(SRC)/runtime/calibration_view_model.c \
 		$(SRC)/model/calibration_view_model.h $(SRC)/runtime/app.h \
-		$(SRC)/runtime/calibration_gate.h \
+		$(SRC)/runtime/calibration_gate.h $(SRC)/runtime/startup_session.h \
 		$(SRC)/core/ppm.h
 	@mkdir -p $(BUILD)
 	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -I$(TESTS) \

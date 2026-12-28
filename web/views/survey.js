@@ -115,13 +115,26 @@ const SurveyView = (function () {
   // a candidate, or back from one, changes the range nobody typed here. Only
   // when it changes, and never under somebody typing.
   let sweptRange = '';
-  function followSweptRange(lowerHz, upperHz) {
+  let sweptFrom = '', sweptTo = '';     // as the fields spell it
+  let sentFrom = null, sentTo = null;   // as they were spelled when sent
+  function followSweptRange(lowerHz, upperHz, sweeping) {
     const e = elements();
     const range = lowerHz + '-' + upperHz;
-    if (!(upperHz > lowerHz) || range === sweptRange) return;
+    if (!(upperHz > lowerHz)) return;
+    const changed = range !== sweptRange;
     sweptRange = range;
-    if (document.activeElement !== e.from) e.from.value = formatMHz(lowerHz);
-    if (document.activeElement !== e.to) e.to.value = formatMHz(upperHz);
+    sweptFrom = formatMHz(lowerHz);
+    sweptTo = formatMHz(upperHz);
+    // "108m" and Enter leaves the typing in the field: what was sent is not
+    // being typed any more, and is respelled once it is what is swept.
+    const follow = (field, sent, text) => {
+      if ((changed && document.activeElement !== field)
+          || ((changed || sweeping) && field.value === sent))
+        field.value = text;
+    };
+    follow(e.from, sentFrom, sweptFrom);
+    follow(e.to, sentTo, sweptTo);
+    if (sweeping) sentFrom = sentTo = null;
   }
 
   function chooseBand() {
@@ -136,6 +149,21 @@ const SurveyView = (function () {
       e.dwell.value = b.dwell_s.toFixed(2);
     }
     e.band.selectedIndex = 0;             // back to the placeholder
+    showSweep();
+  }
+
+  // Zoomed in, Sweep means what the chart shows, and the wider sweep is kept to
+  // go back to. A range somebody typed is what they asked for instead.
+  function sweepsTheZoom() {
+    const e = elements();
+    return sweepChart.zoomed() && !!sweptRange
+      && e.from.value.trim() === sweptFrom && e.to.value.trim() === sweptTo;
+  }
+  function showSweep() {
+    const { sweep } = elements();
+    const text = lastSweeping ? 'Stop'
+      : sweepsTheZoom() ? 'Sweep zoomed range' : 'Sweep';
+    if (sweep.textContent !== text) sweep.textContent = text;
   }
 
   function startOrStopSweep() {
@@ -147,22 +175,31 @@ const SurveyView = (function () {
     // The three travel as text; the server parses the spellings ("24M", "0.10")
     // with the same parser the window's fields use, and reports a bad range or
     // a missing receiver in the status line.
-    if (from && to && dwell) send('sweep ' + from + ' ' + to + ' ' + dwell);
+    if (dwell && sweepsTheZoom())
+      send('survey zoom ' + formatMHz(Math.round(sweepChart.viewLowerHz()))
+        + ' ' + formatMHz(Math.round(sweepChart.viewUpperHz())) + ' ' + dwell);
+    else if (from && to && dwell) {
+      sentFrom = e.from.value;
+      sentTo = e.to.value;
+      send('sweep ' + from + ' ' + to + ' ' + dwell);
+    }
   }
 
   // The site and the antenna: what is in force, and the names used before. One
   // place spelled two ways is two places whose sweeps cannot be compared, so
   // picking an old name has to be as easy as typing a new one.
   const shownPlaces = {};
-  function renderPlaces(kind, current, names) {
+  // `notes` is what to say of each name beside it, if there is anything.
+  function renderPlaces(kind, current, names, notes) {
     const input = document.getElementById('survey-' + kind);
     const menu = document.getElementById('survey-' + kind + '-menu');
-    const list = names.join('\n');
+    const text = (name, i) => notes[i] ? name + '   ' + notes[i] : name;
+    const list = names.map(text).join('\n');
     if (menu.dataset.names !== list) {
       menu.dataset.names = list;
       menu.length = 1;                    // keep the placeholder
       // Built as options, never as markup: these are names somebody typed.
-      for (const name of names) menu.add(new Option(name, name));
+      names.forEach((name, i) => menu.add(new Option(text(name, i), name)));
       menu.disabled = names.length === 0;
     }
     // Only when it changes, and never under somebody typing.
@@ -244,12 +281,12 @@ const SurveyView = (function () {
     selectedIndex = state.detail && state.detail.selected
       ? state.detail.index : -1;
     allocations = state.allocations || [];
-    followSweptRange(state.lower_hz, state.upper_hz);
+    followSweptRange(state.lower_hz, state.upper_hz, !!state.sweeping);
     elements().back.hidden = !state.can_go_back;
     lastSweeping = !!state.sweeping;
     lastWatching = !!state.watching;
     if (sweep) {
-      sweep.textContent = lastSweeping ? 'Stop' : 'Sweep';
+      showSweep();
       sweep.style.background = lastSweeping ? ACTIVE : '#1b2836';
       sweep.style.color = lastSweeping ? '#0a0f16' : CAPTION;
     }
@@ -269,13 +306,15 @@ const SurveyView = (function () {
       watch.style.color = lastWatching ? '#0a0f16' : CAPTION;
     }
     const [site, antenna] = state.installation || [];
-    renderPlaces('site', site || '', state.sites || []);
-    renderPlaces('antenna', antenna || '', state.antennas || []);
+    renderPlaces('site', site || '', state.sites || [],
+                 state.site_ppm || []);
+    renderPlaces('antenna', antenna || '', state.antennas || [], []);
     // The band list is constant for a session, so fill the dropdown once.
     lastBands = state.bands || [];
     if (!bandsPopulated && lastBands.length) {
       elements().band.innerHTML = '<option>Band…</option>'
-        + lastBands.map((b) => '<option>' + esc(b.name) + '</option>').join('');
+        + lastBands.map((b) => '<option>' + esc(b.name) + '   '
+          + b.from_hz / 1e6 + ' - ' + b.to_hz / 1e6 + ' MHz</option>').join('');
       bandsPopulated = true;
     }
     lastCandidates = state.candidates || [];
@@ -493,7 +532,7 @@ const SurveyView = (function () {
           const a = document.activeElement;
           return !(a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA'));
         },
-        onRedraw: drawCandidateMarks,
+        onRedraw: () => { drawCandidateMarks(); showSweep(); },
         onClick: selectAt,
         describe: describeAt,
       });
@@ -503,6 +542,7 @@ const SurveyView = (function () {
       // Band... fills the range and dwell from a reachable allocation.
       e.band.addEventListener('change', chooseBand);
       // Enter in any field starts the sweep, the way the window commits a field.
+      for (const f of [e.from, e.to]) f.addEventListener('input', showSweep);
       for (const f of [e.from, e.to, e.dwell])
         f.addEventListener('keydown', (ev) => {
           if (ev.key === 'Enter') startOrStopSweep();
@@ -551,7 +591,7 @@ const SurveyView = (function () {
       + '</label>'
       + '<select id="survey-band" style="background:#16222e;color:' + VALUE
       + ';border:1px solid ' + PANEL_EDGE + ';font:inherit;padding:3px 6px;'
-      + 'cursor:pointer"><option>Band…</option></select>'
+      + 'width:110px;cursor:pointer"><option>Band…</option></select>'
       + '<button id="survey-sweep" style="background:#1b2836;color:' + CAPTION
       + ';border:1px solid ' + PANEL_EDGE + ';padding:4px 12px;font:inherit;'
       + 'cursor:pointer">Sweep</button>'

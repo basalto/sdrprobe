@@ -283,6 +283,7 @@ const GsmView = (function () {
       ? 'Channel Power Scan   ' + range.lo.toFixed(0) + ' to '
         + range.hi.toFixed(0) + ' dBFS'
         + (s.arfcn > 0 ? '   inspecting ARFCN ' + s.arfcn : '')
+        + (s.scan_note ? '   ' + s.scan_note : '')
       : s && s.scanning
         ? 'Channel Power Scan -- step ' + s.step + ' / ' + s.step_count
         : 'Channel Power Scan';
@@ -290,6 +291,9 @@ const GsmView = (function () {
 
   function renderState(s) {
     const e = elements();
+    if (s.channel_spacing_hz > 0)
+      chart.setChannels({ name: 'ARFCN', baseHz: s.channel_base_hz,
+        spacingHz: s.channel_spacing_hz, last: SCAN_LAST_ARFCN });
     lastState = s;
     e.rescan.textContent = s.scanning ? 'Stop'
       : (s.have_scan ? 'Rescan' : 'Scan');

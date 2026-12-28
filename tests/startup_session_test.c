@@ -728,6 +728,8 @@ static void test_a_refused_candidate_lets_the_next_one_try(void) {
     check_true("with its own reason, not the next candidate's",
                strstr(s.rejected_why, "40") != NULL &&
                strstr(s.rejected_why, "63") == NULL);
+    check_int("and it is kept", s.passed_count, 1);
+    check_str("in the same words", s.passed[0], s.rejected_why);
     check_int("and the next best is being asked", s.arfcn, 63);
     check_int("still verifying", s.phase, STARTUP_VERIFY_GSM);
 
@@ -743,9 +745,45 @@ static void test_a_refused_candidate_lets_the_next_one_try(void) {
             startup_session_tick(&s, &block, 1, 2.0 + 0.065 * (double)i, &ev);
     }
     check_int("both were turned down", s.rejected[63], 1);
+    check_int("and both are kept", s.passed_count, 2);
+    check_true("newest last", strstr(s.passed[1], "63") != NULL);
     check_true("and GSM is finished with",
                s.phase != STARTUP_VERIFY_GSM &&
                s.phase != STARTUP_MEASURE_GSM);
+}
+
+/* More channels than there is room for: the last ones are kept, and the count
+   is of all of them. */
+static void test_a_long_search_keeps_the_last_it_passed_over(void) {
+    struct startup_session s;
+    struct startup_session_event ev;
+    char last[16], first[16];
+    int n = STARTUP_PASSED_MAX + 2;
+    int c, i;
+
+    startup_session_reset(&s);
+    s.phase = STARTUP_SCAN_GSM;
+    for (c = 0; c < n; c++) {
+        s.power[40 + c] = -10.0f - (float)c;
+        s.bcch_conf[40 + c] = 0.95f;
+    }
+    s.plan.step_count = 1;
+    startup_session_retune_failed(&s, 0, "end of band", &ev);
+    for (c = 0; c < n; c++) {
+        struct startup_block block;
+        double at = 1.0 + c;
+
+        startup_session_retuned(&s, at);
+        quiet_block(&block, (double)s.expected_hz - 400000.0);
+        for (i = 0; i < STARTUP_VERIFY_BLOCKS + 1 && s.arfcn == 40 + c; i++)
+            startup_session_tick(&s, &block, 1, at + 0.065 * (double)i, &ev);
+    }
+    check_int("all of them are counted", s.passed_count, n);
+    snprintf(first, sizeof(first), "ARFCN %d ", 40 + 2);
+    snprintf(last, sizeof(last), "ARFCN %d ", 40 + n - 1);
+    check_true("the oldest two have gone", strstr(s.passed[0], first) != NULL);
+    check_true("and the newest is last",
+               strstr(s.passed[STARTUP_PASSED_MAX - 1], last) != NULL);
 }
 
 /*
@@ -1179,6 +1217,7 @@ int main(void) {
     test_nothing_to_measure_at_all_is_a_refusal();
     test_a_tone_is_not_a_broadcast_carrier();
     test_a_refused_candidate_lets_the_next_one_try();
+    test_a_long_search_keeps_the_last_it_passed_over();
     test_the_measured_correction_is_the_error_that_was_there();
     test_power_without_a_tone_falls_through_to_lte();
     test_an_empty_band_finds_nothing_and_says_so();

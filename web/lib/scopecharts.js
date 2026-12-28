@@ -32,8 +32,9 @@ function drawMagnitudeChart(canvas, m, upper) {
 
 // One series against a fixed scale, so two bursts or two cells can be compared
 // by eye: a chart that rescales itself draws noise as tall as a signal.
-// `opts` is { lower, upper, color, bars, name(i), unit }; `name` says what the
-// i-th value is, for the readout.
+// `opts` is { lower, upper, color, bars, name(i), unit, digits, highlight,
+// highlightColor }; `name` says what the i-th value is, for the readout, and
+// `highlight` is the one bar drawn in the other colour.
 function drawSeriesChart(canvas, data, opts) {
   const x = canvas.getContext('2d');
   const plot = { x: CHART_GUTTER, y: 0,
@@ -50,7 +51,7 @@ function drawSeriesChart(canvas, data, opts) {
       const w = canvas.width - CHART_GUTTER;
       const i = Math.floor((px - CHART_GUTTER) / w * count);
       if (i < 0 || i >= count) return null;
-      return s.opts.name(i) + '   ' + s.data[i].toFixed(2)
+      return s.opts.name(i) + '   ' + s.data[i].toFixed(s.opts.digits ?? 2)
         + (s.opts.unit || '');
     });
   }
@@ -62,9 +63,9 @@ function drawSeriesChart(canvas, data, opts) {
     if (opts.bars) {
       const bw = plot.width / n, base = yAt(opts.lower);
       const gap = bw > 6 ? 2 : 0.25;
-      x.fillStyle = opts.color;
       for (let k = 0; k < n; k++) {
         const top = yAt(data[k]);
+        x.fillStyle = k === opts.highlight ? opts.highlightColor : opts.color;
         x.fillRect(plot.x + k * bw + gap, top, Math.max(1, bw - 2 * gap),
                    base - top);
       }
@@ -79,6 +80,52 @@ function drawSeriesChart(canvas, data, opts) {
     }
   }
   canvas.reread();
+}
+
+// A round number at or above `v`, for a chart whose top follows its data: it
+// does not move with every new peak.
+function niceCeiling(v) {
+  if (!(v > 0)) return 1;
+  const mag = Math.pow(10, Math.floor(Math.log10(v)));
+  for (const s of [1, 2, 5]) if (v <= s * mag) return s * mag;
+  return 10 * mag;
+}
+
+// Points about a cross through the middle. `opts` is { xMax, yMax, color,
+// round, name(x, y) }: the values at the edges, whether both ways take the
+// same scale so that a circle is round, and what a place is called.
+function drawPointsChart(canvas, xs, ys, opts) {
+  const x = canvas.getContext('2d');
+  const scales = () => {
+    const w = canvas.width / 2, h = canvas.height / 2, o = canvas.points;
+    return o.round
+      ? [0.92 * Math.min(w, h) / o.xMax, 0.92 * Math.min(w, h) / o.yMax]
+      : [w / o.xMax, h / o.yMax];
+  };
+
+  if (!canvas.points) {
+    bindReadout(canvas, (px, py) => {
+      const [sx, sy] = scales(), o = canvas.points;
+      const vx = (px - canvas.width / 2) / sx;
+      const vy = (canvas.height / 2 - py) / sy;
+      // Past the scale there is nothing drawn to read.
+      return Math.abs(vx) > o.xMax * 1.09 || Math.abs(vy) > o.yMax * 1.09
+        ? null : o.name(vx, vy);
+    });
+  }
+  canvas.points = opts;
+  const [sx, sy] = scales();
+  const cx = canvas.width / 2, cy = canvas.height / 2;
+  x.fillStyle = '#0a0f16';
+  x.fillRect(0, 0, canvas.width, canvas.height);
+  x.strokeStyle = '#1b2531';
+  x.beginPath();
+  x.moveTo(cx + 0.5, 0); x.lineTo(cx + 0.5, canvas.height);
+  x.moveTo(0, cy + 0.5); x.lineTo(canvas.width, cy + 0.5);
+  x.stroke();
+  x.fillStyle = opts.color;
+  for (let k = 0; k < xs.length; k++)
+    x.fillRect(cx + xs[k] * sx - 1, cy - ys[k] * sy - 1, 2, 2);
 }
 
 // Labelled values up the left gutter, with a line across at each.

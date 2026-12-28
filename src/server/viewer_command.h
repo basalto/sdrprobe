@@ -30,6 +30,8 @@ enum viewer_command_type {
      */
     VIEWER_COMMAND_SET,
     VIEWER_COMMAND_APPLY,
+    /* `cancel` puts the staged set back to what is applied. */
+    VIEWER_COMMAND_CANCEL,
     /*
      * `calibrate gsm|lte|gps` starts a measurement against that reference and
      * `calibrate stop` ends it. Neither applies the result, and that is
@@ -79,6 +81,7 @@ enum viewer_command_type {
      * and "Watch" buttons. The session refuses with its own words (no
      * receiver, nothing to ask about, no site).
      *
+     * `survey zoom <from> <to> <dwell>` sweeps a part of what was swept, and
      * `survey around [dwell]`, `back`, `waterfall` and `inspect` are where the
      * selected candidate goes next (survey_handoff.c).
      */
@@ -150,6 +153,9 @@ enum viewer_survey_action {
        that sweep, the waterfall, or the decoder its allocation has. They name
        no candidate, because the one selected is the server's to know. */
     VIEWER_SURVEY_AROUND,
+    /* The part of the sweep a page has zoomed into, as `sweep` carries a
+       range. Its own word because this one can be undone with `back`. */
+    VIEWER_SURVEY_ZOOM,
     VIEWER_SURVEY_BACK,
     VIEWER_SURVEY_WATERFALL,
     VIEWER_SURVEY_INSPECT

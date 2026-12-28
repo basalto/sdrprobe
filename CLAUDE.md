@@ -1686,10 +1686,12 @@ Its shape:
   `acquisition_attach_source()` before starting a worker, or it reads a NULL
   capture and segfaults — the fields exist and zero-initialise, so the
   compiler will not tell you.
-- **The serve loop advances each block through `frame_advance()`**, and works
-  only on what somebody is looking at: the streams subscribed to, and
-  `enum active_tab` with `enum decode_kind`, which a Viewer sets by opening a
-  tab, because that decides which decoder is worth running. Don't add a mode
+- **The serve loop advances each block through `frame_advance()`**, and runs
+  one decoder, the open tab's: `enum active_tab` with `enum decode_kind`, which
+  a Viewer sets by opening one. It goes on running with Settings over it, and
+  after the browser has gone. A subscription
+  decides what is *sent*, not what is computed; the Scope's own path runs on
+  every block (`.scratch/web-visualization/issues/09-*`). Don't add a mode
   flag; extend those enums (ADR-0008).
 
 `--survey-save` writes a scripted sweep to `surveys/` and folds it into the

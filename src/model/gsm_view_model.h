@@ -125,6 +125,13 @@ struct gsm_view_model {
     float power[GSM_VIEW_MODEL_CHANNELS];
     float bcch_confidence[GSM_VIEW_MODEL_CHANNELS];
     float bcch_min_confidence;  /* from here up a channel is a broadcast one */
+    /* What the scan came to, and what a click on it does. Empty while one is
+       running and when nothing was measured. */
+    char scan_note[128];
+    /* Where channel 0 would be and how far apart they are, so that a
+       frequency axis can be read in channels. */
+    double channel_base_hz;
+    double channel_spacing_hz;
 
     /* -- The analysis charts behind "View: Burst": the SCH burst -- the
           timing-correlation landscape, the soft symbol magnitudes and the

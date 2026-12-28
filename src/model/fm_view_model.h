@@ -175,8 +175,9 @@ struct fm_view_model {
           decode has produced them. -- */
 
     /* The sound, as a waveform -- `fm_view.audio_trace`, decimated to a count
-       a line chart renders cleanly. */
+       a line chart renders cleanly, and how long it lasts. */
     int audio_points;
+    double audio_seconds;
     float audio_wave[FM_VIEW_MODEL_AUDIO_POINTS];
 
     /* The sound's own spectrum, de-emphasised, 0 to about 16 kHz

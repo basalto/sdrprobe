@@ -142,17 +142,26 @@ static inline int installation_find(const struct installation *inst,
  * refusal. `installation_legacy_ppm` says one exists so an operator can be
  * offered it.
  */
-static inline int installation_ppm(const struct installation *inst, double *ppm) {
+static inline int installation_ppm_at(const struct installation *inst,
+                                      const char *site, double *ppm) {
+    char id[INSTALLATION_ID_MAX];
     int at;
 
     if (!inst || !installation_identified(inst))
         return 0;
-    at = installation_find(inst, inst->receiver, inst->site);
+    /* As a profile keeps it. */
+    installation_set_id(id, site);
+    at = installation_find(inst, inst->receiver, id);
     if (at < 0)
         return 0;
     if (ppm)
         *ppm = inst->profile[at].ppm;
     return 1;
+}
+
+/* The same for the site it is at. */
+static inline int installation_ppm(const struct installation *inst, double *ppm) {
+    return inst ? installation_ppm_at(inst, inst->site, ppm) : 0;
 }
 
 /* Whether an unclaimed legacy correction exists for this site. */

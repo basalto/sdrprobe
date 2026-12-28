@@ -23,6 +23,7 @@ const SettingsView = (function () {
         error: document.getElementById('set-error'),
         origin: document.getElementById('set-ppm-origin'),
         apply: document.getElementById('set-apply'),
+        cancel: document.getElementById('set-cancel'),
         ppmHint: document.getElementById('set-ppm-hint'),
         gainHint: document.getElementById('set-gain-hint'),
         fftHint: document.getElementById('set-fft-hint'),
@@ -112,8 +113,10 @@ const SettingsView = (function () {
     // A capture has a gain baked in, which is a different answer from
     // "automatic" -- the server decides which (`gain_adjustable`).
     e.gain.disabled = !s.gain_adjustable;
-    e.apply.disabled = !s.dirty;
-    e.apply.style.opacity = s.dirty ? '1' : '0.45';
+    for (const b of [e.apply, e.cancel]) {
+      b.disabled = !s.dirty;
+      b.style.opacity = s.dirty ? '1' : '0.45';
+    }
 
     // What Apply will do with the staged correction, and what the last one
     // did: both sentences are the server's.
@@ -163,6 +166,7 @@ const SettingsView = (function () {
       // not restart acquisition, and the server validates the staged set as
       // a whole.
       e.apply.addEventListener('click', () => send('apply'));
+      e.cancel.addEventListener('click', () => send('cancel'));
     },
     markup:
       // Shrinks and scrolls inside itself on a page too short for it.
@@ -203,6 +207,7 @@ const SettingsView = (function () {
       + '<div id="set-error" style="font-size:13px;margin-top:12px;'
       + 'min-height:1.3em"></div>'
       + '<div style="margin-top:10px">' + button('set-apply', 'Apply')
+      + ' ' + button('set-cancel', 'Cancel')
       + '</div>'
       + '</div>',
     render(msg) {

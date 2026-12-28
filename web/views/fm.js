@@ -39,6 +39,7 @@ const FmView = (function () {
           timing: cv('fm-c-timing'), groups: cv('fm-c-groups'),
         },
         timingCap: document.getElementById('fm-c-timing-cap'),
+        waveCap: document.getElementById('fm-c-wave-cap'),
         markers: document.getElementById('fm-markers'),
         axis: document.getElementById('fm-axis'),
         charts: document.getElementById('fm-charts'),
@@ -332,6 +333,9 @@ const FmView = (function () {
     // The two small analysis charts ride fm_state (sixteen numbers each), so
     // they are drawn from it here -- only while the charts are showing.
     if (charting) {
+      audioMs = (s.audio_seconds || 0) * 1000;
+      elements().waveCap.textContent = 'audio: the last '
+        + audioMs.toFixed(0) + ' ms';
       drawTiming(s.timing_energy || [], s.timing_offset || 0);
       drawGroups(s.groups_by_type || []);
     }
@@ -487,11 +491,6 @@ const FmView = (function () {
   const BAR = '#a9c5d6';       /* the window's bar fill */
   const BAR_WIN = '#63e4aa';   /* the winning timing offset */
 
-  function clearChart(x, w, h) {
-    x.fillStyle = '#0a0f16';
-    x.fillRect(0, 0, w, h);
-  }
-
   // FM's two baseband spectra as freqcharts (lib/freqchart.js): rich kHz axes,
   // wheel/drag zoom, +/- vertical scale and the arrows -- view-only, since
   // these are baseband and not the receiver's RF span, so a pan does not
@@ -531,76 +530,39 @@ const FmView = (function () {
   // The audio waveform, a line on a linear [-1, 1] axis (not dBFS): a flat
   // line is dead air, a trace clipping the edges is a level follower behind a
   // louder station -- the window's own reading of this chart.
+  let audioMs = 0;   // how long the trace lasts, from fm_state
   function drawWave(wave) {
-    const g = elements().cc.wave, w = g.c.width, h = g.c.height;
-    clearChart(g.x, w, h);
-    g.x.strokeStyle = '#2a3744';
-    g.x.beginPath();
-    g.x.moveTo(0, h / 2 + 0.5);
-    g.x.lineTo(w, h / 2 + 0.5);   /* the zero line */
-    g.x.stroke();
-    plot(g.x, w, h, wave, TRACE, (v, hh) => hh * (1 - (v + 1) / 2));
+    // Newest at the right.
+    drawSeriesChart(elements().cc.wave.c, wave, { lower: -1, upper: 1,
+      color: TRACE, name: (i) =>
+        ((i - wave.length + 1) * audioMs / wave.length).toFixed(1) + ' ms' });
   }
 
   // The RDS constellation: two lobes either side of the origin is a decode,
-  // one blob is a subcarrier not resolving, a ring is an axis not settled.
+  // one blob is a subcarrier not resolving, a ring is an axis not settled. A
+  // fixed scale so the cloud does not breathe with its own outliers; the soft
+  // symbols sit around +/-1.5.
   function drawScatter(pi, pq) {
-    const g = elements().cc.scatter, w = g.c.width, h = g.c.height;
-    clearChart(g.x, w, h);
-    // Axes through the middle, the window's framing.
-    g.x.strokeStyle = '#1b2531';
-    g.x.beginPath();
-    g.x.moveTo(w / 2 + 0.5, 0); g.x.lineTo(w / 2 + 0.5, h);
-    g.x.moveTo(0, h / 2 + 0.5); g.x.lineTo(w, h / 2 + 0.5);
-    g.x.stroke();
-    // A fixed scale so the cloud does not breathe with its own outliers; the
-    // soft symbols sit around +/-1.5.
-    const scale = 2.0;
-    g.x.fillStyle = TRACE;
-    for (let k = 0; k < pi.length; k++) {
-      const x = w / 2 + (pi[k] / scale) * (w / 2);
-      const y = h / 2 - (pq[k] / scale) * (h / 2);
-      g.x.fillRect(x - 1, y - 1, 2, 2);
-    }
+    drawPointsChart(elements().cc.scatter.c, pi, pq, { xMax: 2, yMax: 2,
+      color: TRACE,
+      name: (i, q) => 'I ' + i.toFixed(2) + '   Q ' + q.toFixed(2) });
   }
 
-  // A bar chart over `values`, 0 to `ymax`, one bar per value, with an
-  // optional highlighted bar (the winning timing offset).
-  function barChart(g, values, ymax, color, highlight) {
-    const w = g.c.width, h = g.c.height, n = values.length;
-    clearChart(g.x, w, h);
-    if (n <= 0 || ymax <= 0) return;
-    const bw = w / n;
-    for (let k = 0; k < n; k++) {
-      const bh = Math.max(0, Math.min(1, values[k] / ymax)) * (h - 2);
-      g.x.fillStyle = k === highlight ? BAR_WIN : color;
-      g.x.fillRect(k * bw + 1, h - bh, Math.max(1, bw - 2), bh);
-    }
-  }
-
+  // Each offset's energy, the winning one picked out.
   function drawTiming(energy, winOffset) {
-    barChart(elements().cc.timing, energy, 1.05, BAR, winOffset);
+    drawSeriesChart(elements().cc.timing.c, energy, { lower: 0, upper: 1.05,
+      color: BAR, bars: true, highlight: winOffset, highlightColor: BAR_WIN,
+      name: (i) => 'offset ' + i });
     const cap = elements().timingCap;
     if (cap)
       cap.textContent = 'symbol timing: offset ' + winOffset + ' of '
         + energy.length + ' wins';
   }
 
-  // A round ceiling, not 1.15x the tallest bar, so the axis does not shift as
-  // a count crosses ten -- the window's `sdrgui_nice_ceiling`.
-  function niceCeiling(v) {
-    if (v <= 1) return 1;
-    const mag = Math.pow(10, Math.floor(Math.log10(v)));
-    for (const s of [1, 2, 5, 10]) {
-      if (v <= s * mag) return s * mag;
-    }
-    return 10 * mag;
-  }
-
   function drawGroups(counts) {
-    let top = 1;
-    for (const c of counts) if (c > top) top = c;
-    barChart(elements().cc.groups, counts, niceCeiling(top), BAR, -1);
+    drawSeriesChart(elements().cc.groups.c, counts, { lower: 0,
+      upper: niceCeiling(Math.max(1, ...counts)), color: BAR, bars: true,
+      digits: 0, name: (i) => 'group ' + i });
   }
 
   // One panel of the three-across row the window draws, with the window's
@@ -747,7 +709,7 @@ const FmView = (function () {
       + 'grid-template-rows:repeat(2,1fr);gap:10px">' +
       chartCell('fm-c-mpx',
                 'multiplex 0-76 kHz: pilot 19, stereo 38, RDS 57', '') +
-      chartCell('fm-c-wave', 'audio: the last tenth of a second', '') +
+      chartCell('fm-c-wave', 'audio', 'fm-c-wave-cap') +
       chartCell('fm-c-aspec', 'audio spectrum, 0-16 kHz, de-emphasised', '') +
       chartCell('fm-c-scatter', 'RDS symbols, before the axis is chosen', '') +
       chartCell('fm-c-timing', 'symbol timing', 'fm-c-timing-cap') +

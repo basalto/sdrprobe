@@ -163,6 +163,27 @@ static void test_staging_alone_disturbs_no_other_setting(void) {
     check_int("nor the drift check", app.cal.auto_drift, 1);
 }
 
+/* Cancel forgets the whole staged set, and the lock with it: left behind, the
+   next Apply would save a correction nobody could see. */
+static void test_cancel_forgets_what_was_staged(void) {
+    begin();
+    app.sv.fft_size = 4096;
+    lock(CALIBRATION_SOURCE_FCCH, 113, 32);
+    settings_stage_lock(&app);
+    app.set.remove_dc = 1;
+    app.set.auto_drift = 1;
+    app.set.fft_choice = 0;
+    settings_cancel(&app);
+    check_str("the correction reads as applied", app.set.ppm, "0");
+    check_int("no lock is waiting", app.set.staged_lock.valid, 0);
+    check_int("nor DC removal", app.set.remove_dc, 0);
+    check_int("nor the drift check", app.set.auto_drift, 0);
+    check_int("the receiver did not move", app.applied.ppm, 0);
+    check_int("applying now changes nothing", apply(), 0);
+    check_int("the resolution stands", app.sv.fft_size, 4096);
+    check_int("and nothing is saved", on_file("SN1", "home", -999), -999);
+}
+
 /*
  * The case matching on the number would get wrong.
  */
@@ -582,6 +603,7 @@ int main(void) {
     }
     test_a_staged_lock_is_saved();
     test_staging_alone_disturbs_no_other_setting();
+    test_cancel_forgets_what_was_staged();
     test_a_typed_number_is_never_saved();
     test_an_unlocked_result_cannot_be_staged();
     test_a_lock_confirming_a_typed_number_is_saved();

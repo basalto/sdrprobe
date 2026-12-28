@@ -131,6 +131,9 @@ void fm_view_model_build(const struct fm_view *fm, struct fm_view_model *out) {
         for (i = 0; i * stride < src &&
                     out->audio_points < FM_VIEW_MODEL_AUDIO_POINTS; i++)
             out->audio_wave[out->audio_points++] = fm->audio_trace[i * stride];
+        if (fm_audio_rate(&fm->audio) > 0.0)
+            out->audio_seconds = out->audio_points * (double)stride /
+                                 fm_audio_rate(&fm->audio);
     }
 
     /* The audio spectrum, de-emphasised, as computed at the 0.25 s cadence. */

@@ -1,6 +1,6 @@
 # 09 - Viewer subscriptions drive Scope computation
 
-Status: needs-info -- the premise holds and the cost case is spent; see "What is left to decide"
+Status: wontfix -- ADR-0027 amended 2026-12-28 to say what is built; see the last comment
 
 ## Description
 
@@ -239,3 +239,22 @@ itself.
 
 Recommendation: **2**, with these numbers recorded so whoever picks it up
 starts from them rather than from the cost argument that is now spent.
+
+### 2026-12-28, after the window went
+
+Read again now that every decode view is served, which is what the
+recommendation above was waiting for.
+
+- **The case that motivated the rule is met another way.** Which decoder runs is
+  decided by the open tab (`enum active_tab`, `enum decode_kind`), and a Viewer
+  sets that by opening one. One runs, never all of them.
+- **What is left is work nobody is watching.** `process_block()` runs on every
+  block, and the last tab's decoder goes on with Settings over it or with no
+  browser connected. The Scope path is the 9% of one core measured above; a
+  decoder beside it is more, and was not measured this way. Everything else,
+  the survey, both scans and calibration, reads what `process_block()` fills.
+- Against it: one more condition on the path everything reads from, whose
+  failure is a decoder quietly fed nothing.
+
+**Not built, decided by the owner 2026-12-28.** ADR-0027, `viewer_link.h` and
+`CLAUDE.md` now say what the code does: a subscription decides what is sent.

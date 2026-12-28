@@ -220,6 +220,18 @@ static void verify_gsm_begin(struct startup_session *s,
              "Checking ARFCN %d is a GSM broadcast carrier", s->arfcn);
 }
 
+static void pass_over(struct startup_session *s) {
+    int at = s->passed_count++;
+
+    if (at >= STARTUP_PASSED_MAX) {
+        at = STARTUP_PASSED_MAX - 1;
+        memmove(&s->passed[0], &s->passed[1],
+                (size_t)at * sizeof(s->passed[0]));
+    }
+    snprintf(s->passed[at], sizeof(s->passed[at]), "%.*s",
+             STARTUP_WHY_MAX - 1, s->rejected_why);
+}
+
 /* This candidate did not say anything only a base station could say. Drop it
    and let the next best take its place. */
 static void verify_gsm_rejected(struct startup_session *s,
@@ -230,6 +242,7 @@ static void verify_gsm_rejected(struct startup_session *s,
         s->bcch_conf[s->arfcn] = 0.0f;
         s->rejected_arfcn = s->arfcn;
         snprintf(s->rejected_why, sizeof(s->rejected_why), "%s", s->status);
+        pass_over(s);
         if (out)
             out->candidate_rejected = 1;
     }

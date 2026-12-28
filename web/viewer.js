@@ -243,6 +243,10 @@ setInterval(() => {
   renderHealth();
 }, 1000);
 
+// Why the samples stopped, which the program says last: kept on the page after
+// the link has gone, and until a running one answers.
+let stopped = '';
+
 function connect() {
   // ADR-0027's amendment (2026-09-17): whatever query string loaded this
   // page -- '?token=...', once the server was started with --serve-bind
@@ -259,7 +263,10 @@ function connect() {
     subscribeToActiveView();
     hud.textContent = 'connected, awaiting receiver state...';
   };
-  ws.onclose = () => { hud.textContent = 'disconnected -- retrying...'; setTimeout(connect, 1000); };
+  ws.onclose = () => {
+    if (!stopped) hud.textContent = 'disconnected -- retrying...';
+    setTimeout(connect, 1000);
+  };
   ws.onerror = () => ws.close();
   ws.onmessage = (ev) => {
     // Busy time and received bytes are this page's own two Health
@@ -315,6 +322,10 @@ function handleState(state) {
       + (state.clock ? 'clock: ' + escapeHtml(state.clock) + ' &nbsp; ' : '')
       + 'generation ' + state.tuning_generation + ' &nbsp; '
       + 'drawn ' + sent + ' declined ' + dropped;
+    stopped = state.failure || '';
+    if (stopped)
+      hud.innerHTML = '<span class="stale">sdrprobe has stopped: '
+        + escapeHtml(stopped) + '</span>';
     document.getElementById('recording').textContent =
       state.signal_notice || recordingText(state.recording);
     renderSignal(state.signal);

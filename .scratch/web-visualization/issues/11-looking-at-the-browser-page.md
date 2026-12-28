@@ -1,6 +1,6 @@
 # 11 - Looking at the browser page, the way `make screens` looks at the window
 
-Status: ready-for-human -- `make screens` photographs the browser since 0.69.0,
+Status: resolved -- `make screens` photographs the browser since 0.69.0,
 which is what was asked for. Before that, 2026-09-26:
 `check-web-layout` drives a real browser over the DevTools protocol and asks
 the page about itself. It closes (b)'s hardest criterion -- the JSON-driven
@@ -226,3 +226,17 @@ than left implied.
 **Sizing the screens recipe.** `scripts/screens.sh` takes width and height and
 all 21 recipes render at 1500x950. A browser recipe should match, so a web
 capture and a window capture of the same screen can be put side by side.
+
+## Comments
+
+2026-12-28, closed. Against the criteria:
+
+- *A change that breaks a field fails something*: `check-web-layout`, in the
+  gate, reads the text of the real page in a real browser.
+- *`make screens` renders the page*, *with the text and not only the canvas*:
+  since 0.69.0, by the same browser (`scripts/screens.mjs`).
+- *A committed script behind a target*: both.
+
+(a), a check over a fake DOM, was not built. What it was for is covered by
+`check-web-layout`, and by `check-freq-window` and `check-page-data`, which run
+the page's own arithmetic in node.

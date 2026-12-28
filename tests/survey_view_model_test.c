@@ -1,4 +1,5 @@
 #include "runtime/config.h"
+#include "runtime/installation.h"
 #include "check.h"
 
 #include "runtime/survey_record.h"
@@ -498,6 +499,7 @@ static void test_bands_come_from_the_tuner_reach(void) {
 
 /* The installation: what is in force and the names used before. */
 static void test_the_places_named_before(void) {
+    static struct installation inst;
     static struct config config;
     static struct survey_view_model svm;
 
@@ -509,7 +511,19 @@ static void test_the_places_named_before(void) {
     snprintf(config.sites[1].label, sizeof(config.sites[1].label), "desk");
     config.antenna_count = 1;
     snprintf(config.antennas[0], sizeof(config.antennas[0]), "whip");
-    survey_places_build(&config, &svm);
+    memset(&inst, 0, sizeof(inst));
+    snprintf(inst.receiver, sizeof(inst.receiver), "SN1");
+    inst.profile_count = 2;
+    snprintf(inst.profile[0].receiver, sizeof(inst.profile[0].receiver), "SN1");
+    snprintf(inst.profile[0].site, sizeof(inst.profile[0].site), "roof");
+    inst.profile[0].ppm = -3.64;
+    snprintf(inst.profile[1].receiver, sizeof(inst.profile[1].receiver), "SN2");
+    snprintf(inst.profile[1].site, sizeof(inst.profile[1].site), "desk");
+    inst.profile[1].ppm = 32;
+    survey_places_build(&config, &inst, &svm);
+    check_str("the correction this receiver has there", svm.site_ppm[0],
+              "-3.64 ppm");
+    check_str("and not another receiver's", svm.site_ppm[1], "");
     check_str("the site in force", svm.site, "roof");
     check_str("the antenna in force", svm.antenna, "whip");
     check_int("both sites", svm.site_count, 2);
