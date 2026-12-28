@@ -94,6 +94,13 @@ void scan_select(struct app *a, int row) {
     a->lte.scan.selected = row;
 }
 
+static int rate_given_back;
+
+void lte_sib1_give_back(struct app *a) {
+    (void)a;
+    rate_given_back++;
+}
+
 static int recording, record_fails, record_arfcn;
 static double record_seconds;
 static char record_name[32];
@@ -267,8 +274,11 @@ static void test_each_view_records_as_its_button_does(void) {
     check_int("not a view that is not up",
               decode_record(&app, DECODE_LTE, 0.0, error, sizeof(error)), -1);
     begin(DECODE_SRD);
+    rate_given_back = 0;
     check_int("SRD", decode_record(&app, DECODE_SRD, 0.5, error,
                                    sizeof(error)), 0);
+    check_int("at the rate the view runs at, not a borrowed one",
+              rate_given_back, 1);
     check_str("as itself", record_name, "srd");
     check_close("for its time", record_seconds, 0.5, 1e-9);
     recording = 1;

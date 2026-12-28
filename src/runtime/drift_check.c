@@ -38,6 +38,7 @@ static int receiver_walking(const struct app *app) {
     const struct survey_session *ss = &app->survey.session;
 
     if (app->bandscan.running || app->lte.scan.running ||
+        app->lte.sib1.borrowed ||
         app->fm.scan.running)
         return 1;
     return (survey_session_sweeping(ss) &&

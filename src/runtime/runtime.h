@@ -179,7 +179,7 @@ void lte_choose_band(struct app *app, int index);
 
 /* --- LTE: the 1.92 MS/s grid, the band scan, one block's cell search --- */
 
-void update_lte(struct app *app, double now);
+int update_lte(struct app *app, double now);
 void view_lte_defaults(struct app *app);
 /* The Scope's and the survey's starting numbers. Set by `main()` before any
    window exists, so they cannot live beside a drawing. */
@@ -201,6 +201,10 @@ int lte_scan_running(const struct app *app);
 /* Whether the receiver is on LTE's 1.92 MS/s grid, which is the one thing
    that has to be true before any of it works (ADR-0014). */
 int lte_on_grid(const struct app *app);
+/* The whole-cell rate (ADR-0030). A step takes one block and returns 1 when it
+   settled the current cell, one way or another. */
+int lte_sib1_step(struct app *app);
+void lte_sib1_give_back(struct app *app);
 
 /*
  * The Settings panel, without the drawing: seed the staged set from what is

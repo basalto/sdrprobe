@@ -40,7 +40,8 @@ make check-lte-transport # CRC-24A, the fillers, and the circular buffer
 make check-lte-control # the LTE control region, laid out and read
 make check-lte-sib1   # a subframe 5 to a transport block, every arrangement
 make check-lte-sib1-message # whose cell SIB1 says it is
-make check-lte-sib1-session # when SIB1 is looked for, and whose it is called
+make check-lte-sib1-session # when to widen for SIB1, when to stop, whose it is
+make check-lte-sib1-borrow # the borrowed rate always goes back
 make check-tetra-dsp  # a TETRA carrier to dibits
 make check-srd-dsp    # SRD 430-440 MHz OOK/Manchester DSP
 make check-srd-frame  # SRD 430-440 MHz frame extraction
@@ -1420,11 +1421,15 @@ Tabs are presentation only, not the boundary (ADR-0010, ADR-0021).
   all of those and so says the reader never lost its place. **The tracking
   area code and cell identity name a mast and this repository is public**: do
   not commit them. `make probe-lte-sib1` walks a recording and prints them only
-  with `SHOW_SIB1=identity`. `src/tech/lte_sib1_session.{c,h}` is what the
-  program calls: it waits for a believed Master Information Block, reads one
-  message a cell, and forgets it when the identity changes. **Only a wide
-  capture reaches it today**: the live rate and the view are
-  `.scratch/lte-sib1/` 06 and 07. A capture may be at 2, 4 or 8 times 1.92 and
+  with `SHOW_SIB1=identity`. `src/tech/lte_sib1_session.{c,h}` is the
+  machine: once a Master Information Block is believed it asks for the wider
+  rate, tries blocks until one reads or 4 s pass, and gives the rate back. It
+  answers **per identity**, because one carrier here holds two cells and the
+  search alternates between them. It moves nothing itself;
+  `src/runtime/lte_sib1_runtime.c` does, on a receiver lease of its own.
+  **Anything new that takes the receiver while LTE is up calls
+  `lte_sib1_give_back()` first.** On the B210 the whole excursion is about
+  70 ms. While it lasts the narrow chain does not run. A capture may be at 2, 4 or 8 times 1.92 and
   not 16, where a block holds less than half a frame and no cell is found. An RTL-SDR cannot use them on any cell wider
   than six blocks.
 - `src/tech/lte_turbo.{c,h}` and `src/tech/lte_transport.{c,h}` — the coding of every

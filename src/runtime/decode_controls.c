@@ -180,6 +180,7 @@ int decode_record(struct app *app, enum decode_kind kind, double seconds,
         snprintf(error, cap, "%s", RECORD_DRIFT_REFUSAL);
         return -1;
     }
+    lte_sib1_give_back(app);
     errno = 0;
     if (kind == DECODE_GSM)
         started = start_record(app);

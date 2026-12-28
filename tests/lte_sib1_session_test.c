@@ -3,15 +3,22 @@
 #include "tech/lte_sib1_session.h"
 
 /*
- * When SIB1 is looked for and whose it is called. The finder and the reader
- * are stand-ins here: they have suites of their own, and what is asked is
- * which blocks reach them and with what cell.
+ * When SIB1 is looked for, at what rate, whose it is and what is said when it
+ * is not there. The finder and the reader are stand-ins: they have suites of
+ * their own, and what is asked here is which blocks reach them and with what
+ * cell.
  */
+
+#define NARROW 1920000u
+#define WIDE 15360000u
+#define CARRIER 806000000u
 
 static struct lte_control_config asked_cell;
 static double asked_offset;
 static int asked, answer, parses;
 static enum lte_sib1_status answer_status;
+
+int lte_rate_factor(int prb) { return prb == 50 ? 8 : prb == 6 ? 1 : 16; }
 
 int lte_sib1_find(const float *i_samples, const float *q_samples,
                   size_t pair_count, double sample_rate,
@@ -43,107 +50,210 @@ static void set_answer(int result, enum lte_sib1_status status, int parse) {
     parses = parse;
 }
 
-/* One block of the narrow chain: a cell, and perhaps its broadcast. */
+/* One block of the narrow chain: a cell, and its broadcast when prb is not 0. */
+static void observe_at(struct lte_sib1_session *s, uint32_t hz, int pci,
+                       double offset, int prb) {
+    struct lte_cell cell;
+    struct lte_mib mib;
+
+    memset(&cell, 0, sizeof(cell));
+    memset(&mib, 0, sizeof(mib));
+    cell.pci = pci;
+    cell.frequency_offset_hz = offset;
+    mib.bandwidth_prb = prb;
+    mib.antenna_ports = 2;
+    mib.phich_resource_sixths = 6;
+    mib.phich_extended = 1;
+    lte_sib1_session_observe(s, hz, &cell, prb ? &mib : NULL);
+}
 static void observe(struct lte_sib1_session *s, int pci, double offset,
-                    int confirmed) {
-    static struct lte_session narrow;
-    struct lte_session_event event;
-
-    memset(&event, 0, sizeof(event));
-    event.cell_found = 1;
-    event.message_confirmed = confirmed;
-    narrow.cell.pci = pci;
-    narrow.cell.frequency_offset_hz = offset;
-    if (confirmed) {
-        narrow.mib_valid = 1;
-        narrow.mib.bandwidth_prb = 50;
-        narrow.mib.antenna_ports = 2;
-        narrow.mib.phich_resource_sixths = 6;
-        narrow.mib.phich_extended = 1;
-    }
-    lte_sib1_session_observe(s, &narrow, &event);
+                    int prb) {
+    observe_at(s, CARRIER, pci, offset, prb);
 }
 
-static int feed(struct lte_sib1_session *s) {
+static int feed(struct lte_sib1_session *s, double now) {
     static const float samples[1];
-    return lte_sib1_session_feed(s, samples, samples, 1, 15.36e6, NULL);
+    return lte_sib1_session_feed(s, samples, samples, 1, WIDE, now, NULL);
+}
+static int outcome(const struct lte_sib1_session *s) {
+    const struct lte_sib1_cell *c = lte_sib1_session_current(s);
+    return c ? (int)c->outcome : -1;
+}
+static const char *said(const struct lte_sib1_session *s) {
+    static char text[160];
+    lte_sib1_session_status(s, text, sizeof(text));
+    return text;
 }
 
-static void test_waits_for_the_broadcast(void) {
+static void test_narrow_widen_read_give_back(void) {
     struct lte_sib1_session s;
 
     lte_sib1_session_reset(&s);
     set_answer(1, LTE_SIB1_READ, 1);
-    check_int("nothing found yet", feed(&s), 0);
+    check_int("nothing found, nothing wanted",
+              (long)lte_sib1_session_wants(&s, NARROW, 61440000), 0);
     observe(&s, 7, 100.0, 0);
-    check_int("a cell alone does not say how wide it is", feed(&s), 0);
-    check_int("so nothing was looked for", asked, 0);
-    observe(&s, 7, 200.0, 1);
-    check_int("read", feed(&s), 1);
+    check_int("a cell alone does not say how wide it is",
+              (long)lte_sib1_session_wants(&s, NARROW, 61440000), 0);
+    check_int("nor is it tried", feed(&s, 0.0), 0);
+    check_int("at all", asked, 0);
+    observe(&s, 7, 200.0, 50);
+    check_int("its broadcast does",
+              (long)lte_sib1_session_wants(&s, NARROW, 61440000), WIDE);
+    check_int("not over before it began", lte_sib1_session_done(&s), 0);
+    lte_sib1_session_borrowed(&s, 10.0);
+    check_int("one borrowing at a time",
+              (long)lte_sib1_session_wants(&s, NARROW, 61440000), 0);
+    check_str("and it says why nothing moves", said(&s),
+              "Reading SIB1 at 15.36 MS/s; the measurements are paused.");
+    check_int("read", feed(&s, 10.5), 1);
     check_int("this cell", asked_cell.pci, 7);
     check_int("its width", asked_cell.prb, 50);
     check_int("its ports", asked_cell.ports, 2);
     check_int("its acknowledgement channel", asked_cell.phich_sixths, 6);
     check_int("and where that is", asked_cell.phich_extended, 1);
     check_close("its offset", asked_offset, 200.0, 0.0);
-    check_int("kept", s.valid, 1);
-    check_int("the message", s.message.band, 20);
+    check_int("over", lte_sib1_session_done(&s), 1);
+    lte_sib1_session_returned(&s);
+    check_int("given back", lte_sib1_session_done(&s), 0);
+    check_int("answered", outcome(&s), LTE_SIB1_ANSWERED);
+    check_close("in", lte_sib1_session_current(&s)->seconds, 0.5, 1e-9);
+    check_str("nothing to explain", said(&s), "");
+    observe(&s, 7, 0.0, 50);
+    check_int("the next broadcast asks for nothing",
+              (long)lte_sib1_session_wants(&s, NARROW, 61440000), 0);
 }
 
-static void test_one_read_a_cell(void) {
-    struct lte_sib1_session s;
-
-    lte_sib1_session_reset(&s);
-    set_answer(0, LTE_SIB1_NO_MESSAGE, 1);
-    observe(&s, 7, 0.0, 1);
-    check_int("an odd frame", feed(&s), 0);
-    answer_status = LTE_SIB1_BAD_PARITY;
-    check_int("a bad block", feed(&s), 0);
-    observe(&s, 7, 50.0, 0);
-    set_answer(1, LTE_SIB1_READ, 1);
-    check_int("then a good one", feed(&s), 1);
-    check_close("at the latest offset", asked_offset, 50.0, 0.0);
-    check_int("blocks tried", (long)s.blocks_tried, 3);
-    check_int("bad ones", (long)s.parity_failures, 1);
-    observe(&s, 7, 0.0, 1);
-    check_int("already read", feed(&s), 0);
-    check_int("and not looked for again", asked, 1);
-}
-
-static void test_another_cell_forgets_the_first(void) {
+static void test_two_cells_on_one_carrier(void) {
     struct lte_sib1_session s;
 
     lte_sib1_session_reset(&s);
     set_answer(1, LTE_SIB1_READ, 1);
-    observe(&s, 7, 0.0, 1);
-    feed(&s);
-    /* The narrow session still holds cell 7's broadcast at this point. */
+    observe(&s, 7, 0.0, 50);
+    feed(&s, 0.0);
     observe(&s, 8, 0.0, 0);
-    check_int("the first cell's message is gone", s.valid, 0);
-    check_int("and the second is not known by its broadcast", s.known, 0);
-    check_int("so not read", feed(&s), 0);
-    observe(&s, 8, 0.0, 1);
-    check_int("until its own", feed(&s), 1);
-    check_int("under its own identity", asked_cell.pci, 8);
+    check_true("the first cell's answer is not the second's",
+               lte_sib1_session_current(&s) == NULL);
+    observe(&s, 8, 0.0, 50);
+    check_int("which is wanted for itself", outcome(&s), LTE_SIB1_WAITING);
+    check_int("and read", feed(&s, 0.0), 1);
+    check_int("as itself", asked_cell.pci, 8);
+    /* The search goes back and forth between them for as long as it runs. */
+    observe(&s, 7, 0.0, 0);
+    check_int("back to the first, still answered", outcome(&s),
+              LTE_SIB1_ANSWERED);
+    check_int("nothing to borrow for",
+              (long)lte_sib1_session_wants(&s, NARROW, 61440000), 0);
+    observe(&s, 8, 0.0, 50);
+    check_int("nor for the second",
+              (long)lte_sib1_session_wants(&s, NARROW, 61440000), 0);
+    check_int("two reads in all", asked, 2);
 }
 
-static void test_what_is_not_an_answer(void) {
+static void test_another_carrier_forgets(void) {
     struct lte_sib1_session s;
 
     lte_sib1_session_reset(&s);
-    observe(&s, 7, 0.0, 1);
+    set_answer(1, LTE_SIB1_READ, 1);
+    observe(&s, 7, 0.0, 50);
+    feed(&s, 0.0);
+    observe_at(&s, CARRIER + 2, 7, 0.0, 0);
+    check_int("a hertz or two of read-back is the same carrier", outcome(&s),
+              LTE_SIB1_ANSWERED);
+    observe_at(&s, CARRIER + 5000000, 7, 0.0, 0);
+    check_int("the same identity elsewhere is another cell", outcome(&s), -1);
+}
+
+static void test_the_ways_of_not_answering(void) {
+    struct lte_sib1_session s;
+
+    lte_sib1_session_reset(&s);
+    observe(&s, 7, 0.0, 50);
+    check_int("an RTL-SDR cannot",
+              (long)lte_sib1_session_wants(&s, NARROW, 3200000), 0);
+    check_int("which is an answer", outcome(&s), LTE_SIB1_OUT_OF_REACH);
+    check_str("with its numbers", said(&s), "SIB1 needs 15.36 MS/s to hear "
+              "this whole cell; this source reaches 3.20.");
+
+    lte_sib1_session_again(&s);
+    check_int("asked again, on another receiver",
+              (long)lte_sib1_session_wants(&s, NARROW, 61440000), WIDE);
+    lte_sib1_session_refused(&s);
+    check_str("which would not move", said(&s), "The receiver would not move "
+              "to 15.36 MS/s to read SIB1.");
+    check_int("and is not asked twice",
+              (long)lte_sib1_session_wants(&s, NARROW, 61440000), 0);
+
+    lte_sib1_session_again(&s);
+    set_answer(0, LTE_SIB1_NO_MESSAGE, 1);
+    lte_sib1_session_borrowed(&s, 100.0);
+    feed(&s, 100.1);
+    answer_status = LTE_SIB1_BAD_PARITY;
+    feed(&s, 100.0 + LTE_SIB1_LIMIT_SECONDS - 0.01);
+    check_int("still inside the limit", lte_sib1_session_done(&s), 0);
+    feed(&s, 100.0 + LTE_SIB1_LIMIT_SECONDS);
+    check_int("and at it", lte_sib1_session_done(&s), 1);
+    check_int("timed out", outcome(&s), LTE_SIB1_TIMED_OUT);
+    check_str("with its numbers", said(&s),
+              "No SIB1 passed its CRC in 4.0 s and 3 blocks.");
+    check_int("bad blocks counted",
+              (long)lte_sib1_session_current(&s)->parity_failures, 2);
+    lte_sib1_session_returned(&s);
+    observe(&s, 7, 0.0, 50);
+    check_int("a failure does not retry by itself",
+              (long)lte_sib1_session_wants(&s, NARROW, 61440000), 0);
+    lte_sib1_session_again(&s);
+    check_int("a request does",
+              (long)lte_sib1_session_wants(&s, NARROW, 61440000), WIDE);
+}
+
+static void test_a_source_already_wide_enough(void) {
+    struct lte_sib1_session s;
+
+    lte_sib1_session_reset(&s);
+    observe(&s, 7, 0.0, 6);
+    check_int("a six-block cell needs nothing more",
+              (long)lte_sib1_session_wants(&s, NARROW, 3200000), 0);
+    check_int("and is not out of reach", outcome(&s), LTE_SIB1_WAITING);
+    observe(&s, 8, 0.0, 50);
+    check_int("nor does a wide capture",
+              (long)lte_sib1_session_wants(&s, WIDE, WIDE), 0);
+    set_answer(0, LTE_SIB1_NO_MESSAGE, 1);
+    feed(&s, 1000.0);
+    check_int("with nothing borrowed there is no clock", outcome(&s),
+              LTE_SIB1_WAITING);
     set_answer(-1, LTE_SIB1_NO_SUBFRAME, 1);
-    check_int("a rate that does not cover the cell", feed(&s), 0);
-    check_int("is not a try", (long)s.blocks_tried, 0);
+    feed(&s, 0.0);
+    check_int("a rate that does not cover the cell is not a try",
+              (long)lte_sib1_session_current(&s)->blocks_tried, 1);
     set_answer(1, LTE_SIB1_READ, 0);
-    check_int("a good block that is another message", feed(&s), 0);
-    check_int("is not kept", s.valid, 0);
+    check_int("nor is another message an answer", feed(&s, 0.0), 0);
+}
+
+static void test_more_cells_than_it_keeps(void) {
+    struct lte_sib1_session s;
+    int pci;
+
+    lte_sib1_session_reset(&s);
+    set_answer(1, LTE_SIB1_READ, 1);
+    for (pci = 0; pci <= LTE_SIB1_CELLS; pci++) {
+        observe(&s, pci, 0.0, 50);
+        feed(&s, 0.0);
+    }
+    check_int("the newest", lte_sib1_session_current(&s)->cell.pci,
+              LTE_SIB1_CELLS);
+    observe(&s, 1, 0.0, 0);
+    check_int("the second oldest is kept", outcome(&s), LTE_SIB1_ANSWERED);
+    observe(&s, 0, 0.0, 0);
+    check_int("the oldest is not", outcome(&s), -1);
 }
 
 int main(void) {
-    test_waits_for_the_broadcast();
-    test_one_read_a_cell();
-    test_another_cell_forgets_the_first();
-    test_what_is_not_an_answer();
-    return check_report("LTE SIB1: when it is looked for, and whose it is");
+    test_narrow_widen_read_give_back();
+    test_two_cells_on_one_carrier();
+    test_another_carrier_forgets();
+    test_the_ways_of_not_answering();
+    test_a_source_already_wide_enough();
+    test_more_cells_than_it_keeps();
+    return check_report("LTE SIB1: when to widen, when to stop, whose it is");
 }

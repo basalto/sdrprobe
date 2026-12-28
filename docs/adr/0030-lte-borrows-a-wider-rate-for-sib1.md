@@ -52,5 +52,9 @@ again only when the cell changes or somebody asks.
 - **An RTL-SDR reads SIB1 only from a six-block cell.** For any other the view
   says the receiver cannot sample wide enough, which is a different sentence
   from "nothing decoded".
-- 30.72 MS/s is arithmetic until somebody has streamed it. Only 15.36 has been
-  measured here (`.scratch/lte-sib1/spec.md`).
+- **30.72 MS/s streams, with losses.** Three two-second recordings lost samples
+  about twelve times a second on the B210 and still read a 50-block cell's SIB1
+  in 16 to 17% of blocks. 15.36 loses next to nothing. No 100-block cell has
+  been read: none has been found here.
+- **The time limit is 4 s**, measured over 729 live reads
+  (`.scratch/lte-sib1/issues/06-borrowing-the-rate.md`).

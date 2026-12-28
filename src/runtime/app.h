@@ -574,8 +574,10 @@ struct lte_view {
        the rule that decides when a broadcast is believed. It takes samples and
        gives back events (lte_session.h). */
     struct lte_session session;
-    /* Whose cell it is, once a block sampled wide enough has said. */
+    /* Whose cell it is, and the wider rate that takes. The claim is this
+       borrowing's own and sits on top of the view's (receiver_lease.h). */
     struct lte_sib1_session sib1;
+    struct receiver_lease_token sib1_token;
     struct lte_sib1_work sib1_work;
     /* The identity a scripted run has already printed. The search finds the
        same cell in every block, and a line each would bury the message. This

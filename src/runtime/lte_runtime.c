@@ -18,7 +18,8 @@ int lte_on_grid(const struct app *app) {
 
     /* A capture of a whole cell is read through a decimated copy. A receiver
        is put on the narrow rate, which is what the measurements want. */
-    return app->receiver_mode ? factor == 1 : factor != 0;
+    return app->receiver_mode ? factor == 1 || app->lte.sib1.borrowed
+                              : factor != 0;
 }
 
 void view_lte_defaults(struct app *app) {
@@ -101,6 +102,7 @@ void enter_lte(struct app *app) {
 
 void leave_lte(struct app *app) {
     app->lte.scan.running = 0;
+    lte_sib1_give_back(app);
     /* Both halves of the snapshot: the frequency the operator was on and the
        rate they were sampling at, neither of which this view chose. */
     receiver_return(app, &app->lte.lease_token);
@@ -133,6 +135,7 @@ void scan_stop(struct app *app) {
  */
 void lte_choose_band(struct app *app, int index) {
     scan_stop(app);
+    lte_sib1_give_back(app);
     app->lte.scan.band = index;
     app->lte.scan.found_count = 0;
     app->lte.scan.selected = -1;
@@ -140,7 +143,6 @@ void lte_choose_band(struct app *app, int index) {
     app->lte.scan.confirm_dropped = 0;
     app->lte.session.cell_valid = 0;
     app->lte.session.mib_valid = 0;
-    lte_sib1_session_reset(&app->lte.sib1);
     park_in_band(app);
 }
 
@@ -150,6 +152,7 @@ int scan_start(struct app *app, double now) {
 
     if (!app->receiver_mode || !band)
         return -1;
+    lte_sib1_give_back(app);
     scan->total = lte_scan_count(band);
     scan->candidate = 0;
     scan->found_count = 0;
@@ -161,7 +164,6 @@ int scan_start(struct app *app, double now) {
     scan->confirm_dropped = 0;
     app->lte.session.cell_valid = 0;
     app->lte.session.mib_valid = 0;
-    lte_sib1_session_reset(&app->lte.sib1);
     if (scan_tune(app, lte_scan_candidate(band, 0), now) < 0) {
         scan->running = 0;
         return -1;
@@ -262,9 +264,9 @@ void scan_select(struct app *app, int row) {
     if (row < 0 || row >= scan->found_count || !app->receiver_mode)
         return;
     scan->selected = row;
+    lte_sib1_give_back(app);
     app->lte.session.cell_valid = 0;
     app->lte.session.mib_valid = 0;
-    lte_sib1_session_reset(&app->lte.sib1);
     app->lte.announced_pci = -1;
     retune_receiver(app, scan->found[row].frequency_hz, app->applied.ppm);
 }
@@ -430,9 +432,10 @@ void update_lte_scan(struct app *app, double now, int have_block) {
  * Everything the decode does is `lte_session.h`'s -- the cell search, the
  * reference power, the port coherence, the channel shape, the statistics and
  * the rule that a broadcast counts only when a second one agrees. This is the
- * adapter, and `print_lte()` in headless_run.c is the other.
+ * adapter, and `print_lte()` in headless_run.c is the other. Returns 1 when
+ * this block settled whether the current cell's SIB1 could be read.
  */
-void update_lte(struct app *app, double now) {
+int update_lte(struct app *app, double now) {
     struct lte_session_event event;
     /* Always collect the trace, not only under the window's `analysis_mode`:
        the browser's cell-search charts are a second reader, and in `web` mode
@@ -447,6 +450,10 @@ void update_lte(struct app *app, double now) {
     double rate = (double)app->applied.sample_rate_hz;
     int factor = lte_rate_multiple(rate);
 
+    /* A borrowed rate is for the message alone: the narrow chain as well would
+       cost more than a block of 8.5 ms has. */
+    if (app->lte.sib1.borrowed)
+        return lte_sib1_step(app);
     if (factor > 1) {
         struct lte_sib1_work *work = &app->lte.sib1_work;
         pairs = lte_decimate(i_samples, q_samples, pairs, factor,
@@ -460,17 +467,11 @@ void update_lte(struct app *app, double now) {
     app->lte.earfcn = lte_earfcn_for_hz((double)app->applied.frequency_hz);
     lte_session_feed(&app->lte.session, i_samples, q_samples, pairs, rate,
                      app->device.full_scale, now, trace, &event);
-    lte_sib1_session_observe(&app->lte.sib1, &app->lte.session, &event);
-    /* The whole block this time, and not the copy. */
-    if (lte_sib1_session_feed(&app->lte.sib1, app->frame.i_samples,
-                              app->frame.q_samples, app->frame.pair_count,
-                              (double)app->applied.sample_rate_hz,
-                              &app->lte.sib1_work))
-        debug_log_write("lte", "pci %d sib1 mcc %s mnc %s after %llu blocks",
-                        app->lte.sib1.cell.pci,
-                        app->lte.sib1.message.plmn[0].mcc,
-                        app->lte.sib1.message.plmn[0].mnc,
-                        (unsigned long long)app->lte.sib1.blocks_tried);
+    if (event.cell_found)
+        lte_sib1_session_observe(&app->lte.sib1, app->applied.frequency_hz,
+                                 &app->lte.session.cell,
+                                 event.message_confirmed ? &app->lte.session.mib
+                                                         : NULL);
 
     if (event.cell_found) {
         if (app->lte.session.mib_valid) {
@@ -485,4 +486,5 @@ void update_lte(struct app *app, double now) {
                             app->lte.session.cell.frequency_offset_hz / 1e3);
         }
     }
+    return lte_sib1_step(app);
 }

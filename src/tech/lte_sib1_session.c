@@ -1,5 +1,7 @@
 #include "tech/lte_sib1_session.h"
 
+#include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 void lte_sib1_session_reset(struct lte_sib1_session *s) {
@@ -7,48 +9,187 @@ void lte_sib1_session_reset(struct lte_sib1_session *s) {
         memset(s, 0, sizeof(*s));
 }
 
-void lte_sib1_session_observe(struct lte_sib1_session *s,
-                              const struct lte_session *narrow,
-                              const struct lte_session_event *event) {
-    if (!s || !narrow || !event || !event->cell_found)
+int lte_sib1_session_on_carrier(const struct lte_sib1_session *s,
+                                uint32_t frequency_hz) {
+    /* Half LTE's 100 kHz raster. */
+    return s && llabs((long long)frequency_hz - (long long)s->frequency_hz) <
+                    50000;
+}
+
+static struct lte_sib1_cell *current_cell(struct lte_sib1_session *s) {
+    return s && s->have_current ? &s->cells[s->current] : NULL;
+}
+
+const struct lte_sib1_cell *
+lte_sib1_session_current(const struct lte_sib1_session *s) {
+    return s && s->have_current ? &s->cells[s->current] : NULL;
+}
+
+static int same_config(const struct lte_control_config *a,
+                       const struct lte_control_config *b) {
+    return a->pci == b->pci && a->prb == b->prb && a->ports == b->ports &&
+           a->phich_sixths == b->phich_sixths &&
+           a->phich_extended == b->phich_extended;
+}
+
+void lte_sib1_session_observe(struct lte_sib1_session *s, uint32_t frequency_hz,
+                              const struct lte_cell *cell,
+                              const struct lte_mib *mib) {
+    struct lte_control_config config;
+    int at;
+
+    if (!s || !cell || s->borrowed)
         return;
-    if (s->known && s->cell.pci != narrow->cell.pci)
+    if (!lte_sib1_session_on_carrier(s, frequency_hz)) {
         lte_sib1_session_reset(s);
-    /*
-     * Only this block's own confirmation will do. The session goes on holding
-     * the last message it believed after the identity changes, so its
-     * `mib_valid` can be another cell's.
-     */
-    if (event->message_confirmed && !narrow->cell.extended_cp) {
-        s->known = 1;
-        s->cell.pci = narrow->cell.pci;
-        s->cell.prb = narrow->mib.bandwidth_prb;
-        s->cell.ports = narrow->mib.antenna_ports;
-        s->cell.phich_sixths = narrow->mib.phich_resource_sixths;
-        s->cell.phich_extended = narrow->mib.phich_extended;
+        s->frequency_hz = frequency_hz;
     }
-    if (s->known)
-        s->frequency_offset_hz = narrow->cell.frequency_offset_hz;
+    s->frequency_offset_hz = cell->frequency_offset_hz;
+    for (at = 0; at < s->count; at++)
+        if (s->cells[at].cell.pci == cell->pci)
+            break;
+    s->have_current = at < s->count;
+    if (s->have_current)
+        s->current = at;
+    if (!mib || cell->extended_cp)
+        return;
+
+    memset(&config, 0, sizeof(config));
+    config.pci = cell->pci;
+    config.prb = mib->bandwidth_prb;
+    config.ports = mib->antenna_ports;
+    config.phich_sixths = mib->phich_resource_sixths;
+    config.phich_extended = mib->phich_extended;
+    if (s->have_current && same_config(&s->cells[at].cell, &config))
+        return;
+    if (!s->have_current) {
+        if (s->count == LTE_SIB1_CELLS) {
+            memmove(&s->cells[0], &s->cells[1],
+                    (LTE_SIB1_CELLS - 1) * sizeof(s->cells[0]));
+            s->count--;
+        }
+        at = s->count++;
+    }
+    memset(&s->cells[at], 0, sizeof(s->cells[at]));
+    s->cells[at].cell = config;
+    s->cells[at].rate_needed_hz =
+        (uint32_t)(lte_rate_factor(config.prb) * LTE_SAMPLE_RATE_HZ);
+    s->current = at;
+    s->have_current = 1;
+}
+
+uint32_t lte_sib1_session_wants(struct lte_sib1_session *s,
+                                uint32_t sample_rate_hz, uint32_t reach_hz) {
+    struct lte_sib1_cell *c = current_cell(s);
+
+    if (!c || s->borrowed || c->outcome != LTE_SIB1_WAITING ||
+        sample_rate_hz >= c->rate_needed_hz)
+        return 0;
+    if (reach_hz < c->rate_needed_hz) {
+        c->outcome = LTE_SIB1_OUT_OF_REACH;
+        c->rate_reach_hz = reach_hz;
+        return 0;
+    }
+    return c->rate_needed_hz;
+}
+
+void lte_sib1_session_borrowed(struct lte_sib1_session *s, double now) {
+    if (!s)
+        return;
+    s->borrowed = 1;
+    s->borrowed_at = now;
+}
+
+void lte_sib1_session_refused(struct lte_sib1_session *s) {
+    struct lte_sib1_cell *c = current_cell(s);
+
+    if (c)
+        c->outcome = LTE_SIB1_REFUSED;
 }
 
 int lte_sib1_session_feed(struct lte_sib1_session *s, const float *i_samples,
                           const float *q_samples, size_t pair_count,
-                          double sample_rate, struct lte_sib1_work *work) {
+                          double sample_rate, double now,
+                          struct lte_sib1_work *work) {
+    struct lte_sib1_cell *c = current_cell(s);
     struct lte_sib1_block block;
     int result;
 
-    if (!s || !s->known || s->valid)
+    if (!c || c->outcome != LTE_SIB1_WAITING)
         return 0;
+    if (s->borrowed)
+        c->seconds = now - s->borrowed_at;
     result = lte_sib1_find(i_samples, q_samples, pair_count, sample_rate,
-                           &s->cell, s->frequency_offset_hz, work, &block);
-    if (result < 0)
-        return 0;
-    s->blocks_tried++;
-    if (block.status == LTE_SIB1_BAD_PARITY)
-        s->parity_failures++;
-    if (result != 1 ||
-        !lte_sib1_parse(block.bits, block.bit_count, &s->message))
-        return 0;
-    s->valid = 1;
-    return 1;
+                           &c->cell, s->frequency_offset_hz, work, &block);
+    if (result >= 0) {
+        c->blocks_tried++;
+        if (block.status == LTE_SIB1_BAD_PARITY)
+            c->parity_failures++;
+        if (result == 1 &&
+            lte_sib1_parse(block.bits, block.bit_count, &c->message)) {
+            c->outcome = LTE_SIB1_ANSWERED;
+            return 1;
+        }
+    }
+    if (s->borrowed && c->seconds >= LTE_SIB1_LIMIT_SECONDS)
+        c->outcome = LTE_SIB1_TIMED_OUT;
+    return 0;
+}
+
+int lte_sib1_session_done(const struct lte_sib1_session *s) {
+    const struct lte_sib1_cell *c = lte_sib1_session_current(s);
+
+    return s && s->borrowed && (!c || c->outcome != LTE_SIB1_WAITING);
+}
+
+void lte_sib1_session_returned(struct lte_sib1_session *s) {
+    if (s)
+        s->borrowed = 0;
+}
+
+void lte_sib1_session_again(struct lte_sib1_session *s) {
+    struct lte_sib1_cell *c = current_cell(s);
+    struct lte_control_config config;
+    uint32_t needed;
+
+    if (!c)
+        return;
+    config = c->cell;
+    needed = c->rate_needed_hz;
+    memset(c, 0, sizeof(*c));
+    c->cell = config;
+    c->rate_needed_hz = needed;
+}
+
+void lte_sib1_session_status(const struct lte_sib1_session *s, char *out,
+                             size_t cap) {
+    const struct lte_sib1_cell *c = lte_sib1_session_current(s);
+
+    if (!out || cap == 0)
+        return;
+    out[0] = '\0';
+    if (!c)
+        return;
+    switch (c->outcome) {
+    case LTE_SIB1_WAITING:
+        if (s->borrowed)
+            snprintf(out, cap, "Reading SIB1 at %.2f MS/s; the measurements "
+                     "are paused.", c->rate_needed_hz / 1e6);
+        break;
+    case LTE_SIB1_OUT_OF_REACH:
+        snprintf(out, cap, "SIB1 needs %.2f MS/s to hear this whole cell; "
+                 "this source reaches %.2f.", c->rate_needed_hz / 1e6,
+                 c->rate_reach_hz / 1e6);
+        break;
+    case LTE_SIB1_REFUSED:
+        snprintf(out, cap, "The receiver would not move to %.2f MS/s to read "
+                 "SIB1.", c->rate_needed_hz / 1e6);
+        break;
+    case LTE_SIB1_TIMED_OUT:
+        snprintf(out, cap, "No SIB1 passed its CRC in %.1f s and %llu "
+                 "blocks.", c->seconds, (unsigned long long)c->blocks_tried);
+        break;
+    case LTE_SIB1_ANSWERED:
+        break;
+    }
 }

@@ -96,6 +96,54 @@ static void print_broadcast(struct app *app, const struct gsm_sch_result *sch)
     printf("\n");
 }
 
+/* Whose cell it is, or why that could not be read. Once a cell: the message
+   does not change, and it is read once. */
+static void print_sib1(const struct app *app)
+{
+    const struct lte_sib1_cell *cell = lte_sib1_session_current(&app->lte.sib1);
+    const struct lte_sib1_message *said = &cell->message;
+    char why[160];
+    int n;
+
+    if (cell->outcome != LTE_SIB1_ANSWERED) {
+        lte_sib1_session_status(&app->lte.sib1, why, sizeof(why));
+        printf("SIB1  not read. %s\n", why);
+        return;
+    }
+    printf("SIB1 ");
+    for (n = 0; n < said->plmn_count; n++)
+        printf("%s MCC %s MNC %s%s", n ? "," : "", said->plmn[n].mcc,
+               said->plmn[n].mnc, said->plmn[n].reserved ? " (reserved)" : "");
+    printf("  TAC %d  cell identity %u  band %d  %s\n", said->tracking_area,
+           said->cell_identity, said->band,
+           said->barred ? "barred" : "not barred");
+}
+
+/* The same for --lte-chain, a field to a word. */
+static void print_chain_sib1(const struct app *app)
+{
+    static const char *const reasons[] = {
+        "waiting", "read", "out-of-reach", "refused", "timed-out"
+    };
+    const struct lte_sib1_cell *cell = lte_sib1_session_current(&app->lte.sib1);
+    const struct lte_sib1_message *said = &cell->message;
+    int n;
+
+    printf("lte-chain-sib1 pci %d %s rate_hz %u blocks %llu bad_parity %llu "
+           "seconds %.3f", cell->cell.pci, reasons[cell->outcome],
+           cell->rate_needed_hz, (unsigned long long)cell->blocks_tried,
+           (unsigned long long)cell->parity_failures, cell->seconds);
+    if (cell->outcome == LTE_SIB1_ANSWERED) {
+        for (n = 0; n < said->plmn_count; n++)
+            printf(" plmn %s-%s", said->plmn[n].mcc, said->plmn[n].mnc);
+        printf(" tac %d cell_identity %u band %d barred %d",
+               said->tracking_area, said->cell_identity, said->band,
+               said->barred);
+    }
+    printf("\n");
+    fflush(stdout);
+}
+
 /*
  * What an LTE block yielded, printed only when it says something new.
  *
@@ -111,10 +159,9 @@ static void print_lte(struct app *app, double now)
     uint64_t confirmed_before = app->lte.session.mibs_confirmed;
     const struct lte_cell *cell = &app->lte.session.cell;
     const struct lte_mib *mib = &app->lte.session.mib;
-    const struct lte_sib1_message *said = &app->lte.sib1.message;
-    int had_sib1 = app->lte.sib1.valid, n;
+    int settled;
 
-    update_lte(app, now);
+    settled = update_lte(app, now);
 
     if (app->lte.session.cells_found > cells_before &&
         cell->pci != app->lte.announced_pci) {
@@ -137,17 +184,8 @@ static void print_lte(struct app *app, double now)
                lte_phich_resource_name(mib->phich_resource_sixths),
                mib->system_frame_number, mib->antenna_ports,
                mib->antenna_ports == 1 ? "" : "s");
-    /* Once a cell: the message does not change, and it is read once. */
-    if (app->lte.sib1.valid && !had_sib1) {
-        printf("SIB1 ");
-        for (n = 0; n < said->plmn_count; n++)
-            printf("%s MCC %s MNC %s%s", n ? "," : "", said->plmn[n].mcc,
-                   said->plmn[n].mnc,
-                   said->plmn[n].reserved ? " (reserved)" : "");
-        printf("  TAC %d  cell identity %u  band %d  %s\n",
-               said->tracking_area, said->cell_identity, said->band,
-               said->barred ? "barred" : "not barred");
-    }
+    if (settled)
+        print_sib1(app);
 }
 
 /*
@@ -627,13 +665,16 @@ int run_headless(struct app *app) {
         fflush(stdout);
         began = monotonic_seconds();
 
+        /* A read in progress is let finish; it has a limit of its own. */
         while (!stop_requested() &&
-               monotonic_seconds() - began < limit) {
+               (monotonic_seconds() - began < limit ||
+                app->lte.sib1.borrowed)) {
             struct timespec tick = { 0, 5 * 1000000L };
             struct slot_snapshot snapshot;
             struct lte_chain_block input;
             struct lte_chain_result r;
             int have_new = consume_latest(&app->acq, &snapshot);
+            unsigned long agreed = run.agreed;
             int verdict, c;
 
             if (!have_new) {
@@ -645,6 +686,13 @@ int run_headless(struct app *app) {
                 fprintf(stderr, "Acquisition failed: %s\n",
                         snapshot.worker_error);
                 return -1;
+            }
+            /* A borrowed rate's blocks are for SIB1 and are not walked, so the
+               counts below are of the narrow rate alone. */
+            if (app->lte.sib1.borrowed) {
+                if (lte_sib1_step(app))
+                    print_chain_sib1(app);
+                continue;
             }
             /*
              * The walk itself is `lte_chain_analysis.{c,h}` and is shared with
@@ -719,6 +767,11 @@ int run_headless(struct app *app) {
                        r.mib.quarter, r.mib_ports_combined);
             }
             fflush(stdout);
+            lte_sib1_session_observe(&app->lte.sib1, app->applied.frequency_hz,
+                                     &r.primary,
+                                     run.agreed > agreed ? &r.mib : NULL);
+            if (lte_sib1_step(app))
+                print_chain_sib1(app);
         }
         /*
          * `decoded` and `agreed`, not `parity` and `messages`.
