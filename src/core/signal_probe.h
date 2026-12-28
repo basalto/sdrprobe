@@ -231,12 +231,13 @@ int signal_find_carrier(const float *i_samples, const float *q_samples,
  * With the transform a block is about 25 ms, nearly all of it refinement, and
  * 152 searches over testfiles/ came back identical.
  *
- * `re` and `im` hold SIGNAL_COARSE_PAIRS each and come back as the sum of the
- * samples mixed down by `low_hz + k * sample_rate / SIGNAL_COARSE_PAIRS`.
+ * `re` and `im` hold `size` each, a power of two no larger than
+ * SIGNAL_COARSE_PAIRS, and come back as the sum of the first `count` samples
+ * mixed down by `low_hz + k * sample_rate / size`.
  */
 void signal_coarse_lines(const float *i_samples, const float *q_samples,
-                         double low_hz, double sample_rate, double *re,
-                         double *im);
+                         size_t count, size_t size, double low_hz,
+                         double sample_rate, double *re, double *im);
 
 #define SIGNAL_CARRIER_PRESENT_DB 15.0
 

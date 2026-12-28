@@ -147,7 +147,7 @@ CORE_HDR=$(SRC)/runtime/options.h $(SRC)/runtime/config.h $(SRC)/core/reading_or
 	$(SRC)/runtime/frame_advance.h $(SRC)/model/receiver_view_model.h $(SRC)/model/scope_view_model.h $(SRC)/model/scope_charts.h \
 	$(SRC)/model/survey_view_model.h $(SRC)/model/band_plan_view.h $(SRC)/model/site_seen.h $(SRC)/model/survey_tuning.h \
 	$(SRC)/model/fm_view_model.h $(SRC)/model/gsm_view_model.h $(SRC)/model/adsb_view_model.h $(SRC)/model/tetra_view_model.h $(SRC)/model/srd_view_model.h $(SRC)/model/lte_view_model.h $(SRC)/model/settings_view_model.h $(SRC)/model/calibration_view_model.h $(SRC)/runtime/runtime.h $(SRC)/server/websocket.h \
-	$(SRC)/server/viewer_link.h $(SRC)/server/viewer_session.h $(SRC)/server/process_cpu.h \
+	$(SRC)/server/viewer_link.h $(SRC)/server/viewer_session.h $(SRC)/server/loop_watch.h $(SRC)/server/process_cpu.h \
 	$(SRC)/server/viewer_command.h $(SRC)/tech/srd_session.h $(SRC)/server/browser.h \
 	$(SRC)/core/survey_sweep.h \
 	$(SRC)/runtime/survey_session.h $(SRC)/runtime/startup_session.h $(SRC)/core/survey_suspect.h \
@@ -253,6 +253,13 @@ check-viewer-session: $(TESTS)/viewer_session_test.c $(TESTS)/check.h \
 		-o $(BUILD)/viewer_session_test \
 		$(TESTS)/viewer_session_test.c -lm
 	$(Q)./$(BUILD)/viewer_session_test
+
+check-loop-watch: $(TESTS)/loop_watch_test.c $(TESTS)/check.h \
+		$(SRC)/server/loop_watch.h
+	@mkdir -p $(BUILD)
+	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -I$(TESTS) -o $(BUILD)/loop_watch_test \
+		$(TESTS)/loop_watch_test.c -lm
+	$(Q)./$(BUILD)/loop_watch_test
 
 check-frame-advance: $(TESTS)/frame_advance_test.c $(TESTS)/check.h \
 		$(SRC)/runtime/fm_runtime.c $(SRC)/tech/fm_session.c $(SRC)/tech/fm_dsp.c \
@@ -1168,7 +1175,7 @@ check-receiver-lease: $(TESTS)/receiver_lease_test.c $(TESTS)/check.h \
 #
 #   for r in $(CHECK_UNITS); do /usr/bin/time -f "%e $$r" $(MAKE) $$r; done
 #
-CHECK_UNITS=check-signal-probe check-layers check-no-graphics check-signal-frame check-receiver-runtime check-frame-advance check-viewer-session check-scope-view-model check-receiver-view-model check-gsm-view-model check-adsb-view-model check-tetra-view-model check-srd-view-model check-lte-view-model check-settings-view-model check-settings-apply check-calibration-view-model check-survey-view-model check-fm-view-model check-web-layout check-websocket check-viewer-link check-process-cpu check-viewer-command check-tetra-session check-lte-dsp \
+CHECK_UNITS=check-signal-probe check-layers check-no-graphics check-signal-frame check-receiver-runtime check-frame-advance check-viewer-session check-loop-watch check-scope-view-model check-receiver-view-model check-gsm-view-model check-adsb-view-model check-tetra-view-model check-srd-view-model check-lte-view-model check-settings-view-model check-settings-apply check-calibration-view-model check-survey-view-model check-fm-view-model check-web-layout check-websocket check-viewer-link check-process-cpu check-viewer-command check-tetra-session check-lte-dsp \
 	check-fm-dsp check-lte-mib check-gsm-session check-fm-session \
 	check-lte-session check-survey-session check-startup-session \
 	check-gsm-dsp check-rds \

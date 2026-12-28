@@ -51,6 +51,7 @@ make check-survey-handoff # where a survey candidate goes next
 make check-decode-controls # the decode views' controls as a browser asks for them
 make check-signal-pick # a signal picked off a waterfall, saved and reported on
 make check-calibration-reference # choosing what to calibrate against, and what it leaves behind
+make check-loop-watch # whether the serve loop keeps up, and what is slow
 make check-add-argument # the refactoring tool below, against its own traps
 make check-make-help  # every target is listed, and says what it is
 make check-gsm-session  # a GSM decode, block by block
@@ -1897,7 +1898,10 @@ that is the one thing a check cannot control. **A flag beats a variable beats
 the config file**, and an empty variable is not a value: a unit file that forgot
 to fill one in must not file every sweep under the last site used.
 
-**What the log records.** It has
+**What the log records.** `loop` says when a pass of the serve loop outlasts
+a block and which part did (`src/server/loop_watch.h`), at most once in ten
+seconds, and sums each screen up when it is left. It is what to read before
+guessing where a stall is. It also has
 `cal`, `startup`, `gsm-scan`, `lte-scan`, `config` and `installation`
 keywords, using **the same field names `--calibrate` prints** (`observed_ppm`,
 `sem_ppm`, `source`, and the five-word reason vocabulary), because two
