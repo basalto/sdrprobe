@@ -44,6 +44,8 @@ make check-acquisition # the block slot, both its modes, and its shutdown
 make check-sample-format # the same signal in an 8- and a 16-bit container
 make check-device-profile # what a receiver is, in the terms the numbers need
 make check-capture-sidecar # what a capture says about its own bytes
+make check-probe-capture # the probes read the container a capture has
+make check-probe-sources # every diagnostic in scripts/ still compiles
 make check-device-backend # the contract a receiver has to satisfy
 make check-installation # what a measurement belongs to
 make check-survey-installation # a change of site takes the installation with it
@@ -1840,14 +1842,19 @@ omitting it shifts every positional after it. And **`STEP_FCCH` and
 few-kHz effect meant stepping in a few-kHz stride and the answer came out
 quantised to the size of the thing being measured.
 
-**No `probe-*` or `bench-*` target is built by `make check`, and four of them
-had stopped compiling.** `device_profile_rtlsdr()` gained a tuner argument and
+**No `probe-*` or `bench-*` target was built by `make check`, and four of them
+had stopped compiling** -- and then three again, when `src/` grew folders, which
+is why `check-probe-sources` compiles every C file in `scripts/` now. It checks
+syntax, not linking and not output. `device_profile_rtlsdr()` gained a tuner argument and
 every *test* was updated because tests are in `CHECK_UNITS`; `gsm_chain_probe`,
 `adsb_chain_probe`, `dsp_bench` and `survey_threshold_probe` were not, and it
 was found only by reaching for one mid-diagnosis. Same shape as
 `check-signal-probe` existing and never being gated.
 
-**A probe that stops compiling is the benign case.** Both reporters carried
+**A probe that stops compiling is the benign case.** Every diagnostic that
+takes a capture opens it through `scripts/probe_capture.h`, which asks the
+sidecar for the container; until 2026-12-28 they all assumed 8-bit, and a 16-bit capture
+came back as twice as much noise under a confident report. Both reporters carried
 their own byte-to-float conversion until `.scratch/srd-434-decode/issues/05-*`
 put them through `sdr_dsp_convert_iq()`, and getting that seam wrong twice
 produced no error at all -- it produced **confident empty reports**, which is

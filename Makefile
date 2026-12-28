@@ -89,6 +89,9 @@ SRC=src
 # `server/` says so on the line, and `check-layers` no longer has to map a
 # basename to a folder to find it.
 SRC_INC=-I$(SRC)
+# What every diagnostic that takes a capture reads it through.
+PROBE_HDR=scripts/probe_capture.h $(SRC)/core/capture_sidecar.h \
+	$(SRC)/core/device_profile.h $(SRC)/core/sdr_dsp.h
 TESTS=tests
 BUILD=build
 
@@ -894,9 +897,10 @@ FORMAT16=$(foreach capture,$(FORMAT_CAPTURES), \
 		$(wildcard testfiles/$(capture).json)), \
 		$(BUILD)/testfiles16/$(capture).bin))
 
-$(BUILD)/rescale_capture: scripts/rescale_capture.c
+$(BUILD)/rescale_capture: scripts/rescale_capture.c \
+		$(SRC)/core/capture_sidecar.h $(SRC)/core/device_profile.h
 	@mkdir -p $(BUILD)
-	$(Q)$(CC) $(CFLAGS) -o $@ scripts/rescale_capture.c
+	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $@ scripts/rescale_capture.c
 
 $(BUILD)/testfiles16/%.bin: testfiles/%.bin testfiles/%.json \
 		$(BUILD)/rescale_capture
@@ -957,6 +961,29 @@ check-capture-sidecar: $(TESTS)/capture_sidecar_test.c $(TESTS)/check.h \
 	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/capture_sidecar_test \
 		$(TESTS)/capture_sidecar_test.c -lm
 	$(Q)./$(BUILD)/capture_sidecar_test
+
+check-probe-capture: $(TESTS)/probe_capture_test.c $(TESTS)/check.h \
+		$(PROBE_HDR) $(SRC)/core/sdr_dsp.c
+	@mkdir -p $(BUILD)
+	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -Iscripts -o $(BUILD)/probe_capture_test \
+		$(TESTS)/probe_capture_test.c $(SRC)/core/sdr_dsp.c -lm
+	$(Q)./$(BUILD)/probe_capture_test
+
+# Nothing else in the gate builds a diagnostic, and twice now several had
+# stopped compiling with nobody told. Syntax only: it is the includes and the
+# signatures that drift.
+PROBE_SOURCES=$(sort $(wildcard scripts/*.c))
+#: [Checks] every diagnostic in scripts/ still compiles
+check-probe-sources: $(PROBE_SOURCES) $(PROBE_HDR) $(wildcard $(SRC)/*/*.h) \
+		$(wildcard $(SRC)/tech/*.c)
+	$(Q)for f in $(PROBE_SOURCES); do \
+		$(CC) $(CFLAGS) $(SRC_INC) -fsyntax-only $$f || \
+			{ echo "  FAIL  $$f does not compile"; exit 1; }; \
+	done
+	$(Q)printf '  %-56s %5d checks   ok\n' \
+		"every diagnostic in scripts/ still compiles" $(words $(PROBE_SOURCES))
+	$(Q)if [ -n "$$CHECK_TALLY" ]; then \
+		echo "$(words $(PROBE_SOURCES)) 0" >> "$$CHECK_TALLY"; fi
 
 check-device-profile: $(TESTS)/device_profile_test.c $(TESTS)/check.h \
 		$(SRC)/core/device_profile.h $(SRC)/core/survey_bands.h \
@@ -1187,6 +1214,7 @@ CHECK_UNITS=check-signal-probe check-layers check-no-graphics check-signal-frame
 	check-installation check-survey-installation check-survey-handoff check-decode-controls check-calibration-reference check-signal-pick check-calibration check-device-profile \
 	check-survey-carrier check-scan check-survey-sweep check-survey-bands \
 	check-lte-confirm check-lte-findings check-capture-sidecar \
+	check-probe-capture check-probe-sources \
 	check-band-plan check-debug-log check-adsb-analysis \
 	check-fm-scan check-freq-window check-page-data check-survey-confirm \
 	check-gsm-continuity check-receiver-lease check-lte-stats \
@@ -1272,7 +1300,7 @@ RATE_FM_FILTER ?= 2048000
 # Rectangular against shaped biphase filter, over the same samples at a sweep
 # of added noise. Answers whether the theoretical decibel is worth having.
 #: RDS: which biphase filter, over the same samples (FILE_FM_FILTER=)
-probe-fm-filter: scripts/fm_filter_probe.c $(SRC)/tech/fm_dsp.c $(SRC)/tech/fm_dsp.h \
+probe-fm-filter: scripts/fm_filter_probe.c $(PROBE_HDR) $(SRC)/tech/fm_dsp.c $(SRC)/tech/fm_dsp.h \
 		$(SRC)/tech/rds.c $(SRC)/tech/rds.h $(SRC)/core/sdr_dsp.c $(SRC)/core/sdr_dsp.h
 	@mkdir -p $(BUILD)
 	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/fm_filter_probe \
@@ -1354,7 +1382,7 @@ check-lte-transport: $(TESTS)/lte_transport_test.c $(TESTS)/check.h \
 	$(Q)./$(BUILD)/lte_transport_test
 
 #: walk the GSM SCH chain, stage by stage (FILE=)
-probe-gsm-chain: scripts/gsm_chain_probe.c $(SRC)/tech/gsm_dsp.c $(SRC)/tech/gsm_dsp.h \
+probe-gsm-chain: scripts/gsm_chain_probe.c $(PROBE_HDR) $(SRC)/tech/gsm_dsp.c $(SRC)/tech/gsm_dsp.h \
 		$(SRC)/core/sdr_dsp.c $(SRC)/core/sdr_dsp.h
 	@mkdir -p $(BUILD)
 	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/gsm_chain_probe \
@@ -1364,7 +1392,7 @@ probe-gsm-chain: scripts/gsm_chain_probe.c $(SRC)/tech/gsm_dsp.c $(SRC)/tech/gsm
 # White-box diagnostic walk through the ADS-B Mode S decode chain.
 FILE_ADSB ?= testfiles/adsb_modes1.bin
 #: walk the Mode S chain, stage by stage (FILE_ADSB=)
-probe-adsb-chain: scripts/adsb_chain_probe.c $(SRC)/tech/adsb_dsp.c $(SRC)/tech/adsb_dsp.h \
+probe-adsb-chain: scripts/adsb_chain_probe.c $(PROBE_HDR) $(SRC)/tech/adsb_dsp.c $(SRC)/tech/adsb_dsp.h \
 		$(SRC)/core/sdr_dsp.c $(SRC)/core/sdr_dsp.h
 	@mkdir -p $(BUILD)
 	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/adsb_chain_probe \
@@ -1375,21 +1403,24 @@ probe-adsb-chain: scripts/adsb_chain_probe.c $(SRC)/tech/adsb_dsp.c $(SRC)/tech/
 FILE_LTE ?= testfiles/lte_b20_pci28.bin
 FILE_NBIOT ?= captures/nbiot.bin
 #: is there NB-IoT here? (FILE_NBIOT=, or --self-test)
-probe-nbiot: scripts/nbiot_gate.c $(SRC)/tech/lte_dsp.h
+probe-nbiot: scripts/nbiot_gate.c $(PROBE_HDR) $(SRC)/tech/lte_dsp.h \
+		$(SRC)/core/sdr_dsp.c
 	@mkdir -p $(BUILD)
 	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/nbiot_gate \
-		scripts/nbiot_gate.c -lm
+		scripts/nbiot_gate.c $(SRC)/core/sdr_dsp.c -lm
 	$(Q)./$(BUILD)/nbiot_gate $(FILE_NBIOT)
 
 #: walk the LTE chain over a capture, single-cell beside multi-cell (FILE_LTE=)
-probe-lte-chain: scripts/lte_chain_probe.c $(SRC)/tech/lte_dsp.c $(SRC)/tech/lte_dsp.h \
+probe-lte-chain: scripts/lte_chain_probe.c $(PROBE_HDR) $(SRC)/tech/lte_dsp.c $(SRC)/tech/lte_dsp.h \
 		$(SRC)/tech/lte_mib.c $(SRC)/tech/lte_mib.h $(SRC)/tech/lte_gold.h \
 		$(SRC)/tech/lte_chain_analysis.c $(SRC)/tech/lte_chain_analysis.h \
-		$(SRC)/tech/lte_session.c $(SRC)/tech/lte_session.h
+		$(SRC)/tech/lte_session.c $(SRC)/tech/lte_session.h \
+		$(SRC)/core/sdr_dsp.c
 	@mkdir -p $(BUILD)
 	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/lte_chain_probe \
 		scripts/lte_chain_probe.c $(SRC)/tech/lte_chain_analysis.c \
-		$(SRC)/tech/lte_session.c $(SRC)/tech/lte_mib.c -lm
+		$(SRC)/tech/lte_session.c $(SRC)/tech/lte_mib.c \
+		$(SRC)/core/sdr_dsp.c -lm
 	$(Q)./$(BUILD)/lte_chain_probe $(FILE_LTE)
 
 # Where the two-cell fixture stops separating two cells, and whether that is a
@@ -1455,15 +1486,17 @@ PAIRS_SIGNAL?=0
 # the detector that knows the difference -- swept, with a narrow search at
 # each step, because the shipping one picks one winner over 50 kHz.
 #: every coherent tone in a GSM channel, and which is the FCCH (FILE_FCCH= RATE_FCCH= CARRIER_FCCH=)
-probe-fcch: scripts/fcch_probe.c $(SRC)/tech/gsm_dsp.c $(SRC)/tech/gsm_dsp.h
+probe-fcch: scripts/fcch_probe.c $(PROBE_HDR) $(SRC)/tech/gsm_dsp.c $(SRC)/tech/gsm_dsp.h \
+		$(SRC)/core/sdr_dsp.c
 	@mkdir -p $(BUILD)
 	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/fcch_probe \
-		scripts/fcch_probe.c $(SRC)/tech/gsm_dsp.c -lm
+		scripts/fcch_probe.c $(SRC)/tech/gsm_dsp.c \
+		$(SRC)/core/sdr_dsp.c -lm
 	$(Q)./$(BUILD)/fcch_probe $(FILE_FCCH) $(RATE_FCCH) $(CARRIER_FCCH) \
 		$(SPAN_FCCH) $(STEP_FCCH) $(HALF_FCCH)
 
 #: on air, or noise? a signal measured against its own controls (FILE_SIGNAL= AT_SIGNAL= CONTROLS_SIGNAL=)
-probe-signal: scripts/signal_report.c $(SRC)/core/signal_probe.c \
+probe-signal: scripts/signal_report.c $(PROBE_HDR) $(SRC)/core/signal_probe.c \
 		$(SRC)/core/signal_probe.h $(SRC)/core/sdr_dsp.c $(SRC)/core/sdr_dsp.h \
 		$(SRC)/core/device_profile.h
 	@mkdir -p $(BUILD)
@@ -1494,7 +1527,7 @@ GUARD_OOK?=50000
 BUCKET_OOK?=10
 RUNS_OOK?=48
 #: where the transmissions are in a capture, and what modulation they carry (FILE_OOK=)
-probe-ook: scripts/ook_report.c $(SRC)/core/signal_probe.c $(SRC)/core/signal_probe.h \
+probe-ook: scripts/ook_report.c $(PROBE_HDR) $(SRC)/core/signal_probe.c $(SRC)/core/signal_probe.h \
 		$(SRC)/core/sdr_dsp.c $(SRC)/core/sdr_dsp.h
 	@mkdir -p $(BUILD)
 	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/ook_report \
@@ -1510,7 +1543,7 @@ probe-ook: scripts/ook_report.c $(SRC)/core/signal_probe.c $(SRC)/core/signal_pr
 FILE_SRD?=testfiles/srd_remote_control_fsk.bin
 RATE_SRD?=2000000
 #: and what they say: runs, chips, violations, frames (FILE_SRD=)
-probe-srd: scripts/srd_report.c $(SRC)/tech/srd_dsp.c $(SRC)/tech/srd_dsp.h \
+probe-srd: scripts/srd_report.c $(PROBE_HDR) $(SRC)/tech/srd_dsp.c $(SRC)/tech/srd_dsp.h \
 		$(SRC)/tech/srd_frame.c $(SRC)/tech/srd_frame.h $(SRC)/core/signal_probe.c \
 		$(SRC)/core/signal_probe.h $(SRC)/core/sdr_dsp.c $(SRC)/core/sdr_dsp.h
 	@mkdir -p $(BUILD)
@@ -1536,11 +1569,12 @@ probe-artifacts: scripts/artifact_sweep.sh sdrprobe
 		./scripts/artifact_sweep.sh
 
 #: LTE or 5G NR? which subcarrier spacing? (FILE_PERIODICITY=)
-probe-periodicity: scripts/signal_periodicity.c $(SRC)/core/signal_probe.c \
-		$(SRC)/core/signal_probe.h
+probe-periodicity: scripts/signal_periodicity.c $(PROBE_HDR) $(SRC)/core/signal_probe.c \
+		$(SRC)/core/signal_probe.h $(SRC)/core/sdr_dsp.c
 	@mkdir -p $(BUILD)
 	$(Q)$(CC) $(CFLAGS) -o $(BUILD)/signal_periodicity \
-		$(SRC_INC) scripts/signal_periodicity.c $(SRC)/core/signal_probe.c -lm
+		$(SRC_INC) scripts/signal_periodicity.c $(SRC)/core/signal_probe.c \
+		$(SRC)/core/sdr_dsp.c -lm
 	$(Q)./$(BUILD)/signal_periodicity $(FILE_PERIODICITY) $(RATE_PERIODICITY)
 
 # Every screen the program has, rendered to look at. A change that draws is not
@@ -1562,7 +1596,7 @@ bench-serve: sdrprobe
 	$(Q)sh scripts/serve_cost.sh
 
 #: [Diagnostics] what the DSP costs against the 65.5 ms a block covers (BENCH_ARCH=-march=native)
-bench-dsp: scripts/dsp_bench.c $(DSP_SRC) $(DSP_HDR)
+bench-dsp: scripts/dsp_bench.c $(PROBE_HDR) $(DSP_SRC) $(DSP_HDR)
 	@mkdir -p $(BUILD)
 	$(Q)$(CC) $(CFLAGS) $(BENCH_ARCH) $(SRC_INC) -o $(BUILD)/dsp_bench \
 		scripts/dsp_bench.c $(DSP_SRC) -lm

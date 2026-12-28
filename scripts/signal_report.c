@@ -39,9 +39,8 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "core/device_profile.h"
-#include "core/sdr_dsp.h"
 #include "core/signal_probe.h"
+#include "probe_capture.h"
 
 /*
  * A ceiling, not a default. It used to be 4000000 -- 2.00 s at 2 MS/s -- and
@@ -50,7 +49,7 @@
  * and a confident absence. The whole file is read now and the cap only says
  * how much memory this is allowed to want; reaching it prints a line.
  *
- * 64M pairs is 32 s at 2 MS/s and costs 768 MB across three arrays, so it is
+ * 64M pairs is 32 s at 2 MS/s and costs 512 MB across two arrays, so it is
  * allocated from the file's own size rather than reserved.
  */
 #define MAX_PAIRS 64000000
@@ -58,50 +57,27 @@
 
 static float *samples_i;
 static float *samples_q;
-static float *samples_magnitude;
 
 /*
- * Through the program's own byte-to-float seam, not a private copy of it.
- *
- * There is exactly one such seam -- sdr_dsp_convert_iq() -- and the whole
- * argument that a 12-bit container decodes identically to an 8-bit one rests
- * on everything downstream taking floats from it. A diagnostic that spells
- * the conversion out again is a second seam that can disagree with the first,
- * silently and only about captures nobody has looked at: this one hardcoded
- * the house 8-bit format, so a wider container would have been read as noise
- * with a confident report printed over it.
+ * Through the program's own byte-to-float seam, not a private copy of it: a
+ * second conversion can disagree with the first silently, and only about
+ * captures nobody has looked at. probe_capture.h asks the sidecar which
+ * container this is.
  *
  * The samples arrive in the device's own counts rather than normalised to
  * unity. Nothing here is affected, because every statistic this tool prints
- * is a ratio -- dB over a floor, a fraction, a coefficient of variation --
- * and that was verified by diffing the whole report across the change rather
- * than by reasoning about it.
- *
- * The magnitudes are a by-product this tool never reads, but the seam refuses
- * a NULL there and returns zero pairs, which reads exactly like an empty
- * capture.
- *
- * The DC offset is left in, because that is what `app->i_samples` carries --
- * only the spectrum path removes it. A tool that quietly cleaned the samples
- * would answer a question the program never asks.
+ * is a ratio -- dB over a floor, a fraction, a coefficient of variation.
  */
 static size_t load(const char *path, const struct device_profile *device) {
     FILE *file = fopen(path, "rb");
-    static unsigned char raw[65536];
-    size_t count = 0, capacity;
-    long size;
+    size_t count, capacity;
 
     if (!file) {
         perror(path);
         exit(2);
     }
     /* Sized from the file, so the whole of it is read. */
-    if (fseek(file, 0, SEEK_END) != 0 || (size = ftell(file)) < 0) {
-        perror(path);
-        exit(2);
-    }
-    rewind(file);
-    capacity = (size_t)size / device->bytes_per_pair;
+    capacity = probe_capture_pairs(file, device);
     if (capacity > MAX_PAIRS) {
         fprintf(stderr,
                 "  note: %s holds %zu pairs; reading the first %d, which is "
@@ -109,32 +85,18 @@ static size_t load(const char *path, const struct device_profile *device) {
                 path, capacity, MAX_PAIRS);
         capacity = MAX_PAIRS;
     }
-    if (!capacity)
+    if (!capacity) {
+        fclose(file);
         return 0;
+    }
     samples_i = malloc(capacity * sizeof *samples_i);
     samples_q = malloc(capacity * sizeof *samples_q);
-    samples_magnitude = malloc(capacity * sizeof *samples_magnitude);
-    if (!samples_i || !samples_q || !samples_magnitude) {
+    if (!samples_i || !samples_q) {
         fprintf(stderr, "out of memory for %zu pairs\n", capacity);
         exit(2);
     }
-    while (count < capacity) {
-        size_t want = capacity - count;
-        size_t got;
-
-        if (want > sizeof raw / device->bytes_per_pair)
-            want = sizeof raw / device->bytes_per_pair;
-        got = fread(raw, device->bytes_per_pair, want, file);
-        if (!got)
-            break;
-        if (sdr_dsp_convert_iq(device, raw, got * device->bytes_per_pair,
-                               samples_i + count, samples_q + count,
-                               samples_magnitude + count, got) != got) {
-            fprintf(stderr, "the sample seam refused %zu pairs\n", got);
-            exit(2);
-        }
-        count += got;
-    }
+    count = probe_capture_read(file, device, samples_i, samples_q, NULL,
+                               capacity);
     fclose(file);
     return count;
 }
@@ -297,12 +259,8 @@ int main(int argc, char **argv) {
        from the offset instead would silently refuse to measure a capture
        recorded on top of its signal, which is the common mistake and worth
        an explicit answer rather than a quiet one. */
-    /*
-     * The house receiver's profile, because a capture is 8-bit interleaved
-     * I/Q unless its sidecar says otherwise. The tuner is named only so the
-     * profile is a real one; nothing here reads its reach.
-     */
-    device = device_profile_rtlsdr("probe", DEVICE_TUNER_R820T, NULL, 0);
+    if (probe_capture_profile(path, rate, &device) < 0)
+        return 2;
     pairs = load(path, &device);
     /*
      * How much of the capture to use, because the answer depends on it and

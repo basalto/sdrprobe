@@ -38,6 +38,8 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "core/capture_sidecar.h"
+
 /* Bytes of input per pass. Captures here run to twelve megabytes and there is
    no reason to hold one whole. */
 #define CHUNK_BYTES 65536
@@ -46,17 +48,6 @@
    so a reader of the generated file needs nothing but the file. */
 #define RESCALE_GAIN 16
 #define RESCALE_FULL_SCALE 2040.0
-
-/* Swap a trailing .bin for .json, or append .json when there is no extension
-   to replace. The same rule as capture_sidecar_path(),
-   copied so this tool builds from one file. */
-static void sidecar_path(const char *bin_path, char *out, size_t out_size) {
-    size_t n = strlen(bin_path);
-    if (n > 4 && strcmp(bin_path + n - 4, ".bin") == 0)
-        snprintf(out, out_size, "%.*s.json", (int)(n - 4), bin_path);
-    else
-        snprintf(out, out_size, "%s.json", bin_path);
-}
 
 /* Whether a sidecar line carries exactly this key. The closing quote is part
    of the match, so "bytes" does not also match "bytes_per_pair". */
@@ -130,8 +121,8 @@ static void strip_trailing_comma(char *line) {
 static int write_sidecar(const char *in_bin, const char *out_bin,
                          unsigned long long out_bytes) {
     char in_json[4096], out_json[4096];
-    sidecar_path(in_bin, in_json, sizeof(in_json));
-    sidecar_path(out_bin, out_json, sizeof(out_json));
+    capture_sidecar_path(in_bin, in_json, sizeof(in_json));
+    capture_sidecar_path(out_bin, out_json, sizeof(out_json));
 
     FILE *out = fopen(out_json, "w");
     if (!out) {
@@ -221,6 +212,16 @@ int main(int argc, char **argv) {
     }
     const char *in_path = argv[1];
     const char *out_path = argv[2];
+    struct capture_sidecar sidecar;
+
+    /* A wide capture read as bytes would rescale into a plausible file of
+       noise, with a sidecar vouching for it. */
+    if (capture_sidecar_read(in_path, &sidecar) < 0 ||
+        sidecar.format != SAMPLE_FORMAT_U8) {
+        fprintf(stderr, "rescale_capture: %s is not an 8-bit capture\n",
+                in_path);
+        return 1;
+    }
 
     FILE *in = fopen(in_path, "rb");
     if (!in) {

@@ -22,25 +22,43 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-VARS = {"$(TESTS)": "tests", "$(SRC)": "src", "$(BUILD)": "build"}
+
+
+def expand(text, variables):
+    """The variables, $(wildcard) and $(sort) in a prerequisite list.
+
+    Without this a rule that names its files through any of them is never
+    picked, and nothing says so. Anything else is left as it is written.
+    """
+    def wildcard(match):
+        return " ".join(str(p.relative_to(ROOT))
+                        for word in match.group(1).split()
+                        for p in sorted(ROOT.glob(word)))
+    before = None
+    while text != before:
+        before = text
+        text = re.sub(r"\$\((\w+)\)",
+                      lambda m: variables.get(m.group(1), m.group(0)), text)
+        text = re.sub(r"\$\(wildcard ([^()$]*)\)", wildcard, text)
+        text = re.sub(r"\$\(sort ([^()$]*)\)", r"\1", text)
+    return text
 
 
 def check_rules(makefile):
     """{target: [prerequisite paths]} for every check-* rule with a recipe."""
     text = makefile.read_text()
     text = re.sub(r"\\\n\s*", " ", text)          # join continuations
+    # A variable that names itself would never settle.
+    variables = {name: value for name, value in
+                 re.findall(r"^(\w+)\s*[:?]?=[ \t]*(.*)$", text, re.M)
+                 if "$(%s)" % name not in value}
     rules = {}
     for line in text.splitlines():
         match = re.match(r"^(check-[a-z0-9-]+):(.*)$", line)
         if not match:
             continue
         target, rest = match.group(1), match.group(2)
-        prereqs = []
-        for word in rest.split():
-            for name, value in VARS.items():
-                word = word.replace(name, value)
-            prereqs.append(word)
-        rules[target] = prereqs
+        rules[target] = expand(rest, variables).split()
     return rules
 
 

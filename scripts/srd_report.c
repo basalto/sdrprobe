@@ -29,8 +29,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "core/device_profile.h"
-#include "core/sdr_dsp.h"
+#include "probe_capture.h"
 #include "tech/srd_dsp.h"
 #include "tech/srd_frame.h"
 
@@ -39,54 +38,32 @@
 
 static struct device_profile g_device;
 
-/* The seam refuses a NULL magnitude array rather than skipping the work, and
-   an empty report is what that looks like from outside (ticket 05). Nothing
-   here wants the magnitudes; the buffer exists to satisfy the contract. */
-static float *g_magnitude;
-
 static float *g_i, *g_q, *g_sig;
 static struct srd_run g_runs[MAX_RUNS];
 static uint8_t g_chips[MAX_CHIPS];
 
-static size_t load_capture(const char *path, double *seconds_out) {
+static size_t load_capture(const char *path) {
     FILE *f = fopen(path, "rb");
-    unsigned char *raw;
-    long bytes;
     size_t pairs;
 
     if (!f) {
         fprintf(stderr, "cannot open %s\n", path);
         return 0;
     }
-    fseek(f, 0, SEEK_END);
-    bytes = ftell(f);
-    fseek(f, 0, SEEK_SET);
-
-    pairs = (size_t)bytes / g_device.bytes_per_pair;
-    raw = malloc((size_t)bytes);
+    pairs = probe_capture_pairs(f, &g_device);
     g_i = malloc(pairs * sizeof(float));
     g_q = malloc(pairs * sizeof(float));
-    g_magnitude = malloc(pairs * sizeof(float));
-    if (!raw || !g_i || !g_q || !g_magnitude) {
+    if (!g_i || !g_q) {
         fprintf(stderr, "out of memory for %zu pairs\n", pairs);
         fclose(f);
         return 0;
     }
-    if (fread(raw, 1, (size_t)bytes, f) != (size_t)bytes) {
+    if (probe_capture_read(f, &g_device, g_i, g_q, NULL, pairs) != pairs) {
         fprintf(stderr, "short read on %s\n", path);
         fclose(f);
         return 0;
     }
     fclose(f);
-
-    if (sdr_dsp_convert_iq(&g_device, raw, (size_t)bytes, g_i, g_q,
-                           g_magnitude, pairs) != pairs) {
-        fprintf(stderr, "the sample seam refused %zu pairs\n", pairs);
-        free(raw);
-        return 0;
-    }
-    free(raw);
-    *seconds_out = 0.0;
     return pairs;
 }
 
@@ -177,12 +154,12 @@ int main(int argc, char **argv) {
     double sample_rate = argc > 2 ? atof(argv[2]) : 2000000.0;
     struct srd_transmission txs[SRD_MAX_TRANSMISSIONS];
     size_t pairs;
-    double unused;
     int count, t;
 
-    g_device = device_profile_rtlsdr("probe", DEVICE_TUNER_R820T, NULL, 0);
+    if (probe_capture_profile(path, sample_rate, &g_device) < 0)
+        return 1;
 
-    pairs = load_capture(path, &unused);
+    pairs = load_capture(path);
     if (pairs == 0)
         return 1;
 

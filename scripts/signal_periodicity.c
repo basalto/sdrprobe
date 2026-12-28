@@ -32,6 +32,7 @@
 #include <stdlib.h>
 
 #include "core/signal_probe.h"
+#include "probe_capture.h"
 
 static int cmp(const void *a, const void *b) {
     double x = *(const double *)a, y = *(const double *)b;
@@ -51,8 +52,9 @@ int main(int argc, char **argv) {
     double rate = argc > 2 ? atof(argv[2]) : 1920000.0;
     double periods_ms[] = { 5.0, 10.0, 20.0, 40.0 };
     size_t n_periods = sizeof(periods_ms) / sizeof(periods_ms[0]);
-    unsigned char *raw; float *re, *im; FILE *f;
-    size_t bytes, pairs, i, k, lag, best_lag = 0;
+    struct device_profile device;
+    float *re, *im; FILE *f;
+    size_t pairs, i, k, lag, best_lag = 0;
     double dc_r = 0.0, dc_i = 0.0;
     double best_period = 0.0, best_ratio = 0.0, five_ratio = 0.0;
     double ratios[8] = { 0.0 };
@@ -62,21 +64,21 @@ int main(int argc, char **argv) {
         fprintf(stderr, "usage: signal_periodicity <capture> [sample_rate]\n");
         return 2;
     }
+    if (probe_capture_profile(path, rate, &device) < 0)
+        return 2;
     f = fopen(path, "rb");
     if (!f) { perror(path); return 2; }
-    fseek(f, 0, SEEK_END); bytes = (size_t)ftell(f); fseek(f, 0, SEEK_SET);
-    pairs = bytes / 2;
-    raw = malloc(bytes);
+    pairs = probe_capture_pairs(f, &device);
     re = malloc(pairs * sizeof(*re));
     im = malloc(pairs * sizeof(*im));
-    if (!raw || !re || !im || fread(raw, 1, bytes, f) != bytes) {
+    if (!re || !im ||
+        probe_capture_read(f, &device, re, im, NULL, pairs) != pairs) {
         fprintf(stderr, "could not read %s\n", path);
         return 2;
     }
     fclose(f);
+    probe_capture_normalise(&device, re, im, pairs);
     for (i = 0; i < pairs; i++) {
-        re[i] = ((float)raw[2 * i] - 127.5f) / 127.5f;
-        im[i] = ((float)raw[2 * i + 1] - 127.5f) / 127.5f;
         dc_r += re[i]; dc_i += im[i];
     }
     dc_r /= (double)pairs; dc_i /= (double)pairs;
@@ -172,6 +174,6 @@ int main(int argc, char **argv) {
         printf("  * At 15 kHz a synchronisation block's 127 subcarriers span\n"
                "    1.905 MHz, which fits the 1.92 MS/s grid.\n");
 
-    free(raw); free(re); free(im);
+    free(re); free(im);
     return 0;
 }

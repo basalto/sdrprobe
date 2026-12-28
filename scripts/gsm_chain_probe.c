@@ -21,17 +21,14 @@
 #include <string.h>
 
 /* Pull in the plugin's implementation (and its statics) directly. */
-#include "gsm_dsp.c"
-#include "core/device_profile.h"
+#include "tech/gsm_dsp.c"
+#include "probe_capture.h"
 
-#define BLOCK_BYTES (16 * 16384)
-#define BLOCK_PAIRS (BLOCK_BYTES / 2)
+#define BLOCK_PAIRS 131072
 #define NOMINAL_OFFSET_HZ 400000.0
 #define SAMPLE_RATE_HZ 2000000.0
 
-/* The receiver these were written against: an 8-bit container at 127.5 full
-   scale. Set in main() rather than initialised here, because it comes from
-   device_profile_rtlsdr() and that is a function. */
+/* What the capture's sidecar says it holds. */
 static struct device_profile g_probe_device;
 
 static const char *yesno(int v) { return v ? "yes" : "no"; }
@@ -59,15 +56,15 @@ static int frame_number(int t1, int t2, int t3) {
 }
 
 /* Walk one block through every stage of the chain, printing as we go. */
-static int probe_block(const unsigned char *raw, size_t bytes) {
-    static float I[BLOCK_PAIRS], Q[BLOCK_PAIRS], M[BLOCK_PAIRS];
-    size_t pairs = sdr_dsp_convert_iq(&g_probe_device, raw, bytes, I, Q, M, BLOCK_PAIRS);
+static int probe_block(const float *I, const float *Q, size_t pairs) {
     double fs = SAMPLE_RATE_HZ;
     double sps = fs / GSM_SYMBOL_RATE_HZ;
 
     puts("========================================================================");
     puts("STAGE 1  byte->float I/Q conversion (generic core)");
-    puts("  Unsigned 8-bit interleaved I/Q, 127.5 = zero. One pair per sample.");
+    printf("  %s interleaved I/Q, %g = zero. One pair per sample.\n",
+           probe_capture_format_name(&g_probe_device),
+           (double)device_format_zero_offset(g_probe_device.format));
     printf("  pairs=%zu  sample_rate=%.0f S/s  samples/symbol=%.4f\n",
            pairs, fs, sps);
 
@@ -363,14 +360,14 @@ static void consistency_sweep(FILE *f) {
     puts("block decoded nothing.");
 
     int prev_fn = 0, have_prev = 0;
-    static unsigned char raw[BLOCK_BYTES];
-    static float I[BLOCK_PAIRS], Q[BLOCK_PAIRS], M[BLOCK_PAIRS];
+    static float I[BLOCK_PAIRS], Q[BLOCK_PAIRS];
     int blk = 0, decoded = 0;
     int bsic_hist[64] = { 0 };
     int t1_min = 1 << 30, t1_max = -1, bsic_mode = -1;
     rewind(f);
-    while (fread(raw, 1, BLOCK_BYTES, f) == BLOCK_BYTES) {
-        size_t pairs = sdr_dsp_convert_iq(&g_probe_device, raw, BLOCK_BYTES, I, Q, M, BLOCK_PAIRS);
+    while (probe_capture_read(f, &g_probe_device, I, Q, NULL, BLOCK_PAIRS) ==
+           BLOCK_PAIRS) {
+        size_t pairs = BLOCK_PAIRS;
         struct gsm_sch_result r;
         if (gsm_sch_decode(I, Q, pairs, SAMPLE_RATE_HZ, NOMINAL_OFFSET_HZ, GSM_OPT_FILTER|GSM_OPT_FINECFO|GSM_OPT_TRELLIS, &r,
                            NULL)) {
@@ -415,8 +412,9 @@ static void consistency_sweep(FILE *f) {
 }
 
 int main(int argc, char **argv) {
-    g_probe_device = device_profile_rtlsdr("check", DEVICE_TUNER_R820T, NULL, 0);
     const char *path = argc > 1 ? argv[1] : "testfiles/gsm_arfcn_69.bin";
+    if (probe_capture_profile(path, SAMPLE_RATE_HZ, &g_probe_device) < 0)
+        return 2;
     FILE *f = fopen(path, "rb");
     if (!f) {
         fprintf(stderr, "cannot open %s\n", path);
@@ -425,9 +423,10 @@ int main(int argc, char **argv) {
     printf("GSM SCH chain probe on %s\n", path);
 
     
-    static unsigned char raw[BLOCK_BYTES];
-    if (fread(raw, 1, BLOCK_BYTES, f) == BLOCK_BYTES)
-        probe_block(raw, BLOCK_BYTES);
+    static float I[BLOCK_PAIRS], Q[BLOCK_PAIRS];
+    if (probe_capture_read(f, &g_probe_device, I, Q, NULL, BLOCK_PAIRS) ==
+        BLOCK_PAIRS)
+        probe_block(I, Q, BLOCK_PAIRS);
     else
         puts("(file shorter than one block; skipping single-block walk)");
 
