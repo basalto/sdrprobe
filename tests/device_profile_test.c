@@ -504,6 +504,31 @@ static void test_a_correction_made_in_the_tuning(void) {
                                         32), wanted, 0.01);
     check_true("no correction asks for exactly that",
                device_tuning_to_ask_for(wanted, 0) == wanted);
+
+    /* 0.36 ppm is what a whole number left of the B210's correction. */
+    check_close("hundredths move it too",
+                wanted - device_tuning_to_ask_for(wanted, -3.64),
+                -3485.7, 0.5);
+}
+
+/* librtlsdr is given a whole number, and the tuning makes up the rest. */
+static void test_a_correction_in_two_parts(void) {
+    double ppm;
+
+    for (ppm = -40.0; ppm <= 40.0; ppm += 0.37) {
+        double whole = 1.0 + device_ppm_whole(ppm) / 1e6;
+        double lands = device_tuning_to_ask_for(957.6e6 / whole,
+                                                device_ppm_rest(ppm)) *
+                       (1.0 + ppm / 1e6);
+
+        check_msg(fabs(lands - 957.6e6) < 0.1,
+                  "%+g ppm lands %.2f Hz away\n", ppm, lands - 957.6e6);
+        check_msg(fabs(device_ppm_rest(ppm)) <= 0.5,
+                  "%+g ppm leaves %g to the tuning\n", ppm,
+                  device_ppm_rest(ppm));
+    }
+    check_true("a whole one leaves the tuning alone",
+               device_ppm_rest(-31.0) == 0.0);
 }
 
 int main(void) {
@@ -518,5 +543,6 @@ int main(void) {
     test_validity_catches_a_mismatched_struct();
     test_a_long_name_is_bounded();
     test_a_correction_made_in_the_tuning();
+    test_a_correction_in_two_parts();
     return check_report("what a receiver is, in the terms the numbers need");
 }

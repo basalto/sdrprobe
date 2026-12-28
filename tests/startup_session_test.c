@@ -304,7 +304,7 @@ static void test_the_measured_correction_is_the_error_that_was_there(void) {
                 s.track.recent_center, 20.0, 1.0);
     /*
      * And the correction is its **negation**, which is the whole of
-     * sdr_dsp_corrected_ppm(): `current - residual`. Written as +20 first, and
+     * calibration_suggested_ppm(): `current - residual`. Written as +20 first, and
      * that was a wrong claim beside right arithmetic -- the same shape of
      * fault CLAUDE.md records for the reading-origin sign. A tone reading
      * 20 ppm high needs -20 applied to bring it back, and applying the

@@ -28,7 +28,7 @@ static void note(const char *what, double value) {
 }
 
 /* The receiver, as far as this needs one. */
-int retune_receiver(struct app *a, uint32_t frequency, int ppm) {
+int retune_receiver(struct app *a, uint32_t frequency, double ppm) {
     (void)ppm;
     note("tune", (double)frequency);
     if (refuse)
@@ -38,7 +38,7 @@ int retune_receiver(struct app *a, uint32_t frequency, int ppm) {
 }
 
 int retune_receiver_at_rate(struct app *a, uint32_t frequency, uint32_t rate,
-                            int ppm) {
+                            double ppm) {
     a->applied.sample_rate_hz = rate;
     return retune_receiver(a, frequency, ppm);
 }
@@ -48,7 +48,7 @@ int drift_check_end(struct app *a) {
     return 0;
 }
 
-void calibration_correction_moved(struct app *a, int was) {
+void calibration_correction_moved(struct app *a, double was) {
     (void)a;
     (void)was;
 }

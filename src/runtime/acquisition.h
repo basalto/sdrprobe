@@ -113,6 +113,10 @@ struct slot_snapshot {
 #define DRIFT_MAX_PPM 2.0
 #define DRIFT_MIN_MEASUREMENTS 8
 #define DRIFT_RECENT 64
+/* The same question asked of a GPS's pulse, one reading for each look at the
+   clock (receiver_clock.h): judged from three, over the last minute. */
+#define PULSE_DRIFT_MIN_READINGS 3
+#define PULSE_DRIFT_RECENT 12
 
 
 /*
@@ -147,7 +151,7 @@ struct acquisition {
     int record_gain_tenths;      /* value in record_gain_unit, not always tenths */
     enum gain_unit record_gain_unit;
     int record_manual_gain;
-    int record_ppm;
+    double record_ppm;
     int record_arfcn;
     double record_carrier_offset_hz;
     char record_technology[16];
@@ -178,7 +182,7 @@ struct acquisition_record_request {
     int gain_tenths;        /* value in gain_unit; the field name is historical */
     enum gain_unit gain_unit;
     int manual_gain;
-    int ppm;
+    double ppm;
     int arfcn;              /* 0 when not tuned via the GSM view */
     double carrier_offset_hz;
     /* Which technology the capture was taken for ("gsm", "adsb"). The reader

@@ -4,6 +4,8 @@
 #include "runtime/acquisition.h"   /* SPECTRUM_TOP_DBFS */
 #include "runtime/version.h"
 #include "core/device_profile.h"
+#include "core/nmea.h"
+#include "runtime/receiver_clock.h"
 #include "model/receiver_view_model.h"
 
 #include <string.h>
@@ -193,18 +195,144 @@ static void test_what_the_correction_is_worth(void) {
     receiver_correction_build(&cal, 700.0, &rvm);
     check_str("an LTE one has no age", rvm.correction,
               "+33 ppm from LTE EARFCN 6200");
+    cal.gps_valid = 1;
+    cal.gps_ppm = 34;
+    rvm.ppm = 34;
+    receiver_correction_build(&cal, 700.0, &rvm);
+    check_str("one from the GPS", rvm.correction,
+              "+34 ppm from the GPS pulse");
+    check_str("is good too", rvm.correction_health, "good");
+    cal.drift_health = CAL_HEALTH_DRIFT;
+    cal.drift_checked_at = 696.0;
+    snprintf(cal.drift_notice, sizeof(cal.drift_notice), "off");
+    receiver_correction_build(&cal, 700.0, &rvm);
+    check_str("until a check says otherwise", rvm.correction_health, "drifting");
+    check_str("and why", rvm.correction,
+              "+34 ppm from the GPS pulse, checked 4 s ago: off");
+    cal.drift_health = CAL_HEALTH_GOOD;
+    cal.drift_notice[0] = '\0';
     rvm.ppm = 5;
     receiver_correction_build(&cal, 700.0, &rvm);
-    check_str("and is not the one typed over it", rvm.correction,
+    check_str("one measured in another run, checked in this", rvm.correction,
+              "+5 ppm, checked against the GPS pulse 4 s ago");
+    cal.drift_health = CAL_HEALTH_UNKNOWN;
+    cal.drift_checked_at = 0.0;
+    receiver_correction_build(&cal, 700.0, &rvm);
+    check_str("and one typed over it", rvm.correction,
               "not measured in this run");
 }
 
+/* A receiver that answers what the test says, and counts being asked. */
+static struct device_clock told;
+static int told_result, asked;
+
+static int tell_clock(struct device_session *s, struct device_clock *out) {
+    (void)s;
+    asked++;
+    *out = told;
+    return told_result;
+}
+
+static void test_a_gps_sentence_gives_its_fix(void) {
+    struct nmea_fix fix = { -1, -1 };
+
+    check_int("no fix is an answer", nmea_gga_fix(
+        "$GPGGA,120000.00,,,,,0,00,99.99,,,,,,*6A", &fix), 0);
+    check_int("quality 0", fix.quality, 0);
+    check_int("nothing in use", fix.satellites, 0);
+    check_int("a fix, any talker", nmea_gga_fix(
+        "$GNGGA,120000.00,0000.0,N,00000.0,E,1,09,0.9,1.0,M,,M,,*00", &fix), 0);
+    check_int("quality 1", fix.quality, 1);
+    check_int("nine in use", fix.satellites, 9);
+    check_int("another sentence is refused",
+              nmea_gga_fix("$GPRMC,120000.00,V,,,,,,,,,,N*00", &fix), -1);
+    check_int("a cut one is refused",
+              nmea_gga_fix("$GPGGA,120000.00,,,,,1", &fix), -1);
+    check_int("an empty one is refused", nmea_gga_fix("", &fix), -1);
+    check_int("and none at all", nmea_gga_fix(NULL, &fix), -1);
+    check_int("with the last answer left alone", fix.satellites, 9);
+}
+
+static void test_what_the_clock_says(void) {
+    struct device_backend backend;
+    struct device_session source;
+    struct receiver_clock clock;
+    struct receiver_view_model rvm;
+
+    memset(&backend, 0, sizeof(backend));
+    memset(&clock, 0, sizeof(clock));
+    memset(&rvm, 0, sizeof(rvm));
+    source.backend = &backend;
+    source.handle = &backend;
+
+    receiver_clock_poll(&clock, &source, 0.0);
+    receiver_clock_build(&clock, &rvm);
+    check_str("a receiver that cannot tell says nothing", rvm.clock, "");
+
+    backend.clock_status = tell_clock;
+    memset(&clock, 0, sizeof(clock));
+    memset(&told, 0, sizeof(told));
+    snprintf(told.source, sizeof(told.source), "internal");
+    told.has_gps = told.gps_answered = told.has_pulse = 1;
+    told.pulse_at = 151398375;
+    receiver_clock_poll(&clock, &source, 0.0);
+    receiver_clock_build(&clock, &rvm);
+    check_str("one look cannot tell a pulse", rvm.clock,
+              "own crystal, GPS has no fix (0 satellites in use)");
+    asked = 0;
+    receiver_clock_poll(&clock, &source, 1.0);
+    check_int("not asked again at once", asked, 0);
+    receiver_clock_poll(&clock, &source, 5.0);
+    receiver_clock_build(&clock, &rvm);
+    check_str("a last pulse that stands still is none", rvm.clock,
+              "own crystal, GPS has no fix (0 satellites in use), no pulse");
+
+    told.gps_fix = 1;
+    told.gps_satellites = 9;
+    told.pulse_at += 5000000000LL;
+    receiver_clock_poll(&clock, &source, 10.0);
+    receiver_clock_build(&clock, &rvm);
+    check_str("one that moved is arriving", rvm.clock,
+              "own crystal, GPS fix (9 satellites in use), pulse arriving");
+
+    told.gps_answered = 0;
+    told.has_pulse = 0;
+    receiver_clock_poll(&clock, &source, 15.0);
+    receiver_clock_build(&clock, &rvm);
+    check_str("a silent GPS is said to be", rvm.clock,
+              "own crystal, GPS not answering");
+    asked = 0;
+    receiver_clock_poll(&clock, &source, 70.0);
+    check_int("and is left alone for longer", asked, 0);
+    receiver_clock_poll(&clock, &source, 75.0);
+    check_int("but not for good", asked, 1);
+
+    memset(&told, 0, sizeof(told));
+    snprintf(told.source, sizeof(told.source), "external");
+    told.external = 1;
+    receiver_clock_poll(&clock, &source, 200.0);
+    receiver_clock_build(&clock, &rvm);
+    check_str("a reference that is not there", rvm.clock,
+              "external, not locked");
+    told.locked = 1;
+    receiver_clock_poll(&clock, &source, 210.0);
+    receiver_clock_build(&clock, &rvm);
+    check_str("and one that is", rvm.clock, "external, locked");
+
+    told_result = -1;
+    receiver_clock_poll(&clock, &source, 220.0);
+    receiver_clock_build(&clock, &rvm);
+    check_str("a refusal does not leave the last answer up", rvm.clock, "");
+}
+
 int main(void) {
+    test_a_gps_sentence_gives_its_fix();
+    test_what_the_clock_says();
     test_what_the_correction_is_worth();
     test_an_overlay_outranks_the_tab_underneath();
     test_the_applied_state_passes_through();
     test_nothing_applied_yet();
     test_every_screen_has_a_name();
-    return check_report("the receiver's view model: the screen's name and "
-                        "the applied tuning");
+    return check_report("the receiver's view model: the screen's name, "
+                        "the applied tuning, and the clock and GPS");
 }

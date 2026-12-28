@@ -1,6 +1,7 @@
 #define _POSIX_C_SOURCE 200809L
 
 #include "server/viewer_command.h"
+#include "core/ppm.h"
 #include "tech/srd_record.h"
 
 #include <ctype.h>
@@ -57,9 +58,8 @@ static const struct {
     int lo, hi;
     int boolean;
 } viewer_settings[] = {
-    /* The same bound `apply_settings()` enforces, stated here so a command
-       is refused where it was typed rather than two layers later. */
-    { "ppm",   VIEWER_SETTING_PPM,   -1000, 1000, 0 },
+    /* A decimal, and bounded by `ppm_parse()` as Apply is. */
+    { "ppm",   VIEWER_SETTING_PPM,       0, 0, 0 },
     { "fft",   VIEWER_SETTING_FFT,     256, 16384, 0 },
     /* An index into the device's own gain list, where 0 is automatic. The
        upper bound is the device's and cannot be stated here, so it is left
@@ -325,6 +325,7 @@ int viewer_command_parse(const char *line, size_t len, struct viewer_command *ou
         } references[] = {
             { "gsm",      VIEWER_CALIBRATE_GSM,      0 },
             { "lte",      VIEWER_CALIBRATE_LTE,      0 },
+            { "gps",      VIEWER_CALIBRATE_GPS,      0 },
             { "arfcn",    VIEWER_CALIBRATE_GSM,      1 },
             { "earfcn",   VIEWER_CALIBRATE_LTE,      1 },
             { "auto",     VIEWER_CALIBRATE_AUTO,     0 },
@@ -343,7 +344,7 @@ int viewer_command_parse(const char *line, size_t len, struct viewer_command *ou
             value_start++;
         if (sscanf(value_start, "%31s%n", which, &which_consumed) != 1) {
             set_error(error, error_cap,
-                      "calibrate requires auto, gsm, lte, a channel, a scan, "
+                      "calibrate requires auto, gsm, lte, gps, a channel, a scan, "
                       "stop or stage");
             return -1;
         }
@@ -419,6 +420,15 @@ int viewer_command_parse(const char *line, size_t len, struct viewer_command *ou
 
             if (strcmp(field, viewer_settings[k].name) != 0)
                 continue;
+            out->type = VIEWER_COMMAND_SET;
+            out->setting = viewer_settings[k].setting;
+            if (viewer_settings[k].setting == VIEWER_SETTING_PPM) {
+                if (ppm_parse(text, &out->ppm) == 0)
+                    return 0;
+                set_error(error, error_cap,
+                          "ppm must be a number from -1000 to 1000");
+                return -1;
+            }
             if (viewer_settings[k].boolean) {
                 if (strcmp(text, "on") == 0 || strcmp(text, "1") == 0)
                     v = 1;
@@ -440,8 +450,6 @@ int viewer_command_parse(const char *line, size_t len, struct viewer_command *ou
                     return -1;
                 }
             }
-            out->type = VIEWER_COMMAND_SET;
-            out->setting = viewer_settings[k].setting;
             out->value = (int)v;
             return 0;
         }

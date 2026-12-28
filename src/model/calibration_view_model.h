@@ -20,10 +20,9 @@
  *    calibration that will not lock cannot tell "it needs four more seconds"
  *    from "the scatter is too wide to ever settle" -- different situations,
  *    and only one is worth waiting out.
- *  - **What the two references make of each other.** Two references
- *    measuring one crystal: when they agree the correction is worth
- *    trusting, and when they do not, that is the most useful thing either
- *    of them has said.
+ *  - **What the references make of each other.** They measure one crystal:
+ *    when they agree the correction is worth trusting, and when they do not,
+ *    that is the most useful thing any of them has said.
  *
  * Takes the structs it reads rather than a `const struct app *`, so
  * `check-calibration-view-model` links `-lm` alone.
@@ -53,7 +52,8 @@ struct calibration_view_model {
     int open;
     int running;
 
-    /* The staged reference. `technology` is 0 for 2G and 1 for 4G, and
+    /* The staged reference. `technology` is 0 for 2G, 1 for 4G and 2
+       for the GPS's pulse, which has no channel, and
        `channel` is the ARFCN or EARFCN as typed -- text, because it is text
        until it parses. */
     int technology;
@@ -96,8 +96,8 @@ struct calibration_view_model {
     char unmet[24];
 
     /* What it would suggest, and what is in force now. */
-    int suggested_ppm;
-    int applied_ppm;
+    double suggested_ppm;
+    double applied_ppm;
     /* What has been staged from a lock and is waiting for Apply, or empty.
        Staging changes nothing about the receiver, so without this it looks
        like a button that did nothing. */
@@ -107,10 +107,16 @@ struct calibration_view_model {
        receiver has one of its own here, or has no name to put on it. */
     char claim_label[32];
 
-    /* The two references. `agree` is 0 when fewer than two have measured,
-       which is its own answer and not "they disagree". */
-    int gsm_valid, gsm_ppm, gsm_arfcn;
-    int lte_valid, lte_ppm, lte_earfcn;
+    /* The references. `have_both` is 0 when fewer than two have measured,
+       which is its own answer and not "they disagree"; with three, the two
+       furthest apart are compared. */
+    int gsm_valid, gsm_arfcn;
+    double gsm_ppm;
+    int lte_valid, lte_earfcn;
+    double lte_ppm;
+    int gps_valid;
+    double gps_ppm;
+    int gps_offered;            /* this receiver has a pulse to measure on */
     int have_both;
     double references_apart_ppm;
 
@@ -128,9 +134,15 @@ struct calibration_lock;
    receiver is actually corrected by. `staged` is the Settings panel's staged
    lock. */
 void calibration_view_model_build(const struct calibration *cal, double now,
-                                  int applied_ppm, int gsm_scanning,
+                                  double applied_ppm, int gsm_scanning,
                                   const struct calibration_lock *staged,
                                   struct calibration_view_model *out);
+
+struct receiver_clock;
+
+/* Whether the GPS is on offer, filled after the rest. */
+void calibration_gps_build(const struct receiver_clock *clock,
+                           struct calibration_view_model *out);
 
 struct installation;
 

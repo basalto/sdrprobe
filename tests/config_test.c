@@ -342,7 +342,7 @@ static void test_the_transform_size(void) {
 static void test_calibration_lines(void) {
     struct config config;
     char text[4096];
-    int ppm = 0;
+    double ppm = 0;
 
     config_defaults(&config);
     check_int("nothing yet",
@@ -409,7 +409,7 @@ static void test_calibration_lines(void) {
  */
 static void test_a_legacy_known_site_is_not_a_profile(void) {
     struct config config;
-    int ppm = 0;
+    double ppm = 0;
 
     config_defaults(&config);
     check_true("an old file parses",
@@ -442,7 +442,57 @@ static void test_a_legacy_known_site_is_not_a_profile(void) {
     check_true("and the site is still in the list", config.site_count == 1);
 }
 
+/* What a fractional correction looks like on file, to this build and to one
+   that reads whole numbers. */
+static void test_a_calibration_with_hundredths(void) {
+    struct config config, back;
+    char text[4096];
+    double ppm = 0;
+
+    config_defaults(&config);
+    config_set_calibration(&config, "receiver-a", "Rua da Prata 2", -3.64);
+    config_set_calibration(&config, "receiver-b", "home", 32);
+    check_true("it formats", config_format(&config, text, sizeof(text)) > 0);
+    check_true("an older build finds the whole number",
+               strstr(text, "\ncalibration receiver-a -4 Rua da Prata 2\n")
+                   != NULL);
+    check_true("this one the rest",
+               strstr(text, "\ncalibration_fine receiver-a -3.64 "
+                            "Rua da Prata 2\n") != NULL);
+    check_true("which a whole one has none of",
+               strstr(text, "calibration_fine receiver-b") == NULL);
+    config_parse(text, &back);
+    check_int("two profiles, not three", back.calibration_count, 2);
+    config_calibration_ppm(&back, "receiver-a", "Rua da Prata 2", &ppm);
+    check_true("exactly as it was", ppm == -3.64);
+    check_int("and none of it unknown", back.unknown_count, 0);
+
+    /* An older build puts the line it does not know at the end. It may have
+       measured -4.3 since, which is -4 as well. */
+    config_parse("calibration receiver-a -4 home\n"
+                 "calibration_fine receiver-a -3.64 home\n", &back);
+    config_calibration_ppm(&back, "receiver-a", "home", &ppm);
+    check_true("saved by an older build since: its number stands",
+               ppm == -4.0);
+    config_parse("calibration_fine receiver-a -3.64 home\n"
+                 "calibration receiver-a 7 home\n", &back);
+    config_calibration_ppm(&back, "receiver-a", "home", &ppm);
+    check_true("and so does one edited by hand", ppm == 7.0);
+    config_parse("calibration_fine receiver-a -3.64 home\n"
+                 "calibration receiver-b -4 home\n", &back);
+    config_calibration_ppm(&back, "receiver-b", "home", &ppm);
+    check_true("another receiver's are not taken", ppm == -4.0);
+    config_parse("known_site -3.64 home\nknown_site 12b Rua\n", &back);
+    check_str("a legacy one is read the same way", back.sites[0].label,
+              "home");
+    check_true("hundredths and all", back.sites[0].ppm == -3.64);
+    check_str("and a door number is a label", back.sites[1].label, "12b Rua");
+    config_parse("calibration_fine receiver-a -3.64 home\n", &back);
+    check_int("alone it is no profile", back.calibration_count, 0);
+}
+
 int main(void) {
+    test_a_calibration_with_hundredths();
     test_calibration_lines();
     test_a_legacy_known_site_is_not_a_profile();
     test_defaults();

@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "core/ppm.h"
 #include "core/sdr_dsp.h"
 #include "model/settings_view_model.h"
 #include "runtime/app.h"
@@ -19,9 +20,9 @@
  * through the one retune transaction.
  */
 
-/* A whole number into the PPM field, as text. */
-static void put_ppm(struct app *app, int ppm) {
-    snprintf(app->set.ppm, sizeof(app->set.ppm), "%d", ppm);
+/* A correction into the PPM field, as text. */
+static void put_ppm(struct app *app, double ppm) {
+    snprintf(app->set.ppm, sizeof(app->set.ppm), "%g", ppm);
 }
 
 /* Every field from what is applied, so Apply on an untouched panel changes
@@ -59,7 +60,7 @@ void open_settings(struct app *app) {
     app->set.open = 1;
 }
 
-void settings_stage_ppm(struct app *app, int ppm) {
+void settings_stage_ppm(struct app *app, double ppm) {
     put_ppm(app, ppm);
     app->set.staged_lock.valid = 0;
 }
@@ -84,7 +85,7 @@ int settings_stage_lock(struct app *app) {
  * A lock is recorded for this receiver and site; a typed number is in force
  * until the program exits.
  */
-static void ppm_applied(struct app *app, int was) {
+static void ppm_applied(struct app *app, double was) {
     struct calibration_lock lock = app->set.staged_lock;
     const char *what = "applied for this run only";
 
@@ -97,7 +98,7 @@ static void ppm_applied(struct app *app, int was) {
         if (app->applied.ppm == was)
             return;
     }
-    snprintf(app->set.notice, sizeof(app->set.notice), "%+d PPM %s",
+    snprintf(app->set.notice, sizeof(app->set.notice), "%+g PPM %s",
              app->applied.ppm, what);
 }
 
@@ -117,14 +118,13 @@ int settings_apply(struct app *app) {
      * device comes back untuned.
      */
     uint32_t frequency = app->applied.frequency_hz;
-    int was = app->applied.ppm;
-    int ppm;
+    double was = app->applied.ppm;
+    double ppm;
 
     app->set.notice[0] = '\0';
-    if (parse_int(app->set.ppm, &ppm) < 0 ||
-        ppm < SETTINGS_PPM_MIN || ppm > SETTINGS_PPM_MAX) {
+    if (ppm_parse(app->set.ppm, &ppm) < 0) {
         snprintf(app->set.error, sizeof(app->set.error),
-                 "PPM must be a signed integer from %d to %d",
+                 "PPM must be a number from %d to %d",
                  SETTINGS_PPM_MIN, SETTINGS_PPM_MAX);
         return -1;
     }

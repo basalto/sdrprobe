@@ -52,7 +52,7 @@ static void record_write_sidecar(struct acquisition *acq, double seconds) {
         fprintf(f, "  \"gain_db\": %d,\n", acq->record_gain_tenths);
     else
         fprintf(f, "  \"gain_db\": %.1f,\n", acq->record_gain_tenths / 10.0);
-    fprintf(f, "  \"ppm\": %d,\n", acq->record_ppm);
+    fprintf(f, "  \"ppm\": %g,\n", acq->record_ppm);
     if (acq->record_arfcn > 0) {
         fprintf(f, "  \"gsm_arfcn\": %d,\n", acq->record_arfcn);
         /* The channel sits this far above the tuned centre; a decoder needs

@@ -20,7 +20,7 @@
 struct fake_device {
     uint32_t frequency_hz;
     uint32_t sample_rate_hz;
-    int ppm;
+    double ppm;
     int manual_gain;
     int gain;
     /* What it was asked to do, so a rollback can be seen rather than assumed. */
@@ -43,6 +43,9 @@ struct fake_device {
     int fail_flush_in;
     int fail_frequency_read_in;   /* reads back 0: "cannot say where I am" */
     int fail_gain_in;
+    /* What it says about its clock, when it has one to talk about. */
+    int has_clock;
+    struct device_clock clock;
 };
 
 /* The backend, and the state it writes. One device at a time, which is what

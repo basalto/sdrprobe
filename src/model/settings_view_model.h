@@ -3,6 +3,8 @@
 
 #include <stdint.h>
 
+#include "core/ppm.h"
+
 /*
  * What the Settings panel says, as plain data (`web-visualization/17`).
  *
@@ -44,8 +46,8 @@
  * it and says so, and the view model carries it so a reader is told the range
  * before they type rather than only after an Apply refuses.
  */
-#define SETTINGS_PPM_MIN (-1000)
-#define SETTINGS_PPM_MAX 1000
+#define SETTINGS_PPM_MAX ((int)PPM_LIMIT)
+#define SETTINGS_PPM_MIN (-SETTINGS_PPM_MAX)
 
 struct settings_view_model {
     /* Whether the panel is up. A Viewer follows it the way it follows a decode
@@ -69,7 +71,7 @@ struct settings_view_model {
     int staged_auto_drift;
 
     /* And what is in force now. */
-    int applied_ppm;
+    double applied_ppm;
     char applied_gain[SETTINGS_GAIN_TEXT];
     int applied_fft_size;
     int applied_remove_dc;
@@ -124,7 +126,7 @@ struct device_profile;
 void settings_view_model_build(const struct settings_panel *set,
                                const struct device_profile *device,
                                int receiver_mode, int manual_gain,
-                               int applied_gain_tenths, int applied_ppm,
+                               int applied_gain_tenths, double applied_ppm,
                                int applied_fft_size, int applied_remove_dc,
                                int applied_auto_drift,
                                uint32_t applied_sample_rate_hz,

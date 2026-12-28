@@ -13,9 +13,10 @@
  * later drive other devices. Two SoapyUHD quirks were measured with this clone
  * and shape the code below:
  *
- *   - **Never query hardware time.** `getHardwareTime`/`get_time` times out
- *     because the clone's FPGA time core does not answer; plain RX streaming
- *     never needs it, so nothing here calls it.
+ *   - **Hardware time answers now, and did not always.** On UHD 4.9
+ *     `getHardwareTime` timed out; on 4.11, 2026-12-28, it answers in under
+ *     0.3 ms while streaming. Only `soapy_clock_status()` asks, and a refusal
+ *     there costs the pulse and nothing else.
  *   - **Open with `driver=uhd` and no `fpga=` arg.** The vendor Kintex-7 image
  *     is installed as UHD's default `usrp_b210_fpga.bin`, so UHD loads it with
  *     no argument; passing `fpga=` as a device arg trips SoapySDR's matcher.
@@ -31,6 +32,7 @@
 #ifdef HAVE_SOAPY
 
 #include "core/device_profile.h"
+#include "core/nmea.h"
 
 #include <SoapySDR/Device.h>
 #include <SoapySDR/Formats.h>
@@ -48,14 +50,49 @@
 struct soapy_handle {
     SoapySDRDevice *dev;
     SoapySDRStream *rx;
-    int ppm;            /* last requested; SoapyUHD has no reliable readback */
+    double ppm;            /* last requested; SoapyUHD has no reliable readback */
     int own_ppm;        /* the driver corrects for itself */
     uint32_t tuned_hz;  /* the frequency wanted, 0 before the first tuning */
+    int has_gps;        /* a GPS the driver can read */
+    int gps_pulse;      /* and its pulse is the one being timed */
     volatile int stop;
 };
 
 /* RX channel 0. MIMO is out of scope for this ticket (07, "Not in scope"). */
 #define SOAPY_RX_CHANNEL 0
+
+/* Whether `name` is one of a list SoapySDR allocated, which is freed. */
+static int listed(char **names, size_t count, const char *name) {
+    int found = 0;
+    size_t i;
+
+    for (i = 0; i < count; i++)
+        if (strcmp(names[i], name) == 0)
+            found = 1;
+    SoapySDRStrings_clear(&names, count);
+    return found;
+}
+
+/*
+ * Whether there is a GPS, and if so listen to its pulse.
+ *
+ * The pulse has to be *selected*: on the internal time source the device
+ * makes one of its own every second, so the last pulse keeps moving with no
+ * GPS connected at all. Nothing else here uses the time source, and the
+ * frequency does not depend on it.
+ */
+static void find_gps(struct soapy_handle *h) {
+    char **names;
+    size_t count = 0;
+
+    names = SoapySDRDevice_listSensors(h->dev, &count);
+    h->has_gps = listed(names, count, "gps_gpgga");
+    if (!h->has_gps)
+        return;
+    names = SoapySDRDevice_listTimeSources(h->dev, &count);
+    h->gps_pulse = listed(names, count, "gpsdo") &&
+                   SoapySDRDevice_setTimeSource(h->dev, "gpsdo") == 0;
+}
 
 static int soapy_open(struct device_session *s, int index,
                       struct device_profile *out) {
@@ -112,6 +149,7 @@ static int soapy_open(struct device_session *s, int index,
     h->dev = dev;
     h->own_ppm = SoapySDRDevice_hasFrequencyCorrection(dev, SOAPY_SDR_RX,
                                                        SOAPY_RX_CHANNEL);
+    find_gps(h);
 
     *out = device_profile_b210(name, serial[0] ? serial : NULL);
 
@@ -136,8 +174,8 @@ static void soapy_close(struct device_session *s) {
 }
 
 /* The correction this file has to make itself: none when the driver does. */
-static int tuning_ppm(const struct soapy_handle *h) {
-    return h->own_ppm ? 0 : h->ppm;
+static double tuning_ppm(const struct soapy_handle *h) {
+    return h->own_ppm ? 0.0 : h->ppm;
 }
 
 static int soapy_set_frequency(struct device_session *s, uint32_t hz) {
@@ -194,14 +232,14 @@ static int soapy_sample_rate(struct device_session *s, uint32_t *out) {
  * clock runs off the same reference and is left alone: at the edge of a
  * 2 MHz span, 30 ppm of it is 30 Hz.
  */
-static int soapy_set_ppm(struct device_session *s, int ppm) {
+static int soapy_set_ppm(struct device_session *s, double ppm) {
     struct soapy_handle *h = s ? s->handle : NULL;
-    int old;
+    double old;
     if (!h)
         return -1;
     if (h->own_ppm) {
         if (SoapySDRDevice_setFrequencyCorrection(
-                h->dev, SOAPY_SDR_RX, SOAPY_RX_CHANNEL, (double)ppm) != 0)
+                h->dev, SOAPY_SDR_RX, SOAPY_RX_CHANNEL, ppm) != 0)
             return -1;
         h->ppm = ppm;
         return 0;
@@ -215,7 +253,7 @@ static int soapy_set_ppm(struct device_session *s, int ppm) {
     return 0;
 }
 
-static int soapy_ppm(struct device_session *s, int *out) {
+static int soapy_ppm(struct device_session *s, double *out) {
     struct soapy_handle *h = s ? s->handle : NULL;
     if (!h || !out)
         return -1;
@@ -338,6 +376,49 @@ static int soapy_stop(struct device_session *s) {
     return 0;
 }
 
+/*
+ * The clock source and the GPS. `gps_time` is not asked: it waits for the
+ * next second to begin, which is up to half a second of the serve loop.
+ */
+static int soapy_clock_status(struct device_session *s,
+                              struct device_clock *out) {
+    struct soapy_handle *h = s ? s->handle : NULL;
+    char *text;
+
+    if (!h || !out)
+        return -1;
+    memset(out, 0, sizeof(*out));
+    text = SoapySDRDevice_getClockSource(h->dev);
+    if (text)
+        snprintf(out->source, sizeof(out->source), "%s", text);
+    free(text);
+    out->external = out->source[0] && strcmp(out->source, "internal") != 0;
+    if (!h->has_gps && !out->external)
+        return -1;
+    if (out->external) {
+        text = SoapySDRDevice_readSensor(h->dev, "ref_locked");
+        out->locked = text && strcmp(text, "true") == 0;
+        free(text);
+    }
+    if (h->has_gps) {
+        struct nmea_fix fix;
+
+        out->has_gps = 1;
+        text = SoapySDRDevice_readSensor(h->dev, "gps_gpgga");
+        if (nmea_gga_fix(text, &fix) == 0) {
+            out->gps_answered = 1;
+            out->gps_fix = fix.quality > 0;
+            out->gps_satellites = fix.satellites;
+        }
+        free(text);
+    }
+    if (h->gps_pulse) {
+        out->pulse_at = SoapySDRDevice_getHardwareTime(h->dev, "PPS");
+        out->has_pulse = SoapySDRDevice_lastStatus() == 0;
+    }
+    return 0;
+}
+
 static const struct device_backend soapy_backend = {
     "soapy",
     soapy_open,
@@ -353,6 +434,7 @@ static const struct device_backend soapy_backend = {
     soapy_flush,
     soapy_stream,
     soapy_stop,
+    soapy_clock_status,
 };
 
 const struct device_backend *device_backend_soapy(void) {

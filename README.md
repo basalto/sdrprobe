@@ -62,8 +62,8 @@ each thing there is to look at: **Scope**, where it opens, **Survey**, one for e
   funnel is the difference: blocks → bursts → parity → messages.
 - **Signal-quality HUD** — noise floor, estimated SNR, clipping percentage and
   full-scale headroom, which is what gain selection needs.
-- **Receiver calibration** — against a GSM FCCH tone or an LTE cell, with a
-  median/MAD stability gate. A correction belongs to one receiver at one site:
+- **Receiver calibration** — against a GSM FCCH tone, an LTE cell or, on a
+  receiver with a GPS, its pulse, with a median/MAD stability gate. A correction belongs to one receiver at one site:
   it compensates that receiver's crystal and records where the reference was
   measured.
 - **Retrospective signal inspection** — acquisition keeps recent raw I/Q in a
@@ -154,7 +154,7 @@ last tag that has it.
 ```
 ./sdrprobe [web|headless]
            [--frequency Hz|K|M|G] [--sample-rate samples_per_second]
-           [--gain max|auto|dB] [--ppm signed_integer] [--file capture.bin]
+           [--gain max|auto|dB] [--ppm number] [--file capture.bin]
            [--device index]
            [--view scope|survey|fm|adsb|gsm|lte|tetra|srd|calibration|settings]
            [--record-seconds n] [--technology fm|adsb|gsm|lte|tetra|srd|raw]

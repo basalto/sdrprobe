@@ -45,3 +45,6 @@ still establish.
   calibration can be persisted.
 - Migrating the persisted configuration is a public file-format change under
   ADR-0016 and must preserve unclaimed legacy values.
+- A profile's correction may have hundredths (2026-12-28). They go on a
+  `calibration_fine` line before the whole-number `calibration` one, so an
+  older build still finds a number it can read.

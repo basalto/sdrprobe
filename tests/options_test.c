@@ -239,11 +239,18 @@ static void test_conflicting_flags(void) {
     accepts("--view survey --duration 20 --dc-filter off");
     accepts("--list-devices");
     accepts("--device 3 --gain max --ppm -12");
+    accepts("--ppm -3.64");
 }
 
 /* Flags that imply other flags have to actually imply them. */
 static void test_implications(void) {
     struct options options;
+
+    expect(parse_line("--ppm -3.64", &options) == 0 && options.ppm == -3.64,
+           "--ppm lost its hundredths");
+    expect(parse_line("--ppm 0x10", &options) < 0, "--ppm took hexadecimal");
+    expect(parse_line("--ppm nan", &options) < 0, "--ppm took a nan");
+    expect(parse_line("--ppm 1000.5", &options) < 0, "--ppm has no limit");
 
     if (parse_line("--arfcn 73", &options) < 0) {
         fail("--arfcn 73 was rejected");
@@ -411,6 +418,7 @@ static void test_headless_calibration(void) {
     const char *both[] = { "sdrprobe", "headless", "--calibrate",
                           "lte", "--earfcn",
                            "6200", "--calibrate-band", "20" };
+    const char *gps[] = { "sdrprobe", "headless", "--calibrate", "gps" };
     const char *nonsense[] = { "sdrprobe", "headless", "--calibrate", "5g" };
     const char *stray[] = { "sdrprobe", "headless", "--calibrate-band", "20" };
     const char *clash[] = { "sdrprobe", "headless", "--calibrate",
@@ -419,7 +427,7 @@ static void test_headless_calibration(void) {
 
     check_int("GSM with a channel",
               parse_options(6, (char **)gsm, &options), 0);
-    check_int("names the technology", options.calibrate, 1);
+    check_int("names the technology", options.calibrate, CALIBRATE_GSM);
     /* Without one there is nothing to point at, and guessing a channel would
        calibrate against whatever happened to be there. */
     check_true("GSM without one is refused",
@@ -433,6 +441,9 @@ static void test_headless_calibration(void) {
     check_true("but not both, which is two answers to one question",
                parse_options(8, (char **)both, &options) < 0);
 
+    check_int("the GPS needs no channel",
+              parse_options(4, (char **)gps, &options), 0);
+    check_int("and is its own reference", options.calibrate, CALIBRATE_GPS);
     check_true("an unknown technology is refused",
                parse_options(4, (char **)nonsense, &options) < 0);
     check_true("a band with nothing to calibrate is refused",

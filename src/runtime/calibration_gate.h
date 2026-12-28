@@ -4,6 +4,8 @@
 #include <math.h>
 #include <stdlib.h>
 
+#include "core/ppm.h"
+
 /*
  * When a frequency correction may be trusted, and the robust statistics behind
  * that judgement.
@@ -28,12 +30,14 @@
 /*
  * The offset an LTE cell search measures.
  *
- * A third source, and the source rule below matters more with three than it
- * did with two: an FCCH residual and an LTE residual are measurements of the
- * same crystal, but taken at different frequencies against different
- * references, and a buffer holding both has a centre belonging to neither.
+ * The source rule below matters more with each one added: an FCCH residual and
+ * an LTE residual are measurements of the same crystal, but taken at different
+ * frequencies against different references, and a buffer holding both has a
+ * centre belonging to neither.
  */
 #define CALIBRATION_SOURCE_LTE 2
+/* The GPS's pulse, against the device's own clock (gps_reference.h). */
+#define CALIBRATION_SOURCE_GPS 3
 #define CALIBRATION_FCCH_MISS_LIMIT 12
 
 /*
@@ -111,16 +115,12 @@ static inline double calibration_standard_error(double spread, int count) {
 }
 
 /*
- * Every clause a correction must satisfy before it may be applied. Kept as one
- * function so the rule can be read, and tested, in one place.
- */
-/*
  * What a residual was measured by, by name.
  *
  * It was a ternary chain inside `headless_run.c`'s `cal-measure` line, which
- * is the only place the three sources were ever spelled -- so the overlay
+ * is the only place the sources were ever spelled -- so the overlay
  * showed a number with no way to say what produced it, and any second reader
- * would have had to invent its own words for the same three values
+ * would have had to invent its own words for the same values
  * (`web-visualization/17`). The source is load-bearing here: ADR-0004's
  * whole point is that a buffer mixing two of them passes the gate while
  * suggesting a correction belonging to neither.
@@ -129,13 +129,16 @@ static inline const char *calibration_source_name(int source) {
     switch (source) {
     case CALIBRATION_SOURCE_FCCH:     return "fcch";
     case CALIBRATION_SOURCE_LTE:      return "lte";
+    case CALIBRATION_SOURCE_GPS:      return "gps";
     case CALIBRATION_SOURCE_CENTROID: return "centroid";
     }
     return "unknown";
 }
 
 /*
- * Which clause of the gate is still unsatisfied, or NULL once none is.
+ * Every clause a correction must satisfy before it may be applied, kept as one
+ * function so the rule can be read, and tested, in one place: which clause is
+ * still unsatisfied, or NULL once none is.
  *
  * `calibration_is_stable()` returns one bit, and a reader watching a
  * calibration that will not lock has no way to tell "it needs four more
@@ -158,7 +161,7 @@ static inline const char *calibration_gate_unmet(double elapsed_seconds,
         return "too-few-measurements";
     if (residual_count < CALIBRATION_MIN_RESIDUALS)
         return "too-few-residuals";
-    if (standard_error_ppm > CALIBRATION_MAX_SEM_PPM)
+    if (!(standard_error_ppm <= CALIBRATION_MAX_SEM_PPM))
         return "scatter-too-wide";
     switch (source) {
     case CALIBRATION_SOURCE_FCCH:
@@ -169,6 +172,11 @@ static inline const char *calibration_gate_unmet(double elapsed_seconds,
         if (quality < CALIBRATION_MIN_PSS)
             return "weak-cell";
         break;
+    case CALIBRATION_SOURCE_GPS:
+        /* 1 while there is a fix and the pulses keep coming. */
+        if (quality < 1.0f)
+            return "no-fix";
+        break;
     default:
         if (quality < CALIBRATION_MIN_PROMINENCE_DB)
             return "weak-carrier";
@@ -177,33 +185,14 @@ static inline const char *calibration_gate_unmet(double elapsed_seconds,
     return NULL;
 }
 
+/* The gate itself: no clause left unsatisfied. */
 static inline int calibration_is_stable(double elapsed_seconds,
                                         int measurements, int residual_count,
                                         double standard_error_ppm, int source,
                                         float quality) {
-    /*
-     * What "good enough" means depends on what measured it. A tone lock is
-     * its own quality gate -- the detector would not have locked otherwise.
-     * A centroid needs the carrier to stand clear of the floor. An LTE offset
-     * needs the cell search to have actually found a cell.
-     */
-    int quality_ok;
-    switch (source) {
-    case CALIBRATION_SOURCE_FCCH:
-        quality_ok = 1;
-        break;
-    case CALIBRATION_SOURCE_LTE:
-        quality_ok = quality >= CALIBRATION_MIN_PSS;
-        break;
-    default:
-        quality_ok = quality >= CALIBRATION_MIN_PROMINENCE_DB;
-        break;
-    }
-
-    return elapsed_seconds >= CALIBRATION_MIN_SECONDS &&
-           measurements >= CALIBRATION_MIN_MEASUREMENTS &&
-           residual_count >= CALIBRATION_MIN_RESIDUALS &&
-           standard_error_ppm <= CALIBRATION_MAX_SEM_PPM && quality_ok;
+    return calibration_gate_unmet(elapsed_seconds, measurements,
+                                  residual_count, standard_error_ppm, source,
+                                  quality) == NULL;
 }
 
 /*
@@ -272,13 +261,29 @@ static inline void calibration_tracker_init(struct calibration_tracker *t) {
 }
 
 /*
+ * The correction the residuals ask for: what is in force, less what it leaves
+ * over. The centre of them and not the latest, which is what the gate vouches
+ * for.
+ */
+static inline double
+calibration_suggested_ppm(double applied_ppm,
+                          const struct calibration_tracker *t) {
+    double ppm = applied_ppm - t->recent_center;
+
+    if (ppm > PPM_LIMIT)
+        ppm = PPM_LIMIT;
+    if (ppm < -PPM_LIMIT)
+        ppm = -PPM_LIMIT;
+    return ppm_step(ppm);
+}
+
+/*
  * Point the buffer at a source, clearing it if it was holding another.
  *
  * The switch is the dangerous moment: residuals from two references have
  * different centres, and a buffer that keeps the old ones while filling with
  * new has a standard error small enough to pass the gate while the correction
- * it suggests belongs to neither. That is ADR-0004's mistake, and with three
- * sources there are now six ways to make it.
+ * it suggests belongs to neither. That is ADR-0004's mistake.
  */
 static inline void calibration_tracker_use(struct calibration_tracker *t,
                                            int source) {
@@ -348,6 +353,15 @@ calibration_track(struct calibration_tracker *t, int have_fcch,
         return CALIBRATION_NOTHING;
     }
     return CALIBRATION_USE_CENTROID;
+}
+
+/* The newest residual, or 0 with none. */
+static inline double
+calibration_tracker_latest(const struct calibration_tracker *t) {
+    return t->recent_count
+               ? t->recent_ppm[(t->recent_head + CALIBRATION_RECENT - 1) %
+                               CALIBRATION_RECENT]
+               : 0.0;
 }
 
 /* Record one residual and recompute what the gate reads. */

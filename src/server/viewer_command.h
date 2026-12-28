@@ -31,7 +31,7 @@ enum viewer_command_type {
     VIEWER_COMMAND_SET,
     VIEWER_COMMAND_APPLY,
     /*
-     * `calibrate gsm|lte` starts a measurement against that reference and
+     * `calibrate gsm|lte|gps` starts a measurement against that reference and
      * `calibrate stop` ends it. Neither applies the result, and that is
      * deliberate: a calibration writes a standing fact about this receiver at
      * this site (ADR-0018, ADR-0022). `calibrate stage` stages a lock's
@@ -169,6 +169,7 @@ enum viewer_select {
 enum viewer_calibrate {
     VIEWER_CALIBRATE_GSM = 0,
     VIEWER_CALIBRATE_LTE,
+    VIEWER_CALIBRATE_GPS,
     /* Find a reference, measure it, and check it against a second. */
     VIEWER_CALIBRATE_AUTO,
     VIEWER_CALIBRATE_SCAN_GSM,
@@ -240,15 +241,16 @@ struct viewer_command {
     enum viewer_scan scan;       /* VIEWER_COMMAND_SCAN */
     enum viewer_select select;   /* VIEWER_COMMAND_SELECT */
     /*
-     * The value, as a signed integer for every field there is: a PPM is
-     * signed, a transform size and a gain index are counts, and an on/off is
-     * 1 or 0, and an action's is whatever its row takes. `ppm` is parsed
+     * The value, as a signed integer for every field but the PPM, which has
+     * hundredths and its own: a transform size and a gain index are counts, an
+     * on/off is 1 or 0, and an action's is whatever its row takes. Both are parsed
      * here rather than passed as text because a command is not a text field --
      * there is no half-typed state to represent, which is the one thing
      * `settings_view_model`'s `staged_ppm` has to carry and this does not.
      * `VIEWER_COMMAND_FFT` also reads its transform size from here.
      */
     int value;
+    double ppm;                  /* VIEWER_SETTING_PPM */
     double seconds;              /* VIEWER_ACTION_SRD_RECORD */
     uint64_t row_ms;             /* VIEWER_ACTION_SIGNAL_OPEN */
 

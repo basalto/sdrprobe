@@ -20,6 +20,7 @@ void debug_log_close(void);
 int debug_log_active(void);
 
 /* One line: a keyword, then whatever describes it. The timestamp is added. */
-void debug_log_write(const char *keyword, const char *format, ...);
+void debug_log_write(const char *keyword, const char *format, ...)
+    __attribute__((format(printf, 2, 3)));
 
 #endif

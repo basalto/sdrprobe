@@ -32,10 +32,10 @@ struct receiver_lease_token;
  * holds one tuning and nothing can move it -- so a caller does not have to
  * guard each one with `app->receiver_mode`.
  */
-int retune_receiver(struct app *app, uint32_t frequency, int ppm);
+int retune_receiver(struct app *app, uint32_t frequency, double ppm);
 /* The same, changing the sample rate with the tuning. Only LTE needs it. */
 int retune_receiver_at_rate(struct app *app, uint32_t frequency,
-                            uint32_t sample_rate, int ppm);
+                            uint32_t sample_rate, double ppm);
 /* Take the receiver where it stands, without moving it. For an owner that
    tunes later, or several times, or not at all. */
 int receiver_borrow(struct app *app, struct receiver_lease_token *token);
@@ -186,7 +186,7 @@ void view_lte_defaults(struct app *app);
 void view_scope_defaults(struct app *app);
 void view_survey_defaults(struct app *app);
 /* The ppm correction, applied to whatever device is open. */
-int set_frequency_correction(struct device_session *source, int ppm);
+int set_frequency_correction(struct device_session *source, double ppm);
 /* The LTE view borrows the receiver: it needs 1.92 MS/s and a carrier centre,
    and gives both back on the way out. */
 void enter_lte(struct app *app);
@@ -221,7 +221,7 @@ struct receiver_runtime runtime_over(struct app *app);
 
 void open_settings(struct app *app);
 /* Stage a typed correction: applied for this run and never recorded. */
-void settings_stage_ppm(struct app *app, int ppm);
+void settings_stage_ppm(struct app *app, double ppm);
 /* Stage a locked calibration's suggestion, which Apply will also record.
    Returns -1 and stages nothing when no lock stands. */
 int settings_stage_lock(struct app *app);
@@ -248,17 +248,22 @@ int calibration_lock_take(const struct app *app,
    and the correction recorded for this receiver and site. Applying in Settings
    ends here. `was` is what it replaced. */
 enum calibration_save_result calibration_lock_applied(
-    struct app *app, const struct calibration_lock *lock, int was);
+    struct app *app, const struct calibration_lock *lock, double was);
 /* What follows the correction moving from `was` to anything but a lock's:
    the indicator is no longer backed by a tone, and residuals measured against
    the old one are dropped. */
-void calibration_correction_moved(struct app *app, int was);
+void calibration_correction_moved(struct app *app, double was);
 /* Start the residuals over, because the correction they were measured
    against is no longer the one in force. */
 void calibration_restart_residuals(struct app *app);
 void open_calibration(struct app *app);
 void close_calibration(struct app *app);
 int start_calibration(struct app *app);
+/* The GPS's half of starting and of a block's work (gps_calibration.c). */
+int start_gps_calibration(struct app *app);
+void update_gps_calibration(struct app *app);
+/* One line of the debug log for a residual just recorded. */
+void calibration_log_measure(const struct app *app);
 /* Ends a measurement or either reference scan, and returns the tuning and the
    rate that were borrowed for it. */
 int calibration_stop_measuring(struct app *app);
@@ -271,8 +276,8 @@ void calibration_follow_search(struct app *app,
                                const struct startup_session *s);
 /* Choosing the reference (calibration_reference.c). Each drops what was being
    measured, opens calibration if it is not open, and returns -1 with the
-   reason in `cal.status`. `technology` is 0 for GSM and 1 for LTE; a channel
-   of 0 is that technology's default. */
+   reason in `cal.status`. `technology` is an enum calibration_technology; a
+   channel of 0 is that technology's default. */
 int calibration_measure_on(struct app *app, int technology, int channel);
 int calibration_scan_gsm(struct app *app);
 int calibration_scan_lte(struct app *app, int band_number);
@@ -333,6 +338,9 @@ void update_scan(struct app *app);
 
 void update_calibration_measurement(struct app *app);
 void update_drift_check(struct app *app, int have_block);
+/* After each look at the receiver's clock: whether the GPS's pulse still
+   agrees with the correction in force. Tunes nothing. */
+void update_pulse_drift(struct app *app, double now);
 /*
  * Give up a re-check under way and give the receiver back, leaving the health
  * indicator as it was found. Before anything else moves the receiver: the

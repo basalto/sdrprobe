@@ -194,7 +194,7 @@ int main(int argc, char **argv) {
         /* From the options rather than from the app: the source has not been
            attached yet here, and the fields it fills in are still zero. */
         debug_log_write("open",
-                        "sdrprobe %s, %s, %u S/s, %.6f MHz, %+d ppm",
+                        "sdrprobe %s, %s, %u S/s, %.6f MHz, %+g ppm",
                         SDRPROBE_VERSION,
                         options.file_path ? options.file_path : "receiver",
                         options.sample_rate, options.frequency / 1e6,
@@ -254,7 +254,7 @@ int main(int argc, char **argv) {
                         app->applied_manual_gain ? gain : "auto");
     }
     {
-        int legacy = 0, profile = 0;
+        double legacy = 0.0, profile = 0.0;
 
         /*
          * An explicit --ppm outranks everything **for this run** and is
@@ -282,7 +282,7 @@ int main(int argc, char **argv) {
          * measures it only prints it.
          */
         if (app->options.ppm_seen) {
-            int stored = 0;
+            double stored = 0.0;
             int had = installation_ppm(&app->installation, &stored);
 
             if (installation_take_ppm(&app->installation, app->options.ppm,
@@ -290,7 +290,7 @@ int main(int argc, char **argv) {
                 if (installation_commit(&app->installation,
                                         &app->config) == 0)
                     fprintf(stderr,
-                            "Claimed %+d ppm for %s at \"%s\".\n",
+                            "Claimed %+g ppm for %s at \"%s\".\n",
                             app->options.ppm, app->installation.receiver,
                             app->installation.site);
             } else if (had && stored != app->options.ppm) {
@@ -298,8 +298,8 @@ int main(int argc, char **argv) {
                    stored calibration exists and this run is not using
                    it. Silence here is what made the overwrite invisible. */
                 fprintf(stderr,
-                        "Using %+d ppm for this run. %s at \"%s\" stays "
-                        "calibrated %+d ppm "
+                        "Using %+g ppm for this run. %s at \"%s\" stays "
+                        "calibrated %+g ppm "
                         "(--claim-calibration to replace it).\n",
                         app->options.ppm, app->installation.receiver,
                         app->installation.site, stored);
@@ -309,7 +309,7 @@ int main(int argc, char **argv) {
             if (app->receiver_mode &&
                 set_frequency_correction(&app->source, profile) >= 0)
                 app->applied.ppm = profile;
-            fprintf(stderr, "Restored %+d ppm for %s at \"%s\".\n", profile,
+            fprintf(stderr, "Restored %+g ppm for %s at \"%s\".\n", profile,
                     app->installation.receiver, app->installation.site);
         }
 
@@ -323,7 +323,7 @@ int main(int argc, char **argv) {
              */
             if (installation_identified(&app->installation))
                 fprintf(stderr,
-                        "Site \"%s\" has a %+d ppm correction from before "
+                        "Site \"%s\" has a %+g ppm correction from before "
                         "calibrations named a receiver.\n"
                         "It is not applied. --claim-calibration assigns it "
                         "to this one (%s).\n",
@@ -331,7 +331,7 @@ int main(int argc, char **argv) {
                         app->installation.receiver);
             else
                 fprintf(stderr,
-                        "Site \"%s\" has a %+d ppm correction from before "
+                        "Site \"%s\" has a %+g ppm correction from before "
                         "calibrations named a receiver.\n"
                         "It is not applied, and this receiver has no "
                         "identity to claim it for -- see "
@@ -341,7 +341,7 @@ int main(int argc, char **argv) {
         if (app->options.claim_calibration && !app->options.ppm_seen) {
             if (installation_claim_legacy(&app->installation) == 0 &&
                 installation_commit(&app->installation, &app->config) == 0)
-                fprintf(stderr, "Claimed %+d ppm for %s at \"%s\".\n",
+                fprintf(stderr, "Claimed %+g ppm for %s at \"%s\".\n",
                         legacy, app->installation.receiver,
                         app->installation.site);
             else

@@ -1,3 +1,4 @@
+#include "core/ppm.h"
 #include "runtime/options.h"
 #include "core/sdr_dsp.h"
 
@@ -31,7 +32,7 @@ void usage(const char *program) {
             "\n", program, program);
     fprintf(stderr,
             "Usage: %s [--frequency Hz|K|M|G] [--sample-rate samples_per_second]\n"
-            "          [--gain max|auto|dB] [--ppm signed_integer]\n"
+            "          [--gain max|auto|dB] [--ppm number]\n"
             "          [--file capture.bin] [--device index]\n"
             "          [--view scope|survey|fm|gsm|adsb|tetra|srd|lte|\n"
             "                  settings|calibration]\n"
@@ -52,11 +53,12 @@ void usage(const char *program) {
             "                    printing what every stage produced per block\n"
             "  --lte-chain-band  scan this band and walk its strongest cell\n"
             "  --lte-chain-seconds  how long to walk it for\n"
-            "  --calibrate       gsm|lte|auto: measure the receiver's\n"
+            "  --calibrate       gsm|lte|gps|auto: measure the receiver's\n"
             "                    frequency error, printing\n"
             "                    every step. auto looks for a GSM broadcast\n"
             "                    carrier first and an LTE band only if there\n"
-            "                    is none\n"
+            "                    is none. gps needs a receiver with a GPS\n"
+            "                    that has a fix\n"
             "  --calibrate-band  scan this LTE band and use its strongest cell\n"
             "  --calibrate-seconds  give up after this long if it never locks\n"
             "  --survey-watch    keep sweeping this many times, folding each\n"
@@ -69,8 +71,9 @@ void usage(const char *program) {
             "                    by a survey so two sweeps can be compared\n"
             "  --site            name where the receiver is; saved likewise. A\n"
             "                    survey taken somewhere else is not a baseline\n"
-            "  --ppm             apply this correction for this run only; it\n"
-            "                    does not replace a stored calibration\n"
+            "  --ppm             apply this correction, to a hundredth, for this\n"
+            "                    run only; it does not replace a stored\n"
+            "                    calibration\n"
             "  --claim-calibration  store it: --ppm with this writes the\n"
             "                    correction down for this receiver at this\n"
             "                    site, and alone it claims a legacy one\n"
@@ -665,14 +668,16 @@ int parse_options(int argc, char **argv, struct options *options) {
             if (options->calibrate || i + 1 >= argc)
                 return -1;
             if (!strcmp(argv[i + 1], "gsm"))
-                options->calibrate = 1;
+                options->calibrate = CALIBRATE_GSM;
             else if (!strcmp(argv[i + 1], "lte"))
-                options->calibrate = 2;
+                options->calibrate = CALIBRATE_LTE;
             else if (!strcmp(argv[i + 1], "auto"))
                 /* What the browser's Auto runs: GSM 900 for a broadcast
                    carrier, and an LTE band only if there is none. A new value
                    rather than a change to what the two existing ones mean. */
-                options->calibrate = 3;
+                options->calibrate = CALIBRATE_AUTO;
+            else if (!strcmp(argv[i + 1], "gps"))
+                options->calibrate = CALIBRATE_GPS;
             else
                 return -1;
             i++;
@@ -744,8 +749,7 @@ int parse_options(int argc, char **argv, struct options *options) {
             options->list_devices = 1;
         } else if (strcmp(option, "--ppm") == 0) {
             if (options->ppm_seen || i + 1 >= argc ||
-                parse_int(argv[++i], &options->ppm) < 0 ||
-                options->ppm < -1000 || options->ppm > 1000)
+                ppm_parse(argv[++i], &options->ppm) < 0)
                 return -1;
             options->ppm_seen = 1;
         } else {
@@ -829,14 +833,14 @@ int parse_options(int argc, char **argv, struct options *options) {
      * A calibration needs to know what to point at: an ARFCN for GSM, and for
      * LTE either an EARFCN or a band to find one in.
      */
-    if (options->calibrate == 1 && !options->arfcn)
+    if (options->calibrate == CALIBRATE_GSM && !options->arfcn)
         return -1;
-    if (options->calibrate == 2 && !options->earfcn &&
+    if (options->calibrate == CALIBRATE_LTE && !options->earfcn &&
         !options->calibrate_band)
         return -1;
-    if (options->calibrate == 2 && options->earfcn && options->calibrate_band)
+    if (options->calibrate == CALIBRATE_LTE && options->earfcn && options->calibrate_band)
         return -1;   /* two answers to one question */
-    if (options->calibrate_band && options->calibrate != 2)
+    if (options->calibrate_band && options->calibrate != CALIBRATE_LTE)
         return -1;
     if (options->calibrate_seconds > 0.0 && !options->calibrate)
         return -1;

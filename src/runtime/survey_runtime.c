@@ -45,13 +45,13 @@
  */
 struct reading_clock survey_reading_clock(const struct app *app) {
     struct reading_clock clock = { 0.0, 0.0 };
-    int calibrated = 0;
+    double calibrated = 0.0;
 
     if (!app)
         return clock;
     if (installation_ppm(&app->installation, &calibrated))
-        clock.crystal_ppm = (double)calibrated;
-    clock.applied_ppm = (double)app->applied.ppm;
+        clock.crystal_ppm = calibrated;
+    clock.applied_ppm = app->applied.ppm;
     return clock;
 }
 
@@ -319,7 +319,7 @@ void update_survey(struct app *app, double now, int spectrum_updated) {
                                     s->heard_ppm != app->applied.ppm))) {
         if (!s->restart_due)
             snprintf(ss->status, sizeof(ss->status),
-                     "The correction changed to %+d PPM, so this started "
+                     "The correction changed to %+g PPM, so this started "
                      "again.", app->applied.ppm);
         survey_start_over(app, now);
         return;

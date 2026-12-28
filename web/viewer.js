@@ -312,6 +312,7 @@ function handleState(state) {
     hud.innerHTML = 'center ' + (state.center_hz / 1e6).toFixed(6) + ' MHz &nbsp; '
       + 'rate ' + (state.sample_rate_hz / 1e6).toFixed(3) + ' MS/s &nbsp; '
       + 'ppm ' + state.ppm + ' &nbsp; '
+      + (state.clock ? 'clock: ' + escapeHtml(state.clock) + ' &nbsp; ' : '')
       + 'generation ' + state.tuning_generation + ' &nbsp; '
       + 'drawn ' + sent + ' declined ' + dropped;
     document.getElementById('recording').textContent =

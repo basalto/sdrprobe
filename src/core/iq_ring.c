@@ -45,7 +45,7 @@ void iq_ring_free(struct iq_ring *ring) {
 int iq_ring_configure(struct iq_ring *ring, uint32_t sample_rate,
                       enum sample_format format, float full_scale,
                       uint32_t frequency_hz, int gain_tenths,
-                      enum gain_unit gain_unit, int manual_gain, int ppm,
+                      enum gain_unit gain_unit, int manual_gain, double ppm,
                       const char *source, const char *tuner) {
     if (!ring || !ring->mutex_ready || sample_rate == 0)
         return -1;
@@ -348,7 +348,7 @@ int iq_snapshot_save(const struct iq_snapshot *snap, const char *path,
         fprintf(json, "  \"gain_db\": %d,\n", snap->gain_tenths);
     else
         fprintf(json, "  \"gain_db\": %.1f,\n", (double)snap->gain_tenths / 10.0);
-    fprintf(json, "  \"ppm\": %d,\n", snap->ppm);
+    fprintf(json, "  \"ppm\": %g,\n", snap->ppm);
     fprintf(json, "  \"source\": \"%s\",\n", snap->source);
     fprintf(json, "  \"tuner\": \"%s\",\n", snap->tuner);
     fprintf(json, "  \"started_at\": \"%s\",\n", started);

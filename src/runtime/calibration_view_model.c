@@ -1,6 +1,5 @@
 #define _POSIX_C_SOURCE 200809L
 
-#include <math.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -18,12 +17,14 @@
  */
 
 void calibration_view_model_build(const struct calibration *cal, double now,
-                                  int applied_ppm, int gsm_scanning,
+                                  double applied_ppm, int gsm_scanning,
                                   const struct calibration_lock *staged,
                                   struct calibration_view_model *out) {
     const struct calibration_tracker *t = &cal->track;
     double elapsed = cal->started_at > 0.0 ? now - cal->started_at : 0.0;
     const char *unmet;
+    double ppm[3], low, high;
+    int count = 0, i;
 
     memset(out, 0, sizeof(*out));
 
@@ -63,7 +64,7 @@ void calibration_view_model_build(const struct calibration *cal, double now,
      */
     out->observed_ppm = cal->expected_hz
                             ? cal->offset_hz / (double)cal->expected_hz * 1e6
-                            : 0.0;
+                            : calibration_tracker_latest(t);
     out->centre_ppm = t->recent_center;
     out->sem_ppm = t->recent_sem;
     out->spread_ppm = t->recent_spread;
@@ -71,10 +72,9 @@ void calibration_view_model_build(const struct calibration *cal, double now,
     out->residuals = t->recent_count;
     /* The quality the gate weighs is the source's own: a tone lock's
        confidence, or a carrier's prominence over its floor. */
-    out->quality = t->source == CALIBRATION_SOURCE_FCCH ||
-                   t->source == CALIBRATION_SOURCE_LTE
-                       ? (double)cal->fcch_confidence
-                       : (double)cal->prominence_db;
+    out->quality = t->source == CALIBRATION_SOURCE_CENTROID
+                       ? (double)cal->prominence_db
+                       : (double)cal->reference_quality;
 
     /* A search is not over while a second reference may still refuse it. */
     out->locked = !cal->searching &&
@@ -96,7 +96,7 @@ void calibration_view_model_build(const struct calibration *cal, double now,
     out->applied_ppm = applied_ppm;
     if (staged->valid)
         snprintf(out->staged_note, sizeof(out->staged_note),
-                 "%+d PPM staged, not applied yet: press Apply on the "
+                 "%+g PPM staged, not applied yet: press Apply on the "
                  "Settings tab", staged->ppm);
 
     out->gsm_valid = cal->gsm_valid;
@@ -105,16 +105,29 @@ void calibration_view_model_build(const struct calibration *cal, double now,
     out->lte_valid = cal->lte_valid;
     out->lte_ppm = cal->lte_ppm;
     out->lte_earfcn = cal->lte_earfcn;
+    out->gps_valid = cal->gps_valid;
+    out->gps_ppm = cal->gps_ppm;
     /*
-     * How far apart the two references are, and only when there *are* two.
+     * How far apart the references are, and only when there are two or more.
      * One reference that has measured is not a disagreement, and reporting
      * a gap of `0 - 32` as though it were would be the most misleading
      * number on the screen.
      */
-    out->have_both = cal->gsm_valid && cal->lte_valid;
-    if (out->have_both)
-        out->references_apart_ppm = fabs((double)cal->gsm_ppm -
-                                         (double)cal->lte_ppm);
+    if (cal->gsm_valid)
+        ppm[count++] = cal->gsm_ppm;
+    if (cal->lte_valid)
+        ppm[count++] = cal->lte_ppm;
+    if (cal->gps_valid)
+        ppm[count++] = cal->gps_ppm;
+    out->have_both = count >= 2;
+    if (out->have_both) {
+        low = high = ppm[0];
+        for (i = 1; i < count; i++) {
+            low = ppm[i] < low ? ppm[i] : low;
+            high = ppm[i] > high ? ppm[i] : high;
+        }
+        out->references_apart_ppm = high - low;
+    }
 
     snprintf(out->health, sizeof(out->health), "%s",
              calibration_health_name(cal->drift_health));
@@ -122,12 +135,17 @@ void calibration_view_model_build(const struct calibration *cal, double now,
              cal->drift_notice);
 }
 
+void calibration_gps_build(const struct receiver_clock *clock,
+                           struct calibration_view_model *out) {
+    out->gps_offered = clock->known && clock->last.has_pulse;
+}
+
 void calibration_claim_build(const struct installation *inst,
                              struct calibration_view_model *out) {
-    int ppm = 0;
+    double ppm = 0;
 
     if (installation_identified(inst) &&
         installation_mentions_legacy(inst, 0, &ppm))
-        snprintf(out->claim_label, sizeof(out->claim_label), "Claim %+d PPM",
+        snprintf(out->claim_label, sizeof(out->claim_label), "Claim %+g PPM",
                  ppm);
 }

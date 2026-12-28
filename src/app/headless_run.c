@@ -355,6 +355,79 @@ static const char *int_text(int value) {
     return buffer;
 }
 
+/* One residual, and the end of a calibration: one spelling for every source. */
+static void print_measure(const struct calibration_tracker *t,
+                          double observed_ppm, float quality) {
+    printf("cal-measure %d observed_ppm %.2f centre_ppm %.2f "
+           "sem_ppm %.2f spread_ppm %.2f source %s quality %.2f\n",
+           t->measurements, observed_ppm, t->recent_center, t->recent_sem,
+           t->recent_spread, calibration_source_name(t->source),
+           (double)quality);
+    fflush(stdout);
+}
+
+static void print_calibrate_result(const struct calibration_tracker *t,
+                                   int locked, double suggested_ppm,
+                                   const char *reason) {
+    printf("calibrate-result locked %d measurements %d centre_ppm %.2f "
+           "sem_ppm %.2f spread_ppm %.2f suggested_ppm %g reason %s\n",
+           locked, t->measurements, t->recent_center, t->recent_sem,
+           t->recent_spread, suggested_ppm, reason);
+    fflush(stdout);
+}
+
+/*
+ * `--calibrate gps`: the Calibration tab's own measurement, printed. Not one of
+ * `startup_session`'s, which are walks across a band; this tunes nothing.
+ */
+static int calibrate_on_gps(struct app *app) {
+    double limit = app->options.calibrate_seconds > 0.0
+                       ? app->options.calibrate_seconds : 90.0;
+    const struct calibration_tracker *t = &app->cal.track;
+    char said[sizeof(app->cal.status)] = "";
+    const char *unmet;
+    double began = monotonic_seconds();
+    int reported = 0;
+
+    if (calibration_measure_on(app, CALIBRATE_ON_GPS, 0) < 0) {
+        fprintf(stderr, "%s\n", app->cal.status);
+        return -1;
+    }
+    printf("calibrate technology gps applied_ppm %g\n", app->applied.ppm);
+    while (!stop_requested() && !t->stable &&
+           monotonic_seconds() - began < limit) {
+        struct timespec tick = { 0, 50 * 1000000L };
+        struct slot_snapshot snapshot;
+
+        consume_latest(&app->acq, &snapshot);
+        if (snapshot.worker_failed) {
+            fprintf(stderr, "Acquisition failed: %s\n",
+                    snapshot.worker_error);
+            return -1;
+        }
+        update_calibration_measurement(app);
+        if (t->measurements < reported)
+            reported = 0;            /* the fix was lost: a new run */
+        if (t->measurements != reported) {
+            reported = t->measurements;
+            print_measure(t, calibration_tracker_latest(t),
+                          app->cal.reference_quality);
+        } else if (!reported && strcmp(said, app->cal.status) != 0) {
+            snprintf(said, sizeof(said), "%s", app->cal.status);
+            printf("calibrate %s\n", said);
+            fflush(stdout);
+        }
+        nanosleep(&tick, NULL);
+    }
+    unmet = calibration_gate_unmet(monotonic_seconds() - app->cal.started_at,
+                                   t->measurements, t->recent_count,
+                                   t->recent_sem, t->source,
+                                   app->cal.reference_quality);
+    print_calibrate_result(t, t->stable, app->cal.suggested_ppm,
+                           t->stable ? "locked" : unmet ? unmet : "stopped");
+    return stop_acquisition(app) < 0 ? -1 : 0;
+}
+
 int run_headless(struct app *app) {
     const char *basename;
     const char *technology;
@@ -530,7 +603,7 @@ int run_headless(struct app *app) {
         if (retune_receiver_at_rate(app, carrier, LTE_SAMPLE_RATE_HZ,
                                     app->applied.ppm) < 0)
             return -1;
-        printf("lte-chain earfcn %d carrier_hz %u rate %u ppm %d\n", earfcn,
+        printf("lte-chain earfcn %d carrier_hz %u rate %u ppm %g\n", earfcn,
                carrier, app->applied.sample_rate_hz, app->applied.ppm);
         printf("# chain <block> pss <corr> <runner_up> n_id_2 <n> timing <sample> "
                "offset_hz <hz> integer <subcarriers>\n");
@@ -746,6 +819,8 @@ int run_headless(struct app *app) {
      * converging, and if they are not, whether the scatter is in the estimator
      * or in the crystal.
      */
+    if (app->options.calibrate == CALIBRATE_GPS)
+        return calibrate_on_gps(app);
     if (app->options.calibrate) {
         /*
          * The same walk the browser's Auto button starts, printed.
@@ -775,7 +850,7 @@ int run_headless(struct app *app) {
 
         sdr_dsp_init(&app->frame.dsp);
 
-        if (app->options.calibrate == 3) {
+        if (app->options.calibrate == CALIBRATE_AUTO) {
             /*
              * The machine's own search: GSM 900 first, an LTE band only if
              * nothing there carried a broadcast carrier. `--calibrate-band`
@@ -797,7 +872,7 @@ int run_headless(struct app *app) {
                     app->device.tune_upper_hz >= SCAN_BAND_UPPER_HZ,
                 band, began, &ev);
             printf("calibrate searching, gsm first\n");
-        } else if (app->options.calibrate == 2 &&
+        } else if (app->options.calibrate == CALIBRATE_LTE &&
                    app->options.calibrate_band) {
             /*
              * Find something to calibrate against rather than being told --
@@ -848,7 +923,7 @@ int run_headless(struct app *app) {
             started = startup_session_measure_lte(
                 session, app->lte.scan.found[0].earfcn, app->applied.ppm,
                 began, &ev);
-        } else if (app->options.calibrate == 2) {
+        } else if (app->options.calibrate == CALIBRATE_LTE) {
             started = startup_session_measure_lte(
                 session, (unsigned int)app->options.earfcn, app->applied.ppm,
                 began, &ev);
@@ -879,9 +954,9 @@ int run_headless(struct app *app) {
             retune_pending = 1;
         }
         printf("calibrate technology %s channel %s expected_hz %u "
-               "applied_ppm %d\n",
-               app->options.calibrate == 1 ? "gsm"
-                   : app->options.calibrate == 2 ? "lte" : "auto",
+               "applied_ppm %g\n",
+               app->options.calibrate == CALIBRATE_GSM ? "gsm"
+                   : app->options.calibrate == CALIBRATE_LTE ? "lte" : "auto",
                session->arfcn > 0 ? int_text(session->arfcn)
                                   : int_text((int)session->earfcn),
                session->expected_hz, app->applied.ppm);
@@ -967,22 +1042,17 @@ int run_headless(struct app *app) {
                 reported = session->track.measurements;
                 /* Every measurement, not a summary: the sequence is what shows
                    whether the scatter is the estimator or the crystal. */
-                printf("cal-measure %d observed_ppm %.2f centre_ppm %.2f "
-                       "sem_ppm %.2f spread_ppm %.2f source %s quality %.2f\n",
-                       reported, session->expected_hz
-                           ? session->offset_hz /
-                                 (double)session->expected_hz * 1e6
-                           : 0.0,
-                       session->track.recent_center, session->track.recent_sem,
-                       session->track.recent_spread,
-                       calibration_source_name(session->track.source),
-                       (double)session->quality);
-                fflush(stdout);
+                print_measure(&session->track,
+                              session->expected_hz
+                                  ? session->offset_hz /
+                                        (double)session->expected_hz * 1e6
+                                  : 0.0,
+                              session->quality);
             }
             if (ev.finished) {
                 if (session->references >= 2)
-                    printf("calibrate cross-check arfcn %d %+d ppm, "
-                           "arfcn %d %+d ppm\n", session->first_arfcn,
+                    printf("calibrate cross-check arfcn %d %+g ppm, "
+                           "arfcn %d %+g ppm\n", session->first_arfcn,
                            session->first_ppm, session->second_arfcn,
                            session->second_ppm);
                 break;
@@ -990,14 +1060,10 @@ int run_headless(struct app *app) {
             if (!have_new)
                 nanosleep(&tick, NULL);
         }
-        printf("calibrate-result locked %d measurements %d centre_ppm %.2f "
-               "sem_ppm %.2f spread_ppm %.2f suggested_ppm %d reason %s\n",
-               session->phase == STARTUP_LOCKED ? 1 : 0,
-               session->track.measurements, session->track.recent_center,
-               session->track.recent_sem, session->track.recent_spread,
-               session->suggested_ppm,
-               startup_reason_name(session->reason));
-        fflush(stdout);
+        print_calibrate_result(&session->track,
+                               session->phase == STARTUP_LOCKED,
+                               session->suggested_ppm,
+                               startup_reason_name(session->reason));
         if (stop_acquisition(app) < 0)
             return -1;
         return 0;

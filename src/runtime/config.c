@@ -1,8 +1,10 @@
 #include "runtime/config.h"
 #include "runtime/debug_log.h"
+#include "core/ppm.h"
 #include "core/sdr_dsp.h"
 
 #include <errno.h>
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -86,7 +88,7 @@ int config_remember_antenna(struct config *config, const char *antenna) {
     return 1;
 }
 
-int config_site_ppm(const struct config *config, const char *site) {
+double config_site_ppm(const struct config *config, const char *site) {
     int i;
     if (!config || !site || !*site)
         return 0;
@@ -96,7 +98,7 @@ int config_site_ppm(const struct config *config, const char *site) {
     return 0;
 }
 
-int config_set_site_ppm(struct config *config, const char *site, int ppm) {
+int config_set_site_ppm(struct config *config, const char *site, double ppm) {
     int i;
     if (!config || !site || !*site)
         return 0;
@@ -111,13 +113,67 @@ int config_set_site_ppm(struct config *config, const char *site, int ppm) {
     return 0;
 }
 
+static char *past_blanks(char *text) {
+    while (*text == ' ' || *text == '\t')
+        text++;
+    return text;
+}
+
+/*
+ * `calibration <receiver> <ppm> <site>` (ADR-0018). The receiver comes first
+ * because it is the field with no spaces in it -- a site can be
+ * "Rua da Prata 2" and must be the tail.
+ *
+ * `calibration_fine` is the same line with the hundredths, for a correction
+ * that has any, and stands **before** the one it refines. An older build drops
+ * a profile whose number is not whole, and writes a line it does not know at
+ * the end of the file. So hundredths with nothing after them were left behind
+ * by a build that may have measured again, and are dropped.
+ */
+static void read_calibration(struct config *config, char *value,
+                             struct config_calibration *fine, int is_fine) {
+    char *receiver = value, *number, *site;
+    struct config_calibration *c;
+    double ppm;
+
+    number = receiver + strcspn(receiver, " \t");
+    if (!*number || !*receiver)
+        return;
+    *number++ = '\0';
+    number = past_blanks(number);
+    site = number + strcspn(number, " \t");
+    if (!*site)
+        return;
+    *site++ = '\0';
+    site = past_blanks(site);
+    if (!*site || ppm_parse(number, &ppm) < 0)
+        return;
+    if (is_fine) {
+        c = fine;
+    } else {
+        if (!strcmp(fine->receiver, receiver) && !strcmp(fine->site, site) &&
+            lround(fine->ppm) == lround(ppm))
+            ppm = fine->ppm;
+        fine->receiver[0] = '\0';
+        if (config->calibration_count >= CONFIG_CALIBRATIONS_MAX)
+            return;
+        c = &config->calibrations[config->calibration_count++];
+    }
+    memset(c, 0, sizeof(*c));
+    copy_value(c->receiver, sizeof(c->receiver), receiver);
+    copy_value(c->site, sizeof(c->site), site);
+    c->ppm = ppm;
+}
+
 int config_parse(const char *text, struct config *config) {
     const char *line = text;
+    struct config_calibration fine;
     int recognised = 0;
 
     if (!text || !config)
         return 0;
     config_defaults(config);
+    memset(&fine, 0, sizeof(fine));
     while (*line) {
         const char *end = strchr(line, '\n');
         size_t length = end ? (size_t)(end - line) : strlen(line);
@@ -169,39 +225,10 @@ int config_parse(const char *text, struct config *config) {
                 config_remember_antenna(config, value);
             }
             recognised++;
-        } else if (!strcmp(key, "calibration")) {
-            /*
-             * `calibration <receiver> <ppm> <site>` (ADR-0018). The receiver
-             * comes first because it is the field with no spaces in it -- a
-             * site can be "Rua da Prata 2" and must be the tail.
-             */
-            char *receiver = value;
-            char *after = receiver;
-            while (*after && *after != ' ' && *after != '\t')
-                after++;
-            if (*after) {
-                char *number;
-                long ppm;
-
-                *after++ = '\0';
-                while (*after == ' ' || *after == '\t')
-                    after++;
-                number = after;
-                ppm = strtol(number, &after, 10);
-                if (after != number && (*after == ' ' || *after == '\t')) {
-                    while (*after == ' ' || *after == '\t')
-                        after++;
-                    if (*after && *receiver &&
-                        config->calibration_count < CONFIG_CALIBRATIONS_MAX) {
-                        struct config_calibration *c =
-                            &config->calibrations[config->calibration_count++];
-                        memset(c, 0, sizeof(*c));
-                        copy_value(c->receiver, sizeof(c->receiver), receiver);
-                        copy_value(c->site, sizeof(c->site), after);
-                        c->ppm = (int)ppm;
-                    }
-                }
-            }
+        } else if (!strcmp(key, "calibration") ||
+                   !strcmp(key, "calibration_fine")) {
+            read_calibration(config, value, &fine,
+                             key[strlen("calibration")] != 0);
             recognised++;
         } else if (!strcmp(key, "known_site")) {
             /* `known_site <ppm> <label>`, appended in file order, which is
@@ -209,17 +236,17 @@ int config_parse(const char *text, struct config *config) {
                per site has no number in front; the label then starts where the
                number would be, and it reads as uncorrected. */
             char *label = value;
-            int ppm = 0;
+            double ppm = 0;
             if ((*value == '-' || *value == '+' ||
                  (*value >= '0' && *value <= '9'))) {
-                char *after = value;
-                long parsed = strtol(value, &after, 10);
-                if (after != value && (*after == ' ' || *after == '\t')) {
-                    ppm = (int)parsed;
-                    label = after;
-                    while (*label == ' ' || *label == '\t')
-                        label++;
-                }
+                char *after = value + strcspn(value, " \t");
+                char blank = *after;
+
+                *after = '\0';
+                if (blank && ppm_parse(value, &ppm) == 0)
+                    label = past_blanks(after + 1);
+                else
+                    *after = blank;
             }
             if (config->site_count < CONFIG_SITES_MAX && *label) {
                 struct config_site *entry = &config->sites[config->site_count++];
@@ -276,18 +303,27 @@ int config_format(const struct config *config, char *out, size_t size) {
     }
     for (i = 0; i < config->site_count; i++) {
         int more = snprintf(out + written, size - (size_t)written,
-                            "known_site %d %s\n", config->sites[i].ppm,
+                            "known_site %g %s\n", config->sites[i].ppm,
                             config->sites[i].label);
         if (more < 0 || (size_t)(written + more) >= size)
             return -1;
         written += more;
     }
     for (i = 0; i < config->calibration_count; i++) {
-        int more = snprintf(out + written, size - (size_t)written,
-                            "calibration %s %d %s\n",
-                            config->calibrations[i].receiver,
-                            config->calibrations[i].ppm,
-                            config->calibrations[i].site);
+        const struct config_calibration *c = &config->calibrations[i];
+        int more;
+
+        if (c->ppm != (double)lround(c->ppm)) {
+            more = snprintf(out + written, size - (size_t)written,
+                            "calibration_fine %s %g %s\n", c->receiver,
+                            c->ppm, c->site);
+            if (more < 0 || (size_t)(written + more) >= size)
+                return -1;
+            written += more;
+        }
+        more = snprintf(out + written, size - (size_t)written,
+                        "calibration %s %ld %s\n", c->receiver,
+                        lround(c->ppm), c->site);
         if (more < 0 || (size_t)(written + more) >= size)
             return -1;
         written += more;
@@ -319,7 +355,7 @@ int config_path(char *out, size_t size) {
 }
 
 int config_load(struct config *config) {
-    char path[512], text[4096];
+    char path[512], text[CONFIG_FILE_MAX];
     size_t got;
     FILE *file;
 
@@ -346,7 +382,7 @@ int config_load(struct config *config) {
  * watching a browser sees.
  */
 int config_save(const struct config *config) {
-    char path[512], text[4096], *slash;
+    char path[512], text[CONFIG_FILE_MAX], *slash;
     FILE *file;
     int length;
 
@@ -405,7 +441,7 @@ int config_set_fft_size(struct config *config, int size) {
 }
 
 int config_calibration_ppm(const struct config *config, const char *receiver,
-                           const char *site, int *ppm) {
+                           const char *site, double *ppm) {
     int i;
 
     if (!config || !receiver || !*receiver || !site || !*site)
@@ -422,7 +458,7 @@ int config_calibration_ppm(const struct config *config, const char *receiver,
 }
 
 int config_set_calibration(struct config *config, const char *receiver,
-                           const char *site, int ppm) {
+                           const char *site, double ppm) {
     struct config_calibration *c;
     int i;
 

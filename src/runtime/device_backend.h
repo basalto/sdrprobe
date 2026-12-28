@@ -36,6 +36,22 @@
    ordinary case and less at the end of a capture. */
 typedef void (*device_block_fn)(void *ctx, const uint8_t *data, uint32_t bytes);
 
+/*
+ * What a receiver's clock runs from, and what its GPS says, for one that can
+ * tell. No position: see `core/nmea.h`.
+ */
+struct device_clock {
+    char source[16];       /* the driver's name for it, "internal" the crystal */
+    int external;          /* something other than its own crystal */
+    int locked;            /* and locked to it; means nothing when internal */
+    int has_gps;
+    int gps_answered;
+    int gps_fix;
+    int gps_satellites;    /* used in the fix */
+    int has_pulse;         /* `pulse_at` is the GPS's own pulse */
+    long long pulse_at;    /* the last one, on the device's clock */
+};
+
 struct device_session;
 
 struct device_backend {
@@ -56,8 +72,8 @@ struct device_backend {
     int (*frequency_hz)(struct device_session *s, uint32_t *out);
     int (*set_sample_rate_hz)(struct device_session *s, uint32_t hz);
     int (*sample_rate_hz)(struct device_session *s, uint32_t *out);
-    int (*set_ppm)(struct device_session *s, int ppm);
-    int (*ppm)(struct device_session *s, int *out);
+    int (*set_ppm)(struct device_session *s, double ppm);
+    int (*ppm)(struct device_session *s, double *out);
 
     /* Gain. `manual` 0 means let the device decide; the value's unit is
        `profile.gain_unit`, which is why the panel needs no conversion. */
@@ -81,6 +97,9 @@ struct device_backend {
     int (*stream)(struct device_session *s, device_block_fn cb, void *ctx,
                   uint32_t block_bytes);
     int (*stop)(struct device_session *s);
+
+    /* Optional: NULL, or negative, from a source with nothing to say. */
+    int (*clock_status)(struct device_session *s, struct device_clock *out);
 };
 
 /*
@@ -137,10 +156,10 @@ static inline int device_sample_rate_hz(struct device_session *s,
                                         uint32_t *out) {
     return DEVICE_CALL(s, sample_rate_hz, out);
 }
-static inline int device_set_ppm(struct device_session *s, int ppm) {
+static inline int device_set_ppm(struct device_session *s, double ppm) {
     return DEVICE_CALL(s, set_ppm, ppm);
 }
-static inline int device_ppm(struct device_session *s, int *out) {
+static inline int device_ppm(struct device_session *s, double *out) {
     return DEVICE_CALL(s, ppm, out);
 }
 static inline int device_set_gain(struct device_session *s, int manual,
@@ -159,6 +178,10 @@ static inline int device_stream(struct device_session *s, device_block_fn cb,
 }
 static inline int device_stop(struct device_session *s) {
     return DEVICE_CALL(s, stop);
+}
+static inline int device_clock_status(struct device_session *s,
+                                      struct device_clock *out) {
+    return DEVICE_CALL(s, clock_status, out);
 }
 
 /*
@@ -186,7 +209,7 @@ const struct device_backend *device_backend_capture(void);
  */
 int device_backend_capture_open(struct device_session *s, const char *path,
                                 uint32_t frequency_hz, uint32_t sample_rate_hz,
-                                int ppm, int loop, struct device_profile *out);
+                                double ppm, int loop, struct device_profile *out);
 uint64_t device_backend_capture_bytes(const struct device_session *s);
 
 /*

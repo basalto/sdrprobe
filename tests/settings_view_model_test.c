@@ -30,7 +30,7 @@ static struct device_profile device;
 static int receiver_mode = 1;
 static int manual_gain;
 static int applied_gain_tenths;
-static int applied_ppm;
+static double applied_ppm;
 static int applied_fft = SDR_DSP_FFT_SIZE;
 static int applied_dc = 1;
 static int applied_drift;
@@ -59,7 +59,7 @@ static void blank(void) {
     applied_dc = 1;
     applied_drift = 0;
     /* What `open_settings()` seeds: the field starts at what is applied. */
-    snprintf(set.ppm, sizeof(set.ppm), "%d", applied_ppm);
+    snprintf(set.ppm, sizeof(set.ppm), "%g", applied_ppm);
     set.fft_choice = sdr_dsp_fft_choice_of(applied_fft);
     set.remove_dc = applied_dc;
     set.auto_drift = applied_drift;
@@ -227,10 +227,10 @@ static void test_the_error_travels_verbatim(void) {
     check_str("nothing has failed", m.error, "");
 
     snprintf(set.error, sizeof(set.error),
-             "PPM must be a signed integer from -1000 to 1000");
+             "PPM must be a number from -1000 to 1000");
     m = build();
     check_str("and when it has, in the panel's own words", m.error,
-              "PPM must be a signed integer from -1000 to 1000");
+              "PPM must be a number from -1000 to 1000");
 }
 
 /*

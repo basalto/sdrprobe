@@ -5,6 +5,7 @@
 
 #include "model/settings_view_model.h"
 #include "core/device_profile.h"
+#include "core/ppm.h"
 #include "core/sdr_dsp.h"
 #include "runtime/acquisition.h"
 #include "runtime/app.h"
@@ -57,13 +58,13 @@ static void settings_fft_text(int size, uint32_t rate_hz, char *out,
 void settings_view_model_build(const struct settings_panel *set,
                                const struct device_profile *device,
                                int receiver_mode, int manual_gain,
-                               int applied_gain_tenths, int applied_ppm,
+                               int applied_gain_tenths, double applied_ppm,
                                int applied_fft_size, int applied_remove_dc,
                                int applied_auto_drift,
                                uint32_t applied_sample_rate_hz,
                                struct settings_view_model *out) {
     int applied_choice = 0;
-    int staged_ppm = 0;
+    double staged_ppm = 0;
     int staged_ppm_parsed;
 
     memset(out, 0, sizeof(*out));
@@ -145,7 +146,7 @@ void settings_view_model_build(const struct settings_panel *set,
      * A staged lock is dirty even when the number is the one in force: a
      * calibration confirming a typed correction still has to be recorded.
      */
-    staged_ppm_parsed = sscanf(set->ppm, "%d", &staged_ppm) == 1;
+    staged_ppm_parsed = ppm_parse(set->ppm, &staged_ppm) == 0;
     if (set->staged_lock.valid)
         snprintf(out->staged_ppm_note, sizeof(out->staged_ppm_note),
                  "from a locked calibration: Apply also saves it, if this "

@@ -30,6 +30,8 @@
 #include "tech/fm_session.h"
 #include "runtime/installation.h"
 #include "runtime/device_backend.h"
+#include "runtime/gps_reference.h"
+#include "runtime/receiver_clock.h"
 #include "core/sdr_dsp.h"
 #include "runtime/receiver_runtime.h"
 #include "core/signal_frame.h"
@@ -288,6 +290,13 @@ struct band_scan {
     struct receiver_lease_token lease_token;
 };
 
+/* What a calibration measures against, as `technology` below holds it. */
+enum calibration_technology {
+    CALIBRATE_ON_GSM = 0,
+    CALIBRATE_ON_LTE = 1,
+    CALIBRATE_ON_GPS = 2
+};
+
 struct calibration {
     float workspace[SDR_DSP_FFT_SIZE];
     int running;
@@ -301,7 +310,9 @@ struct calibration {
     float floor_dbfs;
     float prominence_db;
     double started_at;
-    float fcch_confidence;
+    /* What the gate weighs, in the source's own terms: a tone's confidence, a
+       cell's correlation, or 1 while a GPS's pulse may be believed. */
+    float reference_quality;
     /* Which source the residuals came from, the ring of them, and whether the
        gate is satisfied -- all in calibration_gate.h, where it can be
        checked. */
@@ -310,10 +321,10 @@ struct calibration {
        it. One claim covers both: they are phases of one borrowing, and Back
        ends whichever is running (receiver_lease.h). */
     struct receiver_lease_token lease_token;
-    int suggested_ppm;
+    double suggested_ppm;
 
     int open;                      /* the Calibration tab is up */
-    int technology;                /* 0 = 2G, 1 = 4G */
+    int technology;                /* enum calibration_technology */
     uint32_t expected_hz;          /* the carrier being measured against */
     /*
      * What the overlay's status line says.
@@ -328,17 +339,20 @@ struct calibration {
     char status[160];
 
     /* What each reference last measured, and whether it is worth trusting.
-       Two references measuring one crystal: when they agree the correction is
-       worth trusting, and when they do not that is the most useful thing
-       either of them has said. */
+       They measure one crystal: when they agree the correction is worth
+       trusting, and when they do not that is the most useful thing any of
+       them has said. */
     int gsm_valid;                 /* an FCCH-backed GSM calibration exists */
-    int gsm_ppm;                   /* PPM applied at calibration */
+    double gsm_ppm;                   /* PPM applied at calibration */
     int gsm_arfcn;                 /* channel, for the notice text */
     uint32_t gsm_expected_hz;      /* calibrated carrier */
     uint32_t gsm_tune_hz;          /* receiver center used for the re-check */
     int lte_valid;
     int lte_earfcn;
-    int lte_ppm;                   /* what the LTE reference suggested */
+    double lte_ppm;                   /* what the LTE reference suggested */
+    int gps_valid;
+    double gps_ppm;
+    struct gps_reference gps;      /* the pulse a calibration is timing */
     int lte_band;                  /* which band the 4G scan will walk */
     int lte_scanning;              /* a calibration-driven band scan is up */
     int searching;                 /* Auto: `startup.session` is looking for a
@@ -361,6 +375,11 @@ struct calibration {
     struct receiver_lease_token drift_token;
     double drift_recent_ppm[DRIFT_RECENT];
     int drift_recent_count;
+    /* What the GPS's pulse last said of the crystal. The crystal and not the
+       residual, so a correction changing leaves them standing. */
+    struct gps_reference pulse;
+    double pulse_crystal_ppm[PULSE_DRIFT_RECENT];
+    int pulse_count;               /* ever; the ring holds the last of them */
 };
 
 /*
@@ -374,7 +393,7 @@ struct calibration {
  */
 struct calibration_lock {
     int valid;
-    int ppm;
+    double ppm;
     int source;                    /* enum calibration_source */
     int channel;                   /* ARFCN or EARFCN, by `source` */
     uint32_t expected_hz;
@@ -694,7 +713,7 @@ struct survey_view {
 
     /* The correction the receiver had when the survey last tuned it. A sweep
        may not hold two: the halves would read displaced against each other. */
-    int heard_ppm;
+    double heard_ppm;
     /* The setup changed while Calibration had the receiver, so what was under
        way starts over once it is closed. */
     int restart_due;
@@ -757,6 +776,7 @@ struct app {
        it. This was an `rtlsdr_dev_t *`, which is why `<rtl-sdr.h>` used to be
        included by a header every view reads. */
     struct device_session source;
+    struct receiver_clock clock;
     FILE *capture;
     int signals_ready;
     int receiver_mode;

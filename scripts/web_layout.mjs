@@ -476,10 +476,23 @@ async function run() {
         unmet:'too-soon',suggested_ppm:32,applied_ppm:0,
         staged_note:'STAGED',
         gsm:{valid:false},lte:{valid:false},have_both:false,apart_ppm:0,
-        health:'unknown',notice:''};
+        gps:{offered:false,valid:false,ppm:0},health:'unknown',notice:''};
       const stage=document.getElementById('cal-stage');
       CalibrationView.render({kind:'state',state:cal});
       const early=stage.disabled;
+      const box=document.getElementById('cal-gps-box'), unoffered=box.hidden;
+      const arfcn=document.getElementById('cal-arfcn').value;
+      const sent=[], sendWas=sendCommand;
+      sendCommand=(line)=>{ sent.push(line); };
+      CalibrationView.render({kind:'state',state:Object.assign({},cal,{
+        technology:2,channel:'',source:'gps',
+        gps:{offered:true,valid:true,ppm:-3.64}})});
+      document.getElementById('cal-gps').click();
+      sendCommand=sendWas;
+      const gps={hidden:unoffered,shown:!box.hidden,sent:sent.join(),
+        kept:document.getElementById('cal-arfcn').value===arfcn,
+        refs:document.getElementById('cal-refs').textContent,
+        rows:document.getElementById('cal-rows').textContent};
       // A search: a reference named, and the carrier found beside it.
       CalibrationView.render({kind:'state',state:Object.assign({},cal,{
         running:false,searching:true,expected_hz:89500000,
@@ -497,10 +510,15 @@ async function run() {
         dirty:true,staged:v,applied:{ppm:32,gain:'a',fft_size:2048},
         error:'',notice:'SAVED'}});
       const text=(id)=>document.getElementById(id).textContent;
-      return {search,early:early,staged:text('cal-staged'),late:stage.disabled,head:head,
+      return {gps,search,early:early,staged:text('cal-staged'),late:stage.disabled,head:head,
         note:text('set-ppm-origin'),notice:text('set-error'),
         apply:document.getElementById('set-apply').disabled};
     })()`);
+    ok(`${size.w}x${size.h}: a GPS is measured on where there is one`,
+       calib.gps.hidden && calib.gps.shown && calib.gps.kept
+         && calib.gps.sent === 'calibrate gps'
+         && calib.gps.refs === 'GPS pulse: -3.64 ppm'
+         && /80 pulses/.test(calib.gps.rows), JSON.stringify(calib.gps));
     ok(`${size.w}x${size.h}: a search says so, and can be stopped`,
        calib.search.head === 'Searching for a reference…'
          && calib.search.stop, JSON.stringify(calib.search));
@@ -1064,6 +1082,20 @@ async function run() {
          && header.color === 'rgb(255, 105, 100)', JSON.stringify(header));
     ok(`${size.w}x${size.h}: an SRD row tunes to where it was heard, once`,
        header.sent === 'srd tune 433920000', JSON.stringify(header));
+    const clock = await evaluate(`(function(){
+      const hud=document.getElementById('hud');
+      const state={type:'receiver_state',screen:activeView.id,live:true,
+        center_hz:98e6,sample_rate_hz:2e6,ppm:0,tuning_generation:0,
+        recording:{},correction:null,signal:null,clock:'own crystal, <b>x</b>'};
+      const was=hud.innerHTML, out={};
+      handleState(state);
+      out.said=hud.textContent.includes('clock: own crystal, <b>x</b>');
+      state.clock=''; handleState(state);
+      out.silent=!hud.textContent.includes('clock');
+      hud.innerHTML=was;
+      return out; })()`);
+    ok(`${size.w}x${size.h}: the clock is said by a receiver that can tell`,
+       clock && clock.said && clock.silent, JSON.stringify(clock));
     const rec = await evaluate(`(function(){
       const sent=[], send=sendCommand;
       sendCommand=(line)=>{ sent.push(line); };

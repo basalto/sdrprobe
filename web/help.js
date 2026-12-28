@@ -232,8 +232,8 @@ const HELP = {
 
   settings: [
     ['Settings: how the receiver is set up', [
-      ['PPM', 'the correction for this receiver\'s crystal. Calibration '
-        + 'measures it.', 'set-ppm'],
+      ['PPM', 'the correction for this receiver\'s crystal, to a hundredth. '
+        + 'Calibration measures it.', 'set-ppm'],
       ['Gain', 'too little hides weak signals and too much clips. Watch the '
         + 'room left before clipping, in the Scope\'s Magnitude.',
         'set-gain-down set-gain-up'],
@@ -243,7 +243,8 @@ const HELP = {
         + 'and the waterfall. What is decoded is not touched.', 'set-dc'],
       ['Auto GSM drift check', 'measures the correction again from time to '
         + 'time, after a calibration on GSM. It retunes for a moment to do '
-        + 'it.', 'set-drift'],
+        + 'it. Not needed while a GPS is sending its pulse: that checks '
+        + 'the correction all the time, and moves nothing.', 'set-drift'],
       ['Apply', 'nothing above takes effect until it is pressed. The table '
         + 'shows what is chosen beside what is in force.', 'set-apply'],
     ]]],
@@ -262,6 +263,9 @@ const HELP = {
         'cal-earfcn cal-lte'],
       ['Scan band buttons', 'find LTE cells in that band. Click a row to '
         + 'measure on it.', 'cal-bands'],
+      ['Measure on GPS', 'offered by a receiver with a GPS. Times the GPS\'s '
+        + 'pulse, once a second, on the receiver\'s own clock, so it needs a '
+        + 'fix and nothing on air.', 'cal-gps'],
       ['Stop', 'ends the measurement, the scan or the search.', 'cal-stop'],
       ['The waterfall', 'the carrier being measured. Green is where it should '
         + 'be and orange is where it was found: the gap is the error of the '
@@ -283,9 +287,13 @@ const HELP_PAGE = ['Every tab', [
     + 'Calibration, and h this. Not while you are typing in a field.'],
   ['The line under the tabs', 'where the receiver is tuned, how fast it '
     + 'samples and its correction. A refusal is written below it in red.'],
+  ['clock', 'on the same line, for a receiver that can say: what its frequency '
+    + 'runs from, and whether its GPS has a fix and is sending its pulse once '
+    + 'a second. A GPS with a fix does not correct the frequency by itself; '
+    + 'the correction still does, and Calibration can measure it from the GPS.'],
   ['correction', 'at the top right: what the frequencies are corrected by, '
     + 'what it was measured against, and when that was last checked. Red means '
-    + 'a check found it had drifted.'],
+    + 'a check found it wrong by 2 ppm or more.'],
   ['link health', 'messages sent and lost on this connection. Losses mean this '
     + 'page or the network is too slow, and never hold up the receiver.'],
 ]];

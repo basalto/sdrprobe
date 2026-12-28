@@ -1,5 +1,5 @@
 // The Calibration view (web-visualization/17): the staged reference, the
-// residual buffer filling, the verdict, and what the two references make of
+// residual buffer filling, the verdict, and what the references make of
 // each other -- wrapped in an IIFE so `CalibrationView` is the only name
 // this file adds to the shared global scope.
 //
@@ -34,6 +34,7 @@ const CalibrationView = (function () {
         cells: document.getElementById('cal-cells'),
         stage: document.getElementById('cal-stage'),
         claim: document.getElementById('cal-claim'),
+        gpsBox: document.getElementById('cal-gps-box'),
         claimBox: document.getElementById('cal-claim-box'),
         staged: document.getElementById('cal-staged'),
       };
@@ -72,6 +73,7 @@ const CalibrationView = (function () {
     'scatter-too-wide': 'the scatter is too wide to mean anything yet '
       + '— this one will not clear by waiting',
     'weak-cell': 'the cell search barely found a cell',
+    'no-fix': 'the GPS has no fix',
     'weak-carrier': 'the carrier barely stands clear of its floor',
   };
 
@@ -170,11 +172,16 @@ const CalibrationView = (function () {
     return (v >= 0 ? '+' : '') + v.toFixed(digits === undefined ? 2 : digits);
   }
 
+  // A correction as it is held, to a hundredth: 32 and not 32.00.
+  function correction(ppm) {
+    return (ppm >= 0 ? '+' : '') + Number(ppm.toFixed(2));
+  }
+
   function renderState(s) {
     const e = elements();
 
     e.head.textContent = s.locked
-      ? 'Locked — ' + signed(s.suggested_ppm, 0) + ' ppm suggested'
+      ? 'Locked — ' + correction(s.suggested_ppm) + ' ppm suggested'
       : (s.searching ? 'Searching for a reference…'
         : s.running ? 'Measuring…'
         : s.scanning ? 'Scanning…' : 'Not measuring');
@@ -184,6 +191,7 @@ const CalibrationView = (function () {
     // The server's own status line, verbatim.
     e.status.textContent = s.status || '';
 
+    const onPulses = s.source === 'gps';
     const mhz = (hz) => hz > 0 ? (hz / 1e6).toFixed(6) + ' MHz' : '--';
     renderRows(e.rows, [
       row('Expected at', mhz(s.expected_hz), EXPECTED),
@@ -194,7 +202,8 @@ const CalibrationView = (function () {
       // Both numbers, because the sequence is what shows whether the
       // scatter is the estimator or the crystal -- which is why
       // `--calibrate` prints every residual rather than a summary.
-      row('This block', signed(s.observed_ppm) + ' ppm'),
+      row(onPulses ? 'This pulse' : 'This block',
+        signed(s.observed_ppm) + ' ppm'),
       row('Median of the run', signed(s.centre_ppm) + ' ppm'),
       row('Standard error', s.sem_ppm.toFixed(2) + ' ppm'),
       row('Spread', s.spread_ppm.toFixed(2) + ' ppm'),
@@ -202,31 +211,34 @@ const CalibrationView = (function () {
       // suggesting a correction belonging to neither, so what measured
       // these is not a detail.
       row('Measured by', s.source),
-      row('Readings', s.residuals + ' of ' + s.measurements + ' blocks'),
+      row('Readings', s.residuals + ' of ' + s.measurements
+        + (onPulses ? ' pulses' : ' blocks')),
       row('Verdict', s.locked
         ? 'locked'
         : (UNMET_TEXT[s.unmet] || s.unmet || 'not measuring'),
         s.locked ? LOCKED : WAITING),
-      row('Suggests', signed(s.suggested_ppm, 0) + ' ppm', MUTED),
-      row('Applied now', signed(s.applied_ppm, 0) + ' ppm', MUTED),
+      row('Suggests', correction(s.suggested_ppm) + ' ppm', MUTED),
+      row('Applied now', correction(s.applied_ppm) + ' ppm', MUTED),
     ]);
 
-    // Two references measuring one crystal: when they agree the correction
+    // They measure one crystal: when they agree the correction
     // is worth trusting, and when they do not that is the most useful thing
-    // either of them has said. One that has measured is *not* a
+    // any of them has said. One that has measured is *not* a
     // disagreement, which is why `have_both` is its own field.
     const refs = [];
     if (s.gsm.valid)
-      refs.push('GSM ARFCN ' + s.gsm.arfcn + ': ' + signed(s.gsm.ppm, 0)
+      refs.push('GSM ARFCN ' + s.gsm.arfcn + ': ' + correction(s.gsm.ppm)
         + ' ppm');
     if (s.lte.valid)
-      refs.push('LTE EARFCN ' + s.lte.earfcn + ': ' + signed(s.lte.ppm, 0)
+      refs.push('LTE EARFCN ' + s.lte.earfcn + ': ' + correction(s.lte.ppm)
         + ' ppm');
+    if (s.gps.valid)
+      refs.push('GPS pulse: ' + correction(s.gps.ppm) + ' ppm');
     if (s.have_both)
       refs.push(s.apart_ppm <= 2
         ? '— they agree to ' + s.apart_ppm.toFixed(1) + ' ppm'
         : '— they disagree by ' + s.apart_ppm.toFixed(1)
-          + ' ppm, which is the most useful thing either has said');
+          + ' ppm, which is the most useful thing any has said');
     e.refs.textContent = refs.length ? refs.join('   ')
       : 'no reference has measured this receiver yet';
 
@@ -240,7 +252,7 @@ const CalibrationView = (function () {
     renderMarks();
     // The channel being measured, unless somebody is typing another.
     const field = s.technology === 1 ? e.earfcn : e.arfcn;
-    if ((s.running || s.searching) && s.channel !== shownChannel
+    if (s.channel && (s.running || s.searching) && s.channel !== shownChannel
         && document.activeElement !== field) {
       field.value = s.channel;
       shownChannel = s.channel;
@@ -249,6 +261,7 @@ const CalibrationView = (function () {
     e.stage.disabled = !s.locked;
     e.stage.style.opacity = s.locked ? '1' : '0.45';
     e.staged.textContent = s.staged_note || '';
+    e.gpsBox.hidden = !s.gps.offered;
     e.claimBox.hidden = !s.claim_label;
     if (s.claim_label && e.claim.textContent !== s.claim_label)
       e.claim.textContent = s.claim_label;
@@ -298,6 +311,8 @@ const CalibrationView = (function () {
         } });
       bindReadout(e.scan, (x) => channelScanText(e.scan, x, gsm));
       e.auto.addEventListener('click', () => send('calibrate auto'));
+      document.getElementById('cal-gps').addEventListener('click',
+        () => send('calibrate gps'));
       e.scanGsm.addEventListener('click', () => send('calibrate scan-gsm'));
       e.scan.addEventListener('click', (ev) => {
         const a = gsm && !gsm.scanning ? channelScanAt(e.scan, ev, gsm) : 0;
@@ -335,6 +350,9 @@ const CalibrationView = (function () {
       + '<div id="cal-search">' + button('cal-auto', 'Auto')
       + '<span style="color:' + MUTED + ';font-size:12px">measure against a '
       + 'cell it finds, and check it on a second</span></div>'
+      + '<div id="cal-gps-box" hidden>' + button('cal-gps', 'Measure on GPS')
+      + '<span style="color:' + MUTED + ';font-size:12px">about 35 s, with a '
+      + 'GPS fix and no cell needed</span></div>'
       + '<div>' + channelField('cal-arfcn', 'GSM ARFCN', '113')
       + button('cal-gsm', 'Measure')
       + button('cal-scan-gsm', 'Scan GSM 900') + '</div>'

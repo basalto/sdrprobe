@@ -329,7 +329,7 @@ struct startup_session {
 
     int cross_check;
     int references;             /* how many have been measured through */
-    int first_ppm;              /* what the first one suggested */
+    double first_ppm;              /* what the first one suggested */
     int first_arfcn;
     int first_bsic;
     /* The first measurement whole, put back when it is the answer: a
@@ -343,7 +343,7 @@ struct startup_session {
         double started_at;
         float quality;
     } first;
-    int second_ppm;             /* and the second, once there is one */
+    double second_ppm;             /* and the second, once there is one */
     int second_arfcn;
     int rejected[SCAN_ARFCN_LAST + 1];  /* channels a verify pass turned down */
     int rejected_arfcn;         /* the most recent one, for the report */
@@ -366,8 +366,8 @@ struct startup_session {
     /* The measurement, and the gate over it. */
     struct calibration_tracker track;
     uint32_t expected_hz;       /* the carrier being measured against */
-    int applied_ppm;            /* the correction in force while measuring */
-    int suggested_ppm;
+    double applied_ppm;            /* the correction in force while measuring */
+    double suggested_ppm;
     double measured_hz;
     double offset_hz;
     float quality;              /* FCCH coherence, or PSS correlation */
@@ -443,7 +443,7 @@ void startup_session_reset(struct startup_session *s);
  * within reach, no rate wide enough for the plan, and no band either.
  */
 int startup_session_begin(struct startup_session *s, double sample_rate,
-                          int applied_ppm, int gsm_reachable,
+                          double applied_ppm, int gsm_reachable,
                           const struct lte_band *band, double now,
                           struct startup_session_event *out);
 
@@ -479,11 +479,11 @@ void startup_session_tick(struct startup_session *s,
  * Returns 0, or -1 with `status` saying why the channel is not one.
  */
 int startup_session_measure_gsm(struct startup_session *s, int arfcn,
-                                int applied_ppm, int allow_centroid,
+                                double applied_ppm, int allow_centroid,
                                 double now,
                                 struct startup_session_event *out);
 int startup_session_measure_lte(struct startup_session *s, unsigned int earfcn,
-                                int applied_ppm, double now,
+                                double applied_ppm, double now,
                                 struct startup_session_event *out);
 
 /* How long a measurement is given before the gate's silence is the answer.

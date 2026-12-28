@@ -154,7 +154,7 @@ void update_startup(struct app *app, int have_block) {
     if (ev.finished)
         debug_log_write("startup",
                         "result %s reason %s measurements %d sem_ppm %.2f "
-                        "suggested_ppm %d",
+                        "suggested_ppm %g",
                         startup_phase_name(s->session.phase),
                         startup_reason_name(s->session.reason),
                         s->session.track.measurements,

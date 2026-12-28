@@ -135,7 +135,7 @@ CORE_SRC=$(SRC)/runtime/installation.c $(SRC)/runtime/backend_rtlsdr.c $(SRC)/ru
 	$(SRC)/server/viewer_link.c $(SRC)/server/viewer_session.c $(SRC)/runtime/fm_runtime.c \
 	$(SRC)/runtime/gsm_runtime.c $(SRC)/runtime/adsb_runtime.c $(SRC)/runtime/tetra_runtime.c \
 	$(SRC)/runtime/srd_runtime.c $(SRC)/runtime/lte_runtime.c $(SRC)/runtime/scope_runtime.c \
-	$(SRC)/runtime/scan_runtime.c $(SRC)/runtime/calibration_runtime.c $(SRC)/runtime/calibration_reference.c $(SRC)/runtime/calibration_apply.c $(SRC)/runtime/startup_runtime.c \
+	$(SRC)/runtime/scan_runtime.c $(SRC)/runtime/calibration_runtime.c $(SRC)/runtime/calibration_reference.c $(SRC)/runtime/calibration_apply.c $(SRC)/runtime/gps_calibration.c $(SRC)/runtime/startup_runtime.c \
 	$(SRC)/runtime/survey_runtime.c $(SRC)/runtime/survey_installation.c \
 	$(SRC)/runtime/survey_handoff.c $(SRC)/core/band_plan.c \
 	$(SRC)/runtime/decode_controls.c \
@@ -143,11 +143,11 @@ CORE_SRC=$(SRC)/runtime/installation.c $(SRC)/runtime/backend_rtlsdr.c $(SRC)/ru
 	$(SRC)/runtime/survey_report.c $(SRC)/runtime/survey_store.c $(SRC)/runtime/survey_session.c \
 	$(SRC)/runtime/startup_session.c \
 	$(SRC)/runtime/debug_log.c $(SRC)/server/process_cpu.c $(SRC)/server/viewer_command.c $(SRC)/server/browser.c
-CORE_HDR=$(SRC)/runtime/options.h $(SRC)/runtime/config.h $(SRC)/core/reading_origin.h \
+CORE_HDR=$(SRC)/core/ppm.h $(SRC)/runtime/options.h $(SRC)/runtime/config.h $(SRC)/core/reading_origin.h \
 	$(SRC)/core/clock_chain.h $(SRC)/tech/lte_chain_analysis.h $(SRC)/core/survey_carrier.h \
 	$(SRC)/core/survey_confirm.h $(SRC)/runtime/site_history.h $(SRC)/runtime/survey_store.h \
 	$(SRC)/runtime/survey_record.h $(SRC)/core/signal_frame.h $(SRC)/runtime/receiver_runtime.h \
-	$(SRC)/runtime/frame_advance.h $(SRC)/model/receiver_view_model.h $(SRC)/model/scope_view_model.h $(SRC)/model/scope_charts.h \
+	$(SRC)/runtime/frame_advance.h $(SRC)/model/receiver_view_model.h $(SRC)/runtime/receiver_clock.h $(SRC)/runtime/gps_reference.h $(SRC)/core/nmea.h $(SRC)/model/scope_view_model.h $(SRC)/model/scope_charts.h \
 	$(SRC)/model/survey_view_model.h $(SRC)/model/band_plan_view.h $(SRC)/model/site_seen.h $(SRC)/model/survey_tuning.h \
 	$(SRC)/model/fm_view_model.h $(SRC)/model/gsm_view_model.h $(SRC)/model/adsb_view_model.h $(SRC)/model/tetra_view_model.h $(SRC)/model/srd_view_model.h $(SRC)/model/lte_view_model.h $(SRC)/model/settings_view_model.h $(SRC)/model/calibration_view_model.h $(SRC)/runtime/runtime.h $(SRC)/server/websocket.h \
 	$(SRC)/server/viewer_link.h $(SRC)/server/viewer_session.h $(SRC)/server/loop_watch.h $(SRC)/server/process_cpu.h \
@@ -296,6 +296,7 @@ check-scope-view-model: $(TESTS)/scope_view_model_test.c $(TESTS)/check.h \
 # `.scratch/layer-boundaries/issues/03-*` item 4. No sample block and no
 # scatter history: two plain structs in, one out, and `-lm` alone.
 check-receiver-view-model: $(TESTS)/receiver_view_model_test.c $(TESTS)/check.h \
+		$(SRC)/runtime/receiver_clock.h $(SRC)/core/nmea.h $(SRC)/runtime/device_backend.h \
 		$(SRC)/runtime/receiver_view_model.c $(SRC)/model/receiver_view_model.h $(SRC)/runtime/app.h
 	@mkdir -p $(BUILD)
 	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -I$(TESTS) \
@@ -325,11 +326,12 @@ check-survey-view-model: $(TESTS)/survey_view_model_test.c $(TESTS)/check.h \
 # What the GSM screen says -- four SCH sentences and three BCCH ones, chosen
 # inside `DrawText` calls until `web-visualization/07`. Two plain structs in,
 # so `-lm` alone; no `struct app`.
-#: [Checks] Calibration's source, gate clause and two references
+#: [Checks] Calibration's source, gate clause and references
 check-calibration-view-model: $(TESTS)/calibration_view_model_test.c \
 		$(TESTS)/check.h $(SRC)/runtime/calibration_view_model.c \
 		$(SRC)/model/calibration_view_model.h $(SRC)/runtime/app.h \
-		$(SRC)/runtime/calibration_gate.h
+		$(SRC)/runtime/calibration_gate.h \
+		$(SRC)/core/ppm.h
 	@mkdir -p $(BUILD)
 	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -I$(TESTS) \
 		-o $(BUILD)/calibration_view_model_test \
@@ -340,7 +342,8 @@ check-calibration-view-model: $(TESTS)/calibration_view_model_test.c \
 #: [Checks] the Settings panel's staged set against what is applied
 check-settings-view-model: $(TESTS)/settings_view_model_test.c $(TESTS)/check.h \
 		$(SRC)/runtime/settings_view_model.c \
-		$(SRC)/model/settings_view_model.h $(SRC)/runtime/app.h
+		$(SRC)/model/settings_view_model.h $(SRC)/runtime/app.h \
+		$(SRC)/core/ppm.h
 	@mkdir -p $(BUILD)
 	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -I$(TESTS) \
 		-o $(BUILD)/settings_view_model_test \
@@ -361,7 +364,9 @@ check-settings-apply: $(TESTS)/settings_apply_test.c $(TESTS)/check.h \
 		$(SRC)/core/signal_frame.c $(SRC)/core/sdr_dsp.c \
 		$(SRC)/tech/gsm_dsp.c $(SRC)/runtime/app.h $(SRC)/runtime/runtime.h \
 		$(SRC)/runtime/receiver_lease.h $(SRC)/runtime/calibration_gate.h $(SRC)/model/settings_view_model.h \
-		$(SRC)/runtime/installation.h $(SRC)/runtime/config.h
+		$(SRC)/runtime/installation.h $(SRC)/runtime/config.h \
+		$(SRC)/core/ppm.h $(SRC)/runtime/gps_reference.h \
+		$(SRC)/runtime/receiver_clock.h
 	@mkdir -p $(BUILD)
 	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -I$(TESTS) \
 		-o $(BUILD)/settings_apply_test \
@@ -500,7 +505,8 @@ check-process-cpu: $(TESTS)/process_cpu_test.c $(TESTS)/check.h \
 # struct app, no receiver -- what it accepts and, deliberately more of
 # what it rejects.
 check-viewer-command: $(TESTS)/viewer_command_test.c $(TESTS)/check.h \
-		$(SRC)/server/viewer_command.c $(SRC)/server/viewer_command.h
+		$(SRC)/server/viewer_command.c $(SRC)/server/viewer_command.h \
+		$(SRC)/core/ppm.h
 	@mkdir -p $(BUILD)
 	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -I$(TESTS) -o $(BUILD)/viewer_command_test \
 		$(TESTS)/viewer_command_test.c $(SRC)/server/viewer_command.c -lm
@@ -635,7 +641,8 @@ check-installation: $(TESTS)/installation_test.c $(TESTS)/check.h \
 check-config: $(TESTS)/config_test.c $(TESTS)/check.h $(SRC)/runtime/config.c \
 		$(SRC)/runtime/debug_log.c $(SRC)/runtime/debug_log.h \
 		$(SRC)/runtime/config.h $(SRC)/core/sdr_dsp.h \
-		$(SRC)/core/device_profile.h
+		$(SRC)/core/device_profile.h \
+		$(SRC)/core/ppm.h
 	@mkdir -p $(BUILD)
 	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/config_test \
 		$(TESTS)/config_test.c $(SRC)/runtime/config.c $(SRC)/runtime/debug_log.c -lm
@@ -721,7 +728,8 @@ check-survey-carrier: $(TESTS)/survey_carrier_test.c $(TESTS)/check.h \
 		$(TESTS)/survey_carrier_test.c -lm
 	$(Q)./$(BUILD)/survey_carrier_test
 
-check-options: $(TESTS)/options_test.c $(TESTS)/check.h $(SRC)/runtime/options.c $(SRC)/runtime/options.h
+check-options: $(TESTS)/options_test.c $(TESTS)/check.h $(SRC)/runtime/options.c $(SRC)/runtime/options.h \
+		$(SRC)/core/ppm.h
 	@mkdir -p $(BUILD)
 	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/options_test \
 		$(TESTS)/options_test.c $(SRC)/runtime/options.c -lm
@@ -736,11 +744,29 @@ check-pipelines: sdrprobe $(TESTS)/pipelines.sh $(FORMAT16)
 
 # When a frequency correction may be trusted (ADR-0004). Pure arithmetic, so
 # the rule can be checked clause by clause without a receiver.
-check-calibration: $(TESTS)/calibration_gate_test.c $(TESTS)/check.h $(SRC)/runtime/calibration_gate.h
+check-calibration: $(TESTS)/calibration_gate_test.c $(TESTS)/check.h $(SRC)/runtime/calibration_gate.h \
+		$(SRC)/core/ppm.h $(SRC)/runtime/gps_reference.h $(SRC)/runtime/device_backend.h
 	@mkdir -p $(BUILD)
 	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/calibration_gate_test \
 		$(TESTS)/calibration_gate_test.c -lm
 	$(Q)./$(BUILD)/calibration_gate_test
+
+#: [Checks] calibrating on the GPS's pulse, and losing the fix or the pulse
+check-gps-calibration: $(TESTS)/gps_calibration_test.c $(TESTS)/check.h \
+		$(TESTS)/fake_backend.c $(TESTS)/fake_backend.h \
+		$(SRC)/runtime/gps_calibration.c $(SRC)/runtime/calibration_apply.c \
+		$(SRC)/runtime/installation.c $(SRC)/runtime/config.c \
+		$(SRC)/runtime/site_history.c $(SRC)/runtime/options.c \
+		$(SRC)/runtime/debug_log.c $(CORE_HDR) $(DSP_HDR)
+	@mkdir -p $(BUILD)
+	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -I$(TESTS) \
+		-o $(BUILD)/gps_calibration_test \
+		$(TESTS)/gps_calibration_test.c $(TESTS)/fake_backend.c \
+		$(SRC)/runtime/gps_calibration.c $(SRC)/runtime/calibration_apply.c \
+		$(SRC)/runtime/installation.c $(SRC)/runtime/config.c \
+		$(SRC)/runtime/site_history.c $(SRC)/runtime/options.c \
+		$(SRC)/runtime/debug_log.c -lm
+	$(Q)./$(BUILD)/gps_calibration_test
 
 # The debug log: off unless asked for, and one flushed line per event.
 check-debug-log: $(TESTS)/debug_log_test.c $(TESTS)/check.h \
@@ -1061,7 +1087,8 @@ check-startup-session: $(TESTS)/startup_session_test.c $(TESTS)/check.h \
 		$(SRC)/runtime/scan_plan.h $(SRC)/tech/lte_scan.h $(SRC)/runtime/calibration_gate.h \
 		$(SRC)/tech/gsm_dsp.c $(SRC)/tech/gsm_dsp.h \
 		$(SRC)/tech/lte_dsp.c $(SRC)/tech/lte_dsp.h \
-		$(SRC)/core/sdr_dsp.c $(SRC)/core/sdr_dsp.h
+		$(SRC)/core/sdr_dsp.c $(SRC)/core/sdr_dsp.h \
+		$(SRC)/core/ppm.h
 	@mkdir -p $(BUILD)
 	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/startup_session_test \
 		$(TESTS)/startup_session_test.c $(SRC)/runtime/startup_session.c \
@@ -1202,7 +1229,7 @@ check-receiver-lease: $(TESTS)/receiver_lease_test.c $(TESTS)/check.h \
 #
 #   for r in $(CHECK_UNITS); do /usr/bin/time -f "%e $$r" $(MAKE) $$r; done
 #
-CHECK_UNITS=check-signal-probe check-layers check-no-graphics check-signal-frame check-receiver-runtime check-frame-advance check-viewer-session check-loop-watch check-scope-view-model check-receiver-view-model check-gsm-view-model check-adsb-view-model check-tetra-view-model check-srd-view-model check-lte-view-model check-settings-view-model check-settings-apply check-calibration-view-model check-survey-view-model check-fm-view-model check-web-layout check-websocket check-viewer-link check-process-cpu check-viewer-command check-tetra-session check-lte-dsp \
+CHECK_UNITS=check-signal-probe check-layers check-no-graphics check-signal-frame check-receiver-runtime check-frame-advance check-viewer-session check-loop-watch check-scope-view-model check-receiver-view-model check-gsm-view-model check-adsb-view-model check-tetra-view-model check-srd-view-model check-lte-view-model check-settings-view-model check-settings-apply check-gps-calibration check-calibration-view-model check-survey-view-model check-fm-view-model check-web-layout check-websocket check-viewer-link check-process-cpu check-viewer-command check-tetra-session check-lte-dsp \
 	check-fm-dsp check-lte-mib check-gsm-session check-fm-session \
 	check-lte-session check-survey-session check-startup-session \
 	check-gsm-dsp check-rds \

@@ -251,9 +251,6 @@ int sdr_dsp_estimate_channel_center(const float *spectrum_dbfs,
                                     float *sort_workspace,
                                     struct sdr_channel_estimate *estimate);
 
-int sdr_dsp_corrected_ppm(int current_ppm, double measured_frequency_hz,
-                          double expected_frequency_hz);
-
 /*
  * `size` is the transform's length and must satisfy sdr_dsp_fft_size_valid.
  * The output arrays hold that many bins, and the number of windows averaged

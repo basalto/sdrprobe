@@ -51,14 +51,6 @@ static void test_cellular_calibration(void) {
     check_close("cellular peak", estimate.peak_dbfs, -45.0f, 0.25f);
     check_close("cellular floor", estimate.floor_dbfs, -90.0f, 1.0f);
     check_close("cellular prominence", estimate.prominence_db, 45.0f, 1.0f);
-    check_size("positive residual correction",
-               (size_t)(sdr_dsp_corrected_ppm(5, 957619152.0,
-                                              957600000.0) + 1000),
-               (size_t)(-15 + 1000));
-    check_size("negative residual correction",
-               (size_t)(sdr_dsp_corrected_ppm(-4, 957590424.0,
-                                              957600000.0) + 1000),
-               (size_t)(6 + 1000));
 
     for (size_t n = 0; n < 101; n++)
         spectrum[n] = -80.0f;

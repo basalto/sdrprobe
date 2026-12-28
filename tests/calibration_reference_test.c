@@ -71,7 +71,7 @@ int receiver_return(struct app *a, struct receiver_lease_token *token) {
 }
 
 int retune_receiver_at_rate(struct app *a, uint32_t hz, uint32_t rate,
-                            int ppm) {
+                            double ppm) {
     (void)hz;
     (void)ppm;
     if (refuse_rate)
@@ -181,7 +181,7 @@ static void test_a_refusal_keeps_nothing(void) {
 }
 
 /* A measurement that passes the gate, on `channel`. */
-static void measured(struct startup_session *s, int arfcn, int ppm) {
+static void measured(struct startup_session *s, int arfcn, double ppm) {
     s->arfcn = arfcn;
     s->expected_hz = 957600000U;
     s->measured_hz = 957569000.0;

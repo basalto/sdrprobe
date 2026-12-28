@@ -52,7 +52,7 @@ struct receiver_view_model {
     /* The receiver's applied tuning, rate and ppm -- Probe language. */
     uint32_t center_hz;
     uint32_t sample_rate_hz;
-    int ppm;
+    double ppm;
 
     /* ADR-0027's tuning generation: advanced by the receiver transaction
        (receiver_runtime.h) on a success and by nothing else, so every path
@@ -97,6 +97,9 @@ struct receiver_view_model {
      */
     char correction_health[16];
     char correction[256];
+    /* What the receiver's clock runs from and what its GPS says, as one
+       sentence. Empty for a receiver that cannot tell. */
+    char clock[128];
     /* What the newest block measured to, and whether the converter is being
        driven too hard. Empty until one was measured. */
     char levels[160];
@@ -145,5 +148,11 @@ struct calibration;
    drift check keeps. */
 void receiver_correction_build(const struct calibration *cal, double now,
                                struct receiver_view_model *out);
+
+struct receiver_clock;
+
+/* The clock's part. */
+void receiver_clock_build(const struct receiver_clock *clock,
+                          struct receiver_view_model *out);
 
 #endif

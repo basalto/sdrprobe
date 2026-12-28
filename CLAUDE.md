@@ -31,6 +31,7 @@ make check-clock-chain # a clock family in octaves, not harmonics
 make check-lte-chain-analysis # one LTE chain walk, over both LTE captures
 make check-calibration # the lock gate, and the machine that fills its buffer
 make check-settings-apply # what is measured is saved and what is typed is not
+make check-gps-calibration # calibrating on the GPS's pulse, and losing it
 make check-scan       # the band scan's coverage and the channel it chooses
 make check-adsb-analysis # trace latching, the message log, the funnel
 make check-gsm-continuity # whether consecutive SCH decodes hang together
@@ -1750,6 +1751,7 @@ Calibrating from a script, which is how the gate is reachable at all
 ./sdrprobe headless --calibrate gsm --arfcn 113
 ./sdrprobe headless --calibrate lte --earfcn 6200
 ./sdrprobe headless --calibrate lte --calibrate-band 20     # scan, take the best
+./sdrprobe headless --calibrate gps                         # B210, GPS with a fix
 ```
 
 One `cal-measure` line per residual and a `calibrate-result` at the end saying
@@ -1757,16 +1759,42 @@ whether it locked and, if not, which clause of the gate was still unsatisfied.
 Every measurement rather than a summary, because the verdict is one bit and the
 sequence is what shows whether the scatter is the estimator or the crystal.
 
-Calibration takes two references. GSM measures an FCCH tone; LTE takes the
+Over the air, calibration takes two references. GSM measures an FCCH tone; LTE takes the
 offset `lte_cell_search` already measures -- coarsely from the primary
 sequence, then the whole subcarriers by search, which is the half that matters
 because an uncalibrated dongle is two subcarriers out at 800 MHz. Both feed the
-same gate through a third source, `CALIBRATION_SOURCE_LTE`, and the source rule
+same gate, LTE through a source of its own, `CALIBRATION_SOURCE_LTE`, and the source rule
 matters more with three than with two: residuals from different references have
 different centres and a buffer holding both passes the gate while suggesting a
 correction belonging to neither. An LTE calibration borrows 1.92 MS/s
 (ADR-0014) and gives the rate back on close. Measured on air, the two agree to
 about a ppm -- GSM ARFCN 113 gave -31.3 and LTE EARFCN 6200 gave -32.5.
+
+**A GPS's pulse is a fourth source and measures something else**
+(`src/runtime/gps_reference.h`): the crystal itself, timed on the device's own
+clock, where the others measure what the correction in force leaves over. So
+`gps_reference_residual()` takes the correction off first, or every lock would
+suggest correcting again. Only with a fix, and only on the `gpsdo` time source:
+on `internal` the device makes a pulse of its own, which reads perfect and
+means nothing. Minutes apart on the B210 it read -3.638 ppm where GSM ARFCN 9
+and LTE EARFCN 6300 read 3.64 and 3.63 of residual. It tunes nothing, so it
+borrows nothing, and Auto does not use it.
+
+**A correction is held to a hundredth of a ppm** (`src/core/ppm.h`), 9.5 Hz at
+950 MHz, and every one measured, typed or read from a file goes through
+`ppm_step()` because "did it change" is asked with `==`. Print it with `%g`,
+never `%d`: a double through `%d` is garbage, and the two variadic writers that
+hid that carry the format attribute now. In whole ppm the B210 kept 0.36 ppm of
+error, 340 Hz at 950 MHz. With -3.64 applied GSM ARFCN 9 read -0.01 of residual
+and LTE EARFCN 6300 read 0.00. In the config a fraction is a line of its
+own, `calibration_fine`, **before** the whole-number one: an older build moves
+lines it does not know to the end, so hundredths it left behind are told apart.
+
+**The pulse then watches the correction in force**, whoever measured it
+(`update_pulse_drift()`). Each look at the clock, every five seconds, gives one
+reading of the crystal; the median of the last minute against the correction is
+the health dot. It retunes nothing, so it is not opt-in, and while it answers
+the GSM re-check stays away.
 
 **Auto calibration finds its own reference.** `startup_session.{c,h}` is the
 machine, behind the Calibration tab's **Auto** button and `--calibrate auto`:

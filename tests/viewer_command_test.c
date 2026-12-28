@@ -311,7 +311,9 @@ static void test_set_stages_one_field(void) {
     check_int("a signed correction", parse("set ppm -32", &cmd, error), 0);
     check_int("is a set", cmd.type, VIEWER_COMMAND_SET);
     check_int("of the tuning correction", cmd.setting, VIEWER_SETTING_PPM);
-    check_int("with its value", cmd.value, -32);
+    check_close("with its value", cmd.ppm, -32.0, 0.0);
+    check_int("one with hundredths", parse("set ppm -3.64", &cmd, error), 0);
+    check_close("keeps them", cmd.ppm, -3.64, 1e-9);
 
     check_int("a transform size", parse("set fft 16384", &cmd, error), 0);
     check_int("names the field", cmd.setting, VIEWER_SETTING_FFT);
@@ -386,12 +388,12 @@ static void test_a_value_out_of_range_is_refused_here(void) {
     check_int("the applier's own bound", parse("set ppm 1000", &cmd, error),
               0);
     check_int("one past it", parse("set ppm 1001", &cmd, error), -1);
-    check_true("and it says so", strstr(error, "range") != NULL);
+    check_true("and it says so", strstr(error, "-1000 to 1000") != NULL);
     check_int("and the other end", parse("set ppm -1001", &cmd, error), -1);
 
     check_int("a value that is not a number at all",
               parse("set ppm twelve", &cmd, error), -1);
-    check_true("says that instead", strstr(error, "integer") != NULL);
+    check_true("says what is", strstr(error, "number") != NULL);
 }
 
 static void test_set_and_apply_are_refused_when_malformed(void) {
@@ -443,6 +445,10 @@ static void test_calibrate_names_its_reference(void) {
     check_int("the LTE one", parse("calibrate lte", &cmd, error), 0);
     check_int("against a cell", cmd.reference, VIEWER_CALIBRATE_LTE);
 
+    check_int("the GPS", parse("calibrate gps", &cmd, error), 0);
+    check_int("against its pulse", cmd.reference, VIEWER_CALIBRATE_GPS);
+    check_int("which has no channel", parse("calibrate gps 1", &cmd, error),
+              -1);
     check_int("and stopping", parse("calibrate stop", &cmd, error), 0);
     check_int("is the same command", cmd.type, VIEWER_COMMAND_CALIBRATE);
     check_int("asking for a stop", cmd.reference, VIEWER_CALIBRATE_STOP);

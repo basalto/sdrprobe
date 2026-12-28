@@ -46,17 +46,18 @@ void calibration_select_channel(struct app *app, int arfcn) {
  */
 void calibration_select_technology(struct app *app, int technology) {
     app->cal.technology = technology;
-    if (technology == 1) {
+    if (technology == CALIBRATE_ON_LTE) {
         snprintf(app->cal.channel, sizeof(app->cal.channel), "6200");
         snprintf(app->cal.status, sizeof(app->cal.status),
                  "Pick a band and Scan, or type an EARFCN, then press Start");
-    } else if (technology == 0) {
+    } else if (technology == CALIBRATE_ON_GSM) {
         snprintf(app->cal.channel, sizeof(app->cal.channel), "113");
         snprintf(app->cal.status, sizeof(app->cal.status),
                  "Select GSM 900 ARFCN 1-124, then press Start");
     } else {
+        app->cal.channel[0] = '\0';
         snprintf(app->cal.status, sizeof(app->cal.status),
-                 "5G channel tables are not implemented yet");
+                 "Measures the crystal against the GPS's pulse");
     }
     app->cal.channel_length = (int)strlen(app->cal.channel);
 }
@@ -127,7 +128,7 @@ static int start_lte_calibration(struct app *app) {
     app->cal.started_at = monotonic_seconds();
     app->cal.running = 1;
     app->cal.lte_earfcn = earfcn;
-    debug_log_write("cal", "begin lte earfcn %d expected_hz %u applied_ppm %d",
+    debug_log_write("cal", "begin lte earfcn %d expected_hz %u applied_ppm %g",
                     earfcn, app->cal.expected_hz, app->applied.ppm);
     snprintf(app->cal.status, sizeof(app->cal.status),
              "Measuring LTE EARFCN %d at %.3f MHz", earfcn,
@@ -138,9 +139,11 @@ static int start_lte_calibration(struct app *app) {
 int start_calibration(struct app *app) {
     int arfcn;
     uint32_t expected;
-    if (app->cal.technology == 1)
+    if (app->cal.technology == CALIBRATE_ON_GPS)
+        return start_gps_calibration(app);
+    if (app->cal.technology == CALIBRATE_ON_LTE)
         return start_lte_calibration(app);
-    if (app->cal.technology != 0 || app->cal.band != 0) {
+    if (app->cal.technology != CALIBRATE_ON_GSM || app->cal.band != 0) {
         snprintf(app->cal.status, sizeof(app->cal.status),
                  "Only 2G and 4G are supported in this version");
         return -1;
@@ -187,7 +190,7 @@ int start_calibration(struct app *app) {
     }
     app->cal.started_at = monotonic_seconds();
     app->cal.running = 1;
-    debug_log_write("cal", "begin gsm arfcn %d expected_hz %u applied_ppm %d",
+    debug_log_write("cal", "begin gsm arfcn %d expected_hz %u applied_ppm %g",
                     arfcn, app->cal.expected_hz, app->applied.ppm);
     snprintf(app->cal.status, sizeof(app->cal.status),
              "Measuring GSM 900 ARFCN %d at %.3f MHz", arfcn,
@@ -218,7 +221,7 @@ void open_calibration(struct app *app) {
     app->cal.channel_length = 3;
     app->cal.expected_hz = 0;
     calibration_tracker_init(&app->cal.track);
-    app->cal.fcch_confidence = 0.0f;
+    app->cal.reference_quality = 0.0f;
     app->bandscan.running = 0;
     scan_release_receiver(app);
     app->cal.measured_hz = 0.0;
@@ -226,39 +229,6 @@ void open_calibration(struct app *app) {
     app->cal.suggested_ppm = app->applied.ppm;
     snprintf(app->cal.status, sizeof(app->cal.status),
              "Select GSM 900 ARFCN 1-124, then press Start");
-}
-
-/*
- * One line per residual, in the field names `--calibrate` already prints.
- *
- * The same names deliberately: `cal-measure` on stdout and `cal measure` in
- * the log describe one measurement, and two vocabularies for it would mean a
- * grep stops working at the seam between the log and the command line.
- *
- * Every residual rather than a summary, for the reason the headless report
- * gives: the verdict is one bit, and the sequence is what shows whether the
- * scatter is the estimator or the crystal. It is called once per
- * calibration_tracker_observe(), so a block that records nothing logs
- * nothing, and the whole thing costs nothing with the log closed.
- */
-static void cal_log_measure(const struct app *app) {
-    if (!debug_log_active())
-        return;
-    debug_log_write("cal",
-                    "measure %d observed_ppm %.2f centre_ppm %.2f "
-                    "sem_ppm %.2f spread_ppm %.2f source %s quality %.2f",
-                    app->cal.track.measurements,
-                    app->cal.expected_hz
-                        ? app->cal.offset_hz / (double)app->cal.expected_hz *
-                              1e6
-                        : 0.0,
-                    app->cal.track.recent_center, app->cal.track.recent_sem,
-                    app->cal.track.recent_spread,
-                    app->cal.track.source == CALIBRATION_SOURCE_FCCH
-                        ? "fcch"
-                        : app->cal.track.source == CALIBRATION_SOURCE_LTE
-                              ? "lte" : "centroid",
-                    (double)app->cal.fcch_confidence);
 }
 
 const struct lte_band *cal_selected_band(const struct app *app) {
@@ -275,7 +245,7 @@ const struct lte_band *cal_selected_band(const struct app *app) {
 
 static void calibration_set_status(struct app *app) {
     snprintf(app->cal.status, sizeof(app->cal.status),
-             "%s (%s): %d meas, +/- %.2f PPM (spread %.2f), FCCH hits %d miss %d conf %.2f, suggested %+d PPM",
+             "%s (%s): %d meas, +/- %.2f PPM (spread %.2f), FCCH hits %d miss %d conf %.2f, suggested %+g PPM",
              app->cal.track.stable ? "Stable lock" : "Acquiring",
              app->cal.track.source == CALIBRATION_SOURCE_FCCH
                  ? "FCCH tone"
@@ -285,7 +255,7 @@ static void calibration_set_status(struct app *app) {
              app->cal.track.recent_spread,
              app->cal.track.fcch_hits,
              app->cal.track.fcch_miss,
-             app->cal.fcch_confidence,
+             app->cal.reference_quality,
              app->cal.suggested_ppm);
 }
 
@@ -310,10 +280,9 @@ static void update_lte_calibration(struct app *app) {
                  "No LTE cell found at EARFCN %d", app->cal.lte_earfcn);
         return;
     }
-    /* The buffer must never hold two references at once (ADR-0004), and with
-       three sources there are more ways to get that wrong than there were. */
+    /* The buffer must never hold two references at once (ADR-0004). */
     calibration_tracker_use(&app->cal.track, CALIBRATION_SOURCE_LTE);
-    app->cal.fcch_confidence = cell.pss_correlation;
+    app->cal.reference_quality = cell.pss_correlation;
     app->cal.prominence_db = cell.pss_correlation;
     app->cal.measured_hz = (double)app->cal.expected_hz +
                            cell.frequency_offset_hz;
@@ -321,10 +290,9 @@ static void update_lte_calibration(struct app *app) {
     observed_ppm = app->cal.offset_hz /
                    (double)app->cal.expected_hz * 1000000.0;
     calibration_tracker_observe(&app->cal.track, observed_ppm);
-    cal_log_measure(app);
-    app->cal.suggested_ppm = sdr_dsp_corrected_ppm(
-        app->applied.ppm, app->cal.measured_hz,
-        (double)app->cal.expected_hz);
+    calibration_log_measure(app);
+    app->cal.suggested_ppm = calibration_suggested_ppm(app->applied.ppm,
+                                                       &app->cal.track);
     /*
      * And the gate. Easy to leave out, and invisible when you do: the numbers
      * on screen all look right and the lock simply never comes. Headlessly it
@@ -338,7 +306,7 @@ static void update_lte_calibration(struct app *app) {
         cell.pss_correlation);
     snprintf(app->cal.status, sizeof(app->cal.status),
              "%s (LTE cell %d): %d meas, +/- %.2f PPM (spread %.2f), "
-             "offset %+.1f kHz, PSS %.2f, suggested %+d PPM",
+             "offset %+.1f kHz, PSS %.2f, suggested %+g PPM",
              app->cal.track.stable ? "Stable lock" : "Acquiring", cell.pci,
              app->cal.track.measurements, app->cal.track.recent_sem,
              app->cal.track.recent_spread, app->cal.offset_hz / 1e3,
@@ -384,7 +352,11 @@ void update_calibration_measurement(struct app *app) {
     }
     if (!app->cal.running)
         return;
-    if (app->cal.technology == 1) {
+    if (app->cal.technology == CALIBRATE_ON_GPS) {
+        update_gps_calibration(app);
+        return;
+    }
+    if (app->cal.technology == CALIBRATE_ON_LTE) {
         double waited = monotonic_seconds() - app->cal.started_at;
         if (waited < CALIBRATION_SETTLE_SECONDS) {
             snprintf(app->cal.status, sizeof(app->cal.status),
@@ -439,7 +411,7 @@ void update_calibration_measurement(struct app *app) {
     double measured_hz;
     switch (calibration_track(&app->cal.track, have_fcch, have_centroid)) {
     case CALIBRATION_USE_FCCH:
-        app->cal.fcch_confidence = fcch.confidence;
+        app->cal.reference_quality = fcch.confidence;
         measured_hz = (double)app->applied.frequency_hz +
                       fcch.tone_frequency_hz - GSM_FCCH_TONE_HZ;
         break;
@@ -465,16 +437,10 @@ void update_calibration_measurement(struct app *app) {
        uncertainty is the standard error of that centre, not the per-block
        spread. The tracker keeps both. */
     calibration_tracker_observe(&app->cal.track, observed_ppm);
-    cal_log_measure(app);
+    calibration_log_measure(app);
 
-    app->cal.suggested_ppm = sdr_dsp_corrected_ppm(
-        app->applied.ppm, app->cal.expected_hz *
-                              (1.0 + app->cal.track.recent_center / 1000000.0),
-        app->cal.expected_hz);
-    if (app->cal.suggested_ppm < -1000)
-        app->cal.suggested_ppm = -1000;
-    if (app->cal.suggested_ppm > 1000)
-        app->cal.suggested_ppm = 1000;
+    app->cal.suggested_ppm = calibration_suggested_ppm(app->applied.ppm,
+                                                       &app->cal.track);
 
     app->cal.track.stable = calibration_is_stable(elapsed, app->cal.track.measurements,
                                             app->cal.track.recent_count,

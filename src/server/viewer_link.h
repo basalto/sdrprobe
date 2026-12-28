@@ -593,7 +593,7 @@ void viewer_link_publish_settings_state(struct viewer_link *link,
                                         uint64_t now_ms);
 
 /* Calibration: the staged reference, the residual buffer, which clause of the
-   gate is unsatisfied, and what the two references make of each other. On
+   gate is unsatisfied, and what the references make of each other. On
    time, like the Settings panel. */
 void viewer_link_publish_cal_state(struct viewer_link *link,
                                    const struct calibration_view_model *cvm,

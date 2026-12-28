@@ -75,6 +75,8 @@ in a second bounded context (see `CONTEXT-MAP.md`). No CI.
 - `make check-settings-apply` — pressing Apply, read back off disk: a locked
   calibration staged and applied is on file for that receiver and site, and a
   typed number is not, including one equal to the suggestion.
+- `make check-gps-calibration` — calibrating on the GPS pulse, from Start to a
+  lock, and starting over when the pulse or the fix goes away.
 - `make check-calibration` — the rule that decides whether a frequency
   correction may be applied, and the robust statistics behind it, from
   `src/runtime/calibration_gate.h`. Each clause of the gate is refused on its own, and
@@ -195,8 +197,8 @@ in a second bounded context (see `CONTEXT-MAP.md`). No CI.
   The ADS-B view has the same button; recording is shared
   (`start_capture_record()`), because it is not a property of either decode
   view. The
-  Calibration tab is GSM 900 (ARFCN 1-124) and LTE
-  cellular calibration, with **Auto** to find its own reference,
+  Calibration tab is GSM 900 (ARFCN 1-124), LTE and, on a receiver with one,
+  GPS pulse calibration, with **Auto** to find its own reference,
   including expected/measured carrier markers and a stability-gated PPM
   suggestion. The ADS-B view decodes 1090 MHz Mode S extended squitters
   (DF17/18) and shows a newest-first log of decoded messages (time, ICAO, decoded
@@ -210,8 +212,8 @@ in a second bounded context (see `CONTEXT-MAP.md`). No CI.
   attempt, pass or fail -- a frame that failed its CRC is the one worth seeing,
   and it prints no ICAO because those bits are not an address. "Hold last good"
   pins the last CRC-valid frame instead. A circle in the
-  receiver bar shows calibration health (grey uncalibrated, green FCCH-backed lock,
-  amber checking, red drift); the optional Settings "Auto GSM drift check"
+  receiver bar shows calibration health (grey unmeasured, green measured,
+  amber checking, red 2 ppm out or more); the optional Settings "Auto GSM drift check"
   periodically retunes to the calibrated ARFCN to re-verify and warns on drift
   (see `docs/adr/0006-gsm-drift-indicator.md`). The SRD view
   surveys the 433-435 MHz short range device band: a waterfall of the tuned
@@ -407,9 +409,15 @@ C sources and headers live in `src/`; hardware-free DSP test sources live in
   site. Apply (`settings_apply()`) ends here. A typed correction, and one
   restored for a site, only pass through `calibration_correction_moved()`: the
   old reference is dropped and nothing is recorded, so a typed one lasts one run.
+- `src/core/ppm.h` — a correction, held to a hundredth: every one measured,
+  typed or read from a file is rounded here, so equal ones compare equal.
+- `src/runtime/gps_calibration.c` — a calibration on the GPS pulse. It tunes
+  nothing, so it borrows nothing.
 - `src/runtime/drift_check.c` — the periodic re-check of an FCCH-backed
   correction (ADR-0006). `drift_check_end()` gives one up, and comes before
-  anything else that moves the receiver.
+  anything else that moves the receiver. `update_pulse_drift()` asks the same
+  of a GPS's pulse after every look at the clock, whoever measured the
+  correction, and tunes nothing.
 - `src/runtime/receiver_borrow.c` — borrowing the receiver and giving it back,
   by `receiver_lease.h`'s rule: the half that retunes.
 - `src/runtime/survey_installation.c` — which site and antenna the survey is at.
@@ -686,20 +694,21 @@ A round trip proves the code agrees with itself, not with the standard.
 corroboration of a real-signal answer, the two faults that hid behind green
 checks, and which diagnostic tool answers which question.
 
-### Calibrating against two references
+### Calibrating against a reference
 
 `--lte-chain` walks the decode chain over a live cell and prints what every
 stage produced per block, which is what `probe-lte-chain` does for a capture.
-`--calibrate gsm|lte|auto` runs one from a script and prints every residual, and
+`--calibrate gsm|lte|gps|auto` runs one from a script and prints every residual, and
 `--calibrate-band N` scans an LTE band and takes its strongest cell rather than
 being told an EARFCN. The lock gate decides whether a correction may be
 applied, so it has to be reachable without somebody clicking Start.
 
-The Calibration tab takes 2G or 4G. GSM measures an FCCH tone; LTE takes
-the offset the cell search already measures, and borrows 1.92 MS/s to do it.
-Two circles in the receiver bar, one per reference, because two independent
-measurements of one crystal are worth more than either alone -- and the moment
-they stop agreeing is the moment to distrust the correction.
+The Calibration tab takes 2G, 4G or the GPS's pulse. GSM measures an FCCH tone;
+LTE takes the offset the cell search already measures, and borrows 1.92 MS/s to
+do it; the pulse is timed on the receiver's own clock and borrows nothing. The
+tab lists what each one last measured, because independent measurements of one
+crystal are worth more than any alone -- and the moment they stop agreeing is
+the moment to distrust the correction.
 
 ### The RF environment
 

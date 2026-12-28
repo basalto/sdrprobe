@@ -47,14 +47,14 @@ struct receiver_runtime runtime_over(struct app *a) {
     return rt;
 }
 
-int retune_receiver(struct app *a, uint32_t frequency, int ppm) {
+int retune_receiver(struct app *a, uint32_t frequency, double ppm) {
     struct receiver_runtime rt = runtime_over(a);
 
     return receiver_runtime_tune(&rt, frequency, ppm);
 }
 
 int retune_receiver_at_rate(struct app *a, uint32_t frequency, uint32_t rate,
-                            int ppm) {
+                            double ppm) {
     struct receiver_runtime rt = runtime_over(a);
 
     return receiver_runtime_tune_at_rate(&rt, frequency, rate, ppm);
@@ -92,7 +92,7 @@ static void begin(void) {
 
 /* What `update_calibration_measurement()` leaves behind once the gate is
    satisfied. */
-static void lock(int source, int channel, int ppm) {
+static void lock(int source, int channel, double ppm) {
     app.cal.open = 1;
     app.cal.running = 1;
     app.cal.technology = source == CALIBRATION_SOURCE_LTE;
@@ -115,7 +115,7 @@ static int apply(void) {
 static int on_file(const char *serial, const char *site, int none) {
     static struct config config;
     static struct installation inst;
-    int ppm = none;
+    double ppm = none;
 
     config_load(&config);
     snprintf(config.site, sizeof(config.site), "%s", site);
@@ -258,6 +258,58 @@ static void test_an_fcch_lock_turns_the_indicator_green(void) {
     check_int("to grey", app.cal.drift_health, CAL_HEALTH_UNKNOWN);
     check_int("and the measurement stays on file",
               on_file("SN1", "home", -999), 32);
+}
+
+static void test_hundredths_are_kept(void) {
+    static struct config config;
+    double ppm = 0.0;
+
+    begin();
+    lock(CALIBRATION_SOURCE_GPS, 0, 0);
+    app.cal.suggested_ppm = -3.64;
+    settings_stage_lock(&app);
+    check_str("the field shows them", app.set.ppm, "-3.64");
+    check_int("they apply", apply(), 0);
+    check_true("to the receiver", fake_backend_state()->ppm == -3.64);
+    check_true("and it says them",
+               strstr(app.set.notice, "-3.64 PPM saved") != NULL);
+    config_load(&config);
+    config_calibration_ppm(&config, "SN1", "home", &ppm);
+    check_true("and they are on file", ppm == -3.64);
+    check_int("applying again", apply(), 0);
+    check_int("changes nothing", app.cal.gps_valid, 1);
+}
+
+static void test_a_gps_lock_is_saved(void) {
+    begin();
+    lock(CALIBRATION_SOURCE_GPS, 0, -4);
+    settings_stage_lock(&app);
+    check_int("a GPS lock applies", apply(), 0);
+    check_int("and is on file", on_file("SN1", "home", -999), -4);
+    check_int("its reference is valid", app.cal.gps_valid, 1);
+    check_int("at its correction", app.cal.gps_ppm, -4);
+    check_int("and no cell claims it", app.cal.lte_valid || app.cal.gsm_valid,
+              0);
+
+    /* The same number typed later is not that measurement (ADR-0006). */
+    settings_stage_ppm(&app, 10);
+    apply();
+    settings_stage_ppm(&app, -4);
+    check_int("typed back", apply(), 0);
+    check_int("nothing measured it", app.cal.gps_valid, 0);
+
+    /* Nor when another reference was applied in between. */
+    begin();
+    lock(CALIBRATION_SOURCE_LTE, 6300, -3);
+    settings_stage_lock(&app);
+    apply();
+    lock(CALIBRATION_SOURCE_GPS, 0, -4);
+    settings_stage_lock(&app);
+    apply();
+    check_int("the cell stands beside the pulse", app.cal.lte_valid, 1);
+    settings_stage_ppm(&app, -3);
+    check_int("typing the cell's number", apply(), 0);
+    check_int("is not the cell measuring it", app.cal.lte_valid, 0);
 }
 
 static void test_an_lte_lock_is_saved_and_not_green(void) {
@@ -438,6 +490,87 @@ static void test_a_recheck_that_ends_by_itself(void) {
     the_view_has_it_back("a refused return");
 }
 
+/* A look at the clock every five seconds, from a crystal 3.625 ppm slow. */
+static void five_seconds(int times, long long second_ns) {
+    while (times--) {
+        clock_now += RECEIVER_CLOCK_INTERVAL_SECONDS;
+        fake_backend_state()->clock.pulse_at += 5 * second_ns;
+        check_int("the clock is looked at",
+                  receiver_clock_poll(&app.clock, &app.source, clock_now), 1);
+        update_pulse_drift(&app, clock_now);
+    }
+}
+
+static void begin_with_a_gps(void) {
+    struct device_clock *c;
+
+    begin();
+    fake_backend_state()->has_clock = 1;
+    c = &fake_backend_state()->clock;
+    c->has_gps = c->gps_answered = c->gps_fix = c->has_pulse = 1;
+    c->pulse_at = 1000000000LL;
+}
+
+static void test_a_pulse_checks_the_correction(void) {
+    uint32_t tuned;
+
+    begin_with_a_gps();
+    five_seconds(20, 999996375LL);
+    check_int("no correction has not drifted", app.cal.drift_health,
+              CAL_HEALTH_UNKNOWN);
+
+    lock(CALIBRATION_SOURCE_GPS, 0, -4);
+    settings_stage_lock(&app);
+    apply();
+    tuned = app.applied.frequency_hz;
+    check_int("not checked yet", app.cal.drift_health, CAL_HEALTH_UNKNOWN);
+    five_seconds(1, 999996375LL);
+    check_int("the next look checks it", app.cal.drift_health,
+              CAL_HEALTH_GOOD);
+    check_close("against what it leaves", app.cal.drift_ppm, -0.375, 1e-3);
+    check_close("just now", app.cal.drift_checked_at, clock_now, 0.0);
+
+    /* The crystal warms by three parts in a million. */
+    five_seconds(3, 999999375LL);
+    check_int("a few readings are not a drift", app.cal.drift_health,
+              CAL_HEALTH_GOOD);
+    five_seconds(9, 999999375LL);
+    check_int("a minute of them is", app.cal.drift_health, CAL_HEALTH_DRIFT);
+    check_close("by that much", app.cal.drift_ppm, -3.375, 1e-3);
+    check_true("and says so", app.cal.drift_notice[0] != '\0');
+    check_int("nothing was retuned", (int)app.applied.frequency_hz,
+              (int)tuned);
+
+    settings_stage_ppm(&app, -1);
+    apply();
+    check_int("another correction is not yet checked", app.cal.drift_health,
+              CAL_HEALTH_UNKNOWN);
+    five_seconds(1, 999999375LL);
+    check_int("then it is, though it was typed", app.cal.drift_health,
+              CAL_HEALTH_GOOD);
+    check_str("with the notice gone", app.cal.drift_notice, "");
+}
+
+static void test_a_pulse_spares_the_gsm_recheck(void) {
+    begin_with_a_gps();
+    lock(CALIBRATION_SOURCE_FCCH, 113, -4);
+    settings_stage_lock(&app);
+    apply();
+    app.cal.open = app.cal.running = app.set.open = 0;
+    app.cal.auto_drift = 1;
+    five_seconds(70, 999996375LL);
+    update_drift_check(&app, 0);
+    check_int("while the pulse checks it", app.cal.drift_phase, DRIFT_IDLE);
+
+    /* The view is lost: the pulse's verdict stands, and GSM's turn comes. */
+    fake_backend_state()->clock.gps_fix = 0;
+    five_seconds(1, 999996375LL);
+    check_int("readings from before are not kept", app.cal.pulse_count, 0);
+    clock_now += DRIFT_CHECK_INTERVAL_SECONDS + 1.0;
+    update_drift_check(&app, 0);
+    check_int("and without it GSM does", app.cal.drift_phase, DRIFT_SETTLE);
+}
+
 int main(void) {
     char scratch[] = "/tmp/sdrprobe-settings-XXXXXX";
     char path[600];
@@ -453,6 +586,8 @@ int main(void) {
     test_an_unlocked_result_cannot_be_staged();
     test_a_lock_confirming_a_typed_number_is_saved();
     test_an_fcch_lock_turns_the_indicator_green();
+    test_a_gps_lock_is_saved();
+    test_hundredths_are_kept();
     test_an_lte_lock_is_saved_and_not_green();
     test_a_typed_change_ends_a_standing_lock();
     test_a_refusal_files_nothing_and_can_be_retried();
@@ -460,6 +595,8 @@ int main(void) {
     test_nobody_to_file_it_for();
     test_applying_during_a_recheck_gives_the_receiver_back();
     test_a_recheck_that_ends_by_itself();
+    test_a_pulse_checks_the_correction();
+    test_a_pulse_spares_the_gsm_recheck();
 
     if (config_path(path, sizeof(path)) == 0)
         unlink(path);

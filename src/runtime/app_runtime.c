@@ -63,8 +63,8 @@ static uint32_t source_sample_rate(struct app *app) {
     return device_sample_rate_hz(&app->source, &hz) == 0 ? hz : 0;
 }
 
-static int source_ppm(struct app *app) {
-    int ppm = 0;
+static double source_ppm(struct app *app) {
+    double ppm = 0.0;
     return device_ppm(&app->source, &ppm) == 0 ? ppm : 0;
 }
 
@@ -73,8 +73,8 @@ static int source_gain(struct app *app) {
     return device_gain(&app->source, &gain) == 0 ? gain : 0;
 }
 
-int set_frequency_correction(struct device_session *source, int ppm) {
-    int current = 0;
+int set_frequency_correction(struct device_session *source, double ppm) {
+    double current = 0.0;
     if (device_ppm(source, &current) == 0 && current == ppm)
         return 0;
     return device_set_ppm(source, ppm);
@@ -242,7 +242,7 @@ int configure_receiver(struct app *app) {
         goto done;
     }
     if (set_frequency_correction(&app->source, app->options.ppm) < 0) {
-        fprintf(stderr, "Failed to set %s frequency correction to %d PPM.\n",
+        fprintf(stderr, "Failed to set %s frequency correction to %g PPM.\n",
                 driver_name, app->options.ppm);
         goto done;
     }
@@ -653,7 +653,7 @@ static void tune_result_logged(const struct app *app, int result) {
     if (!debug_log_active())
         return;
     if (result == 0)
-        debug_log_write("tune", "took, now %.6f MHz, %.3f MS/s, %+d ppm, "
+        debug_log_write("tune", "took, now %.6f MHz, %.3f MS/s, %+g ppm, "
                         "generation %u",
                         app->applied.frequency_hz / 1e6,
                         app->applied.sample_rate_hz / 1e6, app->applied.ppm,
@@ -665,11 +665,11 @@ static void tune_result_logged(const struct app *app, int result) {
 }
 
 int retune_receiver_at_rate(struct app *app, uint32_t frequency,
-                            uint32_t sample_rate, int ppm) {
+                            uint32_t sample_rate, double ppm) {
     struct receiver_runtime rt = runtime_over(app);
     int result;
 
-    debug_log_write("tune", "%.6f MHz, %+d ppm, %.3f MS/s (from %.6f MHz, "
+    debug_log_write("tune", "%.6f MHz, %+g ppm, %.3f MS/s (from %.6f MHz, "
                     "%.3f MS/s)", frequency / 1e6, ppm, sample_rate / 1e6,
                     app->applied.frequency_hz / 1e6,
                     app->applied.sample_rate_hz / 1e6);
@@ -682,13 +682,13 @@ int retune_receiver_at_rate(struct app *app, uint32_t frequency,
     return result;
 }
 
-int retune_receiver(struct app *app, uint32_t frequency, int ppm) {
+int retune_receiver(struct app *app, uint32_t frequency, double ppm) {
     struct receiver_runtime rt = runtime_over(app);
     int result;
 
     /* Logged before the attempt, not after: a retune that fails is exactly
        the one worth having a record of. */
-    debug_log_write("tune", "%.6f MHz, %+d ppm (from %.6f MHz)",
+    debug_log_write("tune", "%.6f MHz, %+g ppm (from %.6f MHz)",
                     frequency / 1e6, ppm, app->applied.frequency_hz / 1e6);
     result = receiver_runtime_tune(&rt, frequency, ppm);
     tune_result_logged(app, result);

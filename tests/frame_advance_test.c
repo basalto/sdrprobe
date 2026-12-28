@@ -156,7 +156,7 @@ int receiver_return(struct app *app, struct receiver_lease_token *token) {
     return 0;
 }
 
-int retune_receiver(struct app *app, uint32_t frequency, int ppm) {
+int retune_receiver(struct app *app, uint32_t frequency, double ppm) {
     (void)app; (void)frequency; (void)ppm;
     return 0;
 }
