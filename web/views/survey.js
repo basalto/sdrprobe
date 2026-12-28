@@ -116,15 +116,25 @@ const SurveyView = (function () {
   // when it changes, and never under somebody typing.
   let sweptRange = '';
   let sweptFrom = '', sweptTo = '';     // as the fields spell it
-  function followSweptRange(lowerHz, upperHz) {
+  let sentFrom = null, sentTo = null;   // as they were spelled when sent
+  function followSweptRange(lowerHz, upperHz, sweeping) {
     const e = elements();
     const range = lowerHz + '-' + upperHz;
-    if (!(upperHz > lowerHz) || range === sweptRange) return;
+    if (!(upperHz > lowerHz)) return;
+    const changed = range !== sweptRange;
     sweptRange = range;
     sweptFrom = formatMHz(lowerHz);
     sweptTo = formatMHz(upperHz);
-    if (document.activeElement !== e.from) e.from.value = formatMHz(lowerHz);
-    if (document.activeElement !== e.to) e.to.value = formatMHz(upperHz);
+    // "108m" and Enter leaves the typing in the field: what was sent is not
+    // being typed any more, and is respelled once it is what is swept.
+    const follow = (field, sent, text) => {
+      if ((changed && document.activeElement !== field)
+          || ((changed || sweeping) && field.value === sent))
+        field.value = text;
+    };
+    follow(e.from, sentFrom, sweptFrom);
+    follow(e.to, sentTo, sweptTo);
+    if (sweeping) sentFrom = sentTo = null;
   }
 
   function chooseBand() {
@@ -168,7 +178,11 @@ const SurveyView = (function () {
     if (dwell && sweepsTheZoom())
       send('survey zoom ' + formatMHz(Math.round(sweepChart.viewLowerHz()))
         + ' ' + formatMHz(Math.round(sweepChart.viewUpperHz())) + ' ' + dwell);
-    else if (from && to && dwell) send('sweep ' + from + ' ' + to + ' ' + dwell);
+    else if (from && to && dwell) {
+      sentFrom = e.from.value;
+      sentTo = e.to.value;
+      send('sweep ' + from + ' ' + to + ' ' + dwell);
+    }
   }
 
   // The site and the antenna: what is in force, and the names used before. One
@@ -267,7 +281,7 @@ const SurveyView = (function () {
     selectedIndex = state.detail && state.detail.selected
       ? state.detail.index : -1;
     allocations = state.allocations || [];
-    followSweptRange(state.lower_hz, state.upper_hz);
+    followSweptRange(state.lower_hz, state.upper_hz, !!state.sweeping);
     elements().back.hidden = !state.can_go_back;
     lastSweeping = !!state.sweeping;
     lastWatching = !!state.watching;

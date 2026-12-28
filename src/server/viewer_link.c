@@ -2363,7 +2363,7 @@ void viewer_link_publish_settings_state(struct viewer_link *link,
 void viewer_link_publish_cal_state(struct viewer_link *link,
                                    const struct calibration_view_model *cvm,
                                    uint64_t now_ms) {
-    char json[4096];
+    char json[8192];
     char status[384];
     char notice[384];
     /* Every sentence at its longest, with its quotes and comma. */
@@ -2412,7 +2412,7 @@ void viewer_link_publish_cal_state(struct viewer_link *link,
                         "\"gps\":{\"offered\":%s,\"valid\":%s,"
                         "\"ppm\":%g},"
                         "\"have_both\":%s,\"apart_ppm\":%.2f,"
-                        "\"passed_count\":%d,\"passed\":[%s],"
+                        "\"passed_note\":\"%s\",\"passed\":[%s],"
                         "\"health\":\"%s\",\"notice\":\"%s\"}",
                         (unsigned long long)now_ms,
                         cvm->open ? "true" : "false",
@@ -2439,7 +2439,7 @@ void viewer_link_publish_cal_state(struct viewer_link *link,
                         cvm->gps_valid ? "true" : "false", cvm->gps_ppm,
                         cvm->have_both ? "true" : "false",
                         cvm->references_apart_ppm,
-                        cvm->passed_count, passed,
+                        cvm->passed_note, passed,
                         cvm->health, notice);
     if (json_len <= 0 || (size_t)json_len >= sizeof(json))
         return; /* truncated: a half-written object is not JSON */

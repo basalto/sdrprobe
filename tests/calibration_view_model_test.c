@@ -116,10 +116,17 @@ static void test_what_auto_passed_over(void) {
     blank();
     m = build();
     check_int("nothing without a search", m.passed_count, 0);
-    search.passed_count = 9;
+    calibration_passed_build(&search, &m);
+    check_str("and nothing said of it", m.passed_note, "");
+    search.passed_count = 1;
+    calibration_passed_build(&search, &m);
+    check_str("one is one", m.passed_note, "Auto passed over 1 channel:");
+    search.passed_count = 20;
     snprintf(search.passed[5], sizeof(search.passed[5]), "ARFCN 17 is not one");
     calibration_passed_build(&search, &m);
-    check_int("the count is of all of them", m.passed_count, 9);
+    check_int("the count is of all of them", m.passed_count, 20);
+    check_str("and it says when some are not listed", m.passed_note,
+              "Auto passed over 20 channels, the last of them:");
     check_str("the reason passes through", m.passed[5], "ARFCN 17 is not one");
 }
 

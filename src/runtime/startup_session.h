@@ -264,10 +264,11 @@ const char *startup_phase_name(enum startup_phase phase);
 #define STARTUP_TONE_LOOK_BLOCKS (4 * STARTUP_TONE_BLOCKS)
 
 #define STARTUP_LTE_LOOKS LTE_SCAN_MIN_LOOKS
-/* The channels turned down that are kept with their reasons. */
-#define STARTUP_PASSED_MAX 6
-#define STARTUP_WHY_MAX 96
 #define STARTUP_LTE_AGREE LTE_SCAN_CONFIRMATIONS
+
+/* The channels turned down that are kept with their reasons. */
+#define STARTUP_PASSED_MAX 16
+#define STARTUP_WHY_MAX 96
 
 struct startup_session {
     enum startup_phase phase;

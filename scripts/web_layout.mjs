@@ -529,14 +529,14 @@ async function run() {
          sem_ppm:0,spread_ppm:0,measurements:0,residuals:0,unmet:'',
          suggested_ppm:0,applied_ppm:0,gsm:{},lte:{},gps:{},health:'unknown'},
         o)});
-      cal({passed_count:7,passed:['ARFCN 17 <b>no</b>','ARFCN 63 no']});
+      cal({passed_note:'NOTE:',passed:['ARFCN 17 <b>no</b>','ARFCN 63 no']});
       const passed=q('cal-passed').textContent;
       cal({}); return {idle,sent:sent.join(),passed,
         none:q('cal-passed').textContent}; })()`);
     ok(`${size.w}x${size.h}: Cancel is there when there is something to cancel`,
        undo.idle && undo.sent === 'cancel', JSON.stringify(undo));
     ok(`${size.w}x${size.h}: Auto says which channels it passed over`,
-       undo.passed === 'Auto passed over 7 channels, the last of them:\n'
+       undo.passed === 'NOTE:\n'
          + 'ARFCN 17 <b>no</b>\nARFCN 63 no' && undo.none === '',
        JSON.stringify(undo));
     ok(`${size.w}x${size.h}: a GPS is measured on where there is one`,
@@ -711,6 +711,22 @@ async function run() {
          && /^survey zoom 9\d[.\d]*M 1?[09]\d[.\d]*M 0\.10$/
               .test(zoomed.sent[0])
          && zoomed.sent[1] === 'sweep 90M 108M 0.10', JSON.stringify(zoomed));
+    const spelled = await evaluate(`(function(){
+      const q=(id)=>document.getElementById(id), to=q('survey-to');
+      const send=sendCommand; sendCommand=()=>{};
+      const st=(sweeping,upper)=>window.__render({kind:'state',state:{
+        type:'survey_state',status:'',lower_hz:88e6,upper_hz:upper,sweeping,
+        candidates:[],allocations:[]}});
+      st(false,108e6); to.focus(); to.value='107m'; q('survey-sweep').click();
+      st(true,107e6); const swept=to.value;
+      to.value='106'; st(true,107e6); const typing=to.value;
+      to.value='107M'; q('survey-from').value='88M'; to.blur();
+      sendCommand=send; st(false,108e6);
+      window.__state('Listen in Decode > FM',true);
+      return {swept,typing}; })()`);
+    ok(`${at}: a swept range is spelled one way, and typing is left alone`,
+       spelled.swept === '107M' && spelled.typing === '106',
+       JSON.stringify(spelled));
     const drag = await press(survey.x, survey.x + 60);
     ok(`${at}: a drag from a mark pans and selects nothing`,
        drag.sent.length === 0 && drag.lower < before && before > 88e6,

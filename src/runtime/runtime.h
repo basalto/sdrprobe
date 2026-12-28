@@ -467,8 +467,6 @@ int survey_inspect(struct app *app, double now);
 /* Set aside the survey a narrowing sweep is about to replace, for
    `survey_sweep_back()`. */
 void survey_keep_current(struct survey_view *s);
-/* Point the range fields at a span and sweep it. */
-int survey_sweep_span(struct app *app, double from, double to, double now);
 /* Re-anchor the frequency window on the range fields, when they changed. */
 void update_survey(struct app *app, double now, int spectrum_updated);
 

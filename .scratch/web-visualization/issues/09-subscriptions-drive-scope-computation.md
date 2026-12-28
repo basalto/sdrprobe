@@ -247,12 +247,12 @@ recommendation above was waiting for.
 
 - **The case that motivated the rule is met another way.** Which decoder runs is
   decided by the open tab (`enum active_tab`, `enum decode_kind`), and a Viewer
-  sets that by opening one. A decoder nobody looks at does not run.
-- **What is left is the Scope path**, `process_block()`, which runs on every
-  block. Every decoder, the survey, both scans and calibration read what it
-  fills, so it could be skipped only with no spectrum subscriber *and* none of
-  those running: Settings, or nobody connected. That is the 9% of one core
-  measured above, in the states where nobody is waiting for anything.
+  sets that by opening one. One runs, never all of them.
+- **What is left is work nobody is watching.** `process_block()` runs on every
+  block, and the last tab's decoder goes on with Settings over it or with no
+  browser connected. The Scope path is the 9% of one core measured above; a
+  decoder beside it is more, and was not measured this way. Everything else,
+  the survey, both scans and calibration, reads what `process_block()` fills.
 - Against it: one more condition on the path everything reads from, whose
   failure is a decoder quietly fed nothing.
 

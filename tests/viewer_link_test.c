@@ -885,6 +885,7 @@ static void test_cal_state_says_what_is_staged(void) {
     /* More than there is room for, and every sentence at its worst: the
        message must still arrive whole. */
     cvm.passed_count = CALIBRATION_VIEW_PASSED_MAX + 3;
+    snprintf(cvm.passed_note, sizeof(cvm.passed_note), "Passed over 9:");
     for (int n = 0; n < CALIBRATION_VIEW_PASSED_MAX; n++)
         memset(cvm.passed[n], '"', sizeof(cvm.passed[n]) - 1);
     snprintf(cvm.passed[0], sizeof(cvm.passed[0]), "ARFCN 17 is not one");
@@ -910,8 +911,8 @@ static void test_cal_state_says_what_is_staged(void) {
                         "\"suggested_ppm\":32,\"applied_ppm\":0,"
                         "\"staged_note\":\"+32 PPM staged\","
                         "\"claim_label\":\"Claim -36 PPM\",\"gsm\""));
-    check_true("and what was passed over, counting them all",
-               contains(payload, len, "\"passed_count\":9,\"passed\":["
+    check_true("and what was passed over, under its own line",
+               contains(payload, len, "\"passed_note\":\"Passed over 9:\",\"passed\":["
                                       "\"ARFCN 17 is not one\",\"\\\""));
     client_close_conn(&tc);
     viewer_link_close(&vlink);

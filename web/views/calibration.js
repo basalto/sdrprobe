@@ -246,10 +246,8 @@ const CalibrationView = (function () {
     e.health.textContent = 'correction health: ' + s.health;
     e.health.style.color = HEALTH_COLOR[s.health] || MUTED;
     e.notice.textContent = s.notice || '';
-    const passed = s.passed || [], n = s.passed_count || 0;
-    const text = n ? ['Auto passed over ' + n + (n === 1 ? ' channel'
-        : ' channels') + (n > passed.length ? ', the last of them' : '') + ':']
-      .concat(passed).join('\n') : '';
+    const text = s.passed_note
+      ? [s.passed_note].concat(s.passed).join('\n') : '';
     if (e.passed.textContent !== text) e.passed.textContent = text;
 
     cal = s;

@@ -162,6 +162,22 @@ static void test_a_sweep_of_the_zoomed_part(void) {
     check_close("whole", ss->upper_hz, 108e6, 1.0);
     check_str("and its range with it", app.survey.from, "88M");
 
+    /* A narrower one still, refused: the wide one is still there to go to. */
+    survey_sweep_zoom(&app, "93M", "96M", "0.20", 2.0);
+    survey_session_stop(ss, NULL);
+    check_int("a dwell too short is refused",
+              survey_sweep_zoom(&app, "94M", "95M", "0.001", 2.0), -1);
+    check_str("the fields still say what was swept", app.survey.from, "93M");
+    check_str("the dwell too", app.survey.dwell, "0.20");
+    check_int("and the wide one was not lost", survey_sweep_back(&app), 0);
+    check_close("all of it", ss->upper_hz, 108e6, 1.0);
+
+    begin();
+    ss->state = SURVEY_SESSION_CONFIRMING;
+    check_int("not while it is asking again",
+              survey_sweep_zoom(&app, "93M", "96M", "0.20", 2.0), -1);
+    check_close("which leaves the sweep alone", ss->lower_hz, 88e6, 1.0);
+
     memset(ss, 0, sizeof(*ss));
     check_int("there is nothing to zoom into before a sweep",
               survey_sweep_zoom(&app, "93M", "96M", "0.20", 2.0), -1);

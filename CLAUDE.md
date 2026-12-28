@@ -1687,8 +1687,9 @@ Its shape:
   capture and segfaults — the fields exist and zero-initialise, so the
   compiler will not tell you.
 - **The serve loop advances each block through `frame_advance()`**, and runs
-  only the decoder somebody is looking at: `enum active_tab` with
-  `enum decode_kind`, which a Viewer sets by opening a tab. A subscription
+  one decoder, the open tab's: `enum active_tab` with `enum decode_kind`, which
+  a Viewer sets by opening one. It goes on running with Settings over it, and
+  after the browser has gone. A subscription
   decides what is *sent*, not what is computed; the Scope's own path runs on
   every block (`.scratch/web-visualization/issues/09-*`). Don't add a mode
   flag; extend those enums (ADR-0008).

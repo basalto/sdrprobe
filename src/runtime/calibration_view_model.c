@@ -142,7 +142,15 @@ typedef char passed_over_fits[
 
 void calibration_passed_build(const struct startup_session *search,
                               struct calibration_view_model *out) {
-    out->passed_count = search->passed_count;
+    int n = search->passed_count;
+
+    out->passed_count = n;
+    if (n > 0)
+        snprintf(out->passed_note, sizeof(out->passed_note),
+                 "Auto passed over %d channel%s%s:", n, n == 1 ? "" : "s",
+                 n > STARTUP_PASSED_MAX ? ", the last of them" : "");
+    else
+        out->passed_note[0] = '\0';
     memcpy(out->passed, search->passed, sizeof(out->passed));
 }
 

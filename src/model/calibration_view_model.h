@@ -45,7 +45,7 @@ static inline const char *calibration_health_name(int health) {
     return "unknown";            /* CAL_HEALTH_UNKNOWN */
 }
 
-#define CALIBRATION_VIEW_PASSED_MAX 6
+#define CALIBRATION_VIEW_PASSED_MAX 16
 
 struct calibration_view_model {
     /* Whether the overlay is up, and whether a measurement is under way.
@@ -112,6 +112,7 @@ struct calibration_view_model {
     /* The channels Auto passed over and why, a sentence each, newest last. The
        count is of all of them; the sentences are the last few. */
     int passed_count;
+    char passed_note[64];       /* the line above them; empty for none */
     char passed[CALIBRATION_VIEW_PASSED_MAX][96];
 
     /* The references. `have_both` is 0 when fewer than two have measured,

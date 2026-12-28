@@ -31,4 +31,5 @@ nothing until the block being filled and the profile's settle have gone by:
 three blocks, 0.2 s, at 2 MS/s. The recording is still its full length. The
 ring behind the signal menu had the same fault and has the same wait; the
 screen is not held up. A receiver whose worker is restarted (RTL-SDR) flushes
-instead and is unchanged; it was not measured.
+instead and is unchanged; it was not measured. Nor was Settings' Apply on the
+B210, which restarts the worker where there is nothing to flush.
