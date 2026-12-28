@@ -78,7 +78,7 @@ static void forget_health(struct app *app) {
     app->cal.drift_notice[0] = '\0';
 }
 
-void calibration_correction_moved(struct app *app, int was) {
+void calibration_correction_moved(struct app *app, double was) {
     /* Nothing measured this one: drop to grey, and stay there if the measured
        number is typed again (ADR-0006). */
     if (app->applied.ppm != was ||
@@ -134,14 +134,14 @@ static enum calibration_save_result save_profile(
 }
 
 enum calibration_save_result calibration_lock_applied(
-    struct app *app, const struct calibration_lock *lock, int was) {
+    struct app *app, const struct calibration_lock *lock, double was) {
     enum calibration_save_result result = save_profile(app, lock);
 
     /* What was applied and what it replaced. Overwriting a measured
        correction is the most destructive thing this program does to its own
        state, so it leaves a record whichever frontend asked. */
     debug_log_write("cal",
-                    "apply %+d ppm (was %+d) source %s measurements %d "
+                    "apply %+g ppm (was %+g) source %s measurements %d "
                     "sem_ppm %.2f, %s",
                     lock->ppm, was, calibration_source_name(lock->source),
                     lock->measurements, lock->sem_ppm,
@@ -149,7 +149,7 @@ enum calibration_save_result calibration_lock_applied(
     app->options.ppm = lock->ppm;
     calibration_restart_residuals(app);
     snprintf(app->cal.status, sizeof(app->cal.status),
-             "%+d PPM %s%s", app->applied.ppm, calibration_save_text(result),
+             "%+g PPM %s%s", app->applied.ppm, calibration_save_text(result),
              app->cal.running ? "; measuring residual error" : "");
 
     if (lock->source == CALIBRATION_SOURCE_LTE) {

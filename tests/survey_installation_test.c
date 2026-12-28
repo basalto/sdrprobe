@@ -28,7 +28,7 @@ static double clock_now;
 double monotonic_seconds(void) { return clock_now; }
 
 /* The receiver, as far as this needs one. */
-int retune_receiver(struct app *a, uint32_t frequency, int ppm) {
+int retune_receiver(struct app *a, uint32_t frequency, double ppm) {
     retunes++;
     if (refuse) {
         snprintf(a->receiver_error, sizeof(a->receiver_error),
@@ -41,7 +41,7 @@ int retune_receiver(struct app *a, uint32_t frequency, int ppm) {
 }
 
 int retune_receiver_at_rate(struct app *a, uint32_t frequency, uint32_t rate,
-                            int ppm) {
+                            double ppm) {
     a->applied.sample_rate_hz = rate;
     return retune_receiver(a, frequency, ppm);
 }
@@ -237,7 +237,7 @@ static void test_a_capture_is_not_corrected(void) {
 /* What the next start reads, and nothing it was not told to keep. */
 static void test_what_reaches_the_file(void) {
     static struct config config;
-    int ppm = 0;
+    double ppm = 0;
 
     begin();
     /* `--ppm 0` without `--claim-calibration`: in force, and not held. */
@@ -255,7 +255,7 @@ static void test_what_reaches_the_file(void) {
 /* The attic's -36 names no receiver, so moving there left +32 in force. */
 static void test_claiming_an_old_correction(void) {
     static struct config config;
-    int ppm = 0;
+    double ppm = 0;
 
     begin();
     check_int("nothing to claim at home", claim_correction(&app), -1);

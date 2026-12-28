@@ -201,7 +201,7 @@ static void verify_gsm_begin(struct startup_session *s,
             keep_first_reference(s);
             finish(s, STARTUP_LOCKED, STARTUP_REASON_LOCKED, out);
             snprintf(s->status, sizeof(s->status),
-                     "Calibrated %+d ppm from ARFCN %d. No second broadcast "
+                     "Calibrated %+g ppm from ARFCN %d. No second broadcast "
                      "carrier here, so nothing checked it", s->first_ppm,
                      s->first_arfcn);
             return;
@@ -614,15 +614,7 @@ static void observe(struct startup_session *s, double measured_hz,
     observed_ppm = s->offset_hz / (double)s->expected_hz * 1000000.0;
     calibration_tracker_observe(&s->track, observed_ppm);
 
-    s->suggested_ppm = sdr_dsp_corrected_ppm(
-        s->applied_ppm,
-        (double)s->expected_hz *
-            (1.0 + s->track.recent_center / 1000000.0),
-        (double)s->expected_hz);
-    if (s->suggested_ppm < -1000)
-        s->suggested_ppm = -1000;
-    if (s->suggested_ppm > 1000)
-        s->suggested_ppm = 1000;
+    s->suggested_ppm = calibration_suggested_ppm(s->applied_ppm, &s->track);
 
     s->track.stable = calibration_is_stable(
         now - s->measure_started_at, s->track.measurements,
@@ -633,7 +625,7 @@ static void observe(struct startup_session *s, double measured_hz,
 
 static void measure_status(struct startup_session *s) {
     snprintf(s->status, sizeof(s->status),
-             "%s (%s): %d measurements, +/- %.2f ppm, suggested %+d ppm",
+             "%s (%s): %d measurements, +/- %.2f ppm, suggested %+g ppm",
              s->track.stable ? "Stable lock" : "Acquiring",
              s->track.source == CALIBRATION_SOURCE_FCCH ? "FCCH tone"
                                                         : "LTE cell",
@@ -736,7 +728,7 @@ static void measure_lte_tick(struct startup_session *s,
  * ---------------------------------------------------------------------- */
 
 int startup_session_begin(struct startup_session *s, double sample_rate,
-                          int applied_ppm, int gsm_reachable,
+                          double applied_ppm, int gsm_reachable,
                           const struct lte_band *band, double now,
                           struct startup_session_event *out) {
     enum scan_plan_status status;
@@ -794,7 +786,7 @@ static void reference_settled(struct startup_session *s, double now,
          */
         finish(s, STARTUP_LOCKED, STARTUP_REASON_LOCKED, out);
         snprintf(s->status, sizeof(s->status),
-                 "Calibrated %+d ppm from %s, +/- %.2f ppm over %d "
+                 "Calibrated %+g ppm from %s, +/- %.2f ppm over %d "
                  "measurements", s->suggested_ppm, what, s->track.recent_sem,
                  s->track.measurements);
         return;
@@ -817,7 +809,7 @@ static void reference_settled(struct startup_session *s, double now,
         if (scan_select_bcch(s->power, s->bcch_conf) > 0) {
             verify_gsm_begin(s, out, now);
             snprintf(s->status, sizeof(s->status),
-                     "ARFCN %d gave %+d ppm; checking it against another "
+                     "ARFCN %d gave %+g ppm; checking it against another "
                      "carrier", s->first_arfcn, s->first_ppm);
             return;
         }
@@ -829,7 +821,7 @@ static void reference_settled(struct startup_session *s, double now,
          */
         finish(s, STARTUP_LOCKED, STARTUP_REASON_LOCKED, out);
         snprintf(s->status, sizeof(s->status),
-                 "Calibrated %+d ppm from ARFCN %d, +/- %.2f ppm. Only one "
+                 "Calibrated %+g ppm from ARFCN %d, +/- %.2f ppm. Only one "
                  "broadcast carrier here, so nothing checked it",
                  s->suggested_ppm, s->first_arfcn, s->track.recent_sem);
         return;
@@ -846,14 +838,14 @@ static void reference_settled(struct startup_session *s, double now,
         keep_first_reference(s);
         finish(s, STARTUP_LOCKED, STARTUP_REASON_LOCKED, out);
         snprintf(s->status, sizeof(s->status),
-                 "Calibrated %+d ppm. ARFCN %d and ARFCN %d agree (%+d and "
-                 "%+d ppm)", s->suggested_ppm, s->first_arfcn,
+                 "Calibrated %+g ppm. ARFCN %d and ARFCN %d agree (%+g and "
+                 "%+g ppm)", s->suggested_ppm, s->first_arfcn,
                  s->second_arfcn, s->first_ppm, s->second_ppm);
         return;
     }
     finish(s, STARTUP_FAILED, STARTUP_REASON_DISAGREE, out);
     snprintf(s->status, sizeof(s->status),
-             "ARFCN %d says %+d ppm and ARFCN %d says %+d. One of them is not "
+             "ARFCN %d says %+g ppm and ARFCN %d says %+g. One of them is not "
              "on frequency; nothing applied",
              s->first_arfcn, s->first_ppm, s->second_arfcn, s->second_ppm);
 }
@@ -905,7 +897,7 @@ void startup_session_tick(struct startup_session *s,
             keep_first_reference(s);
             finish(s, STARTUP_LOCKED, STARTUP_REASON_LOCKED, out);
             snprintf(s->status, sizeof(s->status),
-                     "Calibrated %+d ppm from ARFCN %d. ARFCN %d never "
+                     "Calibrated %+g ppm from ARFCN %d. ARFCN %d never "
                      "settled, so nothing checked it", s->first_ppm,
                      s->first_arfcn, second);
             return;
@@ -927,7 +919,7 @@ void startup_session_set_budget(struct startup_session *s, double seconds) {
 }
 
 int startup_session_measure_gsm(struct startup_session *s, int arfcn,
-                                int applied_ppm, int allow_centroid,
+                                double applied_ppm, int allow_centroid,
                                 double now,
                                 struct startup_session_event *out) {
     event_clear(out);
@@ -944,7 +936,7 @@ int startup_session_measure_gsm(struct startup_session *s, int arfcn,
 }
 
 int startup_session_measure_lte(struct startup_session *s, unsigned int earfcn,
-                                int applied_ppm, double now,
+                                double applied_ppm, double now,
                                 struct startup_session_event *out) {
     event_clear(out);
     if (!s)

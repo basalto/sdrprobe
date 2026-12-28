@@ -239,11 +239,18 @@ static void test_conflicting_flags(void) {
     accepts("--view survey --duration 20 --dc-filter off");
     accepts("--list-devices");
     accepts("--device 3 --gain max --ppm -12");
+    accepts("--ppm -3.64");
 }
 
 /* Flags that imply other flags have to actually imply them. */
 static void test_implications(void) {
     struct options options;
+
+    expect(parse_line("--ppm -3.64", &options) == 0 && options.ppm == -3.64,
+           "--ppm lost its hundredths");
+    expect(parse_line("--ppm 0x10", &options) < 0, "--ppm took hexadecimal");
+    expect(parse_line("--ppm nan", &options) < 0, "--ppm took a nan");
+    expect(parse_line("--ppm 1000.5", &options) < 0, "--ppm has no limit");
 
     if (parse_line("--arfcn 73", &options) < 0) {
         fail("--arfcn 73 was rejected");

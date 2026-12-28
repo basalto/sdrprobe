@@ -33,7 +33,7 @@
 struct fake {
     uint32_t frequency_hz;
     uint32_t sample_rate_hz;
-    int ppm;
+    double ppm;
     int manual_gain;
     int gain;
     int flushes;
@@ -79,11 +79,11 @@ static int fake_rate(struct device_session *s, uint32_t *out) {
     *out = ((struct fake *)s->handle)->sample_rate_hz;
     return 0;
 }
-static int fake_set_ppm(struct device_session *s, int ppm) {
+static int fake_set_ppm(struct device_session *s, double ppm) {
     ((struct fake *)s->handle)->ppm = ppm;
     return 0;
 }
-static int fake_ppm(struct device_session *s, int *out) {
+static int fake_ppm(struct device_session *s, double *out) {
     *out = ((struct fake *)s->handle)->ppm;
     return 0;
 }
@@ -136,7 +136,8 @@ static void test_the_contract_round_trips(void) {
     struct device_session s = { &fake_backend, NULL };
     struct device_profile p;
     uint32_t hz = 0, rate = 0;
-    int ppm = 0, gain = 0;
+    double ppm = 0;
+    int gain = 0;
 
     check_int("it opens", fake_backend.open(&s, 0, &p), 0);
     check_true("and is then open", device_session_open(&s));
@@ -237,7 +238,8 @@ static void test_a_capture_refuses_what_a_recording_cannot_do(void) {
     struct device_session s = { NULL, NULL };
     struct device_profile p;
     uint32_t hz = 0, rate = 0;
-    int ppm = 0, gain = 0;
+    double ppm = 0;
+    int gain = 0;
 
     if (device_backend_capture_open(&s, "testfiles/gsm_arfcn_69.bin",
                                     948400000, 2000000, 0, 0, &p) < 0) {

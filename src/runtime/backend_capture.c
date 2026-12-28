@@ -29,7 +29,7 @@ struct capture_handle {
     uint64_t bytes;      /* whole pairs only */
     uint32_t frequency_hz;
     uint32_t sample_rate_hz;
-    int ppm;
+    double ppm;
     int loop;
     volatile int stop;
 };
@@ -90,7 +90,7 @@ static int capture_sample_rate(struct device_session *s, uint32_t *out) {
     return 0;
 }
 
-static int capture_set_ppm(struct device_session *s, int ppm) {
+static int capture_set_ppm(struct device_session *s, double ppm) {
     (void)s;
     (void)ppm;
     /* Whatever error the receiver had is already in the samples. There is
@@ -99,7 +99,7 @@ static int capture_set_ppm(struct device_session *s, int ppm) {
     return -1;
 }
 
-static int capture_ppm(struct device_session *s, int *out) {
+static int capture_ppm(struct device_session *s, double *out) {
     struct capture_handle *h = s ? s->handle : NULL;
     if (!h || !out)
         return -1;
@@ -225,7 +225,7 @@ const struct device_backend *device_backend_capture(void) {
  */
 int device_backend_capture_open(struct device_session *s, const char *path,
                                 uint32_t frequency_hz, uint32_t sample_rate_hz,
-                                int ppm, int loop,
+                                double ppm, int loop,
                                 struct device_profile *out) {
     struct capture_sidecar sidecar;
     struct capture_handle *h;

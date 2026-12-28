@@ -67,7 +67,7 @@ static void test_who_the_receiver_is(void) {
  */
 static void test_a_legacy_correction_is_not_applied_until_claimed(void) {
     struct installation inst;
-    int ppm = 0;
+    double ppm = 0;
 
     installation_reset(&inst);
     /* A file written before ADR-0018: a site, a correction, no receiver. */
@@ -101,7 +101,7 @@ static void test_a_legacy_correction_is_not_applied_until_claimed(void) {
 /* A receiver with no identity cannot claim, and cannot be persisted. */
 static void test_an_unidentified_receiver_cannot_claim(void) {
     struct installation inst;
-    int ppm = 0;
+    double ppm = 0;
 
     installation_reset(&inst);
     inst.profile_count = 1;
@@ -126,7 +126,7 @@ static void test_an_unidentified_receiver_cannot_claim(void) {
  */
 static void test_two_receivers_at_one_site(void) {
     struct installation inst;
-    int ppm = 0;
+    double ppm = 0;
 
     installation_reset(&inst);
     installation_set_id(inst.site, "site-a");
@@ -151,7 +151,7 @@ static void test_two_receivers_at_one_site(void) {
 /* And one receiver at two sites, which is the other half of the key. */
 static void test_one_receiver_at_two_sites(void) {
     struct installation inst;
-    int ppm = 0;
+    double ppm = 0;
 
     installation_reset(&inst);
     installation_identify(&inst, "receiver-a", NULL);
@@ -423,7 +423,7 @@ static void test_a_command_line_ppm_is_not_a_measurement(void) {
     struct installation inst;
     char scratch[] = "/tmp/sdrprobe-ppm-XXXXXX";
     char path[512];
-    int ppm = 0;
+    double ppm = 0;
 
     if (!mkdtemp(scratch) || setenv("XDG_CONFIG_HOME", scratch, 1) != 0) {
         check_true("a scratch directory for the configuration", 0);
@@ -476,7 +476,7 @@ static void test_a_command_line_ppm_is_not_a_measurement(void) {
 static void test_when_a_legacy_value_is_mentioned(void) {
     static struct config config;
     struct installation inst;
-    int ppm = 0;
+    double ppm = 0;
 
     config_defaults(&config);
     snprintf(config.site, sizeof(config.site), "attic");

@@ -50,7 +50,7 @@
 struct soapy_handle {
     SoapySDRDevice *dev;
     SoapySDRStream *rx;
-    int ppm;            /* last requested; SoapyUHD has no reliable readback */
+    double ppm;            /* last requested; SoapyUHD has no reliable readback */
     int own_ppm;        /* the driver corrects for itself */
     uint32_t tuned_hz;  /* the frequency wanted, 0 before the first tuning */
     int has_gps;        /* a GPS the driver can read */
@@ -174,8 +174,8 @@ static void soapy_close(struct device_session *s) {
 }
 
 /* The correction this file has to make itself: none when the driver does. */
-static int tuning_ppm(const struct soapy_handle *h) {
-    return h->own_ppm ? 0 : h->ppm;
+static double tuning_ppm(const struct soapy_handle *h) {
+    return h->own_ppm ? 0.0 : h->ppm;
 }
 
 static int soapy_set_frequency(struct device_session *s, uint32_t hz) {
@@ -232,14 +232,14 @@ static int soapy_sample_rate(struct device_session *s, uint32_t *out) {
  * clock runs off the same reference and is left alone: at the edge of a
  * 2 MHz span, 30 ppm of it is 30 Hz.
  */
-static int soapy_set_ppm(struct device_session *s, int ppm) {
+static int soapy_set_ppm(struct device_session *s, double ppm) {
     struct soapy_handle *h = s ? s->handle : NULL;
-    int old;
+    double old;
     if (!h)
         return -1;
     if (h->own_ppm) {
         if (SoapySDRDevice_setFrequencyCorrection(
-                h->dev, SOAPY_SDR_RX, SOAPY_RX_CHANNEL, (double)ppm) != 0)
+                h->dev, SOAPY_SDR_RX, SOAPY_RX_CHANNEL, ppm) != 0)
             return -1;
         h->ppm = ppm;
         return 0;
@@ -253,7 +253,7 @@ static int soapy_set_ppm(struct device_session *s, int ppm) {
     return 0;
 }
 
-static int soapy_ppm(struct device_session *s, int *out) {
+static int soapy_ppm(struct device_session *s, double *out) {
     struct soapy_handle *h = s ? s->handle : NULL;
     if (!h || !out)
         return -1;

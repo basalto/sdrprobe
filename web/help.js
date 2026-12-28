@@ -232,8 +232,8 @@ const HELP = {
 
   settings: [
     ['Settings: how the receiver is set up', [
-      ['PPM', 'the correction for this receiver\'s crystal. Calibration '
-        + 'measures it.', 'set-ppm'],
+      ['PPM', 'the correction for this receiver\'s crystal, to a hundredth. '
+        + 'Calibration measures it.', 'set-ppm'],
       ['Gain', 'too little hides weak signals and too much clips. Watch the '
         + 'room left before clipping, in the Scope\'s Magnitude.',
         'set-gain-down set-gain-up'],

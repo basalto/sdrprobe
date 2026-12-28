@@ -67,7 +67,7 @@ static int fake_rate(struct device_session *s, uint32_t *out) {
     return 0;
 }
 
-static int fake_set_ppm(struct device_session *s, int ppm) {
+static int fake_set_ppm(struct device_session *s, double ppm) {
     struct fake_device *f = s->handle;
     if (!f)
         return -1;
@@ -75,7 +75,7 @@ static int fake_set_ppm(struct device_session *s, int ppm) {
     return 0;
 }
 
-static int fake_ppm(struct device_session *s, int *out) {
+static int fake_ppm(struct device_session *s, double *out) {
     struct fake_device *f = s->handle;
     if (!f)
         return -1;

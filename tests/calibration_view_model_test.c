@@ -19,7 +19,7 @@
 
 static struct calibration cal;
 static double now = 100.0;
-static int applied_ppm;
+static double applied_ppm;
 static int gsm_scanning;
 static struct calibration_lock staged;
 

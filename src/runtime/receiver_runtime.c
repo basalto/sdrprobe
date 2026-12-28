@@ -3,6 +3,9 @@
 #include <stdarg.h>
 #include <stdio.h>
 
+static void say(struct receiver_runtime *rt, const char *fmt, ...)
+    __attribute__((format(printf, 2, 3)));
+
 static void say(struct receiver_runtime *rt, const char *fmt, ...) {
     va_list args;
 
@@ -13,8 +16,9 @@ static void say(struct receiver_runtime *rt, const char *fmt, ...) {
     va_end(args);
 }
 
-int receiver_runtime_set_correction(struct device_session *source, int ppm) {
-    int current = 0;
+int receiver_runtime_set_correction(struct device_session *source,
+                                    double ppm) {
+    double current = 0.0;
 
     if (device_ppm(source, &current) == 0 && current == ppm)
         return 0;
@@ -26,8 +30,8 @@ static uint32_t read_frequency(struct device_session *source) {
     return device_frequency_hz(source, &hz) == 0 ? hz : 0;
 }
 
-static int read_ppm(struct device_session *source) {
-    int ppm = 0;
+static double read_ppm(struct device_session *source) {
+    double ppm = 0.0;
     return device_ppm(source, &ppm) == 0 ? ppm : 0;
 }
 
@@ -61,7 +65,7 @@ static int life_start(struct receiver_runtime *rt) {
  * of about anything else.
  */
 static void put_receiver_back(struct receiver_runtime *rt, uint32_t frequency,
-                              int ppm, const struct receiver_gain *had) {
+                              double ppm, const struct receiver_gain *had) {
     if (had)
         device_set_gain(rt->source, had->manual, had->tenths);
     receiver_runtime_set_correction(rt->source, ppm);
@@ -85,10 +89,10 @@ static void put_receiver_back(struct receiver_runtime *rt, uint32_t frequency,
  * it back to.
  */
 static int apply_locked(struct receiver_runtime *rt, uint32_t frequency_hz,
-                        int ppm, const struct receiver_gain *want,
+                        double ppm, const struct receiver_gain *want,
                         const struct receiver_gain *had) {
     uint32_t old_frequency, reported;
-    int old_ppm;
+    double old_ppm;
 
     if (!rt || !rt->source || !rt->applied)
         return -1;
@@ -114,7 +118,7 @@ static int apply_locked(struct receiver_runtime *rt, uint32_t frequency_hz,
     if (!want && rt->live_retune) {
         if (receiver_runtime_set_correction(rt->source, ppm) < 0 ||
             device_set_frequency_hz(rt->source, frequency_hz) < 0) {
-            say(rt, "Receiver rejected %.6f MHz or %+d ppm",
+            say(rt, "Receiver rejected %.6f MHz or %+g ppm",
                 frequency_hz / 1e6, ppm);
             receiver_runtime_set_correction(rt->source, old_ppm);
             device_set_frequency_hz(rt->source, old_frequency);
@@ -156,7 +160,7 @@ static int apply_locked(struct receiver_runtime *rt, uint32_t frequency_hz,
     if (receiver_runtime_set_correction(rt->source, ppm) < 0 ||
         device_set_frequency_hz(rt->source, frequency_hz) < 0 ||
         device_flush(rt->source) < 0) {
-        say(rt, "Receiver rejected %.6f MHz or %+d ppm",
+        say(rt, "Receiver rejected %.6f MHz or %+g ppm",
             frequency_hz / 1e6, ppm);
         put_receiver_back(rt, old_frequency, old_ppm, had);
         life_start(rt);
@@ -195,19 +199,19 @@ static int apply_locked(struct receiver_runtime *rt, uint32_t frequency_hz,
 }
 
 int receiver_runtime_tune(struct receiver_runtime *rt, uint32_t frequency_hz,
-                          int ppm) {
+                          double ppm) {
     return apply_locked(rt, frequency_hz, ppm, NULL, NULL);
 }
 
 int receiver_runtime_apply(struct receiver_runtime *rt, uint32_t frequency_hz,
-                           int ppm, struct receiver_gain want,
+                           double ppm, struct receiver_gain want,
                            struct receiver_gain had) {
     return apply_locked(rt, frequency_hz, ppm, &want, &had);
 }
 
 int receiver_runtime_tune_at_rate(struct receiver_runtime *rt,
                                   uint32_t frequency_hz,
-                                  uint32_t sample_rate_hz, int ppm) {
+                                  uint32_t sample_rate_hz, double ppm) {
     uint32_t old_rate;
     int result;
 

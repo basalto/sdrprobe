@@ -172,11 +172,16 @@ const CalibrationView = (function () {
     return (v >= 0 ? '+' : '') + v.toFixed(digits === undefined ? 2 : digits);
   }
 
+  // A correction as it is held, to a hundredth: 32 and not 32.00.
+  function correction(ppm) {
+    return (ppm >= 0 ? '+' : '') + Number(ppm.toFixed(2));
+  }
+
   function renderState(s) {
     const e = elements();
 
     e.head.textContent = s.locked
-      ? 'Locked — ' + signed(s.suggested_ppm, 0) + ' ppm suggested'
+      ? 'Locked — ' + correction(s.suggested_ppm) + ' ppm suggested'
       : (s.searching ? 'Searching for a reference…'
         : s.running ? 'Measuring…'
         : s.scanning ? 'Scanning…' : 'Not measuring');
@@ -212,8 +217,8 @@ const CalibrationView = (function () {
         ? 'locked'
         : (UNMET_TEXT[s.unmet] || s.unmet || 'not measuring'),
         s.locked ? LOCKED : WAITING),
-      row('Suggests', signed(s.suggested_ppm, 0) + ' ppm', MUTED),
-      row('Applied now', signed(s.applied_ppm, 0) + ' ppm', MUTED),
+      row('Suggests', correction(s.suggested_ppm) + ' ppm', MUTED),
+      row('Applied now', correction(s.applied_ppm) + ' ppm', MUTED),
     ]);
 
     // They measure one crystal: when they agree the correction
@@ -222,13 +227,13 @@ const CalibrationView = (function () {
     // disagreement, which is why `have_both` is its own field.
     const refs = [];
     if (s.gsm.valid)
-      refs.push('GSM ARFCN ' + s.gsm.arfcn + ': ' + signed(s.gsm.ppm, 0)
+      refs.push('GSM ARFCN ' + s.gsm.arfcn + ': ' + correction(s.gsm.ppm)
         + ' ppm');
     if (s.lte.valid)
-      refs.push('LTE EARFCN ' + s.lte.earfcn + ': ' + signed(s.lte.ppm, 0)
+      refs.push('LTE EARFCN ' + s.lte.earfcn + ': ' + correction(s.lte.ppm)
         + ' ppm');
     if (s.gps.valid)
-      refs.push('GPS pulse: ' + signed(s.gps.ppm, 0) + ' ppm');
+      refs.push('GPS pulse: ' + correction(s.gps.ppm) + ' ppm');
     if (s.have_both)
       refs.push(s.apart_ppm <= 2
         ? '— they agree to ' + s.apart_ppm.toFixed(1) + ' ppm'

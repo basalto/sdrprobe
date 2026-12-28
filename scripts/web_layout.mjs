@@ -486,7 +486,7 @@ async function run() {
       sendCommand=(line)=>{ sent.push(line); };
       CalibrationView.render({kind:'state',state:Object.assign({},cal,{
         technology:2,channel:'',source:'gps',
-        gps:{offered:true,valid:true,ppm:-4}})});
+        gps:{offered:true,valid:true,ppm:-3.64}})});
       document.getElementById('cal-gps').click();
       sendCommand=sendWas;
       const gps={hidden:unoffered,shown:!box.hidden,sent:sent.join(),
@@ -517,7 +517,7 @@ async function run() {
     ok(`${size.w}x${size.h}: a GPS is measured on where there is one`,
        calib.gps.hidden && calib.gps.shown && calib.gps.kept
          && calib.gps.sent === 'calibrate gps'
-         && calib.gps.refs === 'GPS pulse: -4 ppm'
+         && calib.gps.refs === 'GPS pulse: -3.64 ppm'
          && /80 pulses/.test(calib.gps.rows), JSON.stringify(calib.gps));
     ok(`${size.w}x${size.h}: a search says so, and can be stopped`,
        calib.search.head === 'Searching for a reference…'

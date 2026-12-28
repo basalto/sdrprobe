@@ -11,10 +11,10 @@
 
 /*
  * Calibrating on the GPS's pulse, from Start to a lock and through the GPS
- * going away. The crystal is the B210's: 3.625 ppm slow, so a second of its
- * own clock is 999996375 ns long.
+ * going away. The crystal is the B210's: 3.64 ppm slow, so a second of its
+ * own clock is 999996360 ns long.
  */
-#define SECOND_NS 999996375LL
+#define SECOND_NS 999996360LL
 
 static struct app app;
 static double clock_now;
@@ -25,7 +25,7 @@ static struct device_clock *gps(void) {
     return &fake_backend_state()->clock;
 }
 
-static void begin(int applied_ppm) {
+static void begin(double applied_ppm) {
     memset(&app, 0, sizeof(app));
     clock_now = 1000.0;
     app.source.backend = fake_backend();
@@ -60,13 +60,21 @@ static void test_a_lock(void) {
     check_int("but in forty", app.cal.track.stable, 1);
     check_int("by the pulse", app.cal.track.source, CALIBRATION_SOURCE_GPS);
     check_close("what is left uncorrected", app.cal.track.recent_center,
-                3.625, 1e-6);
-    check_int("and what would correct it", app.cal.suggested_ppm, -4);
+                3.64, 1e-6);
+    check_close("and what would correct it", app.cal.suggested_ppm, -3.64,
+                1e-9);
 
     begin(-4);
     start_gps_calibration(&app);
     run(40, 1);
-    check_int("corrected, it suggests the same", app.cal.suggested_ppm, -4);
+    check_close("corrected in part, it suggests the same",
+                app.cal.suggested_ppm, -3.64, 1e-9);
+
+    begin(-3.64);
+    start_gps_calibration(&app);
+    run(40, 1);
+    check_close("and corrected in full", app.cal.suggested_ppm, -3.64, 1e-9);
+    check_close("nothing is left", app.cal.track.recent_center, 0.0, 0.006);
 }
 
 static void test_no_gps_does_not_start(void) {

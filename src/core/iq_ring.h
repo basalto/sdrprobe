@@ -37,7 +37,7 @@ struct iq_ring {
     int gain_tenths;        /* value in gain_unit, not always tenths */
     enum gain_unit gain_unit;
     int manual_gain;
-    int ppm;
+    double ppm;
     char source[128];
     char tuner[32];
     double latest_now;      /* Monotonic time of newest block */
@@ -59,7 +59,7 @@ struct iq_snapshot {
     int gain_tenths;        /* value in gain_unit, not always tenths */
     enum gain_unit gain_unit;
     int manual_gain;
-    int ppm;
+    double ppm;
     char source[128];
     char tuner[32];
 };
@@ -74,7 +74,7 @@ void iq_ring_free(struct iq_ring *ring);
 int iq_ring_configure(struct iq_ring *ring, uint32_t sample_rate,
                       enum sample_format format, float full_scale,
                       uint32_t frequency_hz, int gain_tenths,
-                      enum gain_unit gain_unit, int manual_gain, int ppm,
+                      enum gain_unit gain_unit, int manual_gain, double ppm,
                       const char *source, const char *tuner);
 
 /* Push a new block of raw I/Q bytes into the ring buffer. */

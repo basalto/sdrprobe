@@ -1780,6 +1780,15 @@ means nothing. Minutes apart on the B210 it read -3.638 ppm where GSM ARFCN 9
 and LTE EARFCN 6300 read 3.64 and 3.63 of residual. It tunes nothing, so it
 borrows nothing, and Auto does not use it.
 
+**A correction is held to a hundredth of a ppm** (`src/core/ppm.h`), 9.5 Hz at
+950 MHz, and every one measured, typed or read from a file goes through
+`ppm_step()` because "did it change" is asked with `==`. Print it with `%g`,
+never `%d`: a double through `%d` is garbage, and the two variadic writers that
+hid that carry the format attribute now. In whole ppm the B210 kept 0.36 ppm of
+error, 340 Hz at 950 MHz. With -3.64 applied GSM ARFCN 9 read -0.01 of residual
+and LTE EARFCN 6300 read 0.00. In the config a fraction is a second line,
+`calibration_fine`, so an older build still finds its whole number.
+
 **The pulse then watches the correction in force**, whoever measured it
 (`update_pulse_drift()`). Each look at the clock, every five seconds, gives one
 reading of the crystal; the median of the last minute against the correction is

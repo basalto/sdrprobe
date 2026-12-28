@@ -47,14 +47,14 @@ struct receiver_runtime runtime_over(struct app *a) {
     return rt;
 }
 
-int retune_receiver(struct app *a, uint32_t frequency, int ppm) {
+int retune_receiver(struct app *a, uint32_t frequency, double ppm) {
     struct receiver_runtime rt = runtime_over(a);
 
     return receiver_runtime_tune(&rt, frequency, ppm);
 }
 
 int retune_receiver_at_rate(struct app *a, uint32_t frequency, uint32_t rate,
-                            int ppm) {
+                            double ppm) {
     struct receiver_runtime rt = runtime_over(a);
 
     return receiver_runtime_tune_at_rate(&rt, frequency, rate, ppm);
@@ -92,7 +92,7 @@ static void begin(void) {
 
 /* What `update_calibration_measurement()` leaves behind once the gate is
    satisfied. */
-static void lock(int source, int channel, int ppm) {
+static void lock(int source, int channel, double ppm) {
     app.cal.open = 1;
     app.cal.running = 1;
     app.cal.technology = source == CALIBRATION_SOURCE_LTE;
@@ -115,7 +115,7 @@ static int apply(void) {
 static int on_file(const char *serial, const char *site, int none) {
     static struct config config;
     static struct installation inst;
-    int ppm = none;
+    double ppm = none;
 
     config_load(&config);
     snprintf(config.site, sizeof(config.site), "%s", site);
@@ -258,6 +258,26 @@ static void test_an_fcch_lock_turns_the_indicator_green(void) {
     check_int("to grey", app.cal.drift_health, CAL_HEALTH_UNKNOWN);
     check_int("and the measurement stays on file",
               on_file("SN1", "home", -999), 32);
+}
+
+static void test_hundredths_are_kept(void) {
+    static struct config config;
+    double ppm = 0.0;
+
+    begin();
+    lock(CALIBRATION_SOURCE_GPS, 0, 0);
+    app.cal.suggested_ppm = -3.64;
+    settings_stage_lock(&app);
+    check_str("the field shows them", app.set.ppm, "-3.64");
+    check_int("they apply", apply(), 0);
+    check_true("to the receiver", fake_backend_state()->ppm == -3.64);
+    check_true("and it says them",
+               strstr(app.set.notice, "-3.64 PPM saved") != NULL);
+    config_load(&config);
+    config_calibration_ppm(&config, "SN1", "home", &ppm);
+    check_true("and they are on file", ppm == -3.64);
+    check_int("applying again", apply(), 0);
+    check_int("changes nothing", app.cal.gps_valid, 1);
 }
 
 static void test_a_gps_lock_is_saved(void) {
@@ -554,6 +574,7 @@ int main(void) {
     test_a_lock_confirming_a_typed_number_is_saved();
     test_an_fcch_lock_turns_the_indicator_green();
     test_a_gps_lock_is_saved();
+    test_hundredths_are_kept();
     test_an_lte_lock_is_saved_and_not_green();
     test_a_typed_change_ends_a_standing_lock();
     test_a_refusal_files_nothing_and_can_be_retried();

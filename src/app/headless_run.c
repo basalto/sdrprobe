@@ -367,10 +367,10 @@ static void print_measure(const struct calibration_tracker *t,
 }
 
 static void print_calibrate_result(const struct calibration_tracker *t,
-                                   int locked, int suggested_ppm,
+                                   int locked, double suggested_ppm,
                                    const char *reason) {
     printf("calibrate-result locked %d measurements %d centre_ppm %.2f "
-           "sem_ppm %.2f spread_ppm %.2f suggested_ppm %d reason %s\n",
+           "sem_ppm %.2f spread_ppm %.2f suggested_ppm %g reason %s\n",
            locked, t->measurements, t->recent_center, t->recent_sem,
            t->recent_spread, suggested_ppm, reason);
     fflush(stdout);
@@ -393,7 +393,7 @@ static int calibrate_on_gps(struct app *app) {
         fprintf(stderr, "%s\n", app->cal.status);
         return -1;
     }
-    printf("calibrate technology gps applied_ppm %d\n", app->applied.ppm);
+    printf("calibrate technology gps applied_ppm %g\n", app->applied.ppm);
     while (!stop_requested() && !t->stable &&
            monotonic_seconds() - began < limit) {
         struct timespec tick = { 0, 50 * 1000000L };
@@ -603,7 +603,7 @@ int run_headless(struct app *app) {
         if (retune_receiver_at_rate(app, carrier, LTE_SAMPLE_RATE_HZ,
                                     app->applied.ppm) < 0)
             return -1;
-        printf("lte-chain earfcn %d carrier_hz %u rate %u ppm %d\n", earfcn,
+        printf("lte-chain earfcn %d carrier_hz %u rate %u ppm %g\n", earfcn,
                carrier, app->applied.sample_rate_hz, app->applied.ppm);
         printf("# chain <block> pss <corr> <runner_up> n_id_2 <n> timing <sample> "
                "offset_hz <hz> integer <subcarriers>\n");
@@ -954,7 +954,7 @@ int run_headless(struct app *app) {
             retune_pending = 1;
         }
         printf("calibrate technology %s channel %s expected_hz %u "
-               "applied_ppm %d\n",
+               "applied_ppm %g\n",
                app->options.calibrate == CALIBRATE_GSM ? "gsm"
                    : app->options.calibrate == CALIBRATE_LTE ? "lte" : "auto",
                session->arfcn > 0 ? int_text(session->arfcn)
@@ -1051,8 +1051,8 @@ int run_headless(struct app *app) {
             }
             if (ev.finished) {
                 if (session->references >= 2)
-                    printf("calibrate cross-check arfcn %d %+d ppm, "
-                           "arfcn %d %+d ppm\n", session->first_arfcn,
+                    printf("calibrate cross-check arfcn %d %+g ppm, "
+                           "arfcn %d %+g ppm\n", session->first_arfcn,
                            session->first_ppm, session->second_arfcn,
                            session->second_ppm);
                 break;

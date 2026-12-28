@@ -101,7 +101,7 @@ struct options {
     int gain_tenths;
     const char *file_path;
     int gain_seen;
-    int ppm;
+    double ppm;
     int ppm_seen;
 
     enum start_command command;

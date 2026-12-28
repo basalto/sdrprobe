@@ -154,7 +154,7 @@ last tag that has it.
 ```
 ./sdrprobe [web|headless]
            [--frequency Hz|K|M|G] [--sample-rate samples_per_second]
-           [--gain max|auto|dB] [--ppm signed_integer] [--file capture.bin]
+           [--gain max|auto|dB] [--ppm number] [--file capture.bin]
            [--device index]
            [--view scope|survey|fm|adsb|gsm|lte|tetra|srd|calibration|settings]
            [--record-seconds n] [--technology fm|adsb|gsm|lte|tetra|srd|raw]

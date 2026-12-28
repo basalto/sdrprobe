@@ -128,7 +128,7 @@ static int start_lte_calibration(struct app *app) {
     app->cal.started_at = monotonic_seconds();
     app->cal.running = 1;
     app->cal.lte_earfcn = earfcn;
-    debug_log_write("cal", "begin lte earfcn %d expected_hz %u applied_ppm %d",
+    debug_log_write("cal", "begin lte earfcn %d expected_hz %u applied_ppm %g",
                     earfcn, app->cal.expected_hz, app->applied.ppm);
     snprintf(app->cal.status, sizeof(app->cal.status),
              "Measuring LTE EARFCN %d at %.3f MHz", earfcn,
@@ -190,7 +190,7 @@ int start_calibration(struct app *app) {
     }
     app->cal.started_at = monotonic_seconds();
     app->cal.running = 1;
-    debug_log_write("cal", "begin gsm arfcn %d expected_hz %u applied_ppm %d",
+    debug_log_write("cal", "begin gsm arfcn %d expected_hz %u applied_ppm %g",
                     arfcn, app->cal.expected_hz, app->applied.ppm);
     snprintf(app->cal.status, sizeof(app->cal.status),
              "Measuring GSM 900 ARFCN %d at %.3f MHz", arfcn,
@@ -245,7 +245,7 @@ const struct lte_band *cal_selected_band(const struct app *app) {
 
 static void calibration_set_status(struct app *app) {
     snprintf(app->cal.status, sizeof(app->cal.status),
-             "%s (%s): %d meas, +/- %.2f PPM (spread %.2f), FCCH hits %d miss %d conf %.2f, suggested %+d PPM",
+             "%s (%s): %d meas, +/- %.2f PPM (spread %.2f), FCCH hits %d miss %d conf %.2f, suggested %+g PPM",
              app->cal.track.stable ? "Stable lock" : "Acquiring",
              app->cal.track.source == CALIBRATION_SOURCE_FCCH
                  ? "FCCH tone"
@@ -291,9 +291,8 @@ static void update_lte_calibration(struct app *app) {
                    (double)app->cal.expected_hz * 1000000.0;
     calibration_tracker_observe(&app->cal.track, observed_ppm);
     calibration_log_measure(app);
-    app->cal.suggested_ppm = sdr_dsp_corrected_ppm(
-        app->applied.ppm, app->cal.measured_hz,
-        (double)app->cal.expected_hz);
+    app->cal.suggested_ppm = calibration_suggested_ppm(app->applied.ppm,
+                                                       &app->cal.track);
     /*
      * And the gate. Easy to leave out, and invisible when you do: the numbers
      * on screen all look right and the lock simply never comes. Headlessly it
@@ -307,7 +306,7 @@ static void update_lte_calibration(struct app *app) {
         cell.pss_correlation);
     snprintf(app->cal.status, sizeof(app->cal.status),
              "%s (LTE cell %d): %d meas, +/- %.2f PPM (spread %.2f), "
-             "offset %+.1f kHz, PSS %.2f, suggested %+d PPM",
+             "offset %+.1f kHz, PSS %.2f, suggested %+g PPM",
              app->cal.track.stable ? "Stable lock" : "Acquiring", cell.pci,
              app->cal.track.measurements, app->cal.track.recent_sem,
              app->cal.track.recent_spread, app->cal.offset_hz / 1e3,
@@ -440,14 +439,8 @@ void update_calibration_measurement(struct app *app) {
     calibration_tracker_observe(&app->cal.track, observed_ppm);
     calibration_log_measure(app);
 
-    app->cal.suggested_ppm = sdr_dsp_corrected_ppm(
-        app->applied.ppm, app->cal.expected_hz *
-                              (1.0 + app->cal.track.recent_center / 1000000.0),
-        app->cal.expected_hz);
-    if (app->cal.suggested_ppm < -1000)
-        app->cal.suggested_ppm = -1000;
-    if (app->cal.suggested_ppm > 1000)
-        app->cal.suggested_ppm = 1000;
+    app->cal.suggested_ppm = calibration_suggested_ppm(app->applied.ppm,
+                                                       &app->cal.track);
 
     app->cal.track.stable = calibration_is_stable(elapsed, app->cal.track.measurements,
                                             app->cal.track.recent_count,

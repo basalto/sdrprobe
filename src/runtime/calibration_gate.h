@@ -4,6 +4,8 @@
 #include <math.h>
 #include <stdlib.h>
 
+#include "core/ppm.h"
+
 /*
  * When a frequency correction may be trusted, and the robust statistics behind
  * that judgement.
@@ -255,6 +257,23 @@ static inline void calibration_tracker_init(struct calibration_tracker *t) {
     t->fcch_locked = 0;
     t->fcch_miss = 0;
     t->fcch_hits = 0;
+}
+
+/*
+ * The correction the residuals ask for: what is in force, less what it leaves
+ * over. The centre of them and not the latest, which is what the gate vouches
+ * for.
+ */
+static inline double
+calibration_suggested_ppm(double applied_ppm,
+                          const struct calibration_tracker *t) {
+    double ppm = applied_ppm - t->recent_center;
+
+    if (ppm > PPM_LIMIT)
+        ppm = PPM_LIMIT;
+    if (ppm < -PPM_LIMIT)
+        ppm = -PPM_LIMIT;
+    return ppm_step(ppm);
 }
 
 /*

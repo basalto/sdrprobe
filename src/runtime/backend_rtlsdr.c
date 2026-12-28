@@ -16,6 +16,7 @@
 
 #include "runtime/device_backend.h"
 
+#include <math.h>
 #include <rtl-sdr.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -56,9 +57,22 @@ static enum device_tuner tuner_kind(rtlsdr_dev_t *dev) {
     }
 }
 
+/* librtlsdr's device, and what it cannot hold: a correction finer than a whole
+   part per million, and the frequency wanted rather than the one asked for. */
+struct rtl_handle {
+    rtlsdr_dev_t *dev;
+    double ppm;
+    uint32_t tuned_hz;            /* 0 before the first tuning */
+};
+
+static rtlsdr_dev_t *dev_of(const struct device_session *s) {
+    return ((struct rtl_handle *)s->handle)->dev;
+}
+
 static int rtl_open(struct device_session *s, int index,
                     struct device_profile *out) {
     rtlsdr_dev_t *dev = NULL;
+    struct rtl_handle *h;
     int gains[RTLSDR_GAIN_QUERY_MAX];
     int gain_count;
     char name[DEVICE_NAME_MAX];
@@ -94,67 +108,96 @@ static int rtl_open(struct device_session *s, int index,
             snprintf(out->serial, sizeof(out->serial), "%s", serial);
     }
 
+    h = calloc(1, sizeof(*h));
+    if (!h) {
+        rtlsdr_close(dev);
+        return -1;
+    }
+    h->dev = dev;
     s->backend = device_backend_rtlsdr();
-    s->handle = dev;
+    s->handle = h;
     return 0;
 }
 
 static void rtl_close(struct device_session *s) {
     if (s && s->handle) {
-        rtlsdr_close(s->handle);
+        rtlsdr_close(dev_of(s));
+        free(s->handle);
         s->handle = NULL;
     }
 }
 
 static int rtl_set_frequency(struct device_session *s, uint32_t hz) {
-    return rtlsdr_set_center_freq(s->handle, hz) < 0 ? -1 : 0;
+    struct rtl_handle *h = s->handle;
+    double ask = device_tuning_to_ask_for((double)hz, device_ppm_rest(h->ppm));
+
+    if (rtlsdr_set_center_freq(h->dev, (uint32_t)lround(ask)) < 0)
+        return -1;
+    h->tuned_hz = hz;
+    return 0;
 }
 
 static int rtl_frequency(struct device_session *s, uint32_t *out) {
+    struct rtl_handle *h = s->handle;
     uint32_t hz;
     if (!out)
         return -1;
-    hz = rtlsdr_get_center_freq(s->handle);
+    hz = rtlsdr_get_center_freq(h->dev);
     if (hz == 0)
         return -1;
-    *out = hz;
+    *out = (uint32_t)lround(device_tuning_landed_on((double)hz,
+                                                    device_ppm_rest(h->ppm)));
     return 0;
 }
 
 static int rtl_set_sample_rate(struct device_session *s, uint32_t hz) {
-    return rtlsdr_set_sample_rate(s->handle, hz) < 0 ? -1 : 0;
+    return rtlsdr_set_sample_rate(dev_of(s), hz) < 0 ? -1 : 0;
 }
 
 static int rtl_sample_rate(struct device_session *s, uint32_t *out) {
     uint32_t hz;
     if (!out)
         return -1;
-    hz = rtlsdr_get_sample_rate(s->handle);
+    hz = rtlsdr_get_sample_rate(dev_of(s));
     if (hz == 0)
         return -1;
     *out = hz;
     return 0;
 }
 
-static int rtl_set_ppm(struct device_session *s, int ppm) {
+/* Changing it moves the tuning in force: librtlsdr does that for the whole
+   part, and the rest is asked for again when it is a different one. */
+static int rtl_set_ppm(struct device_session *s, double ppm) {
+    struct rtl_handle *h = s->handle;
+    double old = h->ppm;
     /* librtlsdr returns -2 for "already that value", which is success. */
-    int result = rtlsdr_set_freq_correction(s->handle, ppm);
-    return (result < 0 && result != -2) ? -1 : 0;
+    int result = rtlsdr_set_freq_correction(h->dev, device_ppm_whole(ppm));
+
+    if (result < 0 && result != -2)
+        return -1;
+    h->ppm = ppm;
+    if (h->tuned_hz && device_ppm_rest(ppm) != device_ppm_rest(old) &&
+        rtl_set_frequency(s, h->tuned_hz) < 0) {
+        rtlsdr_set_freq_correction(h->dev, device_ppm_whole(old));
+        h->ppm = old;
+        return -1;
+    }
+    return 0;
 }
 
-static int rtl_ppm(struct device_session *s, int *out) {
+static int rtl_ppm(struct device_session *s, double *out) {
     if (!out)
         return -1;
-    *out = rtlsdr_get_freq_correction(s->handle);
+    *out = ((struct rtl_handle *)s->handle)->ppm;
     return 0;
 }
 
 static int rtl_set_gain(struct device_session *s, int manual, int value) {
-    if (rtlsdr_set_tuner_gain_mode(s->handle, manual ? 1 : 0) < 0)
+    if (rtlsdr_set_tuner_gain_mode(dev_of(s), manual ? 1 : 0) < 0)
         return -1;
     if (!manual)
         return 0;
-    return rtlsdr_set_tuner_gain(s->handle, value) < 0 ? -1 : 0;
+    return rtlsdr_set_tuner_gain(dev_of(s), value) < 0 ? -1 : 0;
 }
 
 static int rtl_gain(struct device_session *s, int *out) {
@@ -162,7 +205,7 @@ static int rtl_gain(struct device_session *s, int *out) {
         return -1;
     /* The value last requested, not a readback -- librtlsdr has no readback.
        See docs/absolute-power-reference.md. */
-    *out = rtlsdr_get_tuner_gain(s->handle);
+    *out = rtlsdr_get_tuner_gain(dev_of(s));
     return 0;
 }
 
@@ -172,7 +215,7 @@ static int rtl_gain(struct device_session *s, int *out) {
  * measuring those is the fault `survey_measure_settled()` exists to prevent.
  */
 static int rtl_flush(struct device_session *s) {
-    return rtlsdr_reset_buffer(s->handle) < 0 ? -1 : 0;
+    return rtlsdr_reset_buffer(dev_of(s)) < 0 ? -1 : 0;
 }
 
 struct rtl_stream_ctx {
@@ -191,12 +234,12 @@ static int rtl_stream(struct device_session *s, device_block_fn cb, void *ctx,
     struct rtl_stream_ctx c = { cb, ctx };
     if (!cb)
         return -1;
-    return rtlsdr_read_async(s->handle, rtl_trampoline, &c, 0, block_bytes) < 0
+    return rtlsdr_read_async(dev_of(s), rtl_trampoline, &c, 0, block_bytes) < 0
                ? -1 : 0;
 }
 
 static int rtl_stop(struct device_session *s) {
-    return rtlsdr_cancel_async(s->handle) < 0 ? -1 : 0;
+    return rtlsdr_cancel_async(dev_of(s)) < 0 ? -1 : 0;
 }
 
 static const struct device_backend rtlsdr_backend = {
@@ -227,7 +270,7 @@ const struct device_backend *device_backend_rtlsdr(void) {
 const char *device_backend_rtlsdr_tuner(const struct device_session *s) {
     if (!s || !s->handle || s->backend != &rtlsdr_backend)
         return "unknown";
-    return tuner_name(s->handle);
+    return tuner_name(dev_of(s));
 }
 
 int device_backend_rtlsdr_count(void) {

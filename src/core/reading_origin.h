@@ -32,7 +32,7 @@
  * The two numbers the whole of this needs, and it is two rather than one.
  *
  * `crystal_ppm` is what the receiver's *own reference* is doing -- the value a
- * calibration converges to, which `sdr_dsp_corrected_ppm()` produces and
+ * calibration converges to, which `calibration_suggested_ppm()` produces and
  * `installation_ppm()` remembers. The RTL2832U here measures -31 to -36
  * depending on the day. **0 means nobody has measured it**, which is a refusal
  * and not a perfect crystal.

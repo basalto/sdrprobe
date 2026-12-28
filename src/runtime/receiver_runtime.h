@@ -50,7 +50,7 @@
 struct receiver_applied {
     uint32_t frequency_hz;
     uint32_t sample_rate_hz;
-    int ppm;
+    double ppm;
     uint32_t generation;
 };
 
@@ -145,7 +145,7 @@ struct receiver_gain {
  * with the frequency and the correction it belongs to.
  */
 int receiver_runtime_tune(struct receiver_runtime *rt, uint32_t frequency_hz,
-                          int ppm);
+                          double ppm);
 
 /*
  * The same transaction with a gain change at the front of it: stop, gain,
@@ -165,7 +165,7 @@ int receiver_runtime_tune(struct receiver_runtime *rt, uint32_t frequency_hz,
  * every time anything tuned it.
  */
 int receiver_runtime_apply(struct receiver_runtime *rt, uint32_t frequency_hz,
-                           int ppm, struct receiver_gain want,
+                           double ppm, struct receiver_gain want,
                            struct receiver_gain had);
 
 /*
@@ -185,10 +185,10 @@ int receiver_runtime_apply(struct receiver_runtime *rt, uint32_t frequency_hz,
  */
 int receiver_runtime_tune_at_rate(struct receiver_runtime *rt,
                                   uint32_t frequency_hz,
-                                  uint32_t sample_rate_hz, int ppm);
+                                  uint32_t sample_rate_hz, double ppm);
 
 /* Set the correction only if it differs, so an unchanged ppm costs nothing and
    cannot fail. Shared with `app_runtime.c`. */
-int receiver_runtime_set_correction(struct device_session *source, int ppm);
+int receiver_runtime_set_correction(struct device_session *source, double ppm);
 
 #endif

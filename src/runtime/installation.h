@@ -49,7 +49,7 @@
 struct calibration_profile {
     char receiver[INSTALLATION_ID_MAX];
     char site[INSTALLATION_ID_MAX];
-    int ppm;
+    double ppm;
 };
 
 struct installation {
@@ -142,7 +142,7 @@ static inline int installation_find(const struct installation *inst,
  * refusal. `installation_legacy_ppm` says one exists so an operator can be
  * offered it.
  */
-static inline int installation_ppm(const struct installation *inst, int *ppm) {
+static inline int installation_ppm(const struct installation *inst, double *ppm) {
     int at;
 
     if (!inst || !installation_identified(inst))
@@ -157,7 +157,7 @@ static inline int installation_ppm(const struct installation *inst, int *ppm) {
 
 /* Whether an unclaimed legacy correction exists for this site. */
 static inline int installation_legacy_ppm(const struct installation *inst,
-                                          int *ppm) {
+                                          double *ppm) {
     int at = installation_find(inst, NULL, inst ? inst->site : NULL);
 
     if (at < 0)
@@ -172,7 +172,7 @@ static inline int installation_legacy_ppm(const struct installation *inst,
  * there is no room or no receiver identity -- a correction that cannot say
  * whose crystal it compensates is not persisted.
  */
-static inline int installation_record_ppm(struct installation *inst, int ppm) {
+static inline int installation_record_ppm(struct installation *inst, double ppm) {
     int at;
 
     if (!inst || !installation_identified(inst) || !inst->site[0])
@@ -200,7 +200,8 @@ static inline int installation_record_ppm(struct installation *inst, int ppm) {
  * there was none, or there is no receiver identity to claim it for.
  */
 static inline int installation_claim_legacy(struct installation *inst) {
-    int legacy, ppm = 0;
+    double ppm = 0.0;
+    int legacy;
 
     if (!inst || !installation_identified(inst))
         return -1;
@@ -338,7 +339,7 @@ static inline int installation_history_path(const struct installation *inst,
  * Here rather than an `if` beside `main()`: ADR-0012 wants every decision
  * reachable by a check, and this one decides whether a measurement survives.
  */
-static inline int installation_take_ppm(struct installation *inst, int ppm,
+static inline int installation_take_ppm(struct installation *inst, double ppm,
                                         int claimed) {
     return claimed && installation_record_ppm(inst, ppm) == 0;
 }
@@ -352,7 +353,7 @@ static inline int installation_take_ppm(struct installation *inst, int ppm,
  * can be claimed and the note says to name the receiver, which still holds.
  */
 static inline int installation_mentions_legacy(const struct installation *inst,
-                                               int ppm_given, int *ppm) {
+                                               int ppm_given, double *ppm) {
     if (!inst || installation_ppm(inst, NULL))
         return 0;
     if (ppm_given && installation_identified(inst))

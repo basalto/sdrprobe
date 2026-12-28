@@ -489,7 +489,31 @@ static void test_a_pulse_measures_the_crystal(void) {
                                      CALIBRATION_SOURCE_GPS, 0.0f), "no-fix");
 }
 
+/* Equal when they print the same, whichever way each was arrived at. */
+static void test_a_correction_is_held_to_a_hundredth(void) {
+    struct calibration_tracker t;
+    double typed = 0.0;
+    char text[16];
+
+    memset(&t, 0, sizeof(t));
+    t.recent_center = 3.6385;
+    check_int("what is printed parses", ppm_parse("-3.64", &typed), 0);
+    check_true("to the one that was measured",
+               calibration_suggested_ppm(0.0, &t) == typed);
+    t.recent_center = 0.001;
+    snprintf(text, sizeof(text), "%+g", calibration_suggested_ppm(0.0, &t));
+    check_str("next to nothing is not minus nothing", text, "+0");
+    t.recent_center = -5000.0;
+    check_close("nor is there a limit to be passed",
+                calibration_suggested_ppm(0.0, &t), 1000.0, 0.0);
+    check_int("a sentence is no correction", ppm_parse("3 now", &typed), -1);
+    check_int("nor is nothing", ppm_parse("", &typed), -1);
+    check_int("nor a sign", ppm_parse("-", &typed), -1);
+    check_true("and none was taken", typed == -3.64);
+}
+
 int main(void) {
+    test_a_correction_is_held_to_a_hundredth();
     test_a_pulse_measures_the_crystal();
     test_a_good_lock_passes();
     test_each_clause_refuses();

@@ -20,7 +20,7 @@
 struct fake_device {
     uint32_t frequency_hz;
     uint32_t sample_rate_hz;
-    int ppm;
+    double ppm;
     int manual_gain;
     int gain;
     /* What it was asked to do, so a rollback can be seen rather than assumed. */

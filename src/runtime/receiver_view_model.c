@@ -125,7 +125,7 @@ void receiver_correction_build(const struct calibration *cal, double now,
     snprintf(out->correction_health, sizeof(out->correction_health), "%s",
              calibration_health_name(health));
     snprintf(out->correction, sizeof(out->correction),
-             "%+d ppm%s%s%s%s%s", cal->gsm_valid ? cal->gsm_ppm : out->ppm,
+             "%+g ppm%s%s%s%s%s", cal->gsm_valid ? cal->gsm_ppm : out->ppm,
              from,
              !when[0] ? "" : from[0] ? ", checked "
                                      : ", checked against the GPS pulse ",

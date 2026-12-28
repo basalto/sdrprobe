@@ -65,7 +65,7 @@ struct config_site {
      * `calibration` line instead, and claiming a legacy one moves it there and
      * clears this.
      */
-    int ppm;
+    double ppm;
 };
 
 /*
@@ -80,10 +80,12 @@ struct config_site {
 struct config_calibration {
     char receiver[CONFIG_VALUE_MAX];
     char site[CONFIG_VALUE_MAX];
-    int ppm;
+    double ppm;
 };
 
 #define CONFIG_CALIBRATIONS_MAX 32
+/* The whole file: every list full, and two lines to a calibration. */
+#define CONFIG_FILE_MAX 16384
 
 struct config {
     char antenna[CONFIG_VALUE_MAX];
@@ -129,11 +131,11 @@ int config_remember_antenna(struct config *config, const char *antenna);
 
 /* The legacy correction recorded for a site, naming no receiver, or 0. It is
    never what to apply: `installation_ppm()` answers that (ADR-0018). */
-int config_site_ppm(const struct config *config, const char *site);
+double config_site_ppm(const struct config *config, const char *site);
 
 /* Record one against a site, remembering the site if it is new. Returns 1 when
    the value changed and the file is worth writing. */
-int config_set_site_ppm(struct config *config, const char *site, int ppm);
+int config_set_site_ppm(struct config *config, const char *site, double ppm);
 
 /*
  * A correction for one receiver at one site. `config_calibration_ppm` returns
@@ -141,11 +143,11 @@ int config_set_site_ppm(struct config *config, const char *site, int ppm);
  * value is deliberately not an answer here (ADR-0018).
  */
 int config_calibration_ppm(const struct config *config, const char *receiver,
-                           const char *site, int *ppm);
+                           const char *site, double *ppm);
 /* Record one, replacing any for the same receiver and site. Returns 1 when
    something changed, 0 when it already said that, -1 when there is no room. */
 int config_set_calibration(struct config *config, const char *receiver,
-                           const char *site, int ppm);
+                           const char *site, double ppm);
 /* Clear a site's legacy value, which claiming it does. Returns 1 if there was
    one. */
 int config_clear_legacy_ppm(struct config *config, const char *site);

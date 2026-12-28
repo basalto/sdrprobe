@@ -88,9 +88,9 @@ gps_reference_observe(struct gps_reference *g, const struct device_clock *c,
  * crystal itself, which no correction moves, so left as it is each lock would
  * suggest correcting again.
  */
-static inline double gps_reference_residual(int applied_ppm,
+static inline double gps_reference_residual(double applied_ppm,
                                             double crystal_ppm) {
-    return (double)applied_ppm - crystal_ppm;
+    return applied_ppm - crystal_ppm;
 }
 
 #endif /* GPS_REFERENCE_H */

@@ -32,10 +32,10 @@ struct receiver_lease_token;
  * holds one tuning and nothing can move it -- so a caller does not have to
  * guard each one with `app->receiver_mode`.
  */
-int retune_receiver(struct app *app, uint32_t frequency, int ppm);
+int retune_receiver(struct app *app, uint32_t frequency, double ppm);
 /* The same, changing the sample rate with the tuning. Only LTE needs it. */
 int retune_receiver_at_rate(struct app *app, uint32_t frequency,
-                            uint32_t sample_rate, int ppm);
+                            uint32_t sample_rate, double ppm);
 /* Take the receiver where it stands, without moving it. For an owner that
    tunes later, or several times, or not at all. */
 int receiver_borrow(struct app *app, struct receiver_lease_token *token);
@@ -186,7 +186,7 @@ void view_lte_defaults(struct app *app);
 void view_scope_defaults(struct app *app);
 void view_survey_defaults(struct app *app);
 /* The ppm correction, applied to whatever device is open. */
-int set_frequency_correction(struct device_session *source, int ppm);
+int set_frequency_correction(struct device_session *source, double ppm);
 /* The LTE view borrows the receiver: it needs 1.92 MS/s and a carrier centre,
    and gives both back on the way out. */
 void enter_lte(struct app *app);
@@ -221,7 +221,7 @@ struct receiver_runtime runtime_over(struct app *app);
 
 void open_settings(struct app *app);
 /* Stage a typed correction: applied for this run and never recorded. */
-void settings_stage_ppm(struct app *app, int ppm);
+void settings_stage_ppm(struct app *app, double ppm);
 /* Stage a locked calibration's suggestion, which Apply will also record.
    Returns -1 and stages nothing when no lock stands. */
 int settings_stage_lock(struct app *app);
@@ -248,11 +248,11 @@ int calibration_lock_take(const struct app *app,
    and the correction recorded for this receiver and site. Applying in Settings
    ends here. `was` is what it replaced. */
 enum calibration_save_result calibration_lock_applied(
-    struct app *app, const struct calibration_lock *lock, int was);
+    struct app *app, const struct calibration_lock *lock, double was);
 /* What follows the correction moving from `was` to anything but a lock's:
    the indicator is no longer backed by a tone, and residuals measured against
    the old one are dropped. */
-void calibration_correction_moved(struct app *app, int was);
+void calibration_correction_moved(struct app *app, double was);
 /* Start the residuals over, because the correction they were measured
    against is no longer the one in force. */
 void calibration_restart_residuals(struct app *app);

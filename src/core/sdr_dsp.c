@@ -724,15 +724,6 @@ int sdr_dsp_estimate_channel_center(const float *spectrum_dbfs,
     return 1;
 }
 
-int sdr_dsp_corrected_ppm(int current_ppm, double measured_frequency_hz,
-                          double expected_frequency_hz) {
-    if (expected_frequency_hz <= 0.0)
-        return current_ppm;
-    double residual = (measured_frequency_hz - expected_frequency_hz) /
-                      expected_frequency_hz * 1000000.0;
-    return current_ppm - (int)lround(residual);
-}
-
 int sdr_dsp_spectrum(struct sdr_dsp *dsp,
                      const float *i_samples, const float *q_samples,
                      size_t pair_count, int size, float full_scale,

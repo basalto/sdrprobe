@@ -280,7 +280,7 @@ static int viewer_session_handle_command(void *ctx, const struct viewer_command 
          */
         switch (cmd->setting) {
         case VIEWER_SETTING_PPM:
-            settings_stage_ppm(app, cmd->value);
+            settings_stage_ppm(app, cmd->ppm);
             break;
         case VIEWER_SETTING_FFT: {
             int choice = sdr_dsp_fft_choice_of(cmd->value);

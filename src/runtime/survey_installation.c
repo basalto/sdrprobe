@@ -59,8 +59,8 @@ void survey_load_installation(struct app *app) {
 static void restore_correction(struct app *app) {
     struct survey_session *ss = &app->survey.session;
     const char *site = app->installation.site;
-    int was = app->applied.ppm;
-    int ppm = 0;
+    double was = app->applied.ppm;
+    double ppm = 0;
 
     if (!app->receiver_mode || !site[0])
         return;
@@ -72,21 +72,21 @@ static void restore_correction(struct app *app) {
         if (drift_check_end(app) < 0 ||
             retune_receiver(app, app->applied.frequency_hz, ppm) < 0) {
             snprintf(ss->status, sizeof(ss->status),
-                     "Site %s: %+d PPM not restored: %.90s", site, ppm,
+                     "Site %s: %+g PPM not restored: %.90s", site, ppm,
                      app->receiver_error);
             return;
         }
         app->options.ppm = ppm;
         calibration_correction_moved(app, was);
         snprintf(ss->status, sizeof(ss->status),
-                 "Site %s: restored this receiver's %+d PPM.", site, ppm);
+                 "Site %s: restored this receiver's %+g PPM.", site, ppm);
     } else if (installation_legacy_ppm(&app->installation, &ppm)) {
         snprintf(ss->status, sizeof(ss->status),
-                 "Site %s: its %+d PPM names no receiver, so it is not "
-                 "applied; %+d PPM stays.", site, ppm, app->applied.ppm);
+                 "Site %s: its %+g PPM names no receiver, so it is not "
+                 "applied; %+g PPM stays.", site, ppm, app->applied.ppm);
     } else if (app->applied.ppm != 0) {
         snprintf(ss->status, sizeof(ss->status),
-                 "Site %s: this receiver is not calibrated here; %+d PPM "
+                 "Site %s: this receiver is not calibrated here; %+g PPM "
                  "stays.", site, app->applied.ppm);
     }
 }
@@ -137,7 +137,7 @@ int survey_commit_installation(struct app *app, double now) {
     int naming = (!moved || !app->config.site[0]) &&
                  (!swapped || !app->config.antenna[0]);
     const struct survey_session *ss = &s->session;
-    int ppm = 0;
+    double ppm = 0;
 
     if (!moved && !swapped)
         return 0;
@@ -179,7 +179,7 @@ int survey_commit_installation(struct app *app, double now) {
 int claim_correction(struct app *app) {
     char *status = app->cal.status;
     size_t size = sizeof(app->cal.status);
-    int ppm = 0;
+    double ppm = 0;
 
     /* It moves the correction the readings under way were taken with. */
     if (app->cal.running || app->cal.searching || app->bandscan.running) {
@@ -198,7 +198,7 @@ int claim_correction(struct app *app) {
         return -1;
     }
     restore_correction(app);
-    snprintf(status, size, "Claimed %+d PPM for this receiver at \"%s\"%s",
+    snprintf(status, size, "Claimed %+g PPM for this receiver at \"%s\"%s",
              ppm, app->installation.site,
              app->applied.ppm == ppm ? "" : "; it could not be applied yet");
     return 0;

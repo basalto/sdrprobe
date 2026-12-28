@@ -321,7 +321,7 @@ struct calibration {
        it. One claim covers both: they are phases of one borrowing, and Back
        ends whichever is running (receiver_lease.h). */
     struct receiver_lease_token lease_token;
-    int suggested_ppm;
+    double suggested_ppm;
 
     int open;                      /* the Calibration tab is up */
     int technology;                /* enum calibration_technology */
@@ -343,15 +343,15 @@ struct calibration {
        trusting, and when they do not that is the most useful thing any of
        them has said. */
     int gsm_valid;                 /* an FCCH-backed GSM calibration exists */
-    int gsm_ppm;                   /* PPM applied at calibration */
+    double gsm_ppm;                   /* PPM applied at calibration */
     int gsm_arfcn;                 /* channel, for the notice text */
     uint32_t gsm_expected_hz;      /* calibrated carrier */
     uint32_t gsm_tune_hz;          /* receiver center used for the re-check */
     int lte_valid;
     int lte_earfcn;
-    int lte_ppm;                   /* what the LTE reference suggested */
+    double lte_ppm;                   /* what the LTE reference suggested */
     int gps_valid;
-    int gps_ppm;
+    double gps_ppm;
     struct gps_reference gps;      /* the pulse a calibration is timing */
     int lte_band;                  /* which band the 4G scan will walk */
     int lte_scanning;              /* a calibration-driven band scan is up */
@@ -393,7 +393,7 @@ struct calibration {
  */
 struct calibration_lock {
     int valid;
-    int ppm;
+    double ppm;
     int source;                    /* enum calibration_source */
     int channel;                   /* ARFCN or EARFCN, by `source` */
     uint32_t expected_hz;
@@ -713,7 +713,7 @@ struct survey_view {
 
     /* The correction the receiver had when the survey last tuned it. A sweep
        may not hold two: the halves would read displaced against each other. */
-    int heard_ppm;
+    double heard_ppm;
     /* The setup changed while Calibration had the receiver, so what was under
        way starts over once it is closed. */
     int restart_due;

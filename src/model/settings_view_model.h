@@ -69,7 +69,7 @@ struct settings_view_model {
     int staged_auto_drift;
 
     /* And what is in force now. */
-    int applied_ppm;
+    double applied_ppm;
     char applied_gain[SETTINGS_GAIN_TEXT];
     int applied_fft_size;
     int applied_remove_dc;
@@ -124,7 +124,7 @@ struct device_profile;
 void settings_view_model_build(const struct settings_panel *set,
                                const struct device_profile *device,
                                int receiver_mode, int manual_gain,
-                               int applied_gain_tenths, int applied_ppm,
+                               int applied_gain_tenths, double applied_ppm,
                                int applied_fft_size, int applied_remove_dc,
                                int applied_auto_drift,
                                uint32_t applied_sample_rate_hz,

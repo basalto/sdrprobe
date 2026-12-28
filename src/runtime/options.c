@@ -1,3 +1,4 @@
+#include "core/ppm.h"
 #include "runtime/options.h"
 #include "core/sdr_dsp.h"
 
@@ -31,7 +32,7 @@ void usage(const char *program) {
             "\n", program, program);
     fprintf(stderr,
             "Usage: %s [--frequency Hz|K|M|G] [--sample-rate samples_per_second]\n"
-            "          [--gain max|auto|dB] [--ppm signed_integer]\n"
+            "          [--gain max|auto|dB] [--ppm number]\n"
             "          [--file capture.bin] [--device index]\n"
             "          [--view scope|survey|fm|gsm|adsb|tetra|srd|lte|\n"
             "                  settings|calibration]\n"
@@ -70,8 +71,9 @@ void usage(const char *program) {
             "                    by a survey so two sweeps can be compared\n"
             "  --site            name where the receiver is; saved likewise. A\n"
             "                    survey taken somewhere else is not a baseline\n"
-            "  --ppm             apply this correction for this run only; it\n"
-            "                    does not replace a stored calibration\n"
+            "  --ppm             apply this correction, to a hundredth, for this\n"
+            "                    run only; it does not replace a stored\n"
+            "                    calibration\n"
             "  --claim-calibration  store it: --ppm with this writes the\n"
             "                    correction down for this receiver at this\n"
             "                    site, and alone it claims a legacy one\n"
@@ -747,8 +749,7 @@ int parse_options(int argc, char **argv, struct options *options) {
             options->list_devices = 1;
         } else if (strcmp(option, "--ppm") == 0) {
             if (options->ppm_seen || i + 1 >= argc ||
-                parse_int(argv[++i], &options->ppm) < 0 ||
-                options->ppm < -1000 || options->ppm > 1000)
+                ppm_parse(argv[++i], &options->ppm) < 0)
                 return -1;
             options->ppm_seen = 1;
         } else {

@@ -151,7 +151,7 @@ struct acquisition {
     int record_gain_tenths;      /* value in record_gain_unit, not always tenths */
     enum gain_unit record_gain_unit;
     int record_manual_gain;
-    int record_ppm;
+    double record_ppm;
     int record_arfcn;
     double record_carrier_offset_hz;
     char record_technology[16];
@@ -182,7 +182,7 @@ struct acquisition_record_request {
     int gain_tenths;        /* value in gain_unit; the field name is historical */
     enum gain_unit gain_unit;
     int manual_gain;
-    int ppm;
+    double ppm;
     int arfcn;              /* 0 when not tuned via the GSM view */
     double carrier_offset_hz;
     /* Which technology the capture was taken for ("gsm", "adsb"). The reader

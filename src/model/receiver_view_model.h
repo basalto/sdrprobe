@@ -52,7 +52,7 @@ struct receiver_view_model {
     /* The receiver's applied tuning, rate and ppm -- Probe language. */
     uint32_t center_hz;
     uint32_t sample_rate_hz;
-    int ppm;
+    double ppm;
 
     /* ADR-0027's tuning generation: advanced by the receiver transaction
        (receiver_runtime.h) on a success and by nothing else, so every path

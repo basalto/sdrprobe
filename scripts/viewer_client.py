@@ -432,7 +432,7 @@ def run_print(client, count):
             elif state.get("type") == "receiver_state":
                 print(f"receiver_state  center={state['center_hz'] / 1e6:.6f} MHz "
                      f"rate={state['sample_rate_hz'] / 1e6:.3f} MS/s "
-                     f"ppm={state['ppm']:+d} generation={state['tuning_generation']} "
+                     f"ppm={state['ppm']:+g} generation={state['tuning_generation']} "
                      f"screen={state['screen']} "
                      f"fft={state.get('fft_size', 0)} "
                      f"clock={state.get('clock', '')!r} "

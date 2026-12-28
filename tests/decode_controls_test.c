@@ -21,7 +21,7 @@ static int refuse;
 static int scan_stopped;
 static char error[160];
 
-int retune_receiver(struct app *a, uint32_t frequency, int ppm) {
+int retune_receiver(struct app *a, uint32_t frequency, double ppm) {
     (void)ppm;
     if (refuse) {
         snprintf(a->receiver_error, sizeof(a->receiver_error), "no such tune");

@@ -1,6 +1,7 @@
 #ifndef DEVICE_PROFILE_H
 #define DEVICE_PROFILE_H
 
+#include <math.h>
 #include <stddef.h>
 #include <stdio.h>
 #include <string.h>
@@ -640,11 +641,22 @@ static inline struct device_profile device_profile_b210(const char *name,
  * less. The pair are inverses, because everything above a backend deals in
  * the frequency wanted and never in the one asked for.
  */
-static inline double device_tuning_to_ask_for(double hz, int ppm) {
-    return hz / (1.0 + (double)ppm / 1e6);
+static inline double device_tuning_to_ask_for(double hz, double ppm) {
+    return hz / (1.0 + ppm / 1e6);
 }
-static inline double device_tuning_landed_on(double asked_hz, int ppm) {
-    return asked_hz * (1.0 + (double)ppm / 1e6);
+static inline double device_tuning_landed_on(double asked_hz, double ppm) {
+    return asked_hz * (1.0 + ppm / 1e6);
+}
+
+/*
+ * librtlsdr takes a whole number and applies it to the tuning and the sample
+ * clock alike. It is given that much, and the rest is made in the tuning.
+ */
+static inline int device_ppm_whole(double ppm) {
+    return (int)lround(ppm);
+}
+static inline double device_ppm_rest(double ppm) {
+    return ppm - (double)device_ppm_whole(ppm);
 }
 
 #endif /* DEVICE_PROFILE_H */

@@ -72,8 +72,8 @@ struct device_backend {
     int (*frequency_hz)(struct device_session *s, uint32_t *out);
     int (*set_sample_rate_hz)(struct device_session *s, uint32_t hz);
     int (*sample_rate_hz)(struct device_session *s, uint32_t *out);
-    int (*set_ppm)(struct device_session *s, int ppm);
-    int (*ppm)(struct device_session *s, int *out);
+    int (*set_ppm)(struct device_session *s, double ppm);
+    int (*ppm)(struct device_session *s, double *out);
 
     /* Gain. `manual` 0 means let the device decide; the value's unit is
        `profile.gain_unit`, which is why the panel needs no conversion. */
@@ -156,10 +156,10 @@ static inline int device_sample_rate_hz(struct device_session *s,
                                         uint32_t *out) {
     return DEVICE_CALL(s, sample_rate_hz, out);
 }
-static inline int device_set_ppm(struct device_session *s, int ppm) {
+static inline int device_set_ppm(struct device_session *s, double ppm) {
     return DEVICE_CALL(s, set_ppm, ppm);
 }
-static inline int device_ppm(struct device_session *s, int *out) {
+static inline int device_ppm(struct device_session *s, double *out) {
     return DEVICE_CALL(s, ppm, out);
 }
 static inline int device_set_gain(struct device_session *s, int manual,
@@ -209,7 +209,7 @@ const struct device_backend *device_backend_capture(void);
  */
 int device_backend_capture_open(struct device_session *s, const char *path,
                                 uint32_t frequency_hz, uint32_t sample_rate_hz,
-                                int ppm, int loop, struct device_profile *out);
+                                double ppm, int loop, struct device_profile *out);
 uint64_t device_backend_capture_bytes(const struct device_session *s);
 
 /*

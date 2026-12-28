@@ -17,13 +17,14 @@
  */
 
 void calibration_view_model_build(const struct calibration *cal, double now,
-                                  int applied_ppm, int gsm_scanning,
+                                  double applied_ppm, int gsm_scanning,
                                   const struct calibration_lock *staged,
                                   struct calibration_view_model *out) {
     const struct calibration_tracker *t = &cal->track;
     double elapsed = cal->started_at > 0.0 ? now - cal->started_at : 0.0;
     const char *unmet;
-    int ppm[3], count = 0, i, low, high;
+    double ppm[3], low, high;
+    int count = 0, i;
 
     memset(out, 0, sizeof(*out));
 
@@ -95,7 +96,7 @@ void calibration_view_model_build(const struct calibration *cal, double now,
     out->applied_ppm = applied_ppm;
     if (staged->valid)
         snprintf(out->staged_note, sizeof(out->staged_note),
-                 "%+d PPM staged, not applied yet: press Apply on the "
+                 "%+g PPM staged, not applied yet: press Apply on the "
                  "Settings tab", staged->ppm);
 
     out->gsm_valid = cal->gsm_valid;
@@ -125,7 +126,7 @@ void calibration_view_model_build(const struct calibration *cal, double now,
             low = ppm[i] < low ? ppm[i] : low;
             high = ppm[i] > high ? ppm[i] : high;
         }
-        out->references_apart_ppm = (double)(high - low);
+        out->references_apart_ppm = high - low;
     }
 
     snprintf(out->health, sizeof(out->health), "%s",
@@ -141,10 +142,10 @@ void calibration_gps_build(const struct receiver_clock *clock,
 
 void calibration_claim_build(const struct installation *inst,
                              struct calibration_view_model *out) {
-    int ppm = 0;
+    double ppm = 0;
 
     if (installation_identified(inst) &&
         installation_mentions_legacy(inst, 0, &ppm))
-        snprintf(out->claim_label, sizeof(out->claim_label), "Claim %+d PPM",
+        snprintf(out->claim_label, sizeof(out->claim_label), "Claim %+g PPM",
                  ppm);
 }

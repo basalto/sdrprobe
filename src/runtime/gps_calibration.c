@@ -1,4 +1,3 @@
-#include <math.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -30,7 +29,7 @@ int start_gps_calibration(struct app *app) {
     app->cal.reference_quality = 0.0f;
     app->cal.started_at = monotonic_seconds();
     app->cal.running = 1;
-    debug_log_write("cal", "begin gps applied_ppm %d", app->applied.ppm);
+    debug_log_write("cal", "begin gps applied_ppm %g", app->applied.ppm);
     snprintf(app->cal.status, sizeof(app->cal.status),
              "Waiting for the GPS's pulse");
     return 0;
@@ -63,8 +62,8 @@ void update_gps_calibration(struct app *app) {
             &cal->track,
             gps_reference_residual(app->applied.ppm, crystal_ppm));
         calibration_log_measure(app);
-        cal->suggested_ppm =
-            app->applied.ppm - (int)lround(cal->track.recent_center);
+        cal->suggested_ppm = calibration_suggested_ppm(app->applied.ppm,
+                                                       &cal->track);
     }
     cal->track.stable = calibration_is_stable(
         now - cal->started_at, cal->track.measurements,
@@ -86,9 +85,9 @@ void update_gps_calibration(struct app *app) {
     else
         snprintf(cal->status, sizeof(cal->status),
                  "%s (GPS pulse): %d pulses, +/- %.2f PPM, crystal %+.2f PPM, "
-                 "suggested %+d PPM",
+                 "suggested %+g PPM",
                  cal->track.stable ? "Stable lock" : "Acquiring",
                  cal->track.measurements, cal->track.recent_sem,
-                 (double)app->applied.ppm - cal->track.recent_center,
+                 app->applied.ppm - cal->track.recent_center,
                  cal->suggested_ppm);
 }

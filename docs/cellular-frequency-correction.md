@@ -184,10 +184,6 @@ int sdr_dsp_estimate_channel_center(
     double fine_half_width_hz,
     struct sdr_channel_estimate *estimate);
 
-int sdr_dsp_corrected_ppm(int current_ppm,
-                             double measured_frequency_hz,
-                             double expected_frequency_hz);
-
 struct gsm_fcch_result {
     int detected;
     double tone_frequency_hz;   /* baseband */
@@ -624,10 +620,10 @@ residual_ppm =
 The correction update uses the opposite sign:
 
 ```c
-new_ppm = current_ppm - round(residual_ppm);
+new_ppm = current_ppm - residual_ppm;   /* to a hundredth */
 ```
 
-This is implemented by `sdr_dsp_corrected_ppm()`. For example, if the
+This is implemented by `calibration_suggested_ppm()`. For example, if the
 current correction is `+5 PPM` and the reference still measures `+20 PPM`
 high, the next candidate is approximately `-15 PPM`.
 
