@@ -17,6 +17,7 @@
  *     make bench-dsp BENCH_ARCH=-march=native   # with this machine's SIMD
  */
 #include "core/sdr_dsp.h"
+#include "tech/fm_dsp.h"
 #include "tech/adsb_dsp.h"
 #include "tech/gsm_dsp.h"
 #include "tech/lte_dsp.h"
@@ -179,6 +180,43 @@ int main(int argc, char **argv) {
         gsm_fcch_detect(i_samples, q_samples, pairs, SAMPLE_RATE, 67708.0,
                         GSM_FCCH_SEARCH_HALF_HZ, &fcch);
     report("FCCH tone detection", now_ms() - start, runs);
+
+    /* FM runs three passes over every sample of the block, and a listener
+       hears each block that is lost. */
+    load_block("testfiles/fm_rds_tsf.bin", raw);
+    pairs = sdr_dsp_convert_iq(&g_probe_device, raw, BLOCK_BYTES, i_samples,
+                               q_samples, magnitudes, BLOCK_PAIRS);
+    {
+        static float multiplex[BLOCK_PAIRS];
+        static float bb_i[8192], bb_q[8192];
+        static int16_t sound[2 * 8192];
+        static struct fm_audio audio;
+        static struct fm_rds_front front;
+        /* What the capture was taken at. The view runs at the house rate, so
+           these are reported against that block and not this one's 64 ms. */
+        const double rate = 2048000.0;
+        size_t n = 0;
+
+        printf("\nFM path (testfiles/fm_rds_tsf.bin, "
+               "against a block at the house rate)\n");
+        start = now_ms();
+        for (int r = 0; r < runs; r++)
+            n = fm_discriminate_f(i_samples, q_samples, pairs, multiplex,
+                                  BLOCK_PAIRS);
+        report("discriminator", now_ms() - start, runs);
+
+        fm_audio_init(&audio, rate);
+        start = now_ms();
+        for (int r = 0; r < runs; r++)
+            fm_audio_decode(&audio, multiplex, n, NULL, sound, 8192);
+        report("sound, in stereo", now_ms() - start, runs);
+
+        fm_rds_front_init(&front, rate);
+        start = now_ms();
+        for (int r = 0; r < runs; r++)
+            fm_rds_front_feed(&front, multiplex, n, bb_i, bb_q, 8192);
+        report("RDS front end", now_ms() - start, runs);
+    }
 
     /*
      * LTE is a different capture, a different sample rate, and -- because the
