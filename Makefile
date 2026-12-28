@@ -90,7 +90,7 @@ SRC=src
 # basename to a folder to find it.
 SRC_INC=-I$(SRC)
 # What every diagnostic that takes a capture reads it through.
-PROBE_HDR=scripts/probe_capture.h $(SRC)/core/capture_sidecar.h \
+PROBE_HDR=scripts/probe_capture.h $(SRC)/runtime/acquisition.h $(SRC)/core/capture_sidecar.h \
 	$(SRC)/core/device_profile.h $(SRC)/core/sdr_dsp.h
 TESTS=tests
 BUILD=build
@@ -973,7 +973,7 @@ check-probe-capture: $(TESTS)/probe_capture_test.c $(TESTS)/check.h \
 # stopped compiling with nobody told. Syntax only: it is the includes and the
 # signatures that drift.
 PROBE_SOURCES=$(sort $(wildcard scripts/*.c))
-#: [Checks] every diagnostic in scripts/ still compiles
+#: [Checks] every C file in scripts/ still compiles
 check-probe-sources: $(PROBE_SOURCES) $(PROBE_HDR) $(wildcard $(SRC)/*/*.h) \
 		$(wildcard $(SRC)/tech/*.c)
 	$(Q)for f in $(PROBE_SOURCES); do \
@@ -981,7 +981,7 @@ check-probe-sources: $(PROBE_SOURCES) $(PROBE_HDR) $(wildcard $(SRC)/*/*.h) \
 			{ echo "  FAIL  $$f does not compile"; exit 1; }; \
 	done
 	$(Q)printf '  %-56s %5d checks   ok\n' \
-		"every diagnostic in scripts/ still compiles" $(words $(PROBE_SOURCES))
+		"every C file in scripts/ still compiles" $(words $(PROBE_SOURCES))
 	$(Q)if [ -n "$$CHECK_TALLY" ]; then \
 		echo "$(words $(PROBE_SOURCES)) 0" >> "$$CHECK_TALLY"; fi
 
@@ -994,7 +994,7 @@ check-device-profile: $(TESTS)/device_profile_test.c $(TESTS)/check.h \
 		$(TESTS)/device_profile_test.c -lm
 	$(Q)./$(BUILD)/device_profile_test
 
-check-sample-format: $(TESTS)/sample_format_test.c $(TESTS)/check.h \
+check-sample-format: $(TESTS)/sample_format_test.c scripts/rescale_capture.c $(TESTS)/check.h \
 		$(SRC)/core/sdr_dsp.c $(SRC)/core/sdr_dsp.h $(FORMAT16) \
 		$(SRC)/core/device_profile.h
 	@mkdir -p $(BUILD)
@@ -1214,7 +1214,7 @@ CHECK_UNITS=check-signal-probe check-layers check-no-graphics check-signal-frame
 	check-installation check-survey-installation check-survey-handoff check-decode-controls check-calibration-reference check-signal-pick check-calibration check-device-profile \
 	check-survey-carrier check-scan check-survey-sweep check-survey-bands \
 	check-lte-confirm check-lte-findings check-capture-sidecar \
-	check-probe-capture check-probe-sources \
+	check-probe-capture check-probe-sources check-touched-picks \
 	check-band-plan check-debug-log check-adsb-analysis \
 	check-fm-scan check-freq-window check-page-data check-survey-confirm \
 	check-gsm-continuity check-receiver-lease check-lte-stats \
@@ -1290,6 +1290,10 @@ check-dsp: check-sdr-dsp check-gsm-dsp check-adsb-dsp check-lte-dsp \
 #: [Gate] only the suites covering what git says changed, and a count of what it skipped (FILES= overrides git)
 check-touched:
 	$(Q)python3 scripts/check_touched.py $(FILES)
+
+#: [Checks] a changed file picks the suites that cover it
+check-touched-picks: scripts/check_touched.py Makefile
+	$(Q)CHECK_TALLY=$(CHECK_TALLY) python3 scripts/check_touched.py --self-test
 
 # White-box diagnostic walk through the GSM SCH chain (not a unit test). It
 # compiles gsm_dsp.c in (to reach its statics), so it links only sdr_dsp.c.

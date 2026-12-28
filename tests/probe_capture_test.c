@@ -62,12 +62,9 @@ static void write_fixtures(void) {
 
 static size_t load(const char *path, struct device_profile *device, float *i,
                    float *q, float *m) {
-    FILE *f;
+    FILE *f = probe_capture_open(path, 2000000.0, device);
     size_t got;
 
-    if (probe_capture_profile(path, 2000000.0, device) < 0)
-        return 0;
-    f = fopen(path, "rb");
     if (!f)
         return 0;
     got = probe_capture_read(f, device, i, q, m, PAIRS + 8);
@@ -138,6 +135,10 @@ static void test_what_cannot_be_read_is_refused(void) {
     write_text(DIR "probe_cf32.json", "{ \"bytes_per_pair\": 8 }\n");
     check_int("a container the converter refuses",
               probe_capture_profile(DIR "probe_cf32.bin", 2e6, &p), -1);
+    check_true("opening one", probe_capture_open(DIR "probe_cf32.bin", 2e6,
+                                                  &p) == NULL);
+    check_true("a file that is not there",
+               probe_capture_open("no/such.bin", 2e6, &p) == NULL);
 }
 
 int main(void) {

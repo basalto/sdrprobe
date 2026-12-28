@@ -135,13 +135,9 @@ int main(int argc, char **argv) {
         goto correlate;
     }
 
-    if (probe_capture_profile(path, LTE_SAMPLE_RATE_HZ, &device) < 0)
+    file = probe_capture_open(path, LTE_SAMPLE_RATE_HZ, &device);
+    if (!file)
         return 1;
-    file = fopen(path, "rb");
-    if (!file) {
-        fprintf(stderr, "cannot open %s\n", path);
-        return 1;
-    }
     pairs = probe_capture_read(file, &device, i_samples, q_samples, NULL,
                                FRAME_SAMPLES * 4);
     fclose(file);

@@ -24,7 +24,7 @@
 #include "tech/gsm_dsp.c"
 #include "probe_capture.h"
 
-#define BLOCK_PAIRS 131072
+#define BLOCK_PAIRS SAMPLE_BLOCK_PAIRS
 #define NOMINAL_OFFSET_HZ 400000.0
 #define SAMPLE_RATE_HZ 2000000.0
 
@@ -413,13 +413,9 @@ static void consistency_sweep(FILE *f) {
 
 int main(int argc, char **argv) {
     const char *path = argc > 1 ? argv[1] : "testfiles/gsm_arfcn_69.bin";
-    if (probe_capture_profile(path, SAMPLE_RATE_HZ, &g_probe_device) < 0)
+    FILE *f = probe_capture_open(path, SAMPLE_RATE_HZ, &g_probe_device);
+    if (!f)
         return 2;
-    FILE *f = fopen(path, "rb");
-    if (!f) {
-        fprintf(stderr, "cannot open %s\n", path);
-        return 2;
-    }
     printf("GSM SCH chain probe on %s\n", path);
 
     

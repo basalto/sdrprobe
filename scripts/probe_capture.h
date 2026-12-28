@@ -24,6 +24,7 @@
 #include "core/capture_sidecar.h"
 #include "core/device_profile.h"
 #include "core/sdr_dsp.h"
+#include "runtime/acquisition.h"
 
 #define PROBE_CAPTURE_CHUNK_PAIRS 65536
 
@@ -47,6 +48,19 @@ static inline int probe_capture_profile(const char *path, double rate_hz,
     return 0;
 }
 
+/* `path` open at its first pair and `out` filled in, or NULL having said why. */
+static inline FILE *probe_capture_open(const char *path, double rate_hz,
+                                       struct device_profile *out) {
+    FILE *file;
+
+    if (probe_capture_profile(path, rate_hz, out) < 0)
+        return NULL;
+    file = fopen(path, "rb");
+    if (!file)
+        perror(path);
+    return file;
+}
+
 /*
  * Up to `pairs` pairs from where the file stands, in the device's own counts
  * with the DC offset left in, as the program's own sample arrays carry them.
@@ -56,7 +70,8 @@ static inline size_t probe_capture_read(FILE *file,
                                         const struct device_profile *device,
                                         float *i_out, float *q_out,
                                         float *magnitude_out, size_t pairs) {
-    static unsigned char raw[PROBE_CAPTURE_CHUNK_PAIRS * 4];
+    static unsigned char raw[PROBE_CAPTURE_CHUNK_PAIRS *
+                             SAMPLE_MAX_BYTES_PER_PAIR];
     static float unwanted[PROBE_CAPTURE_CHUNK_PAIRS];
     size_t count = 0;
 

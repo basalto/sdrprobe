@@ -51,13 +51,9 @@ static size_t load(const char *path, double rate) {
     FILE *file;
     size_t count;
 
-    if (probe_capture_profile(path, rate, &device) < 0)
+    file = probe_capture_open(path, rate, &device);
+    if (!file)
         exit(2);
-    file = fopen(path, "rb");
-    if (!file) {
-        perror(path);
-        exit(2);
-    }
     count = probe_capture_read(file, &device, samples_i, samples_q, NULL,
                                MAX_PAIRS);
     fclose(file);

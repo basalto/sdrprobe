@@ -68,14 +68,13 @@ static float *samples_q;
  * unity. Nothing here is affected, because every statistic this tool prints
  * is a ratio -- dB over a floor, a fraction, a coefficient of variation.
  */
-static size_t load(const char *path, const struct device_profile *device) {
-    FILE *file = fopen(path, "rb");
+static size_t load(const char *path, double rate,
+                   struct device_profile *device) {
+    FILE *file = probe_capture_open(path, rate, device);
     size_t count, capacity;
 
-    if (!file) {
-        perror(path);
+    if (!file)
         exit(2);
-    }
     /* Sized from the file, so the whole of it is read. */
     capacity = probe_capture_pairs(file, device);
     if (capacity > MAX_PAIRS) {
@@ -259,9 +258,7 @@ int main(int argc, char **argv) {
        from the offset instead would silently refuse to measure a capture
        recorded on top of its signal, which is the common mistake and worth
        an explicit answer rather than a quiet one. */
-    if (probe_capture_profile(path, rate, &device) < 0)
-        return 2;
-    pairs = load(path, &device);
+    pairs = load(path, rate, &device);
     /*
      * How much of the capture to use, because the answer depends on it and
      * that is worth being able to show. `carrier_power_fraction` mixes at one

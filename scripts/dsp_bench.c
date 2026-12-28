@@ -29,9 +29,7 @@
 #include <time.h>
 #include "probe_capture.h"
 
-#define BLOCK_PAIRS 131072
-/* The widest container probe_capture_profile() accepts. */
-#define BLOCK_BYTES_MAX (BLOCK_PAIRS * 4)
+#define BLOCK_PAIRS SAMPLE_BLOCK_PAIRS
 #define SAMPLE_RATE 2000000.0
 #define BLOCK_MS (BLOCK_PAIRS / SAMPLE_RATE * 1000.0)
 #define SURVEY_BINS 8192
@@ -88,7 +86,7 @@ static void load_block(const char *path, unsigned char *raw) {
 }
 
 int main(int argc, char **argv) {
-    static unsigned char raw[BLOCK_BYTES_MAX];
+    static unsigned char raw[SAMPLE_BLOCK_BYTES_MAX];
     static float i_samples[BLOCK_PAIRS];
     static float q_samples[BLOCK_PAIRS];
     static float magnitudes[BLOCK_PAIRS];

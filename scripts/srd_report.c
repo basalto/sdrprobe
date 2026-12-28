@@ -42,14 +42,12 @@ static float *g_i, *g_q, *g_sig;
 static struct srd_run g_runs[MAX_RUNS];
 static uint8_t g_chips[MAX_CHIPS];
 
-static size_t load_capture(const char *path) {
-    FILE *f = fopen(path, "rb");
+static size_t load_capture(const char *path, double rate) {
+    FILE *f = probe_capture_open(path, rate, &g_device);
     size_t pairs;
 
-    if (!f) {
-        fprintf(stderr, "cannot open %s\n", path);
+    if (!f)
         return 0;
-    }
     pairs = probe_capture_pairs(f, &g_device);
     g_i = malloc(pairs * sizeof(float));
     g_q = malloc(pairs * sizeof(float));
@@ -156,10 +154,7 @@ int main(int argc, char **argv) {
     size_t pairs;
     int count, t;
 
-    if (probe_capture_profile(path, sample_rate, &g_device) < 0)
-        return 1;
-
-    pairs = load_capture(path);
+    pairs = load_capture(path, sample_rate);
     if (pairs == 0)
         return 1;
 

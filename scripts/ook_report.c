@@ -486,14 +486,9 @@ int main(int argc, char **argv) {
                         " [runs]\n");
         return 2;
     }
-    if (probe_capture_profile(path, sample_rate, &g_device) < 0)
+    file = probe_capture_open(path, sample_rate, &g_device);
+    if (!file)
         return 2;
-
-    file = fopen(path, "rb");
-    if (!file) {
-        perror(path);
-        return 2;
-    }
     sdr_dsp_init(&dsp);
 
     printf("%s\n  %.3f MS/s, chunks of %d pairs (%.0f us), a chunk counts as "

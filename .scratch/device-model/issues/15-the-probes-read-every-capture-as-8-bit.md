@@ -16,7 +16,7 @@ report over an 8-bit capture before and after, and expect it unchanged.
 
 ## Comments
 
-**2026-12-28, resolved.** Reproduced first: `probe-signal` on
+**2026-12-28, resolved.** Reproduced first: `make probe-signal`, defaults, on
 `gsm_arfcn_69` read a carrier 22.7 dB up from the 8-bit file and "no carrier",
 -25.7 dB, from the 16-bit copy, over 4.06 s of a 2.03 s capture.
 
@@ -35,9 +35,10 @@ refuses anything else.
 **The three chain walks did not compile**, since `src/` grew folders
 (`#include "gsm_dsp.c"`). Fixed, and `check-probe-sources` compiles every C
 file in `scripts/` in the gate. `check-probe-capture` covers the loader.
-`check-touched` now expands variables and `$(wildcard)` in a rule's
-prerequisites: it could not pick either new check without that, and had been
-missing `check-layers` the same way.
+`check-touched` now asks `make` for each rule's prerequisites instead of
+reading them out of the Makefile: it could not pick either new check
+otherwise, and had been missing `check-layers` and every `web/` file the same
+way. `check-touched-picks` holds that.
 
 A capture with no sidecar is still read as 8-bit, as the program does, so a
 16-bit file separated from its `.json` still misreads. The sample rate is still

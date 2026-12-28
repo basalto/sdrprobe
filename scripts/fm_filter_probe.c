@@ -109,13 +109,9 @@ int main(int argc, char **argv) {
     size_t pairs, k, n;
     double power = 0.0;
 
-    if (probe_capture_profile(path, rate, &device) < 0)
+    f = probe_capture_open(path, rate, &device);
+    if (!f)
         return 1;
-    f = fopen(path, "rb");
-    if (!f) {
-        fprintf(stderr, "cannot open %s\n", path);
-        return 1;
-    }
     pairs = probe_capture_pairs(f, &device);
     fi = malloc(pairs * sizeof(float));
     fq = malloc(pairs * sizeof(float));

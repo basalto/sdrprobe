@@ -64,10 +64,9 @@ int main(int argc, char **argv) {
         fprintf(stderr, "usage: signal_periodicity <capture> [sample_rate]\n");
         return 2;
     }
-    if (probe_capture_profile(path, rate, &device) < 0)
+    f = probe_capture_open(path, rate, &device);
+    if (!f)
         return 2;
-    f = fopen(path, "rb");
-    if (!f) { perror(path); return 2; }
     pairs = probe_capture_pairs(f, &device);
     re = malloc(pairs * sizeof(*re));
     im = malloc(pairs * sizeof(*im));

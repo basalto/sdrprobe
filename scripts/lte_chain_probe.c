@@ -416,13 +416,9 @@ int main(int argc, char **argv) {
         fprintf(stderr, "usage: %s <capture.bin>\n", argv[0]);
         return 1;
     }
-    if (probe_capture_profile(path, LTE_SAMPLE_RATE_HZ, &device) < 0)
+    f = probe_capture_open(path, LTE_SAMPLE_RATE_HZ, &device);
+    if (!f)
         return 1;
-    f = fopen(path, "rb");
-    if (!f) {
-        fprintf(stderr, "cannot open %s\n", path);
-        return 1;
-    }
     printf("LTE chain over %s, 1.92 MS/s assumed\n", path);
     /*
      * The block, in its own output, because every per-block figure below is
