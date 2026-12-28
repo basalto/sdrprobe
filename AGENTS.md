@@ -367,7 +367,9 @@ C sources and headers live in `src/`; hardware-free DSP test sources live in
   whole-cell rate to a System Information Block 1 transport block that passed
   CRC-24A (ADR-0030). The first is the control region's layout, its messages
   and the blocks they assign; the second is the grid, the channel and the
-  search. The program does not call them yet (`.scratch/lte-sib1/`);
+  search. `src/tech/lte_sib1_message.{c,h}` reads the block: operators, tracking
+  area code, LTE cell identity, barred status and band, out of ASN.1's unaligned
+  packed encoding. The program does not call them yet (`.scratch/lte-sib1/`);
   `make probe-lte-sib1 FILE_SIB1= RATE_SIB1=` does.
 - `src/tech/lte_turbo.{c,h}` / `src/tech/lte_transport.{c,h}` — the chain above the MIB,
   which `lte_sib1` (above) runs.

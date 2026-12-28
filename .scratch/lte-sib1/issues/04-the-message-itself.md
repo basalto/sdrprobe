@@ -1,6 +1,6 @@
 # 04 — SystemInformationBlockType1, and what it says
 
-Status: ready-for-agent
+Status: resolved
 Blocked by: 03
 
 The ASN.1 unaligned packed encoding of 36.331, far enough to report what the
@@ -45,3 +45,23 @@ values. The SI window length is dropped, since no other block is being read.
 The operator list can hold up to six, and an operator after the first may omit
 its country code, which then means the one before it. A reader that takes the
 first and stops would never notice.
+
+**2026-12-28 -- resolved.** `src/tech/lte_sib1_message.{c,h}` and
+`check-lte-sib1-message`. The recorded cell reads **MCC 268, MNC 01, not barred,
+band 20**.
+
+- **The band was not asked for and is the best evidence there is.** It sits
+  after the operators, the tracking area code and the cell identity, and it is
+  the band 806 MHz is in. A reader that lost a bit on the way would have had
+  one chance in sixty-four of saying so.
+- The scratch script's reader, which shares no code with this one, gives the
+  same tracking area code and cell identity. That was compared without
+  printing either.
+- The check's messages are written out by hand, on the networks set aside for
+  tests: one plain, and one with six operators, three of them leaving out their
+  country, and every optional field. Cut short at any bit, it is refused.
+- Reading stops at the band. The scheduling of the other blocks follows and
+  nothing here reads them.
+
+`make probe-lte-sib1` prints the operator, and the other two numbers only with
+`SHOW_SIB1=identity`, since its output is what gets pasted into tickets.

@@ -39,6 +39,7 @@ make check-gsm-bcch   # four bursts to a System Information message
 make check-lte-transport # CRC-24A, the fillers, and the circular buffer
 make check-lte-control # the LTE control region, laid out and read
 make check-lte-sib1   # a subframe 5 to a transport block, every arrangement
+make check-lte-sib1-message # whose cell SIB1 says it is
 make check-tetra-dsp  # a TETRA carrier to dibits
 make check-srd-dsp    # SRD 430-440 MHz OOK/Manchester DSP
 make check-srd-frame  # SRD 430-440 MHz frame extraction
@@ -1412,9 +1413,14 @@ Tabs are presentation only, not the boundary (ADR-0010, ADR-0021).
   `lte_sib1` turns samples into a grid and drives it. **It is told which cell
   it is reading**, because `lte_cell_search()` reports one only when a whole
   subframe 0 is present and an 8.5 ms block often has none.
-  `make probe-lte-sib1` walks a recording. **The program does not call either
-  yet**: reading the message, the borrowed rate and the view are
-  `.scratch/lte-sib1/` 04 to 07. An RTL-SDR cannot use them on any cell wider
+  `src/tech/lte_sib1_message.{c,h}` is the Decoder side: the block's bits to the
+  operators, tracking area code, LTE cell identity and barred status. The
+  recorded cell reads MCC 268 MNC 01 and **band 20**, a field that comes after
+  all of those and so says the reader never lost its place. **The tracking
+  area code and cell identity name a mast and this repository is public**: do
+  not commit them. `make probe-lte-sib1` walks a recording and prints them only
+  with `SHOW_SIB1=identity`. **The program calls none of this yet**: a wide
+  capture, the borrowed rate and the view are `.scratch/lte-sib1/` 05 to 07. An RTL-SDR cannot use them on any cell wider
   than six blocks.
 - `src/tech/lte_turbo.{c,h}` and `src/tech/lte_transport.{c,h}` — the coding of every
   LTE shared channel, which `lte_sib1` is the first to use. The turbo code is rate 1/3 with a quadratic

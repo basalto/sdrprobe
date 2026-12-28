@@ -6,8 +6,9 @@
  *
  * The cell and its width come from the recording's own decimated copy, the way
  * a file with no receiver behind it has to be read (ADR-0030). It prints how
- * far each block got and, once, a digest of the message: the message names a
- * mast, so its bits are not printed.
+ * far each block got and, once, the operator. The tracking area code and cell
+ * identity name a mast, so they are printed only when asked for, with
+ * SHOW_SIB1=identity: this output gets pasted into tickets.
  */
 
 #define _POSIX_C_SOURCE 200809L
@@ -22,6 +23,7 @@
 #include "tech/lte_dsp.h"
 #include "tech/lte_mib.h"
 #include "tech/lte_sib1.h"
+#include "tech/lte_sib1_message.h"
 
 /* About 68 ms at 1.92 MS/s: what the narrow chain is used to. */
 #define NARROW_PAIRS SAMPLE_BLOCK_PAIRS
@@ -97,8 +99,9 @@ int main(int argc, char **argv) {
     size_t got;
     FILE *file;
 
-    if (argc != 3 || (rate = atof(argv[2])) <= 0.0) {
-        fprintf(stderr, "usage: %s capture.bin sample_rate\n", argv[0]);
+    if (argc < 3 || argc > 4 ||
+        (argc == 4 && strcmp(argv[3], "identity")) || (rate = atof(argv[2])) <= 0.0) {
+        fprintf(stderr, "usage: %s capture.bin sample_rate [identity]\n", argv[0]);
         return 2;
     }
     factor = (int)(rate / LTE_SAMPLE_RATE_HZ + 0.5);
@@ -154,8 +157,25 @@ int main(int argc, char **argv) {
     for (factor = 0; factor < 4; factor++)
         printf("%-20s %4d of %d blocks\n", names[factor], counts[factor],
                blocks);
-    if (counts[LTE_SIB1_READ])
+    if (counts[LTE_SIB1_READ]) {
+        struct lte_sib1_message said;
+        int n;
+
         printf("messages unlike the first: %d\n", different);
+        if (!lte_sib1_parse(first.bits, first.bit_count, &said)) {
+            printf("the block passed its parity and is not this message\n");
+        } else {
+            for (n = 0; n < said.plmn_count; n++)
+                printf("operator %s %s%s\n", said.plmn[n].mcc,
+                       said.plmn[n].mnc,
+                       said.plmn[n].reserved ? " (reserved)" : "");
+            printf("band %d  %s\n", said.band,
+                   said.barred ? "barred" : "not barred");
+            if (argc == 4)
+                printf("tracking area %d  cell identity %u\n",
+                       said.tracking_area, said.cell_identity);
+        }
+    }
     printf("%.1f ms a block, %.1f at worst, for %.1f ms of signal\n",
            1e3 * spent / blocks, 1e3 * worst,
            1e3 * SAMPLE_BLOCK_PAIRS / rate);
