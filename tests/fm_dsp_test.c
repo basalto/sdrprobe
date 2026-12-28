@@ -293,6 +293,51 @@ static void test_the_phase_tracks(void) {
               worst);
 }
 
+/*
+ * The loop's phase error is the angle of its two correlator arms, and
+ * fm_pilot_step() works that out without an arctangent. This is the
+ * arctangent, over what the loop can be fed: a station, a station in noise,
+ * and noise alone, where it is never pulled in and the phase goes everywhere.
+ */
+static void test_the_phase_error_is_the_arms_angle(void) {
+    static const double pilot_level[3] = { 0.10, 0.10, 0.0 };
+    static const double noise_level[3] = { 0.0, 0.5, 1.0 };
+    double worst = 0.0;
+    size_t positive = 0, negative = 0;
+
+    for (int c = 0; c < 3; c++) {
+        struct fm_pilot pilot;
+        size_t n;
+
+        build(FM_PILOT_HZ, pilot_level[c], 0.20, noise_level[c]);
+        n = fm_discriminate_f(iq_i, iq_q, SAMPLES, out, SAMPLES);
+        fm_pilot_init(&pilot, RATE);
+        for (size_t k = 0; k < n; k++) {
+            double used = pilot.phase, expect, d;
+            float sample;
+
+            fm_pilot_feed(&pilot, out[k]);
+            sample = (float)pilot.band[0];     /* past the resonator */
+            if (sample == 0.0f)
+                continue;
+            expect = atan2(-sample * sin(used), sample * cos(used));
+            d = fabs(pilot.error - expect);
+            if (d > M_PI)                      /* -pi and pi are one angle */
+                d = fabs(d - 2.0 * M_PI);
+            if (d > worst)
+                worst = d;
+            if (sample > 0.0f)
+                positive++;
+            else
+                negative++;
+        }
+    }
+    check_msg(worst < 1e-12, "the phase error is %.3g rad from the arctangent\n",
+              worst);
+    check_true("samples of both signs were compared",
+               positive > SAMPLES && negative > SAMPLES);
+}
+
 static void test_it_refuses_nonsense(void) {
     struct fm_pilot pilot;
 
@@ -1115,6 +1160,7 @@ int main(void) {
     test_the_pilot_measures_the_sample_clock();
     test_it_does_not_lock_to_nothing();
     test_the_phase_tracks();
+    test_the_phase_error_is_the_arms_angle();
     test_it_refuses_nonsense();
     test_the_subcarrier_comes_down();
     test_the_bits_come_back();

@@ -130,6 +130,8 @@ void fm_pilot_init(struct fm_pilot *pilot, double sample_rate) {
             double im = pilot->band_a1 * sin(w) +
                         pilot->band_a2 * sin(2.0 * w);
             pilot->band_phase = -atan2(im, re);
+            pilot->band_cos = cos(pilot->band_phase);
+            pilot->band_sin = sin(pilot->band_phase);
         }
     }
 
@@ -141,12 +143,25 @@ void fm_pilot_init(struct fm_pilot *pilot, double sample_rate) {
                                       pilot->sample_rate));
 }
 
-double fm_pilot_feed(struct fm_pilot *pilot, float sample) {
-    double used, ci, cq, error;
+/*
+ * One sample through the loop: the phase it used, and that phase's cosine and
+ * sine.
+ *
+ * The cosine and sine are handed out because every caller wants them at twice
+ * or three times the angle, and those are a few multiplications from here. This
+ * runs for every sample of the multiplex, twice over -- once for the sound and
+ * once for RDS. Asking the maths library again each time, and for an arctangent
+ * besides, cost 11 ms of a 65.5 ms block. With it the FM view took more than
+ * half of a block, and lost one now and then when the processor slowed down
+ * (.scratch/web-visualization/issues/39-*).
+ */
+static inline double fm_pilot_step(struct fm_pilot *pilot, float sample,
+                                   double *cosine, double *sine) {
+    double used, cu, su, ci, cq, error;
 
-    if (!pilot)
-        return 0.0;
     used = pilot->phase;
+    cu = cos(used);
+    su = sin(used);
 
     /* Through the resonator first: what reaches the correlator is the pilot
        and its immediate neighbourhood, not the whole multiplex. */
@@ -163,17 +178,28 @@ double fm_pilot_feed(struct fm_pilot *pilot, float sample) {
     /* Correlate this sample against the loop's own oscillator. The multiplex
        is real, so this is the usual two-quadrant mix: the in-phase arm is the
        amplitude and the quadrature arm is the error. */
-    ci = sample * cos(used);
-    cq = -sample * sin(used);
+    ci = sample * cu;
+    cq = -sample * su;
 
     /*
-     * atan2 rather than the small-angle shortcut cq/ci.
+     * The angle of (ci, cq), and not the small-angle shortcut cq/ci.
      *
      * The pilot arrives buried in audio and the shortcut's error grows with
      * the angle, so a loop that has not pulled in yet gets a phase error that
      * is wrong in exactly the regime where it matters most.
+     *
+     * It needs no atan2. Both arms are one real sample times a point on the
+     * unit circle at -used, so the angle is -used when the sample is positive
+     * and half a turn from it when it is negative. `used` is in [0, 2*pi), and
+     * both come out within a half turn of zero, which is atan2's range. A
+     * sample of exactly zero has no angle and corrects nothing.
      */
-    error = atan2(cq, ci);
+    if (sample > 0.0f)
+        error = used <= M_PI ? -used : 2.0 * M_PI - used;
+    else if (sample < 0.0f)
+        error = M_PI - used;
+    else
+        error = 0.0;
 
     /*
      * Smooth the arms, then take the magnitude -- not the other way round.
@@ -268,7 +294,17 @@ double fm_pilot_feed(struct fm_pilot *pilot, float sample) {
         used -= 2.0 * M_PI;
     while (used < 0.0)
         used += 2.0 * M_PI;
+    *cosine = cu * pilot->band_cos + su * pilot->band_sin;
+    *sine = su * pilot->band_cos - cu * pilot->band_sin;
     return used;
+}
+
+double fm_pilot_feed(struct fm_pilot *pilot, float sample) {
+    double cosine, sine;
+
+    if (!pilot)
+        return 0.0;
+    return fm_pilot_step(pilot, sample, &cosine, &sine);
 }
 
 int fm_pilot_locked(const struct fm_pilot *pilot) {
@@ -380,9 +416,10 @@ size_t fm_rds_front_feed(struct fm_rds_front *front, const float *mpx,
         return 0;
 
     for (size_t s = 0; s < n && made < capacity; s++) {
-        double phase = fm_pilot_feed(&front->pilot, mpx[s]);
+        double c1, s1, c2, s2;
+        double phase = fm_pilot_step(&front->pilot, mpx[s], &c1, &s1);
         double step = phase - front->previous_phase;
-        double sub, ci, cq;
+        double ci, cq;
 
         /* Unwrap. The loop keeps its phase in [0, 2*pi) and a step back of
            nearly a whole turn is a wrap forward, not the pilot reversing. */
@@ -397,11 +434,13 @@ size_t fm_rds_front_feed(struct fm_rds_front *front, const float *mpx,
          * Mix by three times the pilot phase, which *is* the subcarrier --
          * the station transmits the pilot so that this multiplication needs
          * no search. Down to DC, in one step, with the phase already right up
-         * to whatever constant the channel added.
+         * to whatever constant the channel added. The angle is tripled as a
+         * rotation, once to double it and once more.
          */
-        sub = 3.0 * phase;
-        ci = mpx[s] * cos(sub);
-        cq = -mpx[s] * sin(sub);
+        c2 = c1 * c1 - s1 * s1;
+        s2 = 2.0 * c1 * s1;
+        ci = mpx[s] * (c2 * c1 - s2 * s1);
+        cq = -mpx[s] * (s2 * c1 + c2 * s1);
 
         /*
          * Low-pass before decimating, because the integrate-and-dump is not
@@ -852,8 +891,9 @@ size_t fm_audio_decode(struct fm_audio *audio, const float *mpx, size_t n,
 
     for (s = 0; s < n && made < capacity; s++) {
         double value = mpx[s];
-        double theta = fm_pilot_feed(&audio->pilot, (float)value);
-        double difference;
+        double c1, s1, difference;
+
+        fm_pilot_step(&audio->pilot, (float)value, &c1, &s1);
 
         /*
          * Low-pass to 14 kHz before decimating. Three sections, which puts
@@ -873,7 +913,7 @@ size_t fm_audio_decode(struct fm_audio *audio, const float *mpx, size_t n,
          * amplitude, and the same filter chain because it has to arrive with
          * the same delay as the sum or the stereo image smears.
          */
-        difference = 2.0 * value * cos(2.0 * theta);
+        difference = 2.0 * value * (c1 * c1 - s1 * s1);
         audio->difference_lowpass[0] += audio->lowpass_k *
             (difference - audio->difference_lowpass[0]);
         audio->difference_lowpass[1] += audio->lowpass_k *

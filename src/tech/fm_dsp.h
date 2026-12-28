@@ -101,6 +101,7 @@ struct fm_pilot {
     double band[3];
     double band_a1, band_a2, band_b0;
     double band_phase;   /* what the resonator turns the pilot by */
+    double band_cos, band_sin;  /* and the same as a rotation */
     /* The three smoother coefficients, worked out once. They were three
        exp() calls per sample, which at 2 MS/s is six million a second to
        recompute constants that never change. */
@@ -172,7 +173,8 @@ struct fm_pilot {
 
 void fm_pilot_init(struct fm_pilot *pilot, double sample_rate);
 /* One sample of multiplex in; the loop advances. Returns the phase it used
-   for this sample, which is what a subcarrier mixer wants. */
+   for this sample. The checks watch the loop through this; the two mixers in
+   fm_dsp.c take the phase's cosine and sine from the same step instead. */
 double fm_pilot_feed(struct fm_pilot *pilot, float sample);
 /* Whether the pilot is being tracked rather than guessed at. */
 int fm_pilot_locked(const struct fm_pilot *pilot);
