@@ -1751,6 +1751,7 @@ void viewer_link_publish_fm_state(struct viewer_link *link,
                         "\"identified\":%ld,\"named\":%ld,"
                         "\"reading\":\"%s\",\"reading_tone\":\"%s\","
                         "\"scanning\":%s,\"scan_status\":\"%s\","
+                        "\"audio_seconds\":%.4f,"
                         "\"timing_energy\":[%s],\"groups_by_type\":[%s],"
                         "\"stations\":[",
                         (unsigned long long)now_ms,
@@ -1771,7 +1772,7 @@ void viewer_link_publish_fm_state(struct viewer_link *link,
                         fvm->identified, fvm->named, reading,
                         fm_reading_tone_name(fvm->reading_tone),
                         fvm->scanning ? "true" : "false", scan_status,
-                        timing, groups);
+                        fvm->audio_seconds, timing, groups);
     if (used <= 0 || (size_t)used >= sizeof(json))
         return; /* truncated: a half-written object is not JSON */
 

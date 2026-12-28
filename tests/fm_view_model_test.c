@@ -446,6 +446,7 @@ static void test_the_analysis_charts_are_carried(void) {
 
     /* The waveform: 2048 samples decimate by two to the model's 1024 points. */
     fm.audio_trace_count = 2048;
+    fm.audio.audio_rate = 51200.0;
     for (i = 0; i < 2048; i++)
         fm.audio_trace[i] = (float)i;
 
@@ -472,6 +473,7 @@ static void test_the_analysis_charts_are_carried(void) {
                 out.audio_wave[0], 0.0, 1e-6);
     check_close("and the second is two samples on (stride two)",
                 out.audio_wave[1], 2.0, 1e-6);
+    check_close("and says how long it lasts", out.audio_seconds, 0.04, 1e-9);
     check_int("the audio spectrum bin count is carried",
               out.audio_spectrum_bins, 8);
     check_close("its first bin is carried", out.audio_spectrum[0], -40.0, 1e-6);

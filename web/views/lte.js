@@ -139,11 +139,6 @@ const LteView = (function () {
     }
   }
 
-  function clearChart(x, w, h) {
-    x.fillStyle = '#0a0f16';
-    x.fillRect(0, 0, w, h);
-  }
-
   // The window's own scales. Fixed, so that a cell found weakly looks weak.
   const SERIES = {
     pss: { lower: 0, upper: 1, color: TRACE,
@@ -162,20 +157,9 @@ const LteView = (function () {
 
   // The PBCH constellation: two clusters is a clean QPSK decode.
   function drawScatter(px, py) {
-    const g = elements().cc.scatter, w = g.c.width, h = g.c.height;
-    clearChart(g.x, w, h);
-    g.x.strokeStyle = '#1b2531';
-    g.x.beginPath();
-    g.x.moveTo(w / 2 + 0.5, 0); g.x.lineTo(w / 2 + 0.5, h);
-    g.x.moveTo(0, h / 2 + 0.5); g.x.lineTo(w, h / 2 + 0.5);
-    g.x.stroke();
-    const half = 0.46 * Math.min(w, h);
-    g.x.fillStyle = TRACE;
-    for (let k = 0; k < px.length; k++) {
-      const x = w / 2 + (px[k] / 1.4) * half;
-      const y = h / 2 - (py[k] / 1.4) * half;
-      g.x.fillRect(x - 1, y - 1, 2, 2);
-    }
+    drawPointsChart(elements().cc.scatter.c, px, py, { xMax: 1.4, yMax: 1.4,
+      round: true, color: TRACE,
+      name: (i, q) => 'I ' + i.toFixed(2) + '   Q ' + q.toFixed(2) });
   }
 
   // view_lte.c's own Color constants, as the hex of their exact RGB.

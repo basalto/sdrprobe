@@ -635,6 +635,28 @@ async function run() {
     const away = await hover(survey.x, 5);
     ok(`${at}: and goes when the pointer leaves the chart`, away.text === '',
        JSON.stringify(away));
+    // The drawings the decode views' charts share, on a canvas of their own.
+    await evaluate(`(function(){
+      const c=document.createElement('canvas'); c.id='readout-probe';
+      c.width=450; c.height=200;
+      c.style.cssText='position:fixed;left:0;top:0;z-index:20';
+      document.body.append(c);
+      drawSeriesChart(c,[1,2,3,4],{lower:0,upper:5,color:'#fff',bars:true,
+        name:(i)=>'bar '+i,unit:' V',digits:1});
+      return true; })()`);
+    const bar = await hover(300, 100);
+    ok(`${at}: a decode chart reads the value under the pointer`,
+       /^bar 2   3\.0 V$/.test(bar.text), JSON.stringify(bar));
+    await evaluate(`(function(){
+      const old=document.getElementById('readout-probe');
+      const c=old.cloneNode(); old.replaceWith(c);
+      drawPointsChart(c,[0],[0],{xMax:1,yMax:1,color:'#fff',
+        name:(x,y)=>x.toFixed(1)+' '+y.toFixed(1)}); return true; })()`);
+    const point = await hover(450 * 0.75, 50);
+    ok(`${at}: and a cloud of points reads the place`, point.text === '0.5 0.5',
+       JSON.stringify(point));
+    await evaluate(`document.getElementById('readout-probe').remove(); true`);
+    await hover(survey.x, 5);
     const miss = await press(survey.x + 40, survey.x + 40);
     ok(`${at}: a click on nothing selects nothing`, miss.sent.length === 0,
        JSON.stringify(miss));
