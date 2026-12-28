@@ -874,9 +874,10 @@ int viewer_session_run(struct app *app) {
                                     &signal);
             in.signal = &signal;
             scope_view_model_build(&in, &svm);
+            if (receiver_clock_poll(&app->clock, &app->source, now))
+                update_pulse_drift(app, monotonic_seconds());
             receiver_correction_build(&app->cal, monotonic_seconds(),
                                       &svm.receiver);
-            receiver_clock_poll(&app->clock, &app->source, now);
             receiver_clock_build(&app->clock, &svm.receiver);
         }
         /* The shell's half of what a Viewer is told -- the screen, the

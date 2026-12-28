@@ -210,8 +210,8 @@ in a second bounded context (see `CONTEXT-MAP.md`). No CI.
   attempt, pass or fail -- a frame that failed its CRC is the one worth seeing,
   and it prints no ICAO because those bits are not an address. "Hold last good"
   pins the last CRC-valid frame instead. A circle in the
-  receiver bar shows calibration health (grey uncalibrated, green FCCH-backed lock,
-  amber checking, red drift); the optional Settings "Auto GSM drift check"
+  receiver bar shows calibration health (grey unmeasured, green measured,
+  amber checking, red 2 ppm out or more); the optional Settings "Auto GSM drift check"
   periodically retunes to the calibrated ARFCN to re-verify and warns on drift
   (see `docs/adr/0006-gsm-drift-indicator.md`). The SRD view
   surveys the 433-435 MHz short range device band: a waterfall of the tuned
@@ -409,7 +409,9 @@ C sources and headers live in `src/`; hardware-free DSP test sources live in
   old reference is dropped and nothing is recorded, so a typed one lasts one run.
 - `src/runtime/drift_check.c` — the periodic re-check of an FCCH-backed
   correction (ADR-0006). `drift_check_end()` gives one up, and comes before
-  anything else that moves the receiver.
+  anything else that moves the receiver. `update_pulse_drift()` asks the same
+  of a GPS's pulse after every look at the clock, whoever measured the
+  correction, and tunes nothing.
 - `src/runtime/receiver_borrow.c` — borrowing the receiver and giving it back,
   by `receiver_lease.h`'s rule: the half that retunes.
 - `src/runtime/survey_installation.c` — which site and antenna the survey is at.

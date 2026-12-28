@@ -4,6 +4,7 @@
 #include "runtime/app.h"
 #include "runtime/calibration_gate.h"
 #include "runtime/debug_log.h"
+#include "runtime/gps_reference.h"
 #include "runtime/runtime.h"
 
 /* Give the receiver back, and only then be idle: idle with the claim still
@@ -158,4 +159,57 @@ void update_drift_check(struct app *app, int have_block) {
                     app->cal.drift_health == CAL_HEALTH_DRIFT ? "drift"
                         : app->cal.drift_health == CAL_HEALTH_GOOD ? "good"
                         : "unknown");
+}
+
+/*
+ * The same question put to a GPS's pulse, whenever the clock was looked at.
+ *
+ * It needs no retune, so it interrupts nobody and is not the opt-in one: while
+ * it answers, the GSM re-check has nothing to add and stays away. It judges the
+ * correction in force whoever measured it. Zero with no measurement behind it
+ * is no correction, and is not told that it has drifted.
+ */
+void update_pulse_drift(struct app *app, double now) {
+    struct calibration *cal = &app->cal;
+    double crystal_ppm = 0.0, spread = 0.0;
+    enum gps_reading reading;
+    int held, was = cal->drift_health;
+
+    reading = gps_reference_observe(&cal->pulse, &app->clock.last, now,
+                                    &crystal_ppm);
+    if (!gps_reading_usable(reading))
+        cal->pulse_count = 0;
+    if (reading != GPS_READING_MEASURED)
+        return;
+    cal->pulse_crystal_ppm[cal->pulse_count++ % PULSE_DRIFT_RECENT] =
+        crystal_ppm;
+    if (cal->pulse_count < PULSE_DRIFT_MIN_READINGS ||
+        cal->drift_phase != DRIFT_IDLE)
+        return;
+    if (app->applied.ppm == 0 && !cal->gsm_valid && !cal->lte_valid &&
+        !cal->gps_valid)
+        return;
+
+    held = cal->pulse_count < PULSE_DRIFT_RECENT ? cal->pulse_count
+                                                 : PULSE_DRIFT_RECENT;
+    robust_center_spread(cal->pulse_crystal_ppm, held, &crystal_ppm, &spread);
+    cal->drift_ppm = gps_reference_residual(app->applied.ppm, crystal_ppm);
+    cal->drift_checked_at = cal->drift_last_check_at = now;
+    if (fabs(cal->drift_ppm) >= DRIFT_MAX_PPM) {
+        cal->drift_health = CAL_HEALTH_DRIFT;
+        snprintf(cal->drift_notice, sizeof(cal->drift_notice),
+                 "The GPS pulse puts the receiver %+.1f PPM off -- "
+                 "recalibrate", cal->drift_ppm);
+    } else {
+        cal->drift_health = CAL_HEALTH_GOOD;
+        cal->drift_notice[0] = '\0';
+    }
+    /* The verdict every few seconds would bury the log: when it changes. */
+    if (cal->drift_health != was)
+        debug_log_write("cal",
+                        "drift %+.2f ppm on the gps pulse, crystal_ppm %.2f, "
+                        "measurements %d, health %s", cal->drift_ppm,
+                        crystal_ppm, held,
+                        cal->drift_health == CAL_HEALTH_DRIFT ? "drift"
+                                                              : "good");
 }

@@ -352,7 +352,7 @@ struct calibration {
     int lte_ppm;                   /* what the LTE reference suggested */
     int gps_valid;
     int gps_ppm;
-    struct gps_reference gps;      /* the pulse being measured against */
+    struct gps_reference gps;      /* the pulse a calibration is timing */
     int lte_band;                  /* which band the 4G scan will walk */
     int lte_scanning;              /* a calibration-driven band scan is up */
     int searching;                 /* Auto: `startup.session` is looking for a
@@ -375,6 +375,11 @@ struct calibration {
     struct receiver_lease_token drift_token;
     double drift_recent_ppm[DRIFT_RECENT];
     int drift_recent_count;
+    /* What the GPS's pulse last said of the crystal. The crystal and not the
+       residual, so a correction changing leaves them standing. */
+    struct gps_reference pulse;
+    double pulse_crystal_ppm[PULSE_DRIFT_RECENT];
+    int pulse_count;               /* ever; the ring holds the last of them */
 };
 
 /*

@@ -202,9 +202,23 @@ static void test_what_the_correction_is_worth(void) {
     check_str("one from the GPS", rvm.correction,
               "+34 ppm from the GPS pulse");
     check_str("is good too", rvm.correction_health, "good");
+    cal.drift_health = CAL_HEALTH_DRIFT;
+    cal.drift_checked_at = 696.0;
+    snprintf(cal.drift_notice, sizeof(cal.drift_notice), "off");
+    receiver_correction_build(&cal, 700.0, &rvm);
+    check_str("until a check says otherwise", rvm.correction_health, "drifting");
+    check_str("and why", rvm.correction,
+              "+34 ppm from the GPS pulse, checked 4 s ago: off");
+    cal.drift_health = CAL_HEALTH_GOOD;
+    cal.drift_notice[0] = '\0';
     rvm.ppm = 5;
     receiver_correction_build(&cal, 700.0, &rvm);
-    check_str("and is not the one typed over it", rvm.correction,
+    check_str("one measured in another run, checked in this", rvm.correction,
+              "+5 ppm, checked against the GPS pulse 4 s ago");
+    cal.drift_health = CAL_HEALTH_UNKNOWN;
+    cal.drift_checked_at = 0.0;
+    receiver_correction_build(&cal, 700.0, &rvm);
+    check_str("and one typed over it", rvm.correction,
               "not measured in this run");
 }
 

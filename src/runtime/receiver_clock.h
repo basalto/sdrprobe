@@ -30,24 +30,26 @@ struct receiver_clock {
 };
 
 /*
- * Ask if it is time to. `now` is any clock that only goes forward.
+ * Ask if it is time to, and say whether it was: `now` is any clock that only
+ * goes forward.
  *
  * A pulse is seen by the time of the last one having moved between two looks,
  * which are several pulses apart.
  */
-static inline void receiver_clock_poll(struct receiver_clock *c,
+static inline int receiver_clock_poll(struct receiver_clock *c,
                                        struct device_session *source,
-                                       double now) {
+                                      double now) {
     struct device_clock next;
 
     if (now < c->ask_at)
-        return;
+        return 0;
     memset(&next, 0, sizeof(next));
     if (device_clock_status(source, &next) < 0) {
         c->known = 0;
         c->pulse = RECEIVER_PULSE_UNKNOWN;
+        memset(&c->last, 0, sizeof(c->last));
         c->ask_at = now + RECEIVER_CLOCK_RETRY_SECONDS;
-        return;
+        return 1;
     }
     if (!next.has_pulse || !c->known || !c->last.has_pulse)
         c->pulse = RECEIVER_PULSE_UNKNOWN;
@@ -59,6 +61,7 @@ static inline void receiver_clock_poll(struct receiver_clock *c,
     c->ask_at = now + (next.has_gps && !next.gps_answered
                            ? RECEIVER_CLOCK_RETRY_SECONDS
                            : RECEIVER_CLOCK_INTERVAL_SECONDS);
+    return 1;
 }
 
 #endif /* RECEIVER_CLOCK_H */

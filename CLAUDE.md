@@ -1778,8 +1778,13 @@ suggest correcting again. Only with a fix, and only on the `gpsdo` time source:
 on `internal` the device makes a pulse of its own, which reads perfect and
 means nothing. Minutes apart on the B210 it read -3.638 ppm where GSM ARFCN 9
 and LTE EARFCN 6300 read 3.64 and 3.63 of residual. It tunes nothing, so it
-borrows nothing, and Auto does not use it: only an FCCH-backed calibration
-enables the drift re-check.
+borrows nothing, and Auto does not use it.
+
+**The pulse then watches the correction in force**, whoever measured it
+(`update_pulse_drift()`). Each look at the clock, every five seconds, gives one
+reading of the crystal; the median of the last minute against the correction is
+the health dot. It retunes nothing, so it is not opt-in, and while it answers
+the GSM re-check stays away.
 
 **Auto calibration finds its own reference.** `startup_session.{c,h}` is the
 machine, behind the Calibration tab's **Auto** button and `--calibrate auto`:

@@ -71,14 +71,21 @@ void calibration_log_measure(const struct app *app) {
                     (double)app->cal.reference_quality);
 }
 
+/* What a check said of a correction no longer in force. */
+static void forget_health(struct app *app) {
+    app->cal.drift_health = CAL_HEALTH_UNKNOWN;
+    app->cal.drift_checked_at = 0.0;
+    app->cal.drift_notice[0] = '\0';
+}
+
 void calibration_correction_moved(struct app *app, int was) {
     /* Nothing measured this one: drop to grey, and stay there if the measured
        number is typed again (ADR-0006). */
-    if (app->cal.gsm_valid && app->applied.ppm != app->cal.gsm_ppm) {
+    if (app->applied.ppm != was ||
+        (app->cal.gsm_valid && app->applied.ppm != app->cal.gsm_ppm))
+        forget_health(app);
+    if (app->applied.ppm != app->cal.gsm_ppm)
         app->cal.gsm_valid = 0;
-        app->cal.drift_health = CAL_HEALTH_UNKNOWN;
-        app->cal.drift_notice[0] = '\0';
-    }
     if (app->applied.ppm != app->cal.lte_ppm)
         app->cal.lte_valid = 0;
     if (app->applied.ppm != app->cal.gps_ppm)
@@ -154,8 +161,8 @@ enum calibration_save_result calibration_lock_applied(
         app->cal.gps_valid = 1;
         app->cal.gps_ppm = lock->ppm;
     }
-    /* The health indicator turns green only for an FCCH-backed lock; record
-       the calibrated channel so drift can be re-checked. */
+    /* Green at once only for an FCCH-backed lock; record the calibrated
+       channel so drift can be re-checked. A GPS's pulse checks any of them. */
     if (lock->source == CALIBRATION_SOURCE_FCCH) {
         app->cal.gsm_valid = 1;
         app->cal.gsm_expected_hz = lock->expected_hz;
@@ -169,8 +176,7 @@ enum calibration_save_result calibration_lock_applied(
         app->cal.drift_checked_at = app->cal.drift_last_check_at;
     } else {
         app->cal.gsm_valid = 0;
-        app->cal.drift_health = CAL_HEALTH_UNKNOWN;
-        app->cal.drift_notice[0] = '\0';
+        forget_health(app);
     }
     return result;
 }

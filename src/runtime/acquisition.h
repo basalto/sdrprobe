@@ -113,6 +113,10 @@ struct slot_snapshot {
 #define DRIFT_MAX_PPM 2.0
 #define DRIFT_MIN_MEASUREMENTS 8
 #define DRIFT_RECENT 64
+/* The same question asked of a GPS's pulse, one reading for each look at the
+   clock (receiver_clock.h): judged from three, over the last minute. */
+#define PULSE_DRIFT_MIN_READINGS 3
+#define PULSE_DRIFT_RECENT 12
 
 
 /*

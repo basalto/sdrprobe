@@ -52,8 +52,8 @@ suggested -4. Measured, staged and applied through the Viewer, it was saved for
 the receiver and site. The median reads whole ticks, 0.06 ppm, which a
 correction in whole ppm does not notice.
 
-Left: re-checking the drift from the pulse, which needs no retune, and a
-correction finer than 1 ppm. Losing the fix part way was not tried on the
+Left: re-checking the drift from the pulse, which needs no retune (ticket 19),
+and a correction finer than 1 ppm (ticket 20). Losing the fix part way was not tried on the
 board.
 
 **2026-12-28, after review.** Losing the fix and getting it back locked again at

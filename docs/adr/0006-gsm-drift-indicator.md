@@ -2,7 +2,7 @@
 
 ## Status
 
-accepted; amended 2026-12-27 by ADR-0029
+accepted; amended 2026-12-27 by ADR-0029, and 2026-12-28
 
 ## Context and decision
 
@@ -52,3 +52,18 @@ A walk that owns the tuning is a survey sweep, a confirmation pass, a candidate
 being measured, or a band scan; the check waits for it, as it does for a
 recording. A watch never ends, so there it runs between two sweeps, and the
 next one starts when the receiver is back.
+
+## Amendment, 2026-12-28 -- a GPS's pulse checks it too
+
+"Drift cannot be observed passively" holds for a reference on the air. A GPS's
+pulse is timed on the receiver's own clock, so it measures the crystal wherever
+the receiver is tuned (`update_pulse_drift()`). It interrupts nothing, so none
+of what made the re-check opt-in and infrequent applies: it runs whenever a GPS
+with a fix sends its pulse, and the GSM re-check waits while it does.
+
+Green no longer requires an FCCH-backed lock. It means the correction in force
+was measured in this run, by GSM, LTE or the pulse, or that the pulse agrees
+with it to within `DRIFT_MAX_PPM`; red, that a check found it further out. The
+pulse judges a typed or restored correction as it does a measured one, and a
+correction of zero that nothing measured not at all. A changed correction still
+goes grey until something has checked it, and a drift is still only reported.

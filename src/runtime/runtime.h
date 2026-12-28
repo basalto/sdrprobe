@@ -338,6 +338,9 @@ void update_scan(struct app *app);
 
 void update_calibration_measurement(struct app *app);
 void update_drift_check(struct app *app, int have_block);
+/* After each look at the receiver's clock: whether the GPS's pulse still
+   agrees with the correction in force. Tunes nothing. */
+void update_pulse_drift(struct app *app, double now);
 /*
  * Give up a re-check under way and give the receiver back, leaving the health
  * indicator as it was found. Before anything else moves the receiver: the
