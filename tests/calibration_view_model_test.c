@@ -327,7 +327,47 @@ static void test_what_was_measured_is_shown(void) {
     check_int("and says it is one", m.searching, 1);
 }
 
+static void test_a_gps_measures_too(void) {
+    struct calibration_view_model m;
+    struct receiver_clock clock;
+
+    blank();
+    cal.technology = CALIBRATE_ON_GPS;
+    cal.track.source = CALIBRATION_SOURCE_GPS;
+    cal.started_at = now - 40.0;
+    residuals(40, 0.01);
+    cal.track.recent_head = 40;
+    cal.track.recent_ppm[39] = 3.62;
+    m = build();
+    check_str("by name", m.source, "gps");
+    check_close("the last pulse, with no carrier to measure it by",
+                m.observed_ppm, 3.62, 1e-9);
+    check_str("no lock without a fix", m.unmet, "no-fix");
+    cal.fcch_confidence = 1.0f;
+    m = build();
+    check_int("and one with", m.locked, 1);
+
+    cal.gps_valid = 1;
+    cal.gps_ppm = -4;
+    m = build();
+    check_int("alone it agrees with nobody", m.have_both, 0);
+    cal.gsm_valid = cal.lte_valid = 1;
+    cal.gsm_ppm = -3;
+    cal.lte_ppm = -7;
+    m = build();
+    check_close("of three, the furthest apart", m.references_apart_ppm, 4.0,
+                1e-9);
+
+    memset(&clock, 0, sizeof(clock));
+    calibration_gps_build(&clock, &m);
+    check_int("not offered where nothing answers", m.gps_offered, 0);
+    clock.known = clock.last.has_pulse = 1;
+    calibration_gps_build(&clock, &m);
+    check_int("offered where it does", m.gps_offered, 1);
+}
+
 int main(void) {
+    test_a_gps_measures_too();
     test_what_was_measured_is_shown();
     test_either_scan_counts();
     test_the_source_is_named();

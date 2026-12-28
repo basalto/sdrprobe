@@ -260,6 +260,18 @@ static void test_an_fcch_lock_turns_the_indicator_green(void) {
               on_file("SN1", "home", -999), 32);
 }
 
+static void test_a_gps_lock_is_saved(void) {
+    begin();
+    lock(CALIBRATION_SOURCE_GPS, 0, -4);
+    settings_stage_lock(&app);
+    check_int("a GPS lock applies", apply(), 0);
+    check_int("and is on file", on_file("SN1", "home", -999), -4);
+    check_int("its reference is valid", app.cal.gps_valid, 1);
+    check_int("at its correction", app.cal.gps_ppm, -4);
+    check_int("and no cell claims it", app.cal.lte_valid || app.cal.gsm_valid,
+              0);
+}
+
 static void test_an_lte_lock_is_saved_and_not_green(void) {
     begin();
     lock(CALIBRATION_SOURCE_LTE, 6200, 33);
@@ -453,6 +465,7 @@ int main(void) {
     test_an_unlocked_result_cannot_be_staged();
     test_a_lock_confirming_a_typed_number_is_saved();
     test_an_fcch_lock_turns_the_indicator_green();
+    test_a_gps_lock_is_saved();
     test_an_lte_lock_is_saved_and_not_green();
     test_a_typed_change_ends_a_standing_lock();
     test_a_refusal_files_nothing_and_can_be_retried();

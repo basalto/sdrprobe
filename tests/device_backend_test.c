@@ -122,14 +122,14 @@ static const struct device_backend fake_backend = {
     "fake",       fake_open,    fake_close,   fake_set_frequency,
     fake_frequency, fake_set_rate, fake_rate,  fake_set_ppm,
     fake_ppm,     fake_set_gain, fake_gain,   fake_flush,
-    fake_stream,  fake_stop,
+    fake_stream,  fake_stop,    NULL,
 };
 
 /* A backend that implements almost nothing, which is the case the wrappers
    exist to survive: a NULL entry must be a refusal, not a crash. */
 static const struct device_backend sparse_backend = {
     "sparse", NULL, NULL, NULL, NULL, NULL, NULL,
-    NULL, NULL, NULL, NULL, NULL, NULL, NULL,
+    NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
 };
 
 static void test_the_contract_round_trips(void) {

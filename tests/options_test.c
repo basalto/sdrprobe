@@ -411,6 +411,7 @@ static void test_headless_calibration(void) {
     const char *both[] = { "sdrprobe", "headless", "--calibrate",
                           "lte", "--earfcn",
                            "6200", "--calibrate-band", "20" };
+    const char *gps[] = { "sdrprobe", "headless", "--calibrate", "gps" };
     const char *nonsense[] = { "sdrprobe", "headless", "--calibrate", "5g" };
     const char *stray[] = { "sdrprobe", "headless", "--calibrate-band", "20" };
     const char *clash[] = { "sdrprobe", "headless", "--calibrate",
@@ -433,6 +434,9 @@ static void test_headless_calibration(void) {
     check_true("but not both, which is two answers to one question",
                parse_options(8, (char **)both, &options) < 0);
 
+    check_int("the GPS needs no channel",
+              parse_options(4, (char **)gps, &options), 0);
+    check_int("and is its own reference", options.calibrate, 4);
     check_true("an unknown technology is refused",
                parse_options(4, (char **)nonsense, &options) < 0);
     check_true("a band with nothing to calibrate is refused",

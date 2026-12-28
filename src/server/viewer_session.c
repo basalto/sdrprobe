@@ -353,7 +353,11 @@ static int viewer_session_handle_command(void *ctx, const struct viewer_command 
              : cmd->reference == VIEWER_CALIBRATE_SCAN_LTE
                  ? calibration_scan_lte(app, cmd->value)
                  : calibration_measure_on(
-                       app, cmd->reference == VIEWER_CALIBRATE_LTE,
+                       app,
+                       cmd->reference == VIEWER_CALIBRATE_LTE
+                           ? CALIBRATE_ON_LTE
+                       : cmd->reference == VIEWER_CALIBRATE_GPS
+                           ? CALIBRATE_ON_GPS : CALIBRATE_ON_GSM,
                        cmd->value)) < 0) {
             /* The overlay's own status line, quoted rather than reworded. */
             snprintf(error, error_cap, "%s",
@@ -872,6 +876,8 @@ int viewer_session_run(struct app *app) {
             scope_view_model_build(&in, &svm);
             receiver_correction_build(&app->cal, monotonic_seconds(),
                                       &svm.receiver);
+            receiver_clock_poll(&app->clock, &app->source, now);
+            receiver_clock_build(&app->clock, &svm.receiver);
         }
         /* The shell's half of what a Viewer is told -- the screen, the
            tuning and ADR-0027's generation. Named here because the three
@@ -1077,6 +1083,7 @@ int viewer_session_run(struct app *app) {
                                          app->bandscan.running,
                                          &app->set.staged_lock, &cvm);
             calibration_claim_build(&app->installation, &cvm);
+            calibration_gps_build(&app->clock, &cvm);
             viewer_link_publish_cal_state(&link, &cvm, now_ms);
             cal_published_at = now;
         }

@@ -118,6 +118,10 @@ enum calibration_save_result calibration_lock_applied(
         app->cal.lte_ppm = lock->ppm;
         app->cal.lte_earfcn = lock->channel;
     }
+    if (lock->source == CALIBRATION_SOURCE_GPS) {
+        app->cal.gps_valid = 1;
+        app->cal.gps_ppm = lock->ppm;
+    }
     /* The health indicator turns green only for an FCCH-backed lock; record
        the calibrated channel so drift can be re-checked. */
     if (lock->source == CALIBRATION_SOURCE_FCCH) {

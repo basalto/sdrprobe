@@ -147,7 +147,7 @@ CORE_HDR=$(SRC)/runtime/options.h $(SRC)/runtime/config.h $(SRC)/core/reading_or
 	$(SRC)/core/clock_chain.h $(SRC)/tech/lte_chain_analysis.h $(SRC)/core/survey_carrier.h \
 	$(SRC)/core/survey_confirm.h $(SRC)/runtime/site_history.h $(SRC)/runtime/survey_store.h \
 	$(SRC)/runtime/survey_record.h $(SRC)/core/signal_frame.h $(SRC)/runtime/receiver_runtime.h \
-	$(SRC)/runtime/frame_advance.h $(SRC)/model/receiver_view_model.h $(SRC)/model/scope_view_model.h $(SRC)/model/scope_charts.h \
+	$(SRC)/runtime/frame_advance.h $(SRC)/model/receiver_view_model.h $(SRC)/runtime/receiver_clock.h $(SRC)/runtime/gps_reference.h $(SRC)/core/nmea.h $(SRC)/model/scope_view_model.h $(SRC)/model/scope_charts.h \
 	$(SRC)/model/survey_view_model.h $(SRC)/model/band_plan_view.h $(SRC)/model/site_seen.h $(SRC)/model/survey_tuning.h \
 	$(SRC)/model/fm_view_model.h $(SRC)/model/gsm_view_model.h $(SRC)/model/adsb_view_model.h $(SRC)/model/tetra_view_model.h $(SRC)/model/srd_view_model.h $(SRC)/model/lte_view_model.h $(SRC)/model/settings_view_model.h $(SRC)/model/calibration_view_model.h $(SRC)/runtime/runtime.h $(SRC)/server/websocket.h \
 	$(SRC)/server/viewer_link.h $(SRC)/server/viewer_session.h $(SRC)/server/loop_watch.h $(SRC)/server/process_cpu.h \
@@ -296,6 +296,7 @@ check-scope-view-model: $(TESTS)/scope_view_model_test.c $(TESTS)/check.h \
 # `.scratch/layer-boundaries/issues/03-*` item 4. No sample block and no
 # scatter history: two plain structs in, one out, and `-lm` alone.
 check-receiver-view-model: $(TESTS)/receiver_view_model_test.c $(TESTS)/check.h \
+		$(SRC)/runtime/receiver_clock.h $(SRC)/core/nmea.h $(SRC)/runtime/device_backend.h \
 		$(SRC)/runtime/receiver_view_model.c $(SRC)/model/receiver_view_model.h $(SRC)/runtime/app.h
 	@mkdir -p $(BUILD)
 	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -I$(TESTS) \
@@ -736,7 +737,8 @@ check-pipelines: sdrprobe $(TESTS)/pipelines.sh $(FORMAT16)
 
 # When a frequency correction may be trusted (ADR-0004). Pure arithmetic, so
 # the rule can be checked clause by clause without a receiver.
-check-calibration: $(TESTS)/calibration_gate_test.c $(TESTS)/check.h $(SRC)/runtime/calibration_gate.h
+check-calibration: $(TESTS)/calibration_gate_test.c $(TESTS)/check.h $(SRC)/runtime/calibration_gate.h \
+		$(SRC)/runtime/gps_reference.h $(SRC)/runtime/device_backend.h
 	@mkdir -p $(BUILD)
 	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/calibration_gate_test \
 		$(TESTS)/calibration_gate_test.c -lm

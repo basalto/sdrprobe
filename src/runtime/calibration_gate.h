@@ -34,6 +34,8 @@
  * references, and a buffer holding both has a centre belonging to neither.
  */
 #define CALIBRATION_SOURCE_LTE 2
+/* The GPS's pulse, against the device's own clock (gps_reference.h). */
+#define CALIBRATION_SOURCE_GPS 3
 #define CALIBRATION_FCCH_MISS_LIMIT 12
 
 /*
@@ -129,6 +131,7 @@ static inline const char *calibration_source_name(int source) {
     switch (source) {
     case CALIBRATION_SOURCE_FCCH:     return "fcch";
     case CALIBRATION_SOURCE_LTE:      return "lte";
+    case CALIBRATION_SOURCE_GPS:      return "gps";
     case CALIBRATION_SOURCE_CENTROID: return "centroid";
     }
     return "unknown";
@@ -169,6 +172,10 @@ static inline const char *calibration_gate_unmet(double elapsed_seconds,
         if (quality < CALIBRATION_MIN_PSS)
             return "weak-cell";
         break;
+    case CALIBRATION_SOURCE_GPS:
+        if (quality < 1.0f)
+            return "no-fix";
+        break;
     default:
         if (quality < CALIBRATION_MIN_PROMINENCE_DB)
             return "weak-carrier";
@@ -185,7 +192,8 @@ static inline int calibration_is_stable(double elapsed_seconds,
      * What "good enough" means depends on what measured it. A tone lock is
      * its own quality gate -- the detector would not have locked otherwise.
      * A centroid needs the carrier to stand clear of the floor. An LTE offset
-     * needs the cell search to have actually found a cell.
+     * needs the cell search to have actually found a cell. A pulse needs the
+     * GPS to have a fix.
      */
     int quality_ok;
     switch (source) {
@@ -194,6 +202,9 @@ static inline int calibration_is_stable(double elapsed_seconds,
         break;
     case CALIBRATION_SOURCE_LTE:
         quality_ok = quality >= CALIBRATION_MIN_PSS;
+        break;
+    case CALIBRATION_SOURCE_GPS:
+        quality_ok = quality >= 1.0f;   /* 1 while there is a fix */
         break;
     default:
         quality_ok = quality >= CALIBRATION_MIN_PROMINENCE_DB;
@@ -348,6 +359,15 @@ calibration_track(struct calibration_tracker *t, int have_fcch,
         return CALIBRATION_NOTHING;
     }
     return CALIBRATION_USE_CENTROID;
+}
+
+/* The newest residual, or 0 with none. */
+static inline double
+calibration_tracker_latest(const struct calibration_tracker *t) {
+    return t->recent_count
+               ? t->recent_ppm[(t->recent_head + CALIBRATION_RECENT - 1) %
+                               CALIBRATION_RECENT]
+               : 0.0;
 }
 
 /* Record one residual and recompute what the gate reads. */

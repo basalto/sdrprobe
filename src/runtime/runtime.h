@@ -271,7 +271,7 @@ void calibration_follow_search(struct app *app,
                                const struct startup_session *s);
 /* Choosing the reference (calibration_reference.c). Each drops what was being
    measured, opens calibration if it is not open, and returns -1 with the
-   reason in `cal.status`. `technology` is 0 for GSM and 1 for LTE; a channel
+   reason in `cal.status`. `technology` is an enum calibration_technology; a channel
    of 0 is that technology's default. */
 int calibration_measure_on(struct app *app, int technology, int channel);
 int calibration_scan_gsm(struct app *app);

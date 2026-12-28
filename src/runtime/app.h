@@ -30,6 +30,8 @@
 #include "tech/fm_session.h"
 #include "runtime/installation.h"
 #include "runtime/device_backend.h"
+#include "runtime/gps_reference.h"
+#include "runtime/receiver_clock.h"
 #include "core/sdr_dsp.h"
 #include "runtime/receiver_runtime.h"
 #include "core/signal_frame.h"
@@ -288,6 +290,13 @@ struct band_scan {
     struct receiver_lease_token lease_token;
 };
 
+/* What a calibration measures against, as `technology` below holds it. */
+enum calibration_technology {
+    CALIBRATE_ON_GSM = 0,
+    CALIBRATE_ON_LTE = 1,
+    CALIBRATE_ON_GPS = 2
+};
+
 struct calibration {
     float workspace[SDR_DSP_FFT_SIZE];
     int running;
@@ -313,7 +322,7 @@ struct calibration {
     int suggested_ppm;
 
     int open;                      /* the Calibration tab is up */
-    int technology;                /* 0 = 2G, 1 = 4G */
+    int technology;                /* enum calibration_technology */
     uint32_t expected_hz;          /* the carrier being measured against */
     /*
      * What the overlay's status line says.
@@ -339,6 +348,9 @@ struct calibration {
     int lte_valid;
     int lte_earfcn;
     int lte_ppm;                   /* what the LTE reference suggested */
+    int gps_valid;
+    int gps_ppm;
+    struct gps_reference gps;      /* the pulse being measured against */
     int lte_band;                  /* which band the 4G scan will walk */
     int lte_scanning;              /* a calibration-driven band scan is up */
     int searching;                 /* Auto: `startup.session` is looking for a
@@ -757,6 +769,7 @@ struct app {
        it. This was an `rtlsdr_dev_t *`, which is why `<rtl-sdr.h>` used to be
        included by a header every view reads. */
     struct device_session source;
+    struct receiver_clock clock;
     FILE *capture;
     int signals_ready;
     int receiver_mode;

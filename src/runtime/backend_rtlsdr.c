@@ -214,6 +214,7 @@ static const struct device_backend rtlsdr_backend = {
     rtl_flush,
     rtl_stream,
     rtl_stop,
+    NULL,                 /* clock_status: a crystal, and it cannot say */
 };
 
 const struct device_backend *device_backend_rtlsdr(void) {

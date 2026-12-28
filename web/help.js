@@ -262,6 +262,9 @@ const HELP = {
         'cal-earfcn cal-lte'],
       ['Scan band buttons', 'find LTE cells in that band. Click a row to '
         + 'measure on it.', 'cal-bands'],
+      ['Measure on GPS', 'offered by a receiver with a GPS. Times the GPS\'s '
+        + 'pulse, once a second, on the receiver\'s own clock, so it needs a '
+        + 'fix and nothing on air.', 'cal-gps'],
       ['Stop', 'ends the measurement, the scan or the search.', 'cal-stop'],
       ['The waterfall', 'the carrier being measured. Green is where it should '
         + 'be and orange is where it was found: the gap is the error of the '
@@ -283,6 +286,10 @@ const HELP_PAGE = ['Every tab', [
     + 'Calibration, and h this. Not while you are typing in a field.'],
   ['The line under the tabs', 'where the receiver is tuned, how fast it '
     + 'samples and its correction. A refusal is written below it in red.'],
+  ['clock', 'on the same line, for a receiver that can say: what its frequency '
+    + 'runs from, and whether its GPS has a fix and is sending its pulse once '
+    + 'a second. A GPS with a fix does not correct the frequency by itself; '
+    + 'the correction still does, and Calibration can measure it from the GPS.'],
   ['correction', 'at the top right: what the frequencies are corrected by, '
     + 'what it was measured against, and when that was last checked. Red means '
     + 'a check found it had drifted.'],

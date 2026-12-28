@@ -207,6 +207,7 @@ static const struct device_backend capture_backend = {
     capture_flush,
     capture_stream,
     capture_stop,
+    NULL,                 /* clock_status: a file has no clock */
 };
 
 const struct device_backend *device_backend_capture(void) {

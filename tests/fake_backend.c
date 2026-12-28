@@ -144,7 +144,8 @@ static const struct device_backend fake = {
     fake_gain,
     fake_flush,
     fake_stream,
-    fake_stop
+    fake_stop,
+    NULL
 };
 
 const struct device_backend *fake_backend(void) { return &fake; }

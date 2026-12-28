@@ -55,8 +55,9 @@ void calibration_select_technology(struct app *app, int technology) {
         snprintf(app->cal.status, sizeof(app->cal.status),
                  "Select GSM 900 ARFCN 1-124, then press Start");
     } else {
+        app->cal.channel[0] = '\0';
         snprintf(app->cal.status, sizeof(app->cal.status),
-                 "5G channel tables are not implemented yet");
+                 "Measures the crystal against the GPS's pulse");
     }
     app->cal.channel_length = (int)strlen(app->cal.channel);
 }
@@ -135,9 +136,35 @@ static int start_lte_calibration(struct app *app) {
     return 0;
 }
 
+/*
+ * Against the GPS's pulse. The receiver is not borrowed: the pulse is timed on
+ * its clock, and what it is tuned to does not come into it.
+ */
+static int start_gps_calibration(struct app *app) {
+    struct device_clock clock;
+
+    if (device_clock_status(&app->source, &clock) < 0 || !clock.has_pulse) {
+        snprintf(app->cal.status, sizeof(app->cal.status),
+                 "This receiver has no GPS pulse to measure against");
+        return -1;
+    }
+    memset(&app->cal.gps, 0, sizeof(app->cal.gps));
+    calibration_tracker_init(&app->cal.track);
+    app->cal.track.source = CALIBRATION_SOURCE_GPS;
+    app->cal.fcch_confidence = 0.0f;
+    app->cal.started_at = monotonic_seconds();
+    app->cal.running = 1;
+    debug_log_write("cal", "begin gps applied_ppm %d", app->applied.ppm);
+    snprintf(app->cal.status, sizeof(app->cal.status),
+             "Waiting for the GPS's pulse");
+    return 0;
+}
+
 int start_calibration(struct app *app) {
     int arfcn;
     uint32_t expected;
+    if (app->cal.technology == CALIBRATE_ON_GPS)
+        return start_gps_calibration(app);
     if (app->cal.technology == 1)
         return start_lte_calibration(app);
     if (app->cal.technology != 0 || app->cal.band != 0) {
@@ -248,16 +275,10 @@ static void cal_log_measure(const struct app *app) {
                     "measure %d observed_ppm %.2f centre_ppm %.2f "
                     "sem_ppm %.2f spread_ppm %.2f source %s quality %.2f",
                     app->cal.track.measurements,
-                    app->cal.expected_hz
-                        ? app->cal.offset_hz / (double)app->cal.expected_hz *
-                              1e6
-                        : 0.0,
+                    calibration_tracker_latest(&app->cal.track),
                     app->cal.track.recent_center, app->cal.track.recent_sem,
                     app->cal.track.recent_spread,
-                    app->cal.track.source == CALIBRATION_SOURCE_FCCH
-                        ? "fcch"
-                        : app->cal.track.source == CALIBRATION_SOURCE_LTE
-                              ? "lte" : "centroid",
+                    calibration_source_name(app->cal.track.source),
                     (double)app->cal.fcch_confidence);
 }
 
@@ -346,6 +367,58 @@ static void update_lte_calibration(struct app *app) {
 }
 
 /*
+ * One look at the GPS's pulse.
+ */
+static void update_gps_calibration(struct app *app) {
+    struct calibration *cal = &app->cal;
+    double now = monotonic_seconds();
+    struct device_clock clock;
+    enum gps_reading reading;
+    double crystal_ppm = 0.0;
+
+    if (now < cal->gps.ask_at)
+        return;
+    memset(&clock, 0, sizeof(clock));
+    device_clock_status(&app->source, &clock);
+    reading = gps_reference_observe(&cal->gps, &clock, &crystal_ppm);
+    cal->gps.ask_at = now + (reading == GPS_READING_SILENT
+                                 ? GPS_REFERENCE_RETRY_SECONDS
+                                 : GPS_REFERENCE_INTERVAL_SECONDS);
+    cal->fcch_confidence = reading >= GPS_READING_WAITING ? 1.0f : 0.0f;
+    if (reading == GPS_READING_MEASURED) {
+        calibration_tracker_use(&cal->track, CALIBRATION_SOURCE_GPS);
+        calibration_tracker_observe(
+            &cal->track,
+            gps_reference_residual(app->applied.ppm, crystal_ppm));
+        cal_log_measure(app);
+        cal->suggested_ppm =
+            app->applied.ppm - (int)lround(cal->track.recent_center);
+    }
+    cal->track.stable = calibration_is_stable(
+        now - cal->started_at, cal->track.measurements,
+        cal->track.recent_count, cal->track.recent_sem, cal->track.source,
+        cal->fcch_confidence);
+    if (reading == GPS_READING_SILENT)
+        snprintf(cal->status, sizeof(cal->status),
+                 "The GPS is not answering");
+    else if (reading == GPS_READING_NO_FIX)
+        snprintf(cal->status, sizeof(cal->status),
+                 "The GPS has no fix yet (%d satellites in use); it needs a "
+                 "clear view of the sky", clock.gps_satellites);
+    else if (!cal->track.measurements)
+        snprintf(cal->status, sizeof(cal->status),
+                 "Waiting for the GPS's pulse");
+    else
+        snprintf(cal->status, sizeof(cal->status),
+                 "%s (GPS pulse): %d pulses, +/- %.2f PPM, crystal %+.2f PPM, "
+                 "suggested %+d PPM",
+                 cal->track.stable ? "Stable lock" : "Acquiring",
+                 cal->track.measurements, cal->track.recent_sem,
+                 (double)app->applied.ppm - cal->track.recent_center,
+                 cal->suggested_ppm);
+}
+
+/*
  * The 4G scan: the same walk the LTE decode view does, driven from here.
  *
  * Reusing it rather than writing a second one is the point -- the coarse-to-
@@ -384,6 +457,10 @@ void update_calibration_measurement(struct app *app) {
     }
     if (!app->cal.running)
         return;
+    if (app->cal.technology == CALIBRATE_ON_GPS) {
+        update_gps_calibration(app);
+        return;
+    }
     if (app->cal.technology == 1) {
         double waited = monotonic_seconds() - app->cal.started_at;
         if (waited < CALIBRATION_SETTLE_SECONDS) {

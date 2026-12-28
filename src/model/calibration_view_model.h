@@ -53,7 +53,8 @@ struct calibration_view_model {
     int open;
     int running;
 
-    /* The staged reference. `technology` is 0 for 2G and 1 for 4G, and
+    /* The staged reference. `technology` is 0 for 2G, 1 for 4G and 2
+       for the GPS's pulse, which has no channel, and
        `channel` is the ARFCN or EARFCN as typed -- text, because it is text
        until it parses. */
     int technology;
@@ -107,10 +108,13 @@ struct calibration_view_model {
        receiver has one of its own here, or has no name to put on it. */
     char claim_label[32];
 
-    /* The two references. `agree` is 0 when fewer than two have measured,
-       which is its own answer and not "they disagree". */
+    /* The references. `have_both` is 0 when fewer than two have measured,
+       which is its own answer and not "they disagree"; with three, the two
+       furthest apart are compared. */
     int gsm_valid, gsm_ppm, gsm_arfcn;
     int lte_valid, lte_ppm, lte_earfcn;
+    int gps_valid, gps_ppm;
+    int gps_offered;            /* this receiver has a pulse to measure on */
     int have_both;
     double references_apart_ppm;
 
@@ -131,6 +135,12 @@ void calibration_view_model_build(const struct calibration *cal, double now,
                                   int applied_ppm, int gsm_scanning,
                                   const struct calibration_lock *staged,
                                   struct calibration_view_model *out);
+
+struct receiver_clock;
+
+/* Whether the GPS is on offer, filled after the rest. */
+void calibration_gps_build(const struct receiver_clock *clock,
+                           struct calibration_view_model *out);
 
 struct installation;
 

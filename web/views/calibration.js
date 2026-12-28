@@ -34,6 +34,7 @@ const CalibrationView = (function () {
         cells: document.getElementById('cal-cells'),
         stage: document.getElementById('cal-stage'),
         claim: document.getElementById('cal-claim'),
+        gpsBox: document.getElementById('cal-gps-box'),
         claimBox: document.getElementById('cal-claim-box'),
         staged: document.getElementById('cal-staged'),
       };
@@ -72,6 +73,7 @@ const CalibrationView = (function () {
     'scatter-too-wide': 'the scatter is too wide to mean anything yet '
       + '— this one will not clear by waiting',
     'weak-cell': 'the cell search barely found a cell',
+    'no-fix': 'the GPS has no fix',
     'weak-carrier': 'the carrier barely stands clear of its floor',
   };
 
@@ -194,7 +196,7 @@ const CalibrationView = (function () {
       // Both numbers, because the sequence is what shows whether the
       // scatter is the estimator or the crystal -- which is why
       // `--calibrate` prints every residual rather than a summary.
-      row('This block', signed(s.observed_ppm) + ' ppm'),
+      row(s.source === 'gps' ? 'This pulse' : 'This block', signed(s.observed_ppm) + ' ppm'),
       row('Median of the run', signed(s.centre_ppm) + ' ppm'),
       row('Standard error', s.sem_ppm.toFixed(2) + ' ppm'),
       row('Spread', s.spread_ppm.toFixed(2) + ' ppm'),
@@ -202,7 +204,8 @@ const CalibrationView = (function () {
       // suggesting a correction belonging to neither, so what measured
       // these is not a detail.
       row('Measured by', s.source),
-      row('Readings', s.residuals + ' of ' + s.measurements + ' blocks'),
+      row('Readings', s.residuals + ' of ' + s.measurements
+        + (s.source === 'gps' ? ' pulses' : ' blocks')),
       row('Verdict', s.locked
         ? 'locked'
         : (UNMET_TEXT[s.unmet] || s.unmet || 'not measuring'),
@@ -222,6 +225,8 @@ const CalibrationView = (function () {
     if (s.lte.valid)
       refs.push('LTE EARFCN ' + s.lte.earfcn + ': ' + signed(s.lte.ppm, 0)
         + ' ppm');
+    if (s.gps.valid)
+      refs.push('GPS pulse: ' + signed(s.gps.ppm, 0) + ' ppm');
     if (s.have_both)
       refs.push(s.apart_ppm <= 2
         ? '— they agree to ' + s.apart_ppm.toFixed(1) + ' ppm'
@@ -240,7 +245,7 @@ const CalibrationView = (function () {
     renderMarks();
     // The channel being measured, unless somebody is typing another.
     const field = s.technology === 1 ? e.earfcn : e.arfcn;
-    if ((s.running || s.searching) && s.channel !== shownChannel
+    if (s.channel && (s.running || s.searching) && s.channel !== shownChannel
         && document.activeElement !== field) {
       field.value = s.channel;
       shownChannel = s.channel;
@@ -249,6 +254,7 @@ const CalibrationView = (function () {
     e.stage.disabled = !s.locked;
     e.stage.style.opacity = s.locked ? '1' : '0.45';
     e.staged.textContent = s.staged_note || '';
+    e.gpsBox.hidden = !s.gps.offered;
     e.claimBox.hidden = !s.claim_label;
     if (s.claim_label && e.claim.textContent !== s.claim_label)
       e.claim.textContent = s.claim_label;
@@ -298,6 +304,8 @@ const CalibrationView = (function () {
         } });
       bindReadout(e.scan, (x) => channelScanText(e.scan, x, gsm));
       e.auto.addEventListener('click', () => send('calibrate auto'));
+      document.getElementById('cal-gps').addEventListener('click',
+        () => send('calibrate gps'));
       e.scanGsm.addEventListener('click', () => send('calibrate scan-gsm'));
       e.scan.addEventListener('click', (ev) => {
         const a = gsm && !gsm.scanning ? channelScanAt(e.scan, ev, gsm) : 0;
@@ -335,6 +343,9 @@ const CalibrationView = (function () {
       + '<div id="cal-search">' + button('cal-auto', 'Auto')
       + '<span style="color:' + MUTED + ';font-size:12px">measure against a '
       + 'cell it finds, and check it on a second</span></div>'
+      + '<div id="cal-gps-box" hidden>' + button('cal-gps', 'Measure on GPS')
+      + '<span style="color:' + MUTED + ';font-size:12px">about 35 s, with a '
+      + 'GPS fix and no cell needed</span></div>'
       + '<div>' + channelField('cal-arfcn', 'GSM ARFCN', '113')
       + button('cal-gsm', 'Measure')
       + button('cal-scan-gsm', 'Scan GSM 900') + '</div>'

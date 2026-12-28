@@ -1,4 +1,5 @@
 #include "runtime/calibration_gate.h"
+#include "runtime/gps_reference.h"
 #include "check.h"
 
 #include <math.h>
@@ -425,7 +426,71 @@ static void test_what_an_lte_offset_must_be_worth(void) {
                                       CALIBRATION_SOURCE_LTE, 0.85f));
 }
 
+/*
+ * The crystal against the GPS's pulse. The numbers are the B210's: 58 ticks
+ * short of 16 million a second is 3.625 ppm slow.
+ */
+static void test_a_pulse_measures_the_crystal(void) {
+    struct gps_reference g;
+    struct device_clock c;
+    double ppm = 99.0;
+
+    memset(&g, 0, sizeof(g));
+    memset(&c, 0, sizeof(c));
+    check_int("no GPS", gps_reference_observe(&g, &c, &ppm),
+              GPS_READING_SILENT);
+    c.has_gps = c.gps_answered = c.has_pulse = 1;
+    c.pulse_at = 5000000000LL;
+    check_int("a pulse without a fix is not believed",
+              gps_reference_observe(&g, &c, &ppm), GPS_READING_NO_FIX);
+    c.gps_fix = 1;
+    c.pulse_at += 999996375LL;
+    check_int("nor is one timed from it",
+              gps_reference_observe(&g, &c, &ppm), GPS_READING_WAITING);
+    check_int("the same pulse again is not another",
+              gps_reference_observe(&g, &c, &ppm), GPS_READING_WAITING);
+    check_close("and nothing was reported", ppm, 99.0, 0.0);
+    c.pulse_at += 999996375LL;
+    check_int("the next one measures", gps_reference_observe(&g, &c, &ppm),
+              GPS_READING_MEASURED);
+    check_close("a slow crystal", ppm, -3.625, 1e-6);
+    c.pulse_at += 3 * 999996375LL;
+    check_int("two missed", gps_reference_observe(&g, &c, &ppm),
+              GPS_READING_MEASURED);
+    check_close("change nothing", ppm, -3.625, 1e-6);
+
+    ppm = 99.0;
+    c.pulse_at += 1400000000LL;
+    check_int("a clock that was set is no measurement",
+              gps_reference_observe(&g, &c, &ppm), GPS_READING_WAITING);
+    c.pulse_at = 1000;
+    check_int("nor one that went back",
+              gps_reference_observe(&g, &c, &ppm), GPS_READING_WAITING);
+    check_close("and neither reported", ppm, 99.0, 0.0);
+    c.pulse_at += 1000010000LL;
+    check_int("the one after is good", gps_reference_observe(&g, &c, &ppm),
+              GPS_READING_MEASURED);
+    check_close("a fast crystal", ppm, 10.0, 1e-6);
+
+    /* GSM and LTE read +3.64 on this crystal, minutes from the pulse. */
+    check_close("uncorrected, a slow crystal reads high",
+                gps_reference_residual(0, -3.64), 3.64, 1e-9);
+    check_close("corrected, only the rest is left",
+                gps_reference_residual(-4, -3.64), -0.36, 1e-9);
+
+    check_true("a pulse locks with a fix",
+               calibration_is_stable(40.0, 32, 32, 0.01,
+                                     CALIBRATION_SOURCE_GPS, 1.0f));
+    check_true("and not without",
+               !calibration_is_stable(40.0, 32, 32, 0.01,
+                                      CALIBRATION_SOURCE_GPS, 0.0f));
+    check_str("which is said",
+              calibration_gate_unmet(40.0, 32, 32, 0.01,
+                                     CALIBRATION_SOURCE_GPS, 0.0f), "no-fix");
+}
+
 int main(void) {
+    test_a_pulse_measures_the_crystal();
     test_a_good_lock_passes();
     test_each_clause_refuses();
     test_prominence_only_gates_the_centroid();

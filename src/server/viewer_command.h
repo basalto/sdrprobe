@@ -31,7 +31,7 @@ enum viewer_command_type {
     VIEWER_COMMAND_SET,
     VIEWER_COMMAND_APPLY,
     /*
-     * `calibrate gsm|lte` starts a measurement against that reference and
+     * `calibrate gsm|lte|gps` starts a measurement against that reference and
      * `calibrate stop` ends it. Neither applies the result, and that is
      * deliberate: a calibration writes a standing fact about this receiver at
      * this site (ADR-0018, ADR-0022). `calibrate stage` stages a lock's
@@ -169,6 +169,7 @@ enum viewer_select {
 enum viewer_calibrate {
     VIEWER_CALIBRATE_GSM = 0,
     VIEWER_CALIBRATE_LTE,
+    VIEWER_CALIBRATE_GPS,
     /* Find a reference, measure it, and check it against a second. */
     VIEWER_CALIBRATE_AUTO,
     VIEWER_CALIBRATE_SCAN_GSM,

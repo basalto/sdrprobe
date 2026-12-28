@@ -443,6 +443,10 @@ static void test_calibrate_names_its_reference(void) {
     check_int("the LTE one", parse("calibrate lte", &cmd, error), 0);
     check_int("against a cell", cmd.reference, VIEWER_CALIBRATE_LTE);
 
+    check_int("the GPS", parse("calibrate gps", &cmd, error), 0);
+    check_int("against its pulse", cmd.reference, VIEWER_CALIBRATE_GPS);
+    check_int("which has no channel", parse("calibrate gps 1", &cmd, error),
+              -1);
     check_int("and stopping", parse("calibrate stop", &cmd, error), 0);
     check_int("is the same command", cmd.type, VIEWER_COMMAND_CALIBRATE);
     check_int("asking for a stop", cmd.reference, VIEWER_CALIBRATE_STOP);

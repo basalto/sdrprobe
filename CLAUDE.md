@@ -1750,6 +1750,7 @@ Calibrating from a script, which is how the gate is reachable at all
 ./sdrprobe headless --calibrate gsm --arfcn 113
 ./sdrprobe headless --calibrate lte --earfcn 6200
 ./sdrprobe headless --calibrate lte --calibrate-band 20     # scan, take the best
+./sdrprobe headless --calibrate gps                         # B210, GPS with a fix
 ```
 
 One `cal-measure` line per residual and a `calibrate-result` at the end saying
@@ -1767,6 +1768,17 @@ different centres and a buffer holding both passes the gate while suggesting a
 correction belonging to neither. An LTE calibration borrows 1.92 MS/s
 (ADR-0014) and gives the rate back on close. Measured on air, the two agree to
 about a ppm -- GSM ARFCN 113 gave -31.3 and LTE EARFCN 6200 gave -32.5.
+
+**A GPS's pulse is a fourth source and measures something else**
+(`src/runtime/gps_reference.h`): the crystal itself, timed on the device's own
+clock, where the others measure what the correction in force leaves over. So
+`gps_reference_residual()` takes the correction off first, or every lock would
+suggest correcting again. Only with a fix, and only on the `gpsdo` time source:
+on `internal` the device makes a pulse of its own, which reads perfect and
+means nothing. Minutes apart on the B210 it read -3.638 ppm where GSM ARFCN 9
+and LTE EARFCN 6300 read 3.64 and 3.63 of residual. It tunes nothing, so it
+borrows nothing, and Auto does not use it: only an FCCH-backed calibration
+enables the drift re-check.
 
 **Auto calibration finds its own reference.** `startup_session.{c,h}` is the
 machine, behind the Calibration tab's **Auto** button and `--calibrate auto`:

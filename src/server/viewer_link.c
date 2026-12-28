@@ -2352,7 +2352,7 @@ void viewer_link_publish_settings_state(struct viewer_link *link,
 void viewer_link_publish_cal_state(struct viewer_link *link,
                                    const struct calibration_view_model *cvm,
                                    uint64_t now_ms) {
-    char json[2048];
+    char json[2304];
     char status[384];
     char notice[384];
     int json_len, i;
@@ -2383,6 +2383,8 @@ void viewer_link_publish_cal_state(struct viewer_link *link,
                         "\"arfcn\":%d},"
                         "\"lte\":{\"valid\":%s,\"ppm\":%d,"
                         "\"earfcn\":%d},"
+                        "\"gps\":{\"offered\":%s,\"valid\":%s,"
+                        "\"ppm\":%d},"
                         "\"have_both\":%s,\"apart_ppm\":%.2f,"
                         "\"health\":\"%s\",\"notice\":\"%s\"}",
                         (unsigned long long)now_ms,
@@ -2406,6 +2408,8 @@ void viewer_link_publish_cal_state(struct viewer_link *link,
                         cvm->gsm_arfcn,
                         cvm->lte_valid ? "true" : "false", cvm->lte_ppm,
                         cvm->lte_earfcn,
+                        cvm->gps_offered ? "true" : "false",
+                        cvm->gps_valid ? "true" : "false", cvm->gps_ppm,
                         cvm->have_both ? "true" : "false",
                         cvm->references_apart_ppm,
                         cvm->health, notice);
@@ -2636,9 +2640,10 @@ void viewer_link_publish_scatter(struct viewer_link *link,
 void viewer_link_publish_receiver_state(struct viewer_link *link,
                                         const struct receiver_view_model *rvm,
                                         uint64_t now_ms) {
-    char json[5632];
+    char json[5888];
     char path[512], error[192], notice[400];
     char correction[sizeof(rvm->correction) * 2];
+    char clock[sizeof(rvm->clock) * 2];
     /* Every line at its longest: a label, a text and the names around. */
     char signal[SIGNAL_REPORT_LINES * 300 + 64];
     int json_len;
@@ -2652,6 +2657,7 @@ void viewer_link_publish_receiver_state(struct viewer_link *link,
                      strlen(rvm->signal.notice));
     json_escape_into(correction, sizeof(correction), rvm->correction,
                      strlen(rvm->correction));
+    json_escape_into(clock, sizeof(clock), rvm->clock, strlen(rvm->clock));
     signal_json(&rvm->signal, signal, sizeof(signal));
     json_len = snprintf(json, sizeof(json),
                         "{\"type\":\"receiver_state\",\"screen\":\"%s\","
@@ -2664,7 +2670,7 @@ void viewer_link_publish_receiver_state(struct viewer_link *link,
                         "\"tuning_generation\":%u,\"full_scale\":%g,"
                         "\"fft_size\":%d,\"version\":\"%s\","
                         "\"correction\":{\"health\":\"%s\","
-                        "\"text\":\"%s\"},"
+                        "\"text\":\"%s\"},\"clock\":\"%s\","
                         "\"levels\":{\"text\":\"%s\",\"verdict\":\"%s\"},"
                         "\"waterfall_floor_dbfs\":%.1f,"
                         "\"waterfall_top_dbfs\":%.1f,"
@@ -2678,7 +2684,7 @@ void viewer_link_publish_receiver_state(struct viewer_link *link,
                         rvm->ppm, rvm->tuning_generation,
                         (double)rvm->full_scale,
                         rvm->fft_size, rvm->version,
-                        rvm->correction_health, correction,
+                        rvm->correction_health, correction, clock,
                         rvm->levels, rvm->level_verdict,
                         (double)rvm->waterfall_floor_dbfs,
                         (double)rvm->waterfall_top_dbfs,

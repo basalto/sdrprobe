@@ -52,11 +52,12 @@ void usage(const char *program) {
             "                    printing what every stage produced per block\n"
             "  --lte-chain-band  scan this band and walk its strongest cell\n"
             "  --lte-chain-seconds  how long to walk it for\n"
-            "  --calibrate       gsm|lte|auto: measure the receiver's\n"
+            "  --calibrate       gsm|lte|gps|auto: measure the receiver's\n"
             "                    frequency error, printing\n"
             "                    every step. auto looks for a GSM broadcast\n"
             "                    carrier first and an LTE band only if there\n"
-            "                    is none\n"
+            "                    is none. gps needs a receiver with a GPS\n"
+            "                    that has a fix\n"
             "  --calibrate-band  scan this LTE band and use its strongest cell\n"
             "  --calibrate-seconds  give up after this long if it never locks\n"
             "  --survey-watch    keep sweeping this many times, folding each\n"
@@ -673,6 +674,8 @@ int parse_options(int argc, char **argv, struct options *options) {
                    carrier, and an LTE band only if there is none. A new value
                    rather than a change to what the two existing ones mean. */
                 options->calibrate = 3;
+            else if (!strcmp(argv[i + 1], "gps"))
+                options->calibrate = 4;
             else
                 return -1;
             i++;

@@ -7,6 +7,7 @@
 #include "model/receiver_view_model.h"
 #include "runtime/app.h"
 #include "runtime/acquisition.h"   /* SPECTRUM_TOP_DBFS */
+#include "runtime/receiver_clock.h"
 #include "runtime/version.h"
 #include "core/device_profile.h"
 
@@ -111,6 +112,13 @@ void receiver_correction_build(const struct calibration *cal, double now,
                  cal->drift_notice[0] ? ": " : "", cal->drift_notice);
         return;
     }
+    if (cal->gps_valid && cal->gps_ppm == out->ppm) {
+        snprintf(out->correction_health, sizeof(out->correction_health), "%s",
+                 calibration_health_name(CAL_HEALTH_GOOD));
+        snprintf(out->correction, sizeof(out->correction),
+                 "%+d ppm from the GPS pulse", cal->gps_ppm);
+        return;
+    }
     /* Nothing checks an LTE one again, so it cannot say how old it is. */
     if (cal->lte_valid && cal->lte_ppm == out->ppm) {
         snprintf(out->correction_health, sizeof(out->correction_health), "%s",
@@ -122,4 +130,29 @@ void receiver_correction_build(const struct calibration *cal, double now,
     }
     snprintf(out->correction, sizeof(out->correction),
              "not measured in this run");
+}
+
+void receiver_clock_build(const struct receiver_clock *clock,
+                          struct receiver_view_model *out) {
+    const struct device_clock *c = &clock->last;
+    char gps[64] = "";
+    const char *pulse = "";
+
+    out->clock[0] = '\0';
+    if (!clock->known)
+        return;
+    if (c->has_gps && !c->gps_answered)
+        snprintf(gps, sizeof(gps), ", GPS not answering");
+    else if (c->has_gps)
+        snprintf(gps, sizeof(gps), ", GPS %s (%d satellite%s in use)",
+                 c->gps_fix ? "fix" : "has no fix", c->gps_satellites,
+                 c->gps_satellites == 1 ? "" : "s");
+    if (clock->pulse == RECEIVER_PULSE_ARRIVING)
+        pulse = ", pulse arriving";
+    else if (clock->pulse == RECEIVER_PULSE_ABSENT)
+        pulse = ", no pulse";
+    snprintf(out->clock, sizeof(out->clock), "%s%s%s%s",
+             c->external ? c->source : "own crystal",
+             !c->external ? "" : c->locked ? ", locked" : ", not locked",
+             gps, pulse);
 }

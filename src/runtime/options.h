@@ -206,7 +206,7 @@ struct options {
      * Run a calibration and print what it measures.
      *
      * 0 none, 1 GSM, 2 LTE, 3 auto -- GSM, then LTE where no broadcast
-     * carrier is found.
+     * carrier is found -- and 4 the GPS's pulse.
      */
     int calibrate;
     /* Scan this LTE band and calibrate against the strongest cell, instead of

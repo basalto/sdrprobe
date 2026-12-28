@@ -325,6 +325,7 @@ int viewer_command_parse(const char *line, size_t len, struct viewer_command *ou
         } references[] = {
             { "gsm",      VIEWER_CALIBRATE_GSM,      0 },
             { "lte",      VIEWER_CALIBRATE_LTE,      0 },
+            { "gps",      VIEWER_CALIBRATE_GPS,      0 },
             { "arfcn",    VIEWER_CALIBRATE_GSM,      1 },
             { "earfcn",   VIEWER_CALIBRATE_LTE,      1 },
             { "auto",     VIEWER_CALIBRATE_AUTO,     0 },
@@ -343,7 +344,7 @@ int viewer_command_parse(const char *line, size_t len, struct viewer_command *ou
             value_start++;
         if (sscanf(value_start, "%31s%n", which, &which_consumed) != 1) {
             set_error(error, error_cap,
-                      "calibrate requires auto, gsm, lte, a channel, a scan, "
+                      "calibrate requires auto, gsm, lte, gps, a channel, a scan, "
                       "stop or stage");
             return -1;
         }

@@ -690,7 +690,7 @@ checks, and which diagnostic tool answers which question.
 
 `--lte-chain` walks the decode chain over a live cell and prints what every
 stage produced per block, which is what `probe-lte-chain` does for a capture.
-`--calibrate gsm|lte|auto` runs one from a script and prints every residual, and
+`--calibrate gsm|lte|gps|auto` runs one from a script and prints every residual, and
 `--calibrate-band N` scans an LTE band and takes its strongest cell rather than
 being told an EARFCN. The lock gate decides whether a correction may be
 applied, so it has to be reachable without somebody clicking Start.
