@@ -685,6 +685,11 @@ static void test_a_view_has_its_own_controls(void) {
     check_int("a word for one", parse("lte band b20", &cmd, error), -1);
     check_int("two of them", parse("lte band 20 8", &cmd, error), -1);
     check_int("below zero", parse("lte band -1", &cmd, error), -1);
+    check_int("lte again", parse("lte again", &cmd, error), 0);
+    check_int("reads again", cmd.action, VIEWER_ACTION_LTE_READ_AGAIN);
+    check_int("which moves the receiver", viewer_command_moves_receiver(&cmd),
+              1);
+    check_int("and takes nothing", parse("lte again 20", &cmd, error), -1);
     check_int("scan gsm", parse("scan gsm", &cmd, error), 0);
     check_int("scans GSM", cmd.scan, VIEWER_SCAN_GSM);
 

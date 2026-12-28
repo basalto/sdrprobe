@@ -373,7 +373,9 @@ C sources and headers live in `src/`; hardware-free DSP test sources live in
   forgets a cell's message when the cell changes. A `--file` at 2, 4 or 8 times
   1.92 MS/s prints a `SIB1` line; live, `src/runtime/lte_sib1_runtime.c`
   borrows the rate for it and gives it back, in the LTE view, `--decode` and
-  `--lte-chain`, which prints an `lte-chain-sib1` line;
+  `--lte-chain`, which prints an `lte-chain-sib1` line. The LTE view shows the
+  answer in its Broadcast panel, or a sentence saying why there is none, and
+  **Read again** (`lte again`) asks once more;
   `make probe-lte-sib1 FILE_SIB1= RATE_SIB1=` walks a recording.
 - `src/tech/lte_turbo.{c,h}` / `src/tech/lte_transport.{c,h}` — the chain above the MIB,
   which `lte_sib1` (above) runs.

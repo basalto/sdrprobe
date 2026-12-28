@@ -1429,7 +1429,11 @@ Tabs are presentation only, not the boundary (ADR-0010, ADR-0021).
   `src/runtime/lte_sib1_runtime.c` does, on a receiver lease of its own.
   **Anything new that takes the receiver while LTE is up calls
   `lte_sib1_give_back()` first.** On the B210 the whole excursion is about
-  70 ms. While it lasts the narrow chain does not run. A capture may be at 2, 4 or 8 times 1.92 and
+  70 ms. While it lasts the narrow chain does not run, and
+  the LTE view says so. `lte_view_model_build()` shows an answer only while its
+  identity **and** its carrier are the ones on screen.
+  **A picture of that view over `lte_b20_wide.bin` or a live cell shows the
+  mast**: never commit one. A capture may be at 2, 4 or 8 times 1.92 and
   not 16, where a block holds less than half a frame and no cell is found. An RTL-SDR cannot use them on any cell wider
   than six blocks.
 - `src/tech/lte_turbo.{c,h}` and `src/tech/lte_transport.{c,h}` — the coding of every

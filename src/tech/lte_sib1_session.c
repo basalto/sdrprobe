@@ -175,6 +175,8 @@ void lte_sib1_session_status(const struct lte_sib1_session *s, char *out,
         if (s->borrowed)
             snprintf(out, cap, "Reading SIB1 at %.2f MS/s; the measurements "
                      "are paused.", c->rate_needed_hz / 1e6);
+        else
+            snprintf(out, cap, "SIB1 has not been read yet.");
         break;
     case LTE_SIB1_OUT_OF_REACH:
         snprintf(out, cap, "SIB1 needs %.2f MS/s to hear this whole cell; "

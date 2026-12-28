@@ -79,6 +79,8 @@ static int handle_action(struct app *app, const struct viewer_command *cmd,
         return decode_gsm_back(app, error, cap);
     case VIEWER_ACTION_LTE_BAND:
         return decode_lte_band(app, cmd->value, error, cap);
+    case VIEWER_ACTION_LTE_READ_AGAIN:
+        return decode_lte_read_again(app, error, cap);
     case VIEWER_ACTION_GSM_RECORD:
         return decode_record(app, DECODE_GSM, 0.0, error, cap);
     case VIEWER_ACTION_LTE_RECORD:

@@ -38,6 +38,8 @@ const LteView = (function () {
         cellNote: document.getElementById('lte-cell-note'),
         mibRows: document.getElementById('lte-mib-rows'),
         mibNote: document.getElementById('lte-mib-note'),
+        sib1Note: document.getElementById('lte-sib1-note'),
+        again: document.getElementById('lte-again'),
         findings: document.getElementById('lte-findings'),
       };
       els.wfCtx = els.wf.getContext('2d');
@@ -51,6 +53,7 @@ const LteView = (function () {
       // like `tune` -- the program starts and stops the sweep; this only asks.
       els.scan.onclick = () =>
         sendCommand(scanning ? 'scan stop' : 'scan lte');
+      els.again.onclick = () => sendCommand('lte again');
       els.bands.onclick = (ev) => {
         if (ev.target.dataset.band)
           sendCommand('lte band ' + ev.target.dataset.band);
@@ -370,11 +373,24 @@ const LteView = (function () {
         row('PHICH', s.phich),
         row('Frame number', s.frame_number + '  (quarter ' + s.quarter + ')'),
         row('Antenna ports', s.antenna_ports),
-      ]);
+      ].concat(s.sib1_valid ? [
+        row('MCC / MNC', escapeHtml(s.operators)),
+        row('Tracking area code', s.tracking_area),
+        row('LTE cell identity', s.lte_cell_identity),
+        row('Cell barred', s.barred ? 'yes' : 'no',
+            s.barred ? WARNING : undefined),
+      ] : []));
       e.mibNote.textContent = 'last read ' + s.mib_age_seconds.toFixed(1)
         + ' s ago';
     }
     e.mibNote.style.color = ROW_MUTED;
+
+    // What there is instead of an operator, in the server's words. Lit while
+    // the rate is borrowed, because every other number here has stopped.
+    e.sib1Note.textContent = s.sib1_note;
+    e.sib1Note.style.color = s.sib1_reading ? WARNING : ROW_MUTED;
+    e.sib1Note.hidden = !s.sib1_note;
+    e.again.style.display = s.sib1_can_read_again ? '' : 'none';
 
     // The findings are sentences `lte_findings_from()` chose, printed whole.
     // One of them is a refusal and that is the point -- a reader who is not
@@ -479,8 +495,14 @@ const LteView = (function () {
       + panel('Broadcast -- what the cell says about itself',
               '<table style="table-layout:fixed;width:100%">' + COLS
               + '<tbody id="lte-mib-rows"></tbody></table>'
-              + '<div id="lte-mib-note" style="font-size:12px;'
-              + 'margin:6px 0 8px;color:' + ROW_MUTED + '"></div>'
+              + '<div style="flex:0 0 auto;display:flex;align-items:center;'
+              + 'margin:6px 0 8px"><span id="lte-mib-note" style="flex:1;'
+              + 'font-size:12px;color:' + ROW_MUTED + '"></span>'
+              + '<button id="lte-again" style="' + TOOL_BUTTON
+              + 'font-size:12px;padding:2px 10px;display:none">Read again'
+              + '</button></div>'
+              + '<div id="lte-sib1-note" style="font-size:12px;'
+              + 'margin-bottom:8px"></div>'
               + '<div id="lte-findings" style="font-size:12px;line-height:1.4;'
               + 'color:' + ROW_VALUE + '"></div>', 3)
       + '</div>',

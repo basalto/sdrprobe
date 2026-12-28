@@ -117,6 +117,10 @@ help:
 #: [Build] build ./sdrprobe
 all: sdrprobe
 
+LTE_SIB1_SRC=$(SRC)/tech/lte_sib1.c $(SRC)/tech/lte_control.c \
+	$(SRC)/tech/lte_transport.c $(SRC)/tech/lte_turbo.c $(SRC)/tech/lte_dsp.c
+LTE_SIB1_HDR=$(LTE_SIB1_SRC:.c=.h) $(SRC)/tech/lte_gold.h
+
 DSP_SRC=$(SRC)/tech/gsm_session.c $(SRC)/tech/tetra_session.c $(SRC)/tech/lte_session.c $(SRC)/tech/adsb_session.c $(SRC)/tech/fm_session.c $(SRC)/tech/srd_session.c $(SRC)/core/signal_probe.c $(SRC)/core/sdr_dsp.c $(SRC)/tech/gsm_dsp.c $(SRC)/tech/gsm_bcch.c $(SRC)/tech/adsb_dsp.c \
 	$(SRC)/tech/lte_dsp.c $(SRC)/tech/lte_mib.c $(SRC)/tech/fm_dsp.c $(SRC)/tech/rds.c \
 	$(SRC)/tech/tetra_dsp.c $(SRC)/tech/tetra_sync.c $(SRC)/tech/srd_dsp.c $(SRC)/tech/srd_frame.c \
@@ -391,12 +395,14 @@ check-settings-apply: $(TESTS)/settings_apply_test.c $(TESTS)/check.h \
 #: [Checks] the LTE screen's cell, statistics, broadcast and findings
 check-lte-view-model: $(TESTS)/lte_view_model_test.c $(TESTS)/check.h \
 		$(SRC)/runtime/lte_view_model.c $(SRC)/model/lte_view_model.h \
-		$(SRC)/runtime/app.h
+		$(SRC)/runtime/app.h $(SRC)/tech/lte_sib1_session.c \
+		$(SRC)/tech/lte_sib1_message.c $(LTE_SIB1_SRC)
 	@mkdir -p $(BUILD)
 	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -I$(TESTS) \
 		-o $(BUILD)/lte_view_model_test \
 		$(TESTS)/lte_view_model_test.c $(SRC)/runtime/lte_view_model.c \
-		$(SRC)/tech/lte_mib.c -lm
+		$(SRC)/tech/lte_mib.c $(SRC)/tech/lte_sib1_session.c \
+		$(SRC)/tech/lte_sib1_message.c $(LTE_SIB1_SRC) -lm
 	$(Q)./$(BUILD)/lte_view_model_test
 
 #: [Checks] the SRD screen's tuning, counters and frame log, without a screen
@@ -1148,7 +1154,9 @@ check-decode-controls: $(TESTS)/decode_controls_test.c $(TESTS)/check.h \
 		$(SRC)/runtime/decode_controls.c $(CORE_HDR) $(DSP_HDR)
 	@mkdir -p $(BUILD)
 	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/decode_controls_test \
-		$(TESTS)/decode_controls_test.c $(SRC)/runtime/decode_controls.c -lm
+		$(TESTS)/decode_controls_test.c $(SRC)/runtime/decode_controls.c \
+		$(SRC)/tech/lte_sib1_session.c $(SRC)/tech/lte_sib1_message.c \
+		$(LTE_SIB1_SRC) -lm
 	$(Q)./$(BUILD)/decode_controls_test
 
 #: [Checks] a signal picked off a waterfall, held, saved and reported on
@@ -1421,10 +1429,6 @@ check-lte-transport: $(TESTS)/lte_transport_test.c $(TESTS)/check.h \
 		$(TESTS)/lte_transport_test.c $(SRC)/tech/lte_transport.c \
 		$(SRC)/tech/lte_turbo.c -lm
 	$(Q)./$(BUILD)/lte_transport_test
-
-LTE_SIB1_SRC=$(SRC)/tech/lte_sib1.c $(SRC)/tech/lte_control.c \
-	$(SRC)/tech/lte_transport.c $(SRC)/tech/lte_turbo.c $(SRC)/tech/lte_dsp.c
-LTE_SIB1_HDR=$(LTE_SIB1_SRC:.c=.h) $(SRC)/tech/lte_gold.h
 
 check-lte-control: $(TESTS)/lte_control_test.c $(TESTS)/check.h \
 		$(SRC)/tech/lte_control.c $(SRC)/tech/lte_control.h \

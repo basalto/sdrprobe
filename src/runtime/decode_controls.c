@@ -138,6 +138,32 @@ int decode_lte_band(struct app *app, int number, char *error, size_t cap) {
     return -1;
 }
 
+int decode_lte_read_again(struct app *app, char *error, size_t cap) {
+    const struct lte_sib1_cell *cell = lte_sib1_session_current(&app->lte.sib1);
+
+    if (!view_is_up(app, DECODE_LTE, "LTE", error, cap))
+        return -1;
+    if (app->lte.scan.running) {
+        snprintf(error, cap, "a band scan is running; stop it first");
+        return -1;
+    }
+    if (!cell) {
+        snprintf(error, cap, "no cell here has said how wide it is yet");
+        return -1;
+    }
+    if (acquisition_recording_status(&app->acq, NULL, NULL, 0)) {
+        snprintf(error, cap, "a recording is running, and this moves the "
+                             "receiver");
+        return -1;
+    }
+    if (cell->outcome == LTE_SIB1_WAITING) {
+        snprintf(error, cap, "SIB1 is already being read");
+        return -1;
+    }
+    lte_sib1_session_again(&app->lte.sib1);
+    return 0;
+}
+
 int decode_lte_select(struct app *app, int row, char *error, size_t cap) {
     if (!view_is_up(app, DECODE_LTE, "LTE", error, cap))
         return -1;

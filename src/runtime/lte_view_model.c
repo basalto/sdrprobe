@@ -113,6 +113,41 @@ void lte_view_model_build(const struct lte_view *lte,
     }
 
     /*
+     * Whose cell it is. The session answers for the last cell it was shown,
+     * and three things can leave that behind what is on this screen: a scan
+     * or a pick that cleared the cell, another identity, another tuning.
+     */
+    {
+        const struct lte_sib1_cell *cell = lte_sib1_session_current(&lte->sib1);
+
+        if (cell && s->cell_valid && cell->cell.pci == s->cell.pci &&
+            lte_sib1_session_on_carrier(&lte->sib1, centre_hz)) {
+            const struct lte_sib1_message *said = &cell->message;
+            size_t used = 0;
+
+            out->sib1_reading = lte->sib1.borrowed;
+            /* A source too narrow for the cell stays too narrow. */
+            out->sib1_can_read_again =
+                cell->outcome != LTE_SIB1_WAITING &&
+                cell->outcome != LTE_SIB1_OUT_OF_REACH;
+            lte_sib1_session_status(&lte->sib1, out->sib1_note,
+                                    sizeof(out->sib1_note));
+            out->sib1_valid = cell->outcome == LTE_SIB1_ANSWERED;
+            for (i = 0; out->sib1_valid && i < said->plmn_count; i++)
+                used += (size_t)snprintf(
+                    out->operators + used, sizeof(out->operators) - used,
+                    "%s%s / %s%s", i ? ", " : "", said->plmn[i].mcc,
+                    said->plmn[i].mnc,
+                    said->plmn[i].reserved ? " (reserved)" : "");
+            if (out->sib1_valid) {
+                out->tracking_area = said->tracking_area;
+                out->lte_cell_identity = said->cell_identity;
+                out->barred = said->barred;
+            }
+        }
+    }
+
+    /*
      * The sentences, already chosen. `lte_findings_from()` is the one decider,
      * so the headless report and a browser cannot word the same numbers
      * differently -- and one of its lines is a refusal, which is exactly the

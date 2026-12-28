@@ -1219,6 +1219,37 @@ async function run() {
          && /stopped short/.test(rec.bad)
          && rec.sent === 'gsm record,lte record,adsb record,srd record 0.5,'
            + 'srd autosave on', JSON.stringify(rec));
+    const whose = await evaluate(`(function(){
+      const sent=[], send=sendCommand;
+      sendCommand=(line)=>{ sent.push(line); };
+      const q=(id)=>document.getElementById(id);
+      const none={min:0,mean:0,max:0,count:0}, stats={};
+      for (const n of ['frequency_khz','pss','sss','rsrp_dbfs','rsrq_db',
+                       'sinr_db','delay_ns','spread_ns','drift_hz','ports'])
+        stats[n]=none;
+      const show=(more)=>LteView.render({kind:'state',state:Object.assign({
+        type:'lte_state',bands:[],found:[],findings:[],stats,on_grid:true,
+        cell_valid:true,pci:1,crystal_ppm:0,cell_age_seconds:0,
+        mib_valid:true,bandwidth_rb:50,bandwidth_mhz:9,mib_age_seconds:0,
+        sib1_valid:false,sib1_note:'',sib1_reading:false,
+        sib1_can_read_again:false,centre_hz:8e8},more)});
+      const rows=()=>q('lte-mib-rows').textContent;
+      const again=()=>q('lte-again').style.display!=='none';
+      show({sib1_note:'reading',sib1_reading:true});
+      const out={reading:q('lte-sib1-note').textContent==='reading'
+        && !again() && !/MCC/.test(rows())};
+      show({sib1_valid:true,sib1_can_read_again:true,operators:'001 / 01',
+        tracking_area:7,lte_cell_identity:9,barred:true});
+      out.answered=rows().includes('001 / 01') && /barredyes/.test(rows())
+        && again() && q('lte-sib1-note').hidden;
+      q('lte-again').click();
+      show({});
+      out.gone=!/MCC/.test(rows()) && !again();
+      sendCommand=send;
+      return Object.assign(out,{sent:sent.join()}); })()`);
+    ok(`${size.w}x${size.h}: LTE says whose cell it is, or why not`,
+       whose && whose.reading && whose.answered && whose.gone
+         && whose.sent === 'lte again', JSON.stringify(whose));
     // Over the real link: a capture has no lock, so this is refused.
     await evaluate(`sendCommand('calibrate stage'); true`);
     await sleep(500);

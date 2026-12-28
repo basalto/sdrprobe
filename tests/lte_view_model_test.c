@@ -384,6 +384,87 @@ static void test_the_analysis_charts_are_carried(void) {
                 1e-6);
 }
 
+/*
+ * An operator stands under one identity on one carrier, and is gone the
+ * moment either is another's.
+ */
+static void test_an_operator_belongs_to_its_cell(void) {
+    struct lte_view_model m;
+    struct lte_mib mib;
+    struct lte_sib1_message *said;
+
+    blank();
+    lte.session.cell_valid = 1;
+    lte.session.cell.pci = 28;
+    memset(&mib, 0, sizeof(mib));
+    mib.bandwidth_prb = 50;
+    lte_sib1_session_observe(&lte.sib1, 796000000u, &lte.session.cell, &mib);
+    m = build(796000000u);
+    check_int("nothing read", m.sib1_valid, 0);
+    check_str("and says so", m.sib1_note, "SIB1 has not been read yet.");
+    check_int("nothing to read again", m.sib1_can_read_again, 0);
+
+    lte_sib1_session_borrowed(&lte.sib1, 0.0);
+    m = build(796000000u);
+    check_int("reading", m.sib1_reading, 1);
+    check_str("in words", m.sib1_note, "Reading SIB1 at 15.36 MS/s; the "
+              "measurements are paused.");
+    lte_sib1_session_returned(&lte.sib1);
+
+    lte.sib1.cells[0].outcome = LTE_SIB1_OUT_OF_REACH;
+    m = build(796000000u);
+    check_int("asking a narrow source twice is no use",
+              m.sib1_can_read_again, 0);
+    lte.sib1.cells[0].outcome = LTE_SIB1_TIMED_OUT;
+    m = build(796000000u);
+    check_int("a time limit is worth another go", m.sib1_can_read_again, 1);
+    check_int("and is no answer", m.sib1_valid, 0);
+
+    lte.sib1.cells[0].outcome = LTE_SIB1_ANSWERED;
+    said = &lte.sib1.cells[0].message;
+    said->plmn_count = 2;
+    strcpy(said->plmn[0].mcc, "001");
+    strcpy(said->plmn[0].mnc, "01");
+    strcpy(said->plmn[1].mcc, "999");
+    strcpy(said->plmn[1].mnc, "001");
+    said->plmn[1].reserved = 1;
+    said->tracking_area = 0x1234;
+    said->cell_identity = 0xffffffe;
+    said->barred = 1;
+    m = build(796000000u);
+    check_int("read", m.sib1_valid, 1);
+    check_str("every operator, zeros kept", m.operators,
+              "001 / 01, 999 / 001 (reserved)");
+    check_int("tracking area", m.tracking_area, 0x1234);
+    check_int("cell identity", (long)m.lte_cell_identity, 0xffffffe);
+    check_int("barred", m.barred, 1);
+    check_str("nothing to explain", m.sib1_note, "");
+    check_int("it can be asked again", m.sib1_can_read_again, 1);
+
+    m = build(801000000u);
+    check_int("another carrier", m.sib1_valid, 0);
+    check_str("has no operator", m.operators, "");
+    lte.session.cell.pci = 29;
+    m = build(796000000u);
+    check_int("nor has another identity", m.sib1_valid, 0);
+    lte.session.cell.pci = 28;
+    lte.session.cell_valid = 0;
+    m = build(796000000u);
+    check_int("nor has no cell", m.sib1_valid, 0);
+
+    /* The longest list there is still ends inside its field. */
+    lte.session.cell_valid = 1;
+    said->plmn_count = LTE_PLMN_MAX;
+    for (int i = 0; i < LTE_PLMN_MAX; i++) {
+        strcpy(said->plmn[i].mcc, "999");
+        strcpy(said->plmn[i].mnc, "999");
+        said->plmn[i].reserved = 1;
+    }
+    m = build(796000000u);
+    check_size("six reserved networks", strlen(m.operators),
+               6 * strlen("999 / 999 (reserved)") + 5 * 2);
+}
+
 int main(void) {
     test_the_tuned_band_is_not_the_picked_band();
     test_the_analysis_charts_are_carried();
@@ -397,5 +478,6 @@ int main(void) {
     test_findings_come_already_worded();
     test_the_scan_rows_travel_clamped();
     test_an_empty_table_says_why();
+    test_an_operator_belongs_to_its_cell();
     return check_report("what the LTE screen says, decided without a screen");
 }

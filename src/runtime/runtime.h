@@ -153,6 +153,7 @@ int decode_gsm_scan(struct app *app, char *error, size_t cap);
 int decode_gsm_back(struct app *app, char *error, size_t cap);
 int decode_gsm_select(struct app *app, int arfcn, char *error, size_t cap);
 int decode_lte_band(struct app *app, int number, char *error, size_t cap);
+int decode_lte_read_again(struct app *app, char *error, size_t cap);
 int decode_lte_select(struct app *app, int row, char *error, size_t cap);
 /* Records the way that view's own button does. `seconds` is SRD's; the others
    always take the button's two. */

@@ -101,6 +101,8 @@ static void test_narrow_widen_read_give_back(void) {
     check_int("its broadcast does",
               (long)lte_sib1_session_wants(&s, NARROW, 61440000), WIDE);
     check_int("not over before it began", lte_sib1_session_done(&s), 0);
+    check_str("nor pretends to be under way", said(&s),
+              "SIB1 has not been read yet.");
     lte_sib1_session_borrowed(&s, 10.0);
     check_int("one borrowing at a time",
               (long)lte_sib1_session_wants(&s, NARROW, 61440000), 0);

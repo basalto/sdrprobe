@@ -73,15 +73,6 @@ void gsm_tune_selected(struct app *a, int arfcn) {
     a->gsm.selected_arfcn = arfcn;
 }
 
-int lte_bands_reachable(double lower_hz, double upper_hz, int *out, int max) {
-    (void)max;
-    if (upper_hz <= lower_hz)
-        return 0;
-    out[0] = 28;
-    out[1] = 20;
-    return 2;
-}
-
 void lte_choose_band(struct app *a, int index) {
     a->lte.scan.band = index;
 }
@@ -109,7 +100,8 @@ int acquisition_recording_status(struct acquisition *acq, uint64_t *bytes,
                                  char *path, size_t size) {
     (void)acq;
     (void)bytes;
-    snprintf(path, size, "captures/x.bin");
+    if (path)
+        snprintf(path, size, "captures/x.bin");
     return recording;
 }
 
@@ -261,6 +253,37 @@ static void test_lte_offers_only_what_it_reaches(void) {
               decode_lte_select(&app, 0, error, sizeof(error)), -1);
 }
 
+static void test_lte_reads_again_when_it_can(void) {
+    struct lte_cell cell;
+    struct lte_mib mib;
+
+    begin(DECODE_LTE);
+    check_int("no cell", decode_lte_read_again(&app, error, sizeof(error)), -1);
+    check_str("says so", error, "no cell here has said how wide it is yet");
+    memset(&cell, 0, sizeof(cell));
+    memset(&mib, 0, sizeof(mib));
+    cell.pci = 7;
+    mib.bandwidth_prb = 50;
+    lte_sib1_session_observe(&app.lte.sib1, 434000000, &cell, &mib);
+    check_int("one being read already",
+              decode_lte_read_again(&app, error, sizeof(error)), -1);
+    check_str("says that", error, "SIB1 is already being read");
+    app.lte.sib1.cells[0].outcome = LTE_SIB1_ANSWERED;
+    recording = 1;
+    check_int("not under a recording",
+              decode_lte_read_again(&app, error, sizeof(error)), -1);
+    recording = 0;
+    app.lte.scan.running = 1;
+    check_int("nor under a scan",
+              decode_lte_read_again(&app, error, sizeof(error)), -1);
+    app.lte.scan.running = 0;
+    check_int("then it does", decode_lte_read_again(&app, error,
+                                                    sizeof(error)), 0);
+    check_int("by forgetting the answer", app.lte.sib1.cells[0].outcome,
+              LTE_SIB1_WAITING);
+    check_int("and not the cell", app.lte.sib1.cells[0].cell.prb, 50);
+}
+
 static void test_each_view_records_as_its_button_does(void) {
     begin(DECODE_GSM);
     app.gsm.selected_arfcn = 69;
@@ -322,6 +345,7 @@ int main(void) {
     test_each_view_records_as_its_button_does();
     test_gsm_scans_and_goes_back();
     test_lte_offers_only_what_it_reaches();
+    test_lte_reads_again_when_it_can();
     test_fm_takes_a_frequency_in_its_band();
     test_srd_walks_its_allocation();
     test_adsb_goes_home();

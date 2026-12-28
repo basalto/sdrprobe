@@ -113,7 +113,7 @@ void lte_sib1_session_returned(struct lte_sib1_session *s);
 /* Forget the current cell's answer, so that it is read again. */
 void lte_sib1_session_again(struct lte_sib1_session *s);
 
-/* Why there is no answer, as a sentence; empty when there is one or when no
+/* What there is instead of an answer, as a sentence; empty when there is one or when no
    cell's broadcast has been believed. */
 void lte_sib1_session_status(const struct lte_sib1_session *s, char *out,
                              size_t cap);
