@@ -294,9 +294,13 @@ struct lte_cell {
  * one by LTE_MEASURE_SSS_RATIO. That was measured over four recordings
  * (2026-12-29): a cell that was there never fell below 1.24, a wrong frame
  * timing never passed 1.2 in 5940 tries, and of 83 000 tries at a wrong
- * identity only another cell of the carrier did.
+ * identity only others the search also names on that carrier did.
  *
- * `trace` may be NULL. It says the identity is there, not that it is a cell: see lte_hold.h.
+ * So it says that the identity is there, and not that it is a cell: see
+ * lte_hold.h. The correlations in `out` are the search's quantities, except
+ * that `pss_runner_up` is the other roots' at this one place.
+ *
+ * `trace` may be NULL.
  */
 #define LTE_MEASURE_SSS_RATIO 1.2
 #define LTE_CELL_MEASURE_PAIRS (LTE_FRAME_SAMPLES + LTE_SUBFRAME_SAMPLES)

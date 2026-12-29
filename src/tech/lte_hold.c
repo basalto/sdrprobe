@@ -79,55 +79,68 @@ int lte_hold_believes(const struct lte_hold *h, int pci) {
     return 0;
 }
 
+void lte_hold_unread(struct lte_hold *h, int pci) {
+    struct lte_held *held = h ? held_cell(h, pci) : NULL;
+
+    if (!held || !held->repeat.have_previous)
+        return;
+    if (++held->unread >= (held->believed ? LTE_HOLD_UNREAD_BLOCKS
+                                          : LTE_HOLD_TRIAL_BLOCKS)) {
+        held->believed = 0;
+        lte_mib_repeat_reset(&held->repeat);
+    }
+}
+
 /* The held cell in this block, or 0 when it is not there to be found. */
-static int recall_one(struct lte_held *held, const struct lte_place *place,
-                      const float *i_samples, const float *q_samples,
-                      size_t pair_count, double sample_rate,
+static int recall_one(struct lte_held *held,
+                      const struct lte_hold_block *block,
                       struct lte_cell *out) {
-    uint64_t gap;
+    uint64_t first_pair = block->place.first_pair, since, into;
     double window;
 
     if (!held->repeat.have_previous || !held->placed)
         return 0;
     /* Frames are counted forwards only: a stream that went back is a new one. */
-    if (place->first_pair + pair_count < held->frame_at) {
+    if (first_pair + block->pair_count < held->frame_at) {
         held->placed = 0;
         return 0;
     }
-    gap = place->first_pair > held->frame_at
-              ? place->first_pair - held->frame_at : 0;
-    window = LTE_HOLD_WINDOW + LTE_HOLD_DRIFT * (double)gap;
+    since = first_pair > held->frame_at ? first_pair - held->frame_at : 0;
+    window = LTE_HOLD_WINDOW + LTE_HOLD_DRIFT * (double)since;
     if (window > LTE_HOLD_WINDOW_MAX) {
         held->placed = 0;
         return 0;
     }
-    /* Where in the block a frame of its begins, or began. */
-    gap = place->first_pair >= held->frame_at
-              ? (LTE_FRAME_SAMPLES -
-                 (place->first_pair - held->frame_at) % LTE_FRAME_SAMPLES) %
-                    LTE_FRAME_SAMPLES
-              : held->frame_at - place->first_pair;
-    if (lte_cell_measure_at(i_samples, q_samples, pair_count, sample_rate,
-                            &held->cell, (size_t)gap, (int)window, out, NULL) != 1)
+    /* Where in the block one of its frames begins. */
+    into = first_pair >= held->frame_at
+               ? (LTE_FRAME_SAMPLES - since % LTE_FRAME_SAMPLES) %
+                     LTE_FRAME_SAMPLES
+               : held->frame_at - first_pair;
+    if (lte_cell_measure_at(block->i_samples, block->q_samples,
+                            block->pair_count, block->sample_rate_hz,
+                            &held->cell, (size_t)into, (int)window, out,
+                            NULL) != 1)
         return 0;
-    if (++held->unread > (held->believed ? LTE_HOLD_UNREAD_BLOCKS
-                                         : LTE_HOLD_TRIAL_BLOCKS)) {
-        held->believed = 0;
-        lte_mib_repeat_reset(&held->repeat);
-        return 0;
-    }
-    put(held, place, out);
+    put(held, &block->place, out);
     return 1;
 }
 
-int lte_hold_recall(struct lte_hold *h, const struct lte_place *place,
-                    const float *i_samples, const float *q_samples,
-                    size_t pair_count, double sample_rate,
+static int comes_first(const struct lte_hold *h, const struct lte_cell *a,
+                       const struct lte_cell *b) {
+    int believed_a = lte_hold_believes(h, a->pci);
+    int believed_b = lte_hold_believes(h, b->pci);
+
+    if (believed_a != believed_b)
+        return believed_a;
+    return a->pss_correlation > b->pss_correlation;
+}
+
+int lte_hold_recall(struct lte_hold *h, const struct lte_hold_block *block,
                     const struct lte_cell *known, int known_count,
                     struct lte_cell *out, int max) {
     int count = 0, i, k;
 
-    if (!h || !place || !place->known || !out)
+    if (!h || !block || !block->place.known || !out)
         return 0;
     for (i = 0; i < h->count; i++) {
         struct lte_cell cell;
@@ -135,12 +148,9 @@ int lte_hold_recall(struct lte_hold *h, const struct lte_place *place,
         for (k = 0; k < known_count; k++)
             if (known[k].pci == h->cells[i].cell.pci)
                 break;
-        if (k < known_count ||
-            !recall_one(&h->cells[i], place, i_samples, q_samples, pair_count,
-                        sample_rate, &cell))
+        if (k < known_count || !recall_one(&h->cells[i], block, &cell))
             continue;
-        for (k = count; k > 0 && out[k - 1].pss_correlation <
-                                     cell.pss_correlation; k--)
+        for (k = count; k > 0 && comes_first(h, &cell, &out[k - 1]); k--)
             if (k < max)
                 out[k] = out[k - 1];
         if (k < max)

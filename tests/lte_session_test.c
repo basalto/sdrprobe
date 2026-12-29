@@ -266,9 +266,10 @@ static void test_when_a_cell_is_held(void) {
     static struct lte_hold hold;
     struct lte_place place = { 1, 1000000, 796000000 };
     struct lte_place later = place;
+    struct lte_hold_block block = { I, Q, BLOCK_PAIRS, RATE, place };
     struct lte_cell cell, out;
     struct lte_mib mib;
-    int i, recalled = 0;
+    int i;
 
     if (!f) {
         check_skip("testfiles/lte_b20_pci28.bin");
@@ -284,30 +285,40 @@ static void test_when_a_cell_is_held(void) {
                                  NULL), 1);
 
 #define RECALL(where) \
-    lte_hold_recall(&hold, where, I, Q, BLOCK_PAIRS, RATE, NULL, 0, &out, 1)
+    (block.place = *(where), \
+     lte_hold_recall(&hold, &block, NULL, 0, &out, 1))
     lte_hold_reset(&hold);
     lte_hold_begin(&hold, &place);
     lte_hold_seen(&hold, &place, &cell);
     check_int("a cell nobody has read is not held", RECALL(&place), 0);
     check_int("one message is not believed",
               lte_hold_read(&hold, &place, &cell, &mib), 0);
-    for (i = 0; i < 2 * LTE_HOLD_TRIAL_BLOCKS; i++)
-        recalled += RECALL(&place);
-    check_int("and holds the cell for a few blocks", recalled,
-              LTE_HOLD_TRIAL_BLOCKS);
-    recalled = 0;
+    for (i = 0; i < 2 * LTE_HOLD_UNREAD_BLOCKS; i++)
+        RECALL(&place);
+    check_int("but holds the cell for as long as nobody tries it",
+              RECALL(&place), 1);
+    for (i = 0; i < LTE_HOLD_TRIAL_BLOCKS - 1; i++)
+        lte_hold_unread(&hold, 28);
+    check_int("and for a few tries that fail", RECALL(&place), 1);
+    lte_hold_unread(&hold, 28);
+    check_int("and no more", RECALL(&place), 0);
     lte_hold_read(&hold, &place, &cell, &mib);
     check_int("a second is", lte_hold_read(&hold, &place, &cell, &mib), 1);
     check_int("and it is", RECALL(&place), 1);
     check_int("as itself", out.pci, 28);
+    /* The quantities the search measures, so that they can be averaged with
+       its own. Not to the digit: it takes the best sample of each. */
+    check_close("its primary sequence as the search has it",
+                out.pss_correlation, cell.pss_correlation, 0.05);
+    check_close("and its secondary one", out.sss_correlation,
+                cell.sss_correlation, 0.05);
     check_msg(labs((long)out.subframe0_start - (long)cell.subframe0_start) <= 4,
               "found at %zu against the search's %zu\n", out.subframe0_start,
               cell.subframe0_start);
     check_close("at its frequency", out.frequency_offset_hz,
                 cell.frequency_offset_hz, 60.0);
     check_int("not when it is already known",
-              lte_hold_recall(&hold, &place, I, Q, BLOCK_PAIRS, RATE, &cell, 1,
-                              &out, 1), 0);
+              lte_hold_recall(&hold, &block, &cell, 1, &out, 1), 0);
 
     /* The same samples again are a whole number of frames later. */
     later.first_pair += 10 * LTE_FRAME_SAMPLES;
@@ -321,10 +332,11 @@ static void test_when_a_cell_is_held(void) {
     lte_hold_seen(&hold, &later, &cell);
     check_int("so one sighting brings it back", RECALL(&later), 1);
 
-    for (i = 0; i < 2 * LTE_HOLD_UNREAD_BLOCKS; i++)
-        recalled += RECALL(&later);
-    check_msg(recalled < LTE_HOLD_UNREAD_BLOCKS,
-              "held %d blocks without reading\n", recalled);
+    for (i = 0; i < LTE_HOLD_UNREAD_BLOCKS - 1; i++)
+        lte_hold_unread(&hold, 28);
+    check_int("a believed one is given longer", lte_hold_believes(&hold, 28),
+              1);
+    lte_hold_unread(&hold, 28);
     check_int("and then not believed", lte_hold_believes(&hold, 28), 0);
 
     lte_hold_read(&hold, &later, &cell, &mib);

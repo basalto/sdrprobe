@@ -205,6 +205,9 @@ int lte_on_grid(const struct app *app);
 /* The whole-cell rate (ADR-0030). A step takes one block and returns 1 when it
    settled the current cell, one way or another. */
 int lte_sib1_step(struct app *app);
+/* Asked when no block came: whether a read has to be given up because none
+   does. 1 when the rate went back for it, -1 when it would not go. */
+int lte_sib1_unstick(struct app *app);
 int lte_sib1_give_back(struct app *app);
 void lte_sib1_let_go(struct app *app);
 struct lte_sib1_samples lte_sib1_samples_of(const struct app *app);

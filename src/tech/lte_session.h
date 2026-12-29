@@ -20,8 +20,9 @@
  * **That last one is why this is worth a module.** Sixteen bits of parity
  * sound decisive until you count the attempts: four scrambling offsets against
  * three masks, for each of three antenna-port hypotheses, is thirty-six
- * chances a block and a few more when the copies are added up, and a session that finds a cell nine thousand times over
- * half an hour will see one pass by chance. That is not a rare accident to
+ * chances a block and a few more when the copies are added up, and a session
+ * that finds a cell nine thousand times over half an hour will see one pass by
+ * chance. That is not a rare accident to
  * tolerate -- it is the *expected* number. What a real cell has and chance
  * does not is consistency, so a message counts only when a second one agrees
  * about what a cell does not change between frames: its bandwidth, its
@@ -38,6 +39,10 @@
    names: the combining is only a way of getting soft bits good enough, and
    which one manages that is a property of the signal. */
 #define LTE_SESSION_PORT_HYPOTHESES 3
+/* Held cells whose broadcast is tried in one block. A failed try is the dear
+   part, and there are 68 ms. */
+#define LTE_SESSION_HELD_TRIES 2
+
 extern const int lte_session_port_hypotheses[LTE_SESSION_PORT_HYPOTHESES];
 
 /*
@@ -128,9 +133,9 @@ void lte_session_reset(struct lte_session *s);
  * Feed one block of centred I/Q at `sample_rate`, which must be
  * LTE_SAMPLE_RATE_HZ. `full_scale` is the converter's, for the dBFS
  * readings. `place` is where the block sits in the stream, or NULL when that is
- * not known: a cell whose broadcast has been believed then stands in for a
- * search that names none, or names one that does not read. `trace`, when not
- * NULL, collects what the search saw -- it costs a
+ * not known. With it, a cell whose broadcast has been read before (lte_hold.h)
+ * stands in for a search that names none, or names one that does not read.
+ * `trace`, when not NULL, collects what was seen of the cell -- it costs a
  * second pass, so a caller that is not drawing passes NULL.
  *
  * Returns 1 when a cell was found, 0 otherwise, and fills `out` either way.

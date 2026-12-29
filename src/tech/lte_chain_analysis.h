@@ -7,6 +7,7 @@
 #include "tech/lte_dsp.h"
 #include "tech/lte_mib.h"
 #include "tech/lte_session.h"
+#include "tech/lte_sib1_session.h"
 #include "tech/lte_stats.h"
 
 /*
@@ -149,6 +150,9 @@ struct lte_chain_run {
      * refactor that makes them agree has broken one of them.
      */
     unsigned long decoded;
+    /* Of those, how many agreed with the last message from the same cell. The
+       last may have been read while it was a neighbour, so on a carrier with
+       several this can equal `decoded`. */
     unsigned long agreed;
 
     struct lte_cell_tally tally;
@@ -179,6 +183,11 @@ void lte_chain_run_reset(struct lte_chain_run *run);
 int lte_chain_analyse(struct lte_chain_run *run,
                       const struct lte_chain_block *block,
                       struct lte_chain_result *out);
+
+/* The block's cells as lte_sib1_session_observe_all takes them, the primary
+   first. `out` holds LTE_CHAIN_CELLS; returns how many. They point into `r`. */
+int lte_chain_sightings(const struct lte_chain_result *r,
+                        struct lte_sib1_sighting *out);
 
 /* The fewest pairs a block must hold to be worth looking at: a half frame plus
    one transform, which is what the primary sequence search needs. */

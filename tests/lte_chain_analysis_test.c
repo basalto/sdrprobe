@@ -299,6 +299,10 @@ static void test_a_known_cell_is_found_again(void) {
     check_msg(is >= 2 * was, "330 in %d blocks held against %d\n", is, was);
     check_msg(read_is >= 2 * read_was, "read %d times against %d\n", read_is,
               read_was);
+    /* Its neighbours lock harder in half the blocks, and are not walked. */
+    check_msg((int)held.run.decoded >= read_is - 1,
+              "330 read %d times and the cell walked %d\n", read_is,
+              (int)held.run.decoded);
     check_true("no block was lost by it",
                held.run.cells >= alone.run.cells);
     check_int("still one search a block", (int)held.run.searches,

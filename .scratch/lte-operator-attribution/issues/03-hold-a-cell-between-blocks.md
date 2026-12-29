@@ -10,8 +10,8 @@ PCI 330 in 15 of 44 blocks, and 330 was there in all of them.
 
 `src/tech/lte_hold.{c,h}`: a cell is found again at the place it has to be when
 
-1. its own broadcast has been read: eight blocks' grace on one read, for good
-   once two agree, and
+1. its own broadcast has been read: one read is worth eight more tries, and
+   two that agree are worth 64 in a row without one, and
 2. its secondary sequence, over every half-frame of *this* block, beats the
    other 167 by a factor of 1.2 (`lte_cell_measure_at()`).
 
@@ -58,14 +58,36 @@ Blocks of about 110 whose broadcast read. USB 3 runs only: see below.
 Carriers with one strong cell (3475, 3625, 1300, 103, 500, 2950) read nearly
 every block with both. At 1875 PCI 335 read 2 and 0.
 
+The first sighting is luck, so a second pair of runs on USB 3 gave 6200 112 of
+112 on v0.80.1 as well. What holds up in both sets is the crowded carriers: 300
+PCI 402 went 53, 43 to 103, 57, and 1500 PCI 402 12, 18 to 29, 31.
+
+## What the review changed
+
+- The walked cell of `--lte-chain` was the strongest correlation, and a held
+  cell reported its correlation averaged over the block where the search gives
+  its best half-frame. So PCI 330 lost its place to 398 and 394, which never
+  read. A held cell reports the search's quantities now, and one that is
+  believed is walked before one that is not: 21 blocks read of 44 became 37 on
+  the 3475 recording, for 5 ms a block.
+- A cell was given up for blocks in which nobody had tried it.
+- Samples the receiver lost inside a block were not counted, so the cells after
+  them were looked for in the wrong place. They are a break now, and a
+  recording that has one says so in `short_blocks`.
+- A second cell waiting for SIB1 lost the copies added up so far, at a rate
+  that needed no borrowing.
+- A SIB1 read whose stream has stopped is timed out by the session, in the LTE
+  view as well as here.
+
 ## Left over
 
 - The first sighting is still the search's. 6200 read nothing in 8 s in one run
   of each build, and the band scan, which does not use the hold, missed it.
+- `--lte-chain` asks every cell of a carrier for its SIB1, and one that does not
+  answer takes 4 s of the run.
 - **The B210 left USB during the runs** (09:48, `LIBUSB_ERROR_NO_DEVICE`, which
-  UHD turns into an abort) and came back on USB 2, with overflows. Later runs
-  are not in the table.
-- On USB 2 a stream stopped during a SIB1 read and `--lte-chain` never ended,
-  its limit being looked at only when a block arrives. It has one of its own
-  now. The stall did not happen again, so that has not been seen to work. The
-  LTE view waits the same way and was not changed.
+  UHD turns into an abort) and came back on USB 2 until it was plugged in again.
+  Runs from then are not in the table.
+- A stream stopped during a SIB1 read then, and `--lte-chain` never ended. The
+  timeout is checked against a stream that brings nothing; the stall itself has
+  not happened again.

@@ -661,21 +661,27 @@ int run_headless(struct app *app) {
         fflush(stdout);
         began = monotonic_seconds();
 
-        /* A read in progress is let finish. Its own limit is looked at when a
-           block arrives, and a stream that stopped brings none: on a B210
-           fallen back to USB 2 this went on for ever. */
+        /* A read in progress is let finish; it has a limit of its own. */
         while (!stop_requested() &&
-               monotonic_seconds() - began <
-                   limit + (lte_sib1_session_borrowing(&app->lte.sib1)
-                                ? LTE_SIB1_LIMIT_SECONDS + 2.0 : 0.0)) {
+               (monotonic_seconds() - began < limit ||
+                lte_sib1_session_borrowing(&app->lte.sib1))) {
             struct timespec tick = { 0, 5 * 1000000L };
             struct slot_snapshot snapshot;
             struct lte_chain_block input;
             struct lte_chain_result r;
+            struct lte_sib1_sighting seen[LTE_CHAIN_CELLS];
             int have_new = consume_latest(&app->acq, &snapshot);
             int verdict, c;
 
             if (!have_new) {
+                int unstuck = lte_sib1_unstick(app);
+
+                if (unstuck < 0) {
+                    fprintf(stderr, "%s\n", app->receiver_error);
+                    return -1;
+                }
+                if (unstuck)
+                    print_chain_sib1(app);
                 nanosleep(&tick, NULL);
                 continue;
             }
@@ -770,21 +776,9 @@ int run_headless(struct app *app) {
                        r.mib.quarter, r.mib_ports_combined);
             }
             fflush(stdout);
-            {
-                const struct lte_cell *cells[1 + LTE_CHAIN_CELLS];
-                const struct lte_mib *mibs[1 + LTE_CHAIN_CELLS];
-
-                cells[0] = &r.primary;
-                mibs[0] = r.mib_agreed ? &r.mib : NULL;
-                for (c = 0; c < r.neighbour_count; c++) {
-                    cells[c + 1] = &r.neighbour[c].cell;
-                    mibs[c + 1] = r.neighbour[c].mib_agreed
-                                      ? &r.neighbour[c].mib : NULL;
-                }
-                lte_sib1_session_observe_all(&app->lte.sib1,
-                                             app->applied.frequency_hz, cells,
-                                             mibs, 1 + r.neighbour_count);
-            }
+            lte_sib1_session_observe_all(&app->lte.sib1,
+                                         app->applied.frequency_hz, seen,
+                                         lte_chain_sightings(&r, seen));
             if (lte_sib1_step(app))
                 print_chain_sib1(app);
         }

@@ -29,11 +29,21 @@
 
 /* Where a block sits in the stream. Counted in samples, not in time: a block
    the program was too slow for is still counted, and a clock is not good to
-   half a microsecond. A break in the stream is a jump in `first_pair`. */
+   half a microsecond. Where samples are missing `first_pair` jumps, by more
+   than anything here looks for. */
 struct lte_place {
     int known;
     uint64_t first_pair;
     uint32_t carrier_hz;
+};
+
+/* A block and its place. */
+struct lte_hold_block {
+    const float *i_samples;
+    const float *q_samples;
+    size_t pair_count;
+    double sample_rate_hz;
+    struct lte_place place;
 };
 
 /*
@@ -80,8 +90,9 @@ static inline int lte_mib_repeat_observe(struct lte_mib_repeat *r,
 #define LTE_HOLD_DRIFT 50e-6
 #define LTE_HOLD_WINDOW_MAX 48
 
-/* Blocks a cell may go unread before it has to be believed again. A weak cell
-   that reads one block in five gets there about once in a million. */
+/* Blocks a believed cell may be tried without reading before it has to be
+   believed again. A weak one that reads one time in five gets there about once
+   in a million. */
 #define LTE_HOLD_UNREAD_BLOCKS 64
 /* And one read only once. Chance passes a parity every couple of thousand
    blocks, and is given no longer than this for it. */
@@ -91,7 +102,7 @@ struct lte_held {
     struct lte_cell cell;
     struct lte_mib_repeat repeat;
     int believed;
-    int unread;             /* blocks recalled since its broadcast last read */
+    int unread;             /* tries since its broadcast last read */
     int placed;             /* `frame_at` means something */
     uint64_t frame_at;      /* the start of one of its frames, in the stream */
 };
@@ -117,15 +128,20 @@ void lte_hold_seen(struct lte_hold *h, const struct lte_place *place,
 int lte_hold_read(struct lte_hold *h, const struct lte_place *place,
                   const struct lte_cell *cell, const struct lte_mib *mib);
 
+/* Its broadcast was tried in the block and did not read. */
+void lte_hold_unread(struct lte_hold *h, int pci);
+
 int lte_hold_believes(const struct lte_hold *h, int pci);
 
 /*
- * The cells whose broadcast has been read that are in this block and not among the `known_count`
- * already in `known`, strongest correlation first. Returns how many of `max`.
+ * The cells whose broadcast has been read that are in this block and not among
+ * the `known_count` already in `known`: the believed ones first, and then by
+ * correlation. Returns how many of `max`.
+ *
+ * Whoever tries one of them says how it went, with lte_hold_read or
+ * lte_hold_unread. One that is never tried keeps its chance.
  */
-int lte_hold_recall(struct lte_hold *h, const struct lte_place *place,
-                    const float *i_samples, const float *q_samples,
-                    size_t pair_count, double sample_rate,
+int lte_hold_recall(struct lte_hold *h, const struct lte_hold_block *block,
                     const struct lte_cell *known, int known_count,
                     struct lte_cell *out, int max);
 

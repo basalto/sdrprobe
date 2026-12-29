@@ -132,6 +132,17 @@ static void test_where_a_block_sits(void) {
     take(&snap);
     check_true("a retune is a break",
                acq.raw_first_pair - first >= ACQUISITION_BREAK_PAIRS);
+
+    receiver_callback(&acq, block, sizeof(block));
+    take(&snap);
+    first = acq.raw_first_pair;
+    receiver_callback(&acq, NULL, 0);
+    check_int("samples lost are no block", take(&snap), 0);
+    check_int("nor a malformed one", (long)snap.malformed_blocks, 0);
+    receiver_callback(&acq, block, sizeof(block));
+    take(&snap);
+    check_true("and what follows them does not follow on",
+               acq.raw_first_pair - first >= ACQUISITION_BREAK_PAIRS);
     teardown();
 }
 

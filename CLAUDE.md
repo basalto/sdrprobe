@@ -1409,17 +1409,20 @@ Tabs are presentation only, not the boundary (ADR-0010, ADR-0021).
   **A block holds six or seven copies of the message**, and
   `lte_broadcast_read()` adds them up when the first does not read alone. It is
   the one reader for the session and the chain walk.
-- `src/tech/lte_hold.{c,h}` — a carrier's cells from one block to the next. The
-  search starts over in every block and passes a crowded cell by in most of
-  them. A cell is recalled only when its **own broadcast has been read**,
-  for eight blocks on one read and for good on two that agree, and when `lte_cell_measure_at()` finds it in this block: nothing
-  is reported from memory alone, and the measurement alone is not enough, since
-  PCI 398 on EARFCN 3475 passes it in every block and has never read. The place
-  comes from `acq.raw_first_pair`, which counts dropped blocks and jumps at a
-  retune; `acq.raw_ended_at` is a clock and is not good to a sample. The band
-  scan, calibration and a decimated wide capture do not use it.
   `src/tech/lte_gold.h` holds the length-31 Gold sequence both sides need, and
   `src/tech/lte_convolutional.h` the code and parity `lte_control` shares.
+- `src/tech/lte_hold.{c,h}` — a carrier's cells from one block to the next. The
+  search starts over in every block and passes a crowded cell by in most of
+  them. A cell is recalled only when its **own broadcast has been read** and
+  `lte_cell_measure_at()` finds it in this block: nothing is reported from
+  memory alone, and the measurement alone is not enough, since PCI 398 on
+  EARFCN 3475 passes it in every block and has never read. One read is worth
+  eight tries at a second, and two that agree are worth 64 without one: a try
+  is a broadcast that failed, never a block nobody tried it in. The place comes
+  from `acq.raw_first_pair`, which counts dropped blocks and jumps at a retune
+  or when the receiver lost samples; `acq.raw_ended_at` is a clock and is not
+  good to a sample. The band scan, calibration and a decimated wide capture do
+  not use it.
 - `src/tech/lte_control.{c,h}` and `src/tech/lte_sib1.{c,h}` — System
   Information Block 1 as far as a parity-checked transport block, from one
   sample block at the **whole-cell rate**, 1.92 x 2^n MS/s (ADR-0030).

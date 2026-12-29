@@ -47,6 +47,8 @@ int frame_advance(struct app *app, struct slot_snapshot *snapshot, double now,
         update_lte_scan(app, now, have_new);
         if (have_new && !app->lte.scan.running)
             update_lte(app, now);
+        else if (!have_new)
+            lte_sib1_unstick(app);
     }
     if (app->tab == TAB_DECODE && app->decode == DECODE_FM) {
         /* Every block, and only when one arrived: the pilot loop is a

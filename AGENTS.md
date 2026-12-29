@@ -356,7 +356,7 @@ C sources and headers live in `src/`; hardware-free DSP test sources live in
   because the primary sequence is found by a time-domain correlation that a
   frequency error of more than a few kilohertz destroys.
 - `src/tech/lte_hold.h` / `src/tech/lte_hold.c` — the cells of a carrier whose
-  broadcast has been believed, found again in later blocks at the place they
+  broadcast has been read, found again in later blocks at the place they
   have to be; and the rule for believing a message, one per identity.
   `--lte-chain` says `from hold` or `from search` on each cell's line.
 - `src/tech/lte_mib.h` / `src/tech/lte_mib.c` — the LTE Master Information Block, the

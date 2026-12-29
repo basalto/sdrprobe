@@ -94,6 +94,7 @@ int lte_session_feed(struct lte_session *s, const float *i_samples,
     struct lte_session_event event;
     struct lte_cell cell;
     struct lte_mib mib;
+    float soft[LTE_PBCH_SOFT_BITS];
     int ports = 0, found, read = 0;
 
     memset(&event, 0, sizeof(event));
@@ -134,26 +135,46 @@ int lte_session_feed(struct lte_session *s, const float *i_samples,
         lte_hold_seen(&s->hold, place, &cell);
         read = lte_broadcast_read(i_samples, q_samples, pair_count,
                                   sample_rate, &cell, &mib, &ports, trace);
+        if (!read)
+            lte_hold_unread(&s->hold, cell.pci);
     }
-    /* A search that names nothing, or an identity nobody has read, gives way
-       to a cell known to be on this carrier and measured in this block. */
-    if (!found || (!read && !lte_hold_believes(&s->hold, cell.pci))) {
-        struct lte_cell held;
+    /* A search that names nothing, or an identity nobody has believed, gives
+       way to a cell known to be on this carrier and measured in this block. */
+    if (place && !read && !(found && lte_hold_believes(&s->hold, cell.pci))) {
+        struct lte_hold_block block = { i_samples, q_samples, pair_count,
+                                        sample_rate, *place };
+        struct lte_cell held[LTE_SESSION_HELD_TRIES];
+        int count = lte_hold_recall(&s->hold, &block, &cell, found, held,
+                                    LTE_SESSION_HELD_TRIES);
+        int h;
 
-        if (lte_hold_recall(&s->hold, place, i_samples, q_samples, pair_count,
-                            sample_rate, NULL, 0, &held, 1) == 1) {
+        /* The first that reads, and when none does the first. */
+        for (h = 0; h < count && !read; h++) {
+            read = lte_broadcast_read(i_samples, q_samples, pair_count,
+                                      sample_rate, &held[h], &mib, &ports,
+                                      NULL);
+            if (!read)
+                lte_hold_unread(&s->hold, held[h].pci);
+        }
+        if (count > 0) {
+            cell = held[read ? h - 1 : 0];
             found = 1;
             event.cell_held = 1;
             s->cells_held++;
-            /* The charts are of the cell being reported, and what the search
-               left in them is not. */
-            if (trace)
+            /* The charts are of the cell reported, and what the search left in
+               them is not. */
+            if (trace) {
+                struct lte_cell again;
+
                 lte_cell_measure_at(i_samples, q_samples, pair_count,
-                                    sample_rate, &held, held.subframe0_start,
-                                    0, &cell, trace);
-            cell = held;
-            read = lte_broadcast_read(i_samples, q_samples, pair_count,
-                                      sample_rate, &cell, &mib, &ports, trace);
+                                    sample_rate, &cell, cell.subframe0_start,
+                                    0, &again, trace);
+                if (read)
+                    lte_pbch_soft_bits(i_samples, q_samples, pair_count,
+                                       sample_rate, &cell,
+                                       cell.subframe0_start, ports, soft,
+                                       trace);
+            }
         }
     }
     if (!found) {

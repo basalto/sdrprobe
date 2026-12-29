@@ -242,10 +242,24 @@ static int begin_worker_read(struct acquisition *acq) {
     return begin;
 }
 
+/* The receiver dropped some: a recording under way has a gap in it, and says
+   so as it does for a block that came short. */
+static void samples_lost(struct acquisition *acq) {
+    stream_break(acq);
+    pthread_mutex_lock(&acq->record_mutex);
+    if (acq->recording && acq->settle_bytes == 0)
+        acq->record_short_blocks++;
+    pthread_mutex_unlock(&acq->record_mutex);
+}
+
 /* device_block_fn: the backend hands blocks here, whichever backend it is. */
 void receiver_callback(void *ctx, const uint8_t *buffer, uint32_t len) {
     struct acquisition *acq = ctx;
 
+    if (!buffer) {
+        samples_lost(acq);
+        return;
+    }
     publish_block(acq, buffer, len);
 }
 

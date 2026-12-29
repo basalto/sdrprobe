@@ -145,7 +145,8 @@ struct acquisition {
     /* The stream position of its first sample, counted by the worker over
        every block including the dropped ones. It jumps by
        ACQUISITION_BREAK_PAIRS where the samples do not follow on: a worker
-       starting, a retune, a recording going round. */
+       starting, a retune, a recording going round, samples the receiver
+       lost. */
     uint64_t raw_first_pair;
     uint64_t stream_pairs;  /* the next block's, under latest.mutex */
     uint64_t settle_bytes;  /* not yet worth keeping, under record_mutex */

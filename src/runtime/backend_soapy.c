@@ -340,6 +340,8 @@ static int stream_blocks(struct soapy_handle *h, device_block_fn cb, void *ctx,
 
     while (!stream_gate_stopping(&h->gate)) {
         size_t filled = 0;   /* pairs */
+        int lost = 0;
+
         while (filled < elems_per_block && !stream_gate_stopping(&h->gate)) {
             void *buffs[1];
             int flags = 0;
@@ -352,14 +354,20 @@ static int stream_blocks(struct soapy_handle *h, device_block_fn cb, void *ctx,
                                           &time_ns, 100000);
             if (n > 0)
                 filled += (size_t)n;
-            else if (n == SOAPY_SDR_TIMEOUT || n == SOAPY_SDR_OVERFLOW)
-                continue;   /* keep the slot current; do not queue (ADR-0002) */
+            else if (n == SOAPY_SDR_OVERFLOW)
+                lost = 1;   /* keep the slot current; do not queue (ADR-0002) */
+            else if (n == SOAPY_SDR_TIMEOUT)
+                continue;
             else
                 break;      /* a real error ends the stream */
         }
         if (filled == 0)
             break;
         cb(ctx, block, (uint32_t)(filled * 4));
+        /* After the block and not before: it is right up to the gap, and at a
+           rate the bus cannot carry every block has one. */
+        if (lost)
+            cb(ctx, NULL, 0);
     }
 
     free(block);
