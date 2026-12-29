@@ -140,8 +140,14 @@ static void test_the_broadcast_reports_what_is_transmitted(void) {
     check_int("so no bandwidth", m.bandwidth_rb, 0);
 
     lte.session.mib_valid = 1;
+    lte.session.mib_pci = lte.session.cell.pci;
     m = build(796000000u);
     check_int("read", m.mib_valid, 1);
+    lte.session.mib_pci++;
+    m = build(796000000u);
+    check_int("but not under another cell", m.mib_valid, 0);
+    lte.session.mib_pci--;
+    m = build(796000000u);
     check_int("fifty resource blocks", m.bandwidth_rb, 50);
     check_str("and the PHICH is one sentence, worded once", m.phich,
               "normal, 1/6");

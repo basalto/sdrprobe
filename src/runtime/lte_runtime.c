@@ -480,7 +480,8 @@ int update_lte(struct app *app, double now) {
                                                          : NULL);
 
     if (event.cell_found) {
-        if (app->lte.session.mib_valid) {
+        if (app->lte.session.mib_valid &&
+            app->lte.session.mib_pci == app->lte.session.cell.pci) {
             debug_log_write("lte", "pci %d sfn %d ports %d offset %+.1f kHz",
                             app->lte.session.cell.pci,
                             app->lte.session.mib.system_frame_number,

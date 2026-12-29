@@ -1,6 +1,8 @@
 # 01 - Who owns the carrier at 942.5 MHz
 
-Status: ready-for-human
+Status: **resolved 2026-12-29. NOS (MCC 268 MNC 03)**, read from the
+carrier's own SIB1 on the B210. See the comments. What follows is as it was
+written, when only 1.92 MS/s was within reach.
 
 EARFCN 3625 carries two cells this receiver decodes -- PCI 402 reading 119
 Master Information Blocks in 122 looks on 2026-09-06, and PCI 190 alongside it
@@ -70,3 +72,17 @@ that is worth a line in `src/lte_dsp.c`'s band table comment, which currently
 says only `{ 8, 3450, 3799, 925000000.0, "900 MHz" }`.
 
 ## Comments
+
+**2026-12-29.** `--lte-chain --earfcn 3625`, v0.80.0, B210, four runs (three of
+30 s, one of 60). PCI 402 read `plmn 268-03 band 8` in all four, at 7.68 MS/s,
+in 1 to 3 blocks and at most 0.061 s, with no failed parity. RS-SINR was about
+3 dB.
+
+So the carrier is NOS's although it runs down to 940.25 MHz, and the published
+943.1 edge is wrong here, as that table already was about MEO.
+
+"No amount of work on `lte_dsp.c` reaches this answer" was true of the dongle.
+ADR-0030 is what changed it.
+
+**PCI 190 was not reported in any of the four**, so its operator is unread.
+That it shares PCI 402's is an assumption.

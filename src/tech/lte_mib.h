@@ -136,6 +136,25 @@ int lte_mib_decode(const float soft[LTE_MIB_QUARTER_BITS], int pci,
                    struct lte_mib *mib);
 
 /*
+ * The same message from several consecutive transmissions added up, for a cell
+ * too weak or too crowded for one of them.
+ *
+ * `soft[f]` is frame f of a run of whole frames and `have[f]` whether it was
+ * read. Only copies inside one 40 ms period are the same bits, and where the
+ * periods fall is not known, so the four alignments are tried. The right one
+ * is chosen by **how far its copies reinforce each other**, before anything is
+ * decoded: a decode costs about a millisecond and the comparison almost
+ * nothing.
+ *
+ * The frame number and quarter reported are frame 0's, whichever period was
+ * read. One copy alone is `lte_mib_decode()`'s and is refused here.
+ */
+#define LTE_MIB_COPIES_MAX 16
+int lte_mib_decode_copies(const float soft[][LTE_MIB_QUARTER_BITS],
+                          const int *have, int count, int pci,
+                          struct lte_mib *mib);
+
+/*
  * Whether two messages describe the same cell in the same configuration.
  *
  * The frame number is deliberately not compared: it advances, and that is the

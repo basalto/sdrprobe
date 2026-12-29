@@ -52,26 +52,10 @@ static int broadcast_decodes(const struct lte_chain_block *block,
                              const struct lte_cell *cell, struct lte_mib *mib,
                              int *ports) {
     struct lte_mib scratch;
-    int h;
 
-    if (!mib)
-        mib = &scratch;
-    for (h = 0; h < LTE_SESSION_PORT_HYPOTHESES; h++) {
-        float soft[LTE_PBCH_SOFT_BITS];
-        int hypothesis = lte_session_port_hypotheses[h];
-
-        if (lte_pbch_soft_bits(block->i_samples, block->q_samples,
-                               block->pair_count, block->sample_rate_hz, cell,
-                               cell->subframe0_start, hypothesis, soft,
-                               NULL) != LTE_PBCH_SOFT_BITS)
-            continue;
-        if (!lte_mib_decode(soft, cell->pci, mib))
-            continue;
-        if (ports)
-            *ports = hypothesis;
-        return 1;
-    }
-    return 0;
+    return lte_broadcast_read(block->i_samples, block->q_samples,
+                              block->pair_count, block->sample_rate_hz, cell,
+                              mib ? mib : &scratch, ports, NULL);
 }
 
 int lte_chain_analyse(struct lte_chain_run *run,

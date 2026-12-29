@@ -355,3 +355,89 @@ int lte_mib_decode(const float soft[LTE_MIB_QUARTER_BITS], int pci,
     }
     return 0;
 }
+
+/*
+ * One 40 ms period's copies added up, frame 0 of the run being `quarter` of
+ * the first period. Returns how many copies went in, and in `*excess` how far
+ * they reinforce each other: nothing, on average, for soft bits that have
+ * nothing to do with one another.
+ */
+static int period_added_up(const float soft[][LTE_MIB_QUARTER_BITS],
+                           const int *have, int count, int pci, int quarter,
+                           int period, float coded[LTE_MIB_CODED_BITS],
+                           double *excess) {
+    float whole[LTE_MIB_RATE_MATCHED_BITS] = { 0.0f };
+    double power = 0.0, reinforced = 0.0;
+    int used = 0, q, n;
+
+    *excess = 0.0;
+    for (q = 0; q < LTE_MIB_QUARTERS; q++) {
+        int f = period * LTE_MIB_QUARTERS + q - quarter;
+        float *copy = whole + q * LTE_MIB_QUARTER_BITS;
+
+        if (f < 0 || f >= count || !have[f])
+            continue;
+        memcpy(copy, soft[f], LTE_MIB_QUARTER_BITS * sizeof(*copy));
+        lte_mib_descramble(pci, q, copy);
+        for (n = 0; n < LTE_MIB_QUARTER_BITS; n++)
+            power += (double)copy[n] * copy[n];
+        used++;
+    }
+    if (!used || !(power > 0.0))
+        return 0;
+    lte_mib_rate_dematch(whole, coded);
+    for (n = 0; n < LTE_MIB_CODED_BITS; n++)
+        reinforced += (double)coded[n] * coded[n];
+    *excess = reinforced / power - 1.0;
+    return used;
+}
+
+int lte_mib_decode_copies(const float soft[][LTE_MIB_QUARTER_BITS],
+                          const int *have, int count, int pci,
+                          struct lte_mib *mib) {
+    float coded[LTE_MIB_CODED_BITS];
+    double best = 0.0, excess;
+    int best_quarter = -1, quarter, period;
+
+    if (!soft || !have || !mib || count > LTE_MIB_COPIES_MAX)
+        return 0;
+    /* One alignment holds for the whole run, so every period votes on it. */
+    for (quarter = 0; quarter < LTE_MIB_QUARTERS; quarter++) {
+        double sum = 0.0;
+
+        for (period = 0; period * LTE_MIB_QUARTERS < count + quarter;
+             period++) {
+            period_added_up(soft, have, count, pci, quarter, period, coded,
+                            &excess);
+            sum += excess;
+        }
+        if (sum > best) {
+            best = sum;
+            best_quarter = quarter;
+        }
+    }
+    if (best_quarter < 0)
+        return 0;
+
+    for (period = 0; period * LTE_MIB_QUARTERS < count + best_quarter;
+         period++) {
+        uint8_t block[LTE_MIB_BLOCK_BITS];
+        int ports;
+
+        if (period_added_up(soft, have, count, pci, best_quarter, period,
+                            coded, &excess) < 2)
+            continue;
+        lte_mib_convolutional_decode(coded, block);
+        ports = lte_mib_parity_ports(block);
+        if (!ports || !lte_mib_unpack(block, mib))
+            continue;
+        mib->antenna_ports = ports;
+        mib->quarter = best_quarter;
+        /* The message numbers its own period; frame 0 is in the first. */
+        mib->system_frame_number =
+            ((mib->system_frame_number - period * LTE_MIB_QUARTERS) & 1023) |
+            best_quarter;
+        return 1;
+    }
+    return 0;
+}

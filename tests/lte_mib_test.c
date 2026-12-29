@@ -539,6 +539,61 @@ static void test_how_much_damage_it_takes(void) {
     }
 }
 
+/*
+ * The copies of one block added up, where a single one is not enough.
+ *
+ * Noise at 3.5 times the signal in every soft bit. What the copies are
+ * worth is the difference between the two counts. The frame number is asserted
+ * for the *first* copy whatever period it was read from, because that is the
+ * frame the caller's cell starts at.
+ */
+static void test_copies_added_up(void) {
+    int trial, alone = 0, added = 0, wrong = 0, noise = 0, stranger = 0;
+
+    rng_seed(77u);
+    for (trial = 0; trial < 200; trial++) {
+        struct lte_mib sent = sample_message(trial), got;
+        float soft[LTE_MIB_COPIES_MAX][LTE_MIB_QUARTER_BITS];
+        int have[LTE_MIB_COPIES_MAX];
+        int first = (trial * 5 + 1021) % 1024, f, n;
+
+        for (f = 0; f < 7; f++) {
+            int frame = (first + f) % 1024;
+            sent.system_frame_number = frame;
+            lte_mib_encode(&sent, 330, frame % 4, soft[f]);
+            for (n = 0; n < LTE_MIB_QUARTER_BITS; n++)
+                soft[f][n] += (float)(3.5 * rng_normal());
+            have[f] = f != trial % 9;    /* and a copy goes missing */
+        }
+        alone += lte_mib_decode(soft[0], 330, &got);
+        stranger += lte_mib_decode_copies(soft, have, 7, 331, &got);
+        if (lte_mib_decode_copies(soft, have, 7, 330, &got)) {
+            sent.system_frame_number = first;
+            if (lte_mib_same_cell(&sent, &got) &&
+                got.system_frame_number == first && got.quarter == first % 4)
+                added++;
+            else
+                wrong++;
+        }
+        for (f = 0; f < 7; f++)
+            for (n = 0; n < LTE_MIB_QUARTER_BITS; n++)
+                soft[f][n] = (float)rng_normal();
+        noise += lte_mib_decode_copies(soft, have, 7, 330, &got);
+    }
+    check_msg(alone <= 60, "one copy alone read %d of 200\n", alone);
+    check_msg(added >= 180, "added up, %d of 200\n", added);
+    check_int("and none of them a different message", wrong, 0);
+    check_msg(stranger <= 1, "another cell's scrambling read %d\n", stranger);
+    check_msg(noise <= 1, "noise read %d of 200\n", noise);
+    {
+        float soft[1][LTE_MIB_QUARTER_BITS] = { { 0.0f } };
+        int have[1] = { 1 };
+        struct lte_mib got;
+        check_int("one copy has nothing to add to",
+                  lte_mib_decode_copies(soft, have, 1, 330, &got), 0);
+    }
+}
+
 int main(void) {
     test_message_round_trip();
     test_parity();
@@ -550,6 +605,7 @@ int main(void) {
     test_noise_alone_is_not_a_message();
     test_a_message_has_to_repeat();
     test_how_much_damage_it_takes();
+    test_copies_added_up();
 
     return check_report("lte master information block");
 }
