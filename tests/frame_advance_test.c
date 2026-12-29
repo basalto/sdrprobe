@@ -44,6 +44,7 @@ static struct {
     int update_lte_scan_calls;
     int update_lte_scan_have_block;
     int update_lte_calls;
+    int unstick_calls;
 
 
     int update_drift_calls;
@@ -129,6 +130,12 @@ void update_lte_scan(struct app *app, double now, int have_block) {
     (void)now;
     fake.update_lte_scan_calls++;
     fake.update_lte_scan_have_block = have_block;
+}
+
+int lte_sib1_unstick(struct app *app) {
+    (void)app;
+    fake.unstick_calls++;
+    return 0;
 }
 
 void update_lte(struct app *app, double now) {
@@ -365,6 +372,15 @@ static void test_lte_dispatch(void) {
     frame_advance(&app, &snapshot, 4.0, 2048);
     check_int("LTE: cell search runs once the scan is not",
               fake.update_lte_calls, 1);
+    check_int("LTE: a block that came is not a stream that stopped",
+              fake.unstick_calls, 0);
+
+    fake_reset();
+    fake.consume_latest_returns = 0;
+    frame_advance(&app, &snapshot, 4.0, 2048);
+    check_int("LTE: with no block a read under way is asked about",
+              fake.unstick_calls, 1);
+    check_int("LTE: and nothing is searched", fake.update_lte_calls, 0);
 
     fake_reset();
     app.cal.open = 1;

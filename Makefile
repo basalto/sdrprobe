@@ -121,7 +121,7 @@ LTE_SIB1_SRC=$(SRC)/tech/lte_sib1.c $(SRC)/tech/lte_control.c \
 	$(SRC)/tech/lte_transport.c $(SRC)/tech/lte_turbo.c $(SRC)/tech/lte_dsp.c
 LTE_SIB1_HDR=$(LTE_SIB1_SRC:.c=.h) $(SRC)/tech/lte_gold.h $(SRC)/tech/lte_convolutional.h
 
-DSP_SRC=$(SRC)/tech/gsm_session.c $(SRC)/tech/tetra_session.c $(SRC)/tech/lte_session.c $(SRC)/tech/adsb_session.c $(SRC)/tech/fm_session.c $(SRC)/tech/srd_session.c $(SRC)/core/signal_probe.c $(SRC)/core/sdr_dsp.c $(SRC)/tech/gsm_dsp.c $(SRC)/tech/gsm_bcch.c $(SRC)/tech/adsb_dsp.c \
+DSP_SRC=$(SRC)/tech/gsm_session.c $(SRC)/tech/tetra_session.c $(SRC)/tech/lte_session.c $(SRC)/tech/lte_hold.c $(SRC)/tech/adsb_session.c $(SRC)/tech/fm_session.c $(SRC)/tech/srd_session.c $(SRC)/core/signal_probe.c $(SRC)/core/sdr_dsp.c $(SRC)/tech/gsm_dsp.c $(SRC)/tech/gsm_bcch.c $(SRC)/tech/adsb_dsp.c \
 	$(SRC)/tech/lte_dsp.c $(SRC)/tech/lte_mib.c $(SRC)/tech/fm_dsp.c $(SRC)/tech/rds.c \
 	$(SRC)/tech/tetra_dsp.c $(SRC)/tech/tetra_sync.c $(SRC)/tech/srd_dsp.c $(SRC)/tech/srd_frame.c \
 	$(SRC)/tech/lte_sib1_session.c $(SRC)/tech/lte_sib1_message.c \
@@ -175,7 +175,7 @@ CORE_HDR=$(SRC)/core/ppm.h $(SRC)/runtime/options.h $(SRC)/runtime/config.h $(SR
 DSP_HDR=$(SRC)/tech/lte_sib1_session.h $(SRC)/tech/lte_sib1_message.h \
 	$(SRC)/tech/lte_sib1.h $(SRC)/tech/lte_control.h \
 	$(SRC)/tech/lte_transport.h $(SRC)/tech/lte_turbo.h \
-	$(SRC)/tech/gsm_session.h $(SRC)/tech/tetra_session.h $(SRC)/tech/lte_session.h $(SRC)/tech/adsb_session.h $(SRC)/tech/fm_session.h $(SRC)/core/device_profile.h $(SRC)/core/signal_probe.h $(SRC)/core/signal_findings.h $(SRC)/core/sdr_dsp.h $(SRC)/tech/gsm_dsp.h $(SRC)/tech/gsm_bcch.h $(SRC)/tech/adsb_dsp.h \
+	$(SRC)/tech/gsm_session.h $(SRC)/tech/tetra_session.h $(SRC)/tech/lte_session.h $(SRC)/tech/lte_hold.h $(SRC)/tech/adsb_session.h $(SRC)/tech/fm_session.h $(SRC)/core/device_profile.h $(SRC)/core/signal_probe.h $(SRC)/core/signal_findings.h $(SRC)/core/sdr_dsp.h $(SRC)/tech/gsm_dsp.h $(SRC)/tech/gsm_bcch.h $(SRC)/tech/adsb_dsp.h \
 	$(SRC)/tech/lte_dsp.h $(SRC)/tech/lte_mib.h $(SRC)/tech/lte_gold.h $(SRC)/tech/lte_convolutional.h $(SRC)/tech/lte_scan.h \
 	$(SRC)/tech/fm_dsp.h $(SRC)/tech/rds.h $(SRC)/tech/tetra_dsp.h $(SRC)/tech/tetra_sync.h \
 	$(SRC)/tech/srd_dsp.h $(SRC)/tech/srd_frame.h $(SRC)/tech/srd_record.h
@@ -690,14 +690,14 @@ check-survey-store: $(TESTS)/survey_store_test.c $(TESTS)/check.h \
 # One LTE chain walk, over both external captures. No window, no receiver.
 check-lte-chain-analysis: $(TESTS)/lte_chain_analysis_test.c $(TESTS)/check.h \
 		$(SRC)/tech/lte_chain_analysis.c $(SRC)/tech/lte_chain_analysis.h \
-		$(SRC)/tech/lte_confirm.h $(SRC)/tech/lte_stats.h $(SRC)/tech/lte_session.c \
-		$(SRC)/tech/lte_session.h $(SRC)/tech/lte_dsp.c $(SRC)/tech/lte_dsp.h \
+		$(SRC)/tech/lte_confirm.h $(SRC)/tech/lte_stats.h $(SRC)/tech/lte_session.c $(SRC)/tech/lte_hold.c \
+		$(SRC)/tech/lte_session.h $(SRC)/tech/lte_hold.h $(SRC)/tech/lte_dsp.c $(SRC)/tech/lte_dsp.h \
 		$(SRC)/tech/lte_mib.c $(SRC)/tech/lte_mib.h $(SRC)/core/sdr_dsp.c \
 		$(SRC)/core/device_profile.h
 	@mkdir -p $(BUILD)
 	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/lte_chain_analysis_test \
 		$(TESTS)/lte_chain_analysis_test.c $(SRC)/tech/lte_chain_analysis.c \
-		$(SRC)/tech/lte_session.c $(SRC)/tech/lte_dsp.c $(SRC)/tech/lte_mib.c \
+		$(SRC)/tech/lte_session.c $(SRC)/tech/lte_hold.c $(SRC)/tech/lte_dsp.c $(SRC)/tech/lte_mib.c \
 		$(SRC)/core/sdr_dsp.c -lm
 	$(Q)./$(BUILD)/lte_chain_analysis_test
 
@@ -823,12 +823,12 @@ check-adsb-session: $(TESTS)/adsb_session_test.c $(TESTS)/check.h \
 	$(Q)./$(BUILD)/adsb_session_test
 
 check-lte-session: $(TESTS)/lte_session_test.c $(TESTS)/check.h \
-		$(SRC)/tech/lte_session.c $(SRC)/tech/lte_session.h $(SRC)/tech/lte_dsp.c \
+		$(SRC)/tech/lte_session.c $(SRC)/tech/lte_hold.c $(SRC)/tech/lte_session.h $(SRC)/tech/lte_hold.h $(SRC)/tech/lte_dsp.c \
 		$(SRC)/tech/lte_mib.c $(SRC)/tech/lte_stats.h $(SRC)/core/sdr_dsp.c \
 		$(SRC)/core/device_profile.h
 	@mkdir -p $(BUILD)
 	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/lte_session_test \
-		$(TESTS)/lte_session_test.c $(SRC)/tech/lte_session.c $(SRC)/tech/lte_dsp.c \
+		$(TESTS)/lte_session_test.c $(SRC)/tech/lte_session.c $(SRC)/tech/lte_hold.c $(SRC)/tech/lte_dsp.c \
 		$(SRC)/tech/lte_mib.c $(SRC)/core/sdr_dsp.c -lm
 	$(Q)./$(BUILD)/lte_session_test
 
@@ -1461,7 +1461,7 @@ check-lte-sib1-message: $(TESTS)/lte_sib1_message_test.c $(TESTS)/check.h \
 check-lte-sib1-session: $(TESTS)/lte_sib1_session_test.c $(TESTS)/check.h \
 		$(SRC)/tech/lte_sib1_session.c $(SRC)/tech/lte_sib1_session.h \
 		$(SRC)/tech/lte_sib1_message.h $(SRC)/tech/lte_sib1.h \
-		$(SRC)/tech/lte_control.h $(SRC)/tech/lte_session.h
+		$(SRC)/tech/lte_control.h $(SRC)/tech/lte_session.h $(SRC)/tech/lte_hold.h
 	@mkdir -p $(BUILD)
 	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/lte_sib1_session_test \
 		$(TESTS)/lte_sib1_session_test.c $(SRC)/tech/lte_sib1_session.c
@@ -1509,12 +1509,12 @@ probe-nbiot: scripts/nbiot_gate.c $(PROBE_HDR) $(SRC)/tech/lte_dsp.h \
 probe-lte-chain: scripts/lte_chain_probe.c $(PROBE_HDR) $(SRC)/tech/lte_dsp.c $(SRC)/tech/lte_dsp.h \
 		$(SRC)/tech/lte_mib.c $(SRC)/tech/lte_mib.h $(SRC)/tech/lte_gold.h $(SRC)/tech/lte_convolutional.h \
 		$(SRC)/tech/lte_chain_analysis.c $(SRC)/tech/lte_chain_analysis.h \
-		$(SRC)/tech/lte_session.c $(SRC)/tech/lte_session.h \
+		$(SRC)/tech/lte_session.c $(SRC)/tech/lte_hold.c $(SRC)/tech/lte_session.h $(SRC)/tech/lte_hold.h \
 		$(SRC)/core/sdr_dsp.c
 	@mkdir -p $(BUILD)
 	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/lte_chain_probe \
 		scripts/lte_chain_probe.c $(SRC)/tech/lte_chain_analysis.c \
-		$(SRC)/tech/lte_session.c $(SRC)/tech/lte_mib.c \
+		$(SRC)/tech/lte_session.c $(SRC)/tech/lte_hold.c $(SRC)/tech/lte_mib.c \
 		$(SRC)/core/sdr_dsp.c -lm
 	$(Q)./$(BUILD)/lte_chain_probe $(FILE_LTE)
 

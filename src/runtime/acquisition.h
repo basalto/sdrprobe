@@ -61,6 +61,7 @@ struct latest_block {
     unsigned char data[SAMPLE_BLOCK_BYTES_MAX];
     uint32_t len;
     double ended_at;
+    uint64_t first_pair;
     uint64_t generation;
     uint64_t published_blocks;
     uint64_t processed_blocks;
@@ -141,6 +142,13 @@ struct acquisition {
        for a receiver and the place in the recording for a file. Blocks are
        dropped by design, so counting them does not say when one was on air. */
     double raw_ended_at;
+    /* The stream position of its first sample, counted by the worker over
+       every block including the dropped ones. It jumps by
+       ACQUISITION_BREAK_PAIRS where the samples do not follow on: a worker
+       starting, a retune, a recording going round, samples the receiver
+       lost. */
+    uint64_t raw_first_pair;
+    uint64_t stream_pairs;  /* the next block's, under latest.mutex */
     uint64_t settle_bytes;  /* not yet worth keeping, under record_mutex */
     uint64_t consumed_generation;
     pthread_mutex_t record_mutex;
@@ -178,6 +186,9 @@ struct acquisition {
     const char *capture_path;
     int capture_loop;       /* 0 = stop at the end instead of wrapping */
 };
+
+/* Longer than anything here remembers: over six days at 2 MS/s. */
+#define ACQUISITION_BREAK_PAIRS (UINT64_C(1) << 40)
 
 /* What a capture's sidecar records about the tuning it was taken at. The
    caller supplies it because acquisition does not know how the receiver is

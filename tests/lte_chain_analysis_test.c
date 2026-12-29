@@ -66,6 +66,9 @@ struct walk {
     int blocks_330, read_330;
 };
 
+/* Whether the walk is told where its blocks sit. */
+static int placed;
+
 static int walk_capture(const char *path, struct walk *out) {
     struct device_profile profile =
         device_profile_capture(path, SAMPLE_FORMAT_U8, FULL_SCALE, 0.0,
@@ -81,7 +84,7 @@ static int walk_capture(const char *path, struct walk *out) {
     }
     for (;;) {
         struct lte_chain_result r;
-        struct lte_chain_block block;
+        struct lte_chain_block block = { 0 };
         struct lte_cell single;
         size_t got = fread(raw, 1, sizeof(raw), f);
         int verdict;
@@ -94,6 +97,8 @@ static int walk_capture(const char *path, struct walk *out) {
                                               BLOCK_PAIRS);
         block.sample_rate_hz = RATE;
         block.full_scale = FULL_SCALE;
+        block.place.known = placed;
+        block.place.first_pair = (uint64_t)out->blocks_read * BLOCK_PAIRS;
         out->blocks_read++;
 
         verdict = lte_chain_analyse(&out->run, &block, &r);
@@ -267,6 +272,48 @@ static void test_a_crowded_carrier_reads_by_adding_copies(void) {
     check_int("under four-port combining", w.combining_used, 4);
 }
 
+static int looks_at(const struct walk *w, int pci, int *decodes) {
+    int i;
+
+    *decodes = 0;
+    for (i = 0; i < w->run.tally.count; i++)
+        if (w->run.tally.cell[i].pci == pci) {
+            *decodes = w->run.tally.cell[i].decodes;
+            return w->run.tally.cell[i].looks;
+        }
+    return 0;
+}
+
+/* And found in the blocks where the search names somebody else, or nobody. */
+static void test_a_known_cell_is_found_again(void) {
+    struct walk alone, held;
+    int was, read_was, is, read_is, phantom, read_phantom;
+
+    if (!walk_capture("testfiles/lte_b8_three_cells.bin", &alone))
+        return;
+    placed = 1;
+    walk_capture("testfiles/lte_b8_three_cells.bin", &held);
+    placed = 0;
+    was = looks_at(&alone, 330, &read_was);
+    is = looks_at(&held, 330, &read_is);
+    check_msg(is >= 2 * was, "330 in %d blocks held against %d\n", is, was);
+    check_msg(read_is >= 2 * read_was, "read %d times against %d\n", read_is,
+              read_was);
+    /* Its neighbours lock harder in half the blocks, and are not walked. */
+    check_msg((int)held.run.decoded >= read_is - 1,
+              "330 read %d times and the cell walked %d\n", read_is,
+              (int)held.run.decoded);
+    check_true("no block was lost by it",
+               held.run.cells >= alone.run.cells);
+    check_int("still one search a block", (int)held.run.searches,
+              held.blocks_read);
+    /* 398 is an identity the search repeats and nobody has read. */
+    was = looks_at(&alone, 398, &read_was);
+    phantom = looks_at(&held, 398, &read_phantom);
+    check_int("an unread identity is not held", phantom, was);
+    check_int("and stays unread", read_phantom, 0);
+}
+
 /*
  * **Whatever the single-cell search finds, the multi-cell walk finds too.**
  *
@@ -384,7 +431,7 @@ static void test_the_refusals(void) {
     static float ni[BLOCK_PAIRS], nq[BLOCK_PAIRS];
     struct lte_chain_run run;
     struct lte_chain_result r;
-    struct lte_chain_block block;
+    struct lte_chain_block block = { 0 };
     size_t k;
 
     for (k = 0; k < BLOCK_PAIRS; k++) {
@@ -424,6 +471,7 @@ static void test_the_refusals(void) {
 
 int main(void) {
     test_a_crowded_carrier_reads_by_adding_copies();
+    test_a_known_cell_is_found_again();
     test_band_20_reads_cell_28();
     test_band_8_reads_cell_330_on_four_ports();
     test_the_multi_cell_walk_never_loses_a_cell();

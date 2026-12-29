@@ -14,6 +14,32 @@ carrier (ADR-0030), and SIB1 names the operator. Read live with
 | 3475   | 927.5  | PCI 395 | MCC 268 MNC 02 | DIGI     | 2 of 3, v0.80.1 |
 | 3625   | 942.5  | PCI 402 | MCC 268 MNC 03 | NOS      | 4 of 4 |
 
+**Later the same day the receiver went back to the room September's readings
+came from.** Every band it reaches was scanned and each carrier walked. SIB1 of
+every cell that gave one:
+
+| EARFCN | DL MHz | Band | Cells | SIB1 | Operator |
+| ------ | ------ | ---- | ----- | ---- | -------- |
+| 6200   | 796.0  | 20 | 28                | 268-06 | MEO      |
+| 6300   | 806.0  | 20 | 59, 156           | 268-01 | Vodafone |
+| 6400   | 816.0  | 20 | 190, 402          | 268-03 | NOS      |
+| 3475   | 927.5  | 8  | 330, 407          | 268-02 | DIGI     |
+| 3625   | 942.5  | 8  | 190, 402          | 268-03 | NOS      |
+| 1300   | 1815.0 | 3  | 59                | 268-01 | Vodafone |
+| 1500   | 1835.0 | 3  | 190, 402          | 268-03 | NOS      |
+| 1700   | 1855.0 | 3  | 97, 348, 349      | 268-06 | MEO      |
+| 1875   | 1872.5 | 3  | 335, 486          | 268-02 | DIGI     |
+| 103    | 2120.3 | 1  | 59, 158           | 268-01 | Vodafone |
+| 300    | 2140.0 | 1  | 402               | 268-03 | NOS      |
+| 500    | 2160.0 | 1  | 177               | 268-06 | MEO      |
+| 2950   | 2640.0 | 7  | 59                | 268-01 | Vodafone |
+| 3150   | 2660.0 | 7  | 190, 191          | 268-03 | NOS      |
+| 3350   | 2680.0 | 7  | 210               | 268-06 | MEO      |
+
+Band 28 gave no LTE cell. PCI 59 is back on 6300, where September had it.
+PCI 96 on 1700, 191 on 1500 and 190 and 191 on 300 read a broadcast and no
+SIB1. The scan missed 6200, which was walked because it was known.
+
 The codes are measured; the names beside 01 and 02 are the usual ones for those
 codes and agree with the band plan below. Every attribution made below from
 the band plan came out right, and ticket 01's carrier is NOS's.

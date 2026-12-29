@@ -55,6 +55,14 @@ struct lte_sib1_samples lte_sib1_samples_of(const struct app *app) {
     return in;
 }
 
+int lte_sib1_unstick(struct app *app) {
+    if (!lte_sib1_session_overdue(&app->lte.sib1, monotonic_seconds()))
+        return 0;
+    debug_log_write("lte", "sib1 past its limit with no block; giving the "
+                    "rate back");
+    return lte_sib1_give_back(app) < 0 ? -1 : 1;
+}
+
 /* Look for the message in this block, and move the receiver if that is what
    it takes or if it is over.
 

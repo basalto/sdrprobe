@@ -34,6 +34,9 @@
  */
 #define LTE_SIB1_LIMIT_SECONDS 4.0
 
+/* What the last block of a read is given beyond that. */
+#define LTE_SIB1_GRACE_SECONDS 1.0
+
 #define LTE_SIB1_CELLS 8
 
 enum lte_sib1_outcome {
@@ -83,6 +86,22 @@ void lte_sib1_session_observe(struct lte_sib1_session *s, uint32_t frequency_hz,
                               const struct lte_cell *cell,
                               const struct lte_mib *mib);
 
+/* A cell found in a block, and its broadcast or NULL as above. */
+struct lte_sib1_sighting {
+    const struct lte_cell *cell;
+    const struct lte_mib *mib;
+};
+
+/*
+ * Every cell one block held. The one left current is the one being read, then
+ * the first still waiting for its answer, and otherwise the first: a carrier's
+ * strongest cell would keep the others from ever being asked.
+ */
+void lte_sib1_session_observe_all(struct lte_sib1_session *s,
+                                  uint32_t frequency_hz,
+                                  const struct lte_sib1_sighting *seen,
+                                  int count);
+
 /* The cell last seen, once its broadcast has been believed; NULL before. */
 const struct lte_sib1_cell *
 lte_sib1_session_current(const struct lte_sib1_session *s);
@@ -116,6 +135,14 @@ lte_sib1_session_borrowing(const struct lte_sib1_session *s) {
 
 /* Whether the borrowed rate has served its purpose. */
 int lte_sib1_session_done(const struct lte_sib1_session *s);
+
+/*
+ * Whether a borrowed rate has gone past its limit with no block to say so: the
+ * limit is otherwise looked at when a block is tried, and a stream that stopped
+ * brings none. A read cut short by it is timed out. True again every
+ * LTE_SIB1_GRACE_SECONDS until the rate goes back.
+ */
+int lte_sib1_session_overdue(struct lte_sib1_session *s, double now);
 
 /* The rate went back. A read cut short is asked for again. */
 void lte_sib1_session_returned(struct lte_sib1_session *s);

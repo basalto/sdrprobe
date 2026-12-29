@@ -159,6 +159,47 @@ static void test_two_cells_on_one_carrier(void) {
     check_int("two reads in all", asked, 2);
 }
 
+/* A block that holds several: the strongest is always the first of them, and
+   would be the only one ever asked. */
+static void test_every_cell_gets_its_turn(void) {
+    struct lte_sib1_session s;
+    struct lte_cell one, two;
+    struct lte_mib mib;
+    struct lte_sib1_sighting seen[2] = { { &one, &mib }, { &two, &mib } };
+
+    memset(&one, 0, sizeof(one));
+    memset(&two, 0, sizeof(two));
+    memset(&mib, 0, sizeof(mib));
+    one.pci = 7;
+    two.pci = 8;
+    mib.bandwidth_prb = 50;
+    mib.antenna_ports = 2;
+    lte_sib1_session_reset(&s);
+    lte_sib1_session_observe_all(&s, CARRIER, seen, 2);
+    check_int("the first is asked first",
+              lte_sib1_session_current(&s)->cell.pci, 7);
+    set_answer(1, LTE_SIB1_READ, 1);
+    check_int("and answers", feed(&s, 0.0), 1);
+    seen[1].mib = NULL;
+    lte_sib1_session_observe_all(&s, CARRIER, seen, 2);
+    check_int("one nobody has believed is not asked",
+              lte_sib1_session_current(&s)->cell.pci, 7);
+    seen[1].mib = &mib;
+    lte_sib1_session_observe_all(&s, CARRIER, seen, 2);
+    check_int("then the other", lte_sib1_session_current(&s)->cell.pci, 8);
+    set_answer(0, LTE_SIB1_NO_MESSAGE, 1);
+    feed(&s, 0.0);
+    lte_sib1_session_observe_all(&s, CARRIER, seen, 2);
+    feed(&s, 0.1);
+    check_int("whose copies go on adding up past the first", pile_found, 1);
+    set_answer(1, LTE_SIB1_READ, 1);
+    check_int("answers too", feed(&s, 0.0), 1);
+    lte_sib1_session_observe_all(&s, CARRIER, seen, 2);
+    check_int("and the first is the one shown",
+              lte_sib1_session_current(&s)->cell.pci, 7);
+    check_int("with its answer kept", outcome(&s), LTE_SIB1_ANSWERED);
+}
+
 static void test_another_carrier_forgets(void) {
     struct lte_sib1_session s;
 
@@ -275,6 +316,31 @@ static void test_whose_copies_they_are(void) {
               lte_sib1_session_current(&s)->copies, 2);
 }
 
+/* The limit is looked at when a block is tried, and a stream that stopped
+   brings none. */
+static void test_a_stream_that_stopped(void) {
+    struct lte_sib1_session s;
+    double late = 10.0 + LTE_SIB1_LIMIT_SECONDS + LTE_SIB1_GRACE_SECONDS;
+
+    lte_sib1_session_reset(&s);
+    observe(&s, 7, 0.0, 50);
+    check_int("nothing borrowed is never late",
+              lte_sib1_session_overdue(&s, 1e6), 0);
+    lte_sib1_session_borrowed(&s, 10.0);
+    check_int("nor is a read inside its limit",
+              lte_sib1_session_overdue(&s, late - 0.1), 0);
+    check_int("which goes on", outcome(&s), LTE_SIB1_WAITING);
+    check_int("past it, it is", lte_sib1_session_overdue(&s, late), 1);
+    check_int("and timed out", outcome(&s), LTE_SIB1_TIMED_OUT);
+    check_int("the rate goes back", lte_sib1_session_done(&s), 1);
+    check_int("refused, it is not asked at every turn",
+              lte_sib1_session_overdue(&s, late + 0.1), 0);
+    check_int("and is asked again", lte_sib1_session_overdue(
+                  &s, late + LTE_SIB1_GRACE_SECONDS), 1);
+    lte_sib1_session_returned(&s);
+    check_int("until it has gone", lte_sib1_session_overdue(&s, 1e6), 0);
+}
+
 /* A recording is read at any speed, so its limit is the signal in it. */
 static void test_a_limit_with_nothing_borrowed(void) {
     struct lte_sib1_session s;
@@ -339,10 +405,12 @@ static void test_more_cells_than_it_keeps(void) {
 int main(void) {
     test_narrow_widen_read_give_back();
     test_two_cells_on_one_carrier();
+    test_every_cell_gets_its_turn();
     test_another_carrier_forgets();
     test_the_ways_of_not_answering();
     test_a_source_already_wide_enough();
     test_whose_copies_they_are();
+    test_a_stream_that_stopped();
     test_a_limit_with_nothing_borrowed();
     test_an_extended_prefix();
     test_every_outcome_has_a_word();

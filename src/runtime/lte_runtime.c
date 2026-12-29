@@ -442,6 +442,8 @@ void update_lte_scan(struct app *app, double now, int have_block) {
  */
 int update_lte(struct app *app, double now) {
     struct lte_session_event event;
+    struct lte_place place = { 1, app->acq.raw_first_pair,
+                               app->applied.frequency_hz };
     /* Always collect the trace, not only under the window's `analysis_mode`:
        the browser's cell-search charts are a second reader, and in `web` mode
        that toggle is always off -- the same silent hole fm_spectrum had. The
@@ -468,11 +470,13 @@ int update_lte(struct app *app, double now) {
         i_samples = app->lte.narrow.i;
         q_samples = app->lte.narrow.q;
         rate = LTE_SAMPLE_RATE_HZ;
+        /* Counted at the recording's rate and joined from several blocks. */
+        place.known = 0;
     }
 
     app->lte.earfcn = lte_earfcn_for_hz((double)app->applied.frequency_hz);
     lte_session_feed(&app->lte.session, i_samples, q_samples, pairs, rate,
-                     app->device.full_scale, now, trace, &event);
+                     app->device.full_scale, &place, now, trace, &event);
     if (event.cell_found)
         lte_sib1_session_observe(&app->lte.sib1, app->applied.frequency_hz,
                                  &app->lte.session.cell,

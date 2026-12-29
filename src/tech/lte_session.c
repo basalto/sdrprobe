@@ -88,12 +88,14 @@ int lte_broadcast_read(const float *i_samples, const float *q_samples,
 
 int lte_session_feed(struct lte_session *s, const float *i_samples,
                      const float *q_samples, size_t pair_count,
-                     double sample_rate, float full_scale, double now,
+                     double sample_rate, float full_scale,
+                     const struct lte_place *place, double now,
                      struct lte_trace *trace, struct lte_session_event *out) {
     struct lte_session_event event;
     struct lte_cell cell;
     struct lte_mib mib;
-    int ports = 0;
+    float soft[LTE_PBCH_SOFT_BITS];
+    int ports = 0, found, read = 0;
 
     memset(&event, 0, sizeof(event));
     if (out)
@@ -126,8 +128,56 @@ int lte_session_feed(struct lte_session *s, const float *i_samples,
         return 0;
     }
 
-    if (lte_cell_search(i_samples, q_samples, pair_count, sample_rate, &cell,
-                        trace) != 1) {
+    lte_hold_begin(&s->hold, place);
+    found = lte_cell_search(i_samples, q_samples, pair_count, sample_rate,
+                            &cell, trace) == 1;
+    if (found) {
+        lte_hold_seen(&s->hold, place, &cell);
+        read = lte_broadcast_read(i_samples, q_samples, pair_count,
+                                  sample_rate, &cell, &mib, &ports, trace);
+        if (!read)
+            lte_hold_unread(&s->hold, cell.pci);
+    }
+    /* A search that names nothing, or an identity nobody has believed, gives
+       way to a cell known to be on this carrier and measured in this block. */
+    if (place && !read && !(found && lte_hold_believes(&s->hold, cell.pci))) {
+        struct lte_hold_block block = { i_samples, q_samples, pair_count,
+                                        sample_rate, *place };
+        struct lte_cell held[LTE_SESSION_HELD_TRIES];
+        int count = lte_hold_recall(&s->hold, &block, &cell, found, held,
+                                    LTE_SESSION_HELD_TRIES);
+        int h;
+
+        /* The first that reads, and when none does the first. */
+        for (h = 0; h < count && !read; h++) {
+            read = lte_broadcast_read(i_samples, q_samples, pair_count,
+                                      sample_rate, &held[h], &mib, &ports,
+                                      NULL);
+            if (!read)
+                lte_hold_unread(&s->hold, held[h].pci);
+        }
+        if (count > 0) {
+            cell = held[read ? h - 1 : 0];
+            found = 1;
+            event.cell_held = 1;
+            s->cells_held++;
+            /* The charts are of the cell reported, and what the search left in
+               them is not. */
+            if (trace) {
+                struct lte_cell again;
+
+                lte_cell_measure_at(i_samples, q_samples, pair_count,
+                                    sample_rate, &cell, cell.subframe0_start,
+                                    0, &again, trace);
+                if (read)
+                    lte_pbch_soft_bits(i_samples, q_samples, pair_count,
+                                       sample_rate, &cell,
+                                       cell.subframe0_start, ports, soft,
+                                       trace);
+            }
+        }
+    }
+    if (!found) {
         /*
          * The search fills in what it measured even when it refuses, and the
          * two cases are worth telling apart: an empty channel, or a carrier
@@ -169,8 +219,7 @@ int lte_session_feed(struct lte_session *s, const float *i_samples,
     snprintf(s->status, sizeof(s->status),
              "Cell %d found; its broadcast has not decoded yet.", cell.pci);
 
-    if (lte_broadcast_read(i_samples, q_samples, pair_count, sample_rate,
-                           &cell, &mib, &ports, trace)) {
+    if (read) {
         /*
          * The mask is not required to agree with the combining, and requiring
          * it was a mistake that threw away every real message this decoder
@@ -180,15 +229,9 @@ int lte_session_feed(struct lte_session *s, const float *i_samples,
          * rate. What guards against a lucky parity is the repeat below.
          */
         s->mibs_decoded++;
-        /* A different identity's message is not a repeat of this one's. Asked
-           here and not when a block names another cell: on a crowded carrier
-           that is every other block, and nothing was ever believed. */
-        if (s->repeat_pci != cell.pci)
-            lte_mib_repeat_reset(&s->repeat);
-        s->repeat_pci = cell.pci;
         event.parity_passed = 1;
 
-        if (!lte_mib_repeat_observe(&s->repeat, &mib)) {
+        if (!lte_hold_read(&s->hold, place, &cell, &mib)) {
             snprintf(s->status, sizeof(s->status),
                      "A broadcast passed its parity; waiting for a second "
                      "that agrees with it.");

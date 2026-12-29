@@ -190,6 +190,12 @@ identity, a frame boundary, a cyclic-prefix length and a frequency offset out
 of them. It decodes no message.
 _Avoid_: Cell scan, acquisition, LTE lock
 
+**Held cell**:
+A cell whose Master Information Block has been read on this carrier, found in
+a later sample block by looking where its frames have to begin instead of by a
+cell search. It is measured in that block like any other.
+_Avoid_: Tracked cell, locked cell, remembered cell, serving cell
+
 **Cyclic prefix**:
 The copy of a symbol's tail placed in front of it, nine or ten samples under
 the normal arrangement and thirty-two under the extended one. Which of the two

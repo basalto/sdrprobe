@@ -505,6 +505,9 @@ int main(int argc, char **argv) {
             input.pair_count = pairs;
             input.sample_rate_hz = LTE_SAMPLE_RATE_HZ;
             input.full_scale = 1.0f; /* normalised above */
+            input.place.known = 1;
+            input.place.first_pair = (uint64_t)block * PROBE_BLOCK_PAIRS;
+            input.place.carrier_hz = 0;
             if (lte_chain_analyse(&chain, &input, &chain_result) >= 0) {
                 printf("          on this carrier: %d cell(s)",
                        chain_result.cell_count);

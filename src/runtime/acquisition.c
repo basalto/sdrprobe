@@ -125,6 +125,13 @@ static void record_capture(struct acquisition *acq, const unsigned char *data,
     pthread_mutex_unlock(&acq->record_mutex);
 }
 
+/* The next block does not follow on from the last one. */
+static void stream_break(struct acquisition *acq) {
+    pthread_mutex_lock(&acq->latest.mutex);
+    acq->stream_pairs += ACQUISITION_BREAK_PAIRS;
+    pthread_mutex_unlock(&acq->latest.mutex);
+}
+
 void acquisition_wait_out(struct acquisition *acq, double settle_seconds) {
     uint64_t block = acquisition_block_bytes(acq);
     uint64_t pairs = settle_seconds > 0.0
@@ -133,6 +140,7 @@ void acquisition_wait_out(struct acquisition *acq, double settle_seconds) {
     pthread_mutex_lock(&acq->record_mutex);
     acq->settle_bytes = block + pairs * (block / SAMPLE_BLOCK_PAIRS);
     pthread_mutex_unlock(&acq->record_mutex);
+    stream_break(acq);
 }
 
 /* Whether this block arrived too soon after a retune to be kept. */
@@ -151,12 +159,15 @@ static void publish_block_at(struct acquisition *acq,
                              double ended_at) {
     struct latest_block *latest = &acq->latest;
     uint32_t valid_len;
+    uint64_t first_pair;
 
     pthread_mutex_lock(&latest->mutex);
     if (latest->stop) {
         pthread_mutex_unlock(&latest->mutex);
         return;
     }
+    first_pair = acq->stream_pairs;
+    acq->stream_pairs += len / (acq->bytes_per_pair ? acq->bytes_per_pair : 2);
     if (len == 0 || len > SAMPLE_BLOCK_BYTES_MAX) {
         latest->malformed_blocks++;
         pthread_mutex_unlock(&latest->mutex);
@@ -183,6 +194,7 @@ static void publish_block_at(struct acquisition *acq,
     memcpy(latest->data, data, valid_len);
     latest->len = valid_len;
     latest->ended_at = ended_at;
+    latest->first_pair = first_pair;
     latest->generation++;
     latest->published_blocks++;
     latest->ready = 1;
@@ -221,6 +233,7 @@ static int begin_worker_read(struct acquisition *acq) {
 
     pthread_mutex_lock(&acq->latest.mutex);
     begin = !acq->latest.stop;
+    acq->stream_pairs += ACQUISITION_BREAK_PAIRS;
     if (begin)
         acq->latest.worker_reading = 1;
     else
@@ -229,10 +242,24 @@ static int begin_worker_read(struct acquisition *acq) {
     return begin;
 }
 
+/* The receiver dropped some: a recording under way has a gap in it, and says
+   so as it does for a block that came short. */
+static void samples_lost(struct acquisition *acq) {
+    stream_break(acq);
+    pthread_mutex_lock(&acq->record_mutex);
+    if (acq->recording && acq->settle_bytes == 0)
+        acq->record_short_blocks++;
+    pthread_mutex_unlock(&acq->record_mutex);
+}
+
 /* device_block_fn: the backend hands blocks here, whichever backend it is. */
 void receiver_callback(void *ctx, const uint8_t *buffer, uint32_t len) {
     struct acquisition *acq = ctx;
 
+    if (!buffer) {
+        samples_lost(acq);
+        return;
+    }
     publish_block(acq, buffer, len);
 }
 
@@ -359,6 +386,7 @@ void *file_worker(void *arg) {
 
     while (!worker_stop_requested(acq)) {
         size_t filled = 0;
+        int wrapped = 0;
 
         while (filled < block_bytes && !worker_stop_requested(acq)) {
             uint64_t available = acq->capture_bytes - position;
@@ -396,6 +424,7 @@ void *file_worker(void *arg) {
                     return NULL;
                 }
                 position = 0;
+                wrapped = 1;
             }
         }
         if (worker_stop_requested(acq))
@@ -408,6 +437,8 @@ void *file_worker(void *arg) {
         publish_block_at(acq, block, (uint32_t)block_bytes,
                          (double)(position ? position
                                            : acq->capture_bytes) / byte_rate);
+        if (wrapped)
+            stream_break(acq);
         /* Pacing exists so playback looks like a receiver. A lossless run has
            no display to feed and publish_block already waits for the consumer,
            so pacing would only make the check slower. */
@@ -437,6 +468,7 @@ int consume_latest(struct acquisition *acq, struct slot_snapshot *snapshot) {
         memcpy(acq->raw, latest->data, latest->len);
         acq->raw_len = latest->len;
         acq->raw_ended_at = latest->ended_at;
+        acq->raw_first_pair = latest->first_pair;
         acq->consumed_generation = latest->generation;
         latest->ready = 0;
         latest->processed_blocks++;

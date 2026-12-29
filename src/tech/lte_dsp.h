@@ -283,6 +283,34 @@ struct lte_cell {
 };
 
 /*
+ * A cell already known, at a place already known: is it in this block?
+ *
+ * `frame_start` is where one of its frames should begin, and `window` how many
+ * samples either side to look. Every half-frame of the block is used, where
+ * the search has one for the primary sequence, so a cell that shares its frame
+ * boundary with others is still told apart.
+ *
+ * Returns 1 with `out` filled when its secondary sequence beats every other
+ * one by LTE_MEASURE_SSS_RATIO. That was measured over four recordings
+ * (2026-12-29): a cell that was there never fell below 1.24, a wrong frame
+ * timing never passed 1.2 in 5940 tries, and of 83 000 tries at a wrong
+ * identity only others the search also names on that carrier did.
+ *
+ * So it says that the identity is there, and not that it is a cell: see
+ * lte_hold.h. The correlations in `out` are the search's quantities, except
+ * that `pss_runner_up` is the other roots' at this one place.
+ *
+ * `trace` may be NULL.
+ */
+#define LTE_MEASURE_SSS_RATIO 1.2
+#define LTE_CELL_MEASURE_PAIRS (LTE_FRAME_SAMPLES + LTE_SUBFRAME_SAMPLES)
+int lte_cell_measure_at(const float *i_samples, const float *q_samples,
+                        size_t pair_count, double sample_rate,
+                        const struct lte_cell *known, size_t frame_start,
+                        int window, struct lte_cell *out,
+                        struct lte_trace *trace);
+
+/*
  * What a cell measures to: reference signal received power, the carrier's
  * total received power, and the ratio between them (36.214 sections 5.1.1
  * to 5.1.3).

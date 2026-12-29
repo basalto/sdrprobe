@@ -34,6 +34,8 @@
 /* What a worker is handed when samples arrive. `bytes` is what the source
    produced, which is `SAMPLE_BLOCK_PAIRS * profile.bytes_per_pair` in the
    ordinary case and less at the end of a capture. */
+/* Blocks as they come. NULL and 0 say that samples were lost: what comes next
+   does not follow on from what came before. */
 typedef void (*device_block_fn)(void *ctx, const uint8_t *data, uint32_t bytes);
 
 /*

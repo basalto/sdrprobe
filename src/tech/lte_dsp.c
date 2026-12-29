@@ -1115,6 +1115,234 @@ int lte_cell_search(const float *i_samples, const float *q_samples,
                          cell, trace);
 }
 
+/* One root's symbol with a known tuning error put on it. */
+static void pss_reference_at(int n_id_2, double offset_hz, double sample_rate,
+                             struct pss_reference *reference) {
+    double step = 2.0 * M_PI * offset_hz / sample_rate;
+    int n;
+
+    pss_reference_build(n_id_2, reference);
+    for (n = 0; n < LTE_FFT_SIZE; n++) {
+        float c = (float)cos(step * n), s = (float)sin(step * n);
+        float re = reference->re[n], im = reference->im[n];
+        reference->re[n] = re * c - im * s;
+        reference->im[n] = re * s + im * c;
+    }
+}
+
+/* Mean squared correlation over every half-frame there is, the first symbol
+   beginning at `at`. */
+static float pss_fold(const float *i_samples, const float *q_samples,
+                      size_t pair_count, const struct pss_reference *root,
+                      long at) {
+    double energy = root->half_energy[0] + root->half_energy[1], sum = 0.0;
+    int seen = 0, n;
+
+    for (; (size_t)at + LTE_FFT_SIZE <= pair_count;
+         at += LTE_HALF_FRAME_SAMPLES, seen++) {
+        float cr = 0.0f, ci = 0.0f, power = 0.0f;
+        for (n = 0; n < LTE_FFT_SIZE; n++) {
+            float xr = i_samples[at + n], xi = q_samples[at + n];
+            cr += xr * root->re[n] + xi * root->im[n];
+            ci += xi * root->re[n] - xr * root->im[n];
+            power += xr * xr + xi * xi;
+        }
+        if (power > 0.0f)
+            sum += ((double)cr * cr + (double)ci * ci) / (power * energy);
+    }
+    return seen ? (float)(sum / seen) : 0.0f;
+}
+
+/* Every N_ID_1 against one half of the frame, over all the frames there are.
+   Added by magnitude, for the reason sss_best_candidate gives. */
+struct sss_fold {
+    double score[LTE_N_ID_1_COUNT];
+    double magnitude;
+};
+
+static void sss_fold_half(const float *i_samples, const float *q_samples,
+                          size_t pair_count, double sample_rate,
+                          double offset_hz, int n_id_2, int half, long at,
+                          struct sss_fold *fold) {
+    float weight[LTE_N_ID_1_COUNT][LTE_SSS_PAIRS];
+    int s[31], c[31], z[31];
+    int id, n;
+
+    memset(fold, 0, sizeof(*fold));
+    sss_base_sequences(s, c, z);
+    for (id = 0; id < LTE_N_ID_1_COUNT; id++) {
+        int values[LTE_SYNC_SUBCARRIERS];
+        sss_candidate(id, n_id_2, half, s, c, z, values);
+        for (n = 0; n < LTE_SSS_PAIRS; n++)
+            weight[id][n] = (float)(values[n] * values[n + 1]);
+    }
+    for (; (size_t)at + LTE_FFT_SIZE <= pair_count; at += LTE_FRAME_SAMPLES) {
+        struct sss_observation seen;
+        sss_observe(i_samples, q_samples, (size_t)at, offset_hz, sample_rate,
+                    &seen);
+        for (n = 0; n < LTE_SSS_PAIRS; n++)
+            fold->magnitude += sqrt((double)seen.re[n] * seen.re[n] +
+                                    (double)seen.im[n] * seen.im[n]);
+        for (id = 0; id < LTE_N_ID_1_COUNT; id++) {
+            float re = 0.0f, im = 0.0f;
+            for (n = 0; n < LTE_SSS_PAIRS; n++) {
+                re += seen.re[n] * weight[id][n];
+                im += seen.im[n] * weight[id][n];
+            }
+            fold->score[id] += sqrt((double)re * re + (double)im * im);
+        }
+    }
+}
+
+/* What the search leaves for the charts, of a cell it did not find. */
+static void measured_trace(const float *i_samples, const float *q_samples,
+                           size_t pair_count, int n_id_2, long pss_at,
+                           const struct sss_fold *fold, int n_id_1,
+                           struct lte_trace *trace) {
+    struct pss_reference reference;
+    int n;
+
+    memset(trace, 0, sizeof(*trace));
+    pss_reference_build(n_id_2, &reference);
+    for (n = 0; n < LTE_TRACE_PROFILE; n++) {
+        long at = pss_at - LTE_TRACE_PROFILE / 2 + n;
+        if (at >= 0 && (size_t)at + LTE_FFT_SIZE <= pair_count)
+            trace->profile[n] = pss_score_at(i_samples, q_samples, (size_t)at,
+                                             &reference);
+    }
+    trace->profile_count = LTE_TRACE_PROFILE;
+    trace->profile_peak = LTE_TRACE_PROFILE / 2;
+    for (n = 0; n < LTE_N_ID_1_COUNT; n++)
+        trace->candidate[n] = (float)(fold->score[n] / fold->magnitude);
+    trace->candidate_count = LTE_N_ID_1_COUNT;
+    trace->candidate_best = n_id_1;
+    trace->valid = 1;
+}
+
+int lte_cell_measure_at(const float *i_samples, const float *q_samples,
+                        size_t pair_count, double sample_rate,
+                        const struct lte_cell *known, size_t frame_start,
+                        int window, struct lte_cell *out,
+                        struct lte_trace *trace) {
+    struct pss_reference root;
+    struct sss_fold fold[2];
+    const struct sss_fold *first;
+    double mine, other = 0.0, first_other = 0.0;
+    float best = -1.0f;
+    long expected, start, pss_at, strongest, shift;
+    int lead, half, r, id, first_half;
+
+    if (!i_samples || !q_samples || !known || !out || window < 0 ||
+        window >= LTE_PSS_USEFUL_OFFSET ||
+        pair_count < LTE_CELL_MEASURE_PAIRS ||
+        fabs(sample_rate - LTE_SAMPLE_RATE_HZ) > 1.0)
+        return 0;
+
+    /* The timing, from every primary sequence there is. */
+    expected = (long)(frame_start % LTE_HALF_FRAME_SAMPLES);
+    if (expected + LTE_PSS_USEFUL_OFFSET >= LTE_HALF_FRAME_SAMPLES + window)
+        expected -= LTE_HALF_FRAME_SAMPLES;
+    pss_reference_at(known->n_id_2, known->frequency_offset_hz, sample_rate,
+                     &root);
+    start = expected;
+    for (shift = -window; shift <= window; shift++) {
+        long at = expected + LTE_PSS_USEFUL_OFFSET + shift;
+        float score;
+        if (at < 0)
+            continue;
+        score = pss_fold(i_samples, q_samples, pair_count, &root, at);
+        if (score > best) {
+            best = score;
+            start = expected + shift;
+        }
+    }
+
+    /* The first half-frame whose two sequences are both in the block, and
+       which half of the frame that is. */
+    lead = known->extended_cp ? LTE_SSS_LEAD_EXTENDED : LTE_SSS_LEAD_NORMAL;
+    pss_at = start + LTE_PSS_USEFUL_OFFSET;
+    first_half = ((long)(frame_start % LTE_FRAME_SAMPLES) - expected) %
+                         LTE_FRAME_SAMPLES != 0;
+    if (pss_at < lead) {
+        pss_at += LTE_HALF_FRAME_SAMPLES;
+        first_half = !first_half;
+    }
+    strongest = pss_at;
+
+    /* The identity, from every secondary one. */
+    for (half = 0; half < 2; half++)
+        sss_fold_half(i_samples, q_samples, pair_count, sample_rate,
+                      known->frequency_offset_hz, known->n_id_2, half,
+                      pss_at - lead + (half != first_half
+                                           ? LTE_HALF_FRAME_SAMPLES : 0),
+                      &fold[half]);
+    first = &fold[first_half];
+    if (!(first->magnitude > 0.0))
+        return 0;
+    mine = fold[0].score[known->n_id_1] + fold[1].score[known->n_id_1];
+    for (id = 0; id < LTE_N_ID_1_COUNT; id++) {
+        if (id == known->n_id_1)
+            continue;
+        if (fold[0].score[id] + fold[1].score[id] > other)
+            other = fold[0].score[id] + fold[1].score[id];
+        if (first->score[id] > first_other)
+            first_other = first->score[id];
+    }
+    if (mine < LTE_MEASURE_SSS_RATIO * other)
+        return 0;
+
+    memset(out, 0, sizeof(*out));
+    /* Subframe 0 begins this half-frame, or the next one. */
+    start = pss_at - LTE_PSS_USEFUL_OFFSET +
+            (first_half ? LTE_HALF_FRAME_SAMPLES : 0);
+    if (start < 0)
+        start += LTE_FRAME_SAMPLES;
+    if ((size_t)start + LTE_SUBFRAME_SAMPLES > pair_count)
+        return 0;
+    out->detected = 1;
+    out->pci = known->pci;
+    out->n_id_1 = known->n_id_1;
+    out->n_id_2 = known->n_id_2;
+    out->extended_cp = known->extended_cp;
+    out->integer_offset = known->integer_offset;
+    out->half_frame = first_half;
+    out->subframe0_start = (size_t)start;
+    out->frequency_offset_hz = known->frequency_offset_hz;
+    if (!known->extended_cp)
+        out->frequency_offset_hz =
+            refine_offset(i_samples, q_samples, sample_rate, known->pci,
+                          out->subframe0_start, known->frequency_offset_hz);
+    /* What was decided took every half-frame. What is reported is what the
+       search reports, its strongest primary sequence and one half of the
+       secondary ones, or the two could not be compared or averaged. */
+    for (shift = pss_at; (size_t)shift + LTE_FFT_SIZE <= pair_count;
+         shift += LTE_HALF_FRAME_SAMPLES) {
+        float score = pss_score_at(i_samples, q_samples, (size_t)shift, &root);
+        if (score > out->pss_correlation) {
+            out->pss_correlation = score;
+            strongest = shift;
+        }
+    }
+    for (r = 0; r < LTE_N_ID_2_COUNT; r++) {
+        float score;
+        if (r == known->n_id_2)
+            continue;
+        pss_reference_at(r, known->frequency_offset_hz, sample_rate, &root);
+        score = pss_score_at(i_samples, q_samples, (size_t)strongest, &root);
+        if (score > out->pss_runner_up)
+            out->pss_runner_up = score;
+    }
+    out->sss_correlation = (float)(first->score[known->n_id_1] /
+                                   first->magnitude);
+    out->sss_runner_up = (float)(first_other / first->magnitude);
+    out->cp_score[known->extended_cp ? 1 : 0] = out->sss_correlation;
+    out->cp_measured[known->extended_cp ? 1 : 0] = 1;
+    if (trace)
+        measured_trace(i_samples, q_samples, pair_count, known->n_id_2,
+                       strongest, first, known->n_id_1, trace);
+    return 1;
+}
+
 
 /* ------------------------------------------------------------------ */
 /* Cell-specific reference signals.                                   */

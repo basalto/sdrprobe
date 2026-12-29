@@ -82,6 +82,37 @@ void lte_sib1_session_observe(struct lte_sib1_session *s, uint32_t frequency_hz,
     s->have_current = 1;
 }
 
+static int waiting(const struct lte_sib1_session *s) {
+    const struct lte_sib1_cell *c = lte_sib1_session_current(s);
+
+    return c && c->outcome == LTE_SIB1_WAITING;
+}
+
+void lte_sib1_session_observe_all(struct lte_sib1_session *s,
+                                  uint32_t frequency_hz,
+                                  const struct lte_sib1_sighting *seen,
+                                  int count) {
+    int i;
+
+    if (!s || !seen || count <= 0)
+        return;
+    /* Going by way of another cell would throw away the copies added up. */
+    if (waiting(s) && lte_sib1_session_on_carrier(s, frequency_hz))
+        for (i = 0; i < count; i++)
+            if (seen[i].cell->pci == s->cells[s->current].cell.pci) {
+                lte_sib1_session_observe(s, frequency_hz, seen[i].cell,
+                                         seen[i].mib);
+                return;
+            }
+    for (i = 0; i < count; i++) {
+        lte_sib1_session_observe(s, frequency_hz, seen[i].cell, seen[i].mib);
+        if (waiting(s))
+            return;
+    }
+    if (count > 1)
+        lte_sib1_session_observe(s, frequency_hz, seen[0].cell, seen[0].mib);
+}
+
 uint32_t lte_sib1_session_wants(struct lte_sib1_session *s,
                                 uint32_t sample_rate_hz, uint32_t reach_hz) {
     struct lte_sib1_cell *c = current_cell(s);
@@ -147,6 +178,20 @@ int lte_sib1_session_done(const struct lte_sib1_session *s) {
     const struct lte_sib1_cell *c = lte_sib1_session_current(s);
 
     return s && s->borrowed && (!c || c->outcome != LTE_SIB1_WAITING);
+}
+
+int lte_sib1_session_overdue(struct lte_sib1_session *s, double now) {
+    struct lte_sib1_cell *c = current_cell(s);
+
+    if (!s || !s->borrowed ||
+        now - s->borrowed_at < LTE_SIB1_LIMIT_SECONDS + LTE_SIB1_GRACE_SECONDS)
+        return 0;
+    if (c && c->outcome == LTE_SIB1_WAITING) {
+        c->seconds = now - s->borrowed_at;
+        c->outcome = LTE_SIB1_TIMED_OUT;
+    }
+    s->borrowed_at = now - LTE_SIB1_LIMIT_SECONDS;
+    return 1;
 }
 
 void lte_sib1_session_returned(struct lte_sib1_session *s) {

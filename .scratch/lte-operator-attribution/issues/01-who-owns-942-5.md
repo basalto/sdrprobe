@@ -86,3 +86,5 @@ ADR-0030 is what changed it.
 
 **PCI 190 was not reported in any of the four**, so its operator is unread.
 That it shares PCI 402's is an assumption.
+
+**2026-12-29, later:** PCI 190 is NOS as well. It read its own SIB1, 268-03.

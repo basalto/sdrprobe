@@ -5,6 +5,7 @@
 #include <stdint.h>
 
 #include "tech/lte_dsp.h"
+#include "tech/lte_hold.h"
 #include "tech/lte_mib.h"
 #include "tech/lte_stats.h"
 
@@ -19,8 +20,9 @@
  * **That last one is why this is worth a module.** Sixteen bits of parity
  * sound decisive until you count the attempts: four scrambling offsets against
  * three masks, for each of three antenna-port hypotheses, is thirty-six
- * chances a block and a few more when the copies are added up, and a session that finds a cell nine thousand times over
- * half an hour will see one pass by chance. That is not a rare accident to
+ * chances a block and a few more when the copies are added up, and a session
+ * that finds a cell nine thousand times over half an hour will see one pass by
+ * chance. That is not a rare accident to
  * tolerate -- it is the *expected* number. What a real cell has and chance
  * does not is consistency, so a message counts only when a second one agrees
  * about what a cell does not change between frames: its bandwidth, its
@@ -37,6 +39,10 @@
    names: the combining is only a way of getting soft bits good enough, and
    which one manages that is a property of the signal. */
 #define LTE_SESSION_PORT_HYPOTHESES 3
+/* Held cells whose broadcast is tried in one block. A failed try is the dear
+   part, and there are 68 ms. */
+#define LTE_SESSION_HELD_TRIES 2
+
 extern const int lte_session_port_hypotheses[LTE_SESSION_PORT_HYPOTHESES];
 
 /*
@@ -60,51 +66,6 @@ int lte_broadcast_read(const float *i_samples, const float *q_samples,
                        size_t pair_count, double sample_rate,
                        const struct lte_cell *cell, struct lte_mib *mib,
                        int *ports, struct lte_trace *trace);
-
-/*
- * The rule itself, as a value with one implementation and two users: this
- * session, and `--lte-chain`.
- *
- * Those two had it written out separately and **the two spellings were
- * provably the same rule** -- driven by every sequence of up to eight parity
- * passes over three distinct messages, 9840 of them, they never disagreed, and
- * a live run reads `decoded 140 agreed 139`, the same `n - 1` the session gives
- * on a capture. It is one function now.
- *
- * It is a **memory of the previous pass, not a counter**. An earlier shape
- * here was `pending_mib` plus `pending_mib_hits`, compared against a threshold
- * of two -- which read as state accumulating toward a bar and could never mean
- * more than "did the previous pass agree", because a message was emitted on
- * every pass once the count reached two. The threshold was decoration.
- */
-struct lte_mib_repeat {
-    struct lte_mib previous;
-    int have_previous;
-};
-
-static inline void lte_mib_repeat_reset(struct lte_mib_repeat *r) {
-    if (r)
-        r->have_previous = 0;
-}
-
-/*
- * Offer a parity pass. Returns 1 when it agrees with the one before it about
- * what a cell does not change between frames -- its bandwidth, its
- * acknowledgement channel and its antenna count -- and 0 otherwise. The frame
- * number is left out of that comparison because it advances, which is what it
- * is for.
- */
-static inline int lte_mib_repeat_observe(struct lte_mib_repeat *r,
-                                         const struct lte_mib *mib) {
-    int agrees;
-
-    if (!r || !mib)
-        return 0;
-    agrees = r->have_previous && lte_mib_same_cell(&r->previous, mib);
-    r->previous = *mib;
-    r->have_previous = 1;
-    return agrees;
-}
 
 struct lte_session {
     struct lte_cell cell;
@@ -132,12 +93,13 @@ struct lte_session {
     double mib_time;
     int mib_ports_used;         /* the combining the message decoded under */
 
-    /* The previous parity pass, which is all the rule needs, and whose. */
-    struct lte_mib_repeat repeat;
-    int repeat_pci;
+    /* Every cell of the carrier whose broadcast has been read, so that one
+       the search passes over is still found. */
+    struct lte_hold hold;
 
     uint64_t blocks_seen;
     uint64_t cells_found;
+    uint64_t cells_held;        /* of those, the ones the hold supplied */
     /* Two different things, and they were both called "messages" somewhere
        until this ticket. `decoded` is a broadcast whose parity passed;
        `confirmed` is one that also agreed with the pass before it. */
@@ -160,6 +122,7 @@ struct lte_session_event {
     int off_grid;          /* not at 1.92 MS/s; ADR-0014 */
     int block_too_short;
     int cell_found;
+    int cell_held;         /* from the hold rather than the search */
     int parity_passed;     /* a broadcast passed its parity this block */
     int message_confirmed; /* and a second one agreed, so it is believed */
 };
@@ -169,14 +132,18 @@ void lte_session_reset(struct lte_session *s);
 /*
  * Feed one block of centred I/Q at `sample_rate`, which must be
  * LTE_SAMPLE_RATE_HZ. `full_scale` is the converter's, for the dBFS
- * readings. `trace`, when not NULL, collects what the search saw -- it costs a
+ * readings. `place` is where the block sits in the stream, or NULL when that is
+ * not known. With it, a cell whose broadcast has been read before (lte_hold.h)
+ * stands in for a search that names none, or names one that does not read.
+ * `trace`, when not NULL, collects what was seen of the cell -- it costs a
  * second pass, so a caller that is not drawing passes NULL.
  *
  * Returns 1 when a cell was found, 0 otherwise, and fills `out` either way.
  */
 int lte_session_feed(struct lte_session *s, const float *i_samples,
                      const float *q_samples, size_t pair_count,
-                     double sample_rate, float full_scale, double now,
+                     double sample_rate, float full_scale,
+                     const struct lte_place *place, double now,
                      struct lte_trace *trace, struct lte_session_event *out);
 
 #endif /* LTE_SESSION_H */
