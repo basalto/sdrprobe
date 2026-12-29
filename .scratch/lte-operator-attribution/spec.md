@@ -1,5 +1,27 @@
 # Which operator is each decoded cell
 
+**2026-12-29: the cells say so themselves now.** The B210 takes in the whole
+carrier (ADR-0030), and SIB1 names the operator. Read live with
+`--lte-chain --earfcn N`:
+
+| EARFCN | DL MHz | Cell    | SIB1        | Operator | Runs that read it |
+| ------ | ------ | ------- | ----------- | -------- | ----------------- |
+| 6200   | 796.0  | PCI 28  | MCC 268 MNC 06 | MEO      | 1 of 1 |
+| 6300   | 806.0  | PCI 156 | MCC 268 MNC 01 | Vodafone | 2 of 2 |
+| 6400   | 816.0  | PCI 402 | MCC 268 MNC 03 | NOS      | 1 of 1 |
+| 3475   | 927.5  | PCI 330 | MCC 268 MNC 02 | DIGI     | 4 of 5 |
+| 3625   | 942.5  | PCI 402 | MCC 268 MNC 03 | NOS      | 4 of 4 |
+
+The codes are measured; the names beside 01 and 02 are the usual ones for those
+codes and agree with the band plan below. Every attribution made below from
+the band plan came out right, and ticket 01's carrier is NOS's.
+
+The 3475 miss was at gain 30, where no Master Information Block decoded either.
+Few decode there at any gain now: ticket 02.
+
+Everything from here down was written when 1.92 MS/s was the limit, and is kept
+as the argument it was.
+
 The LTE chain names a cell by its Physical Cell Identity and nothing else.
 That is not an oversight: the operator's identity rides in System Information
 Block 1, SIB1 rides the whole carrier, and the carrier is 4.5 or 9 MHz against
@@ -82,7 +104,8 @@ exactly where a decoded carrier sits.
 
 ## Not tickets yet
 
-**EARFCN 6400 confirms nothing.** 816 MHz is NOS's own band 20 block, it is
+**EARFCN 6400 confirms nothing.** *(Out of date: on 2026-12-29 PCI 402 decoded
+239 of 253 looks there on the B210.)* 816 MHz is NOS's own band 20 block, it is
 the one band 20 channel with no confirmed cell here, and
 `.scratch/lte-cell-search/issues/05-the-broadcast-channel-on-air.md` records
 that the capture misreads the cyclic prefix. Whether that is a weak cell, no
