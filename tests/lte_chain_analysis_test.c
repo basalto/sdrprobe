@@ -63,6 +63,7 @@ struct walk {
     int mib_ports;
     int mib_prb;
     int combining_used;
+    int blocks_330, read_330;
 };
 
 static int walk_capture(const char *path, struct walk *out) {
@@ -107,6 +108,10 @@ static int walk_capture(const char *path, struct walk *out) {
         if (r.primary.pci != out->primary_pci) {
             out->primary_changes++;
             out->primary_pci = r.primary.pci;
+        }
+        if (r.primary.pci == 330) {
+            out->blocks_330++;
+            out->read_330 += r.have_mib;
         }
         if (!r.primary.extended_cp)
             out->normal_cp_blocks++;
@@ -237,6 +242,29 @@ static void test_band_8_reads_cell_330_on_four_ports(void) {
 
     check_int("every block decoded", (int)w.run.decoded, 12);
     check_int("and all but the first agreed", (int)w.run.agreed, 11);
+}
+
+/*
+ * The same carrier once its neighbours had caught up with it.
+ *
+ * Cells 330, 394 and 395 share a frame boundary, so their broadcast channels
+ * land on the same elements. The first copy in a block reads for cell 330 in
+ * one block of these sixteen at most; the block holds six or seven, and added
+ * up they read whenever the search names the cell at all. The program tried
+ * only the first.
+ */
+static void test_a_crowded_carrier_reads_by_adding_copies(void) {
+    struct walk w;
+
+    if (!walk_capture("testfiles/lte_b8_three_cells.bin", &w))
+        return;
+    check_int("sixteen whole blocks", w.blocks_read, 16);
+    check_true("cell 330 is named in some", w.blocks_330 >= 3);
+    check_int("and read in every one of them", w.read_330, w.blocks_330);
+    check_int("nobody else's message is read", (int)w.run.decoded, w.read_330);
+    check_int("four antenna ports", w.mib_ports, 4);
+    check_int("twenty-five resource blocks", w.mib_prb, 25);
+    check_int("under four-port combining", w.combining_used, 4);
 }
 
 /*
@@ -395,6 +423,7 @@ static void test_the_refusals(void) {
 }
 
 int main(void) {
+    test_a_crowded_carrier_reads_by_adding_copies();
     test_band_20_reads_cell_28();
     test_band_8_reads_cell_330_on_four_ports();
     test_the_multi_cell_walk_never_loses_a_cell();

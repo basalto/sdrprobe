@@ -10,6 +10,8 @@ carrier (ADR-0030), and SIB1 names the operator. Read live with
 | 6300   | 806.0  | PCI 156 | MCC 268 MNC 01 | Vodafone | 2 of 2 |
 | 6400   | 816.0  | PCI 402 | MCC 268 MNC 03 | NOS      | 1 of 1 |
 | 3475   | 927.5  | PCI 330 | MCC 268 MNC 02 | DIGI     | 4 of 5 |
+| 3475   | 927.5  | PCI 394 | MCC 268 MNC 02 | DIGI     | 3 of 3, v0.80.1 |
+| 3475   | 927.5  | PCI 395 | MCC 268 MNC 02 | DIGI     | 2 of 3, v0.80.1 |
 | 3625   | 942.5  | PCI 402 | MCC 268 MNC 03 | NOS      | 4 of 4 |
 
 The codes are measured; the names beside 01 and 02 are the usual ones for those
@@ -17,7 +19,7 @@ codes and agree with the band plan below. Every attribution made below from
 the band plan came out right, and ticket 01's carrier is NOS's.
 
 The 3475 miss was at gain 30, where no Master Information Block decoded either.
-Few decode there at any gain now: ticket 02.
+Few decoded there at any gain until v0.80.1: ticket 02.
 
 Everything from here down was written when 1.92 MS/s was the limit, and is kept
 as the argument it was.

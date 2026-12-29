@@ -158,6 +158,20 @@ static void test_off_the_grid_says_so(void) {
     check_int("and nothing was latched", session.cell_valid, 0);
 }
 
+/* The view's half of `check-lte-chain-analysis`'s crowded carrier: cell 330
+   under two neighbours on its own frame boundary, read by adding up copies. */
+static void test_a_crowded_carrier(void) {
+    struct replay r;
+
+    if (!replay("testfiles/lte_b8_three_cells.bin", RATE, &r))
+        return;
+    check_msg(r.parity_passes >= 3, "%d of %d blocks read a broadcast\n",
+              r.parity_passes, r.blocks_fed);
+    check_true("and one is believed", session.mib_valid != 0);
+    check_int("four antenna ports", session.mib.antenna_ports, 4);
+    check_int("25 resource blocks", session.mib.bandwidth_prb, 25);
+}
+
 /* A block too short for a half-frame is its own answer. */
 static void test_a_short_block(void) {
     struct lte_session_event event;
@@ -312,6 +326,7 @@ int main(void) {
     test_cell_28();
     test_a_message_needs_a_second_that_agrees();
     test_off_the_grid_says_so();
+    test_a_crowded_carrier();
     test_a_short_block();
     test_the_statistics_follow_the_identity();
     test_reset();

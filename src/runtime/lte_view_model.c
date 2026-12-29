@@ -84,8 +84,10 @@ void lte_view_model_build(const struct lte_view *lte,
     if (s->stats.valid)
         out->stats = s->stats;
 
-    out->mib_valid = s->mib_valid;
-    if (s->mib_valid) {
+    /* Only under the cell it belongs to: on a crowded carrier the last block
+       may have named another. */
+    out->mib_valid = s->mib_valid && s->mib_pci == s->cell.pci;
+    if (out->mib_valid) {
         const struct lte_mib *m = &s->mib;
 
         out->bandwidth_rb = m->bandwidth_prb;

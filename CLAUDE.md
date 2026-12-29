@@ -1406,6 +1406,9 @@ Tabs are presentation only, not the boundary (ADR-0010, ADR-0021).
   descramble (four offsets, since one transmission does not say which quarter
   of the 40 ms period it is) → rate dematch → tail-biting rate-1/3 Viterbi →
   CRC-16 masked by the antenna-port count → a Master Information Block.
+  **A block holds six or seven copies of the message**, and
+  `lte_broadcast_read()` adds them up when the first does not read alone. It is
+  the one reader for the session and the chain walk.
   `src/tech/lte_gold.h` holds the length-31 Gold sequence both sides need, and
   `src/tech/lte_convolutional.h` the code and parity `lte_control` shares.
 - `src/tech/lte_control.{c,h}` and `src/tech/lte_sib1.{c,h}` — System
@@ -2072,7 +2075,10 @@ share the header -- which is exactly what makes it hard to notice.
   primary sequence at 0.80 and no secondary one at all** — the "PSS without
   SSS" case named further up as its own diagnosis. It is pre-existing and
   `check-lte-session` pins it exactly, because 30 would mean something improved
-  and 28 that something regressed. `adsb_cpr_pair.bin` is the only one recorded by the app itself
+  and 28 that something regressed. `lte_b8_three_cells.bin` is a carrier
+  where cells 330, 394 and 395 share a frame boundary; 330 must read in every
+  block that names it, which takes adding the copies up.
+  `adsb_cpr_pair.bin` is the only one recorded by the app itself
   (`"provenance": "recorded by sdrprobe"`, 29.7 dB, R820T); it must keep
   decoding 6 frames with 1 global CPR position resolved, which is what makes it
   worth keeping — it is the only capture that exercises the even/odd pairing

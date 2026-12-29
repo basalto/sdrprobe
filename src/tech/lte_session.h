@@ -19,7 +19,7 @@
  * **That last one is why this is worth a module.** Sixteen bits of parity
  * sound decisive until you count the attempts: four scrambling offsets against
  * three masks, for each of three antenna-port hypotheses, is thirty-six
- * chances a block, and a session that finds a cell nine thousand times over
+ * chances a block and a few more when the copies are added up, and a session that finds a cell nine thousand times over
  * half an hour will see one pass by chance. That is not a rare accident to
  * tolerate -- it is the *expected* number. What a real cell has and chance
  * does not is consistency, so a message counts only when a second one agrees
@@ -38,6 +38,28 @@
    which one manages that is a property of the signal. */
 #define LTE_SESSION_PORT_HYPOTHESES 3
 extern const int lte_session_port_hypotheses[LTE_SESSION_PORT_HYPOTHESES];
+
+/*
+ * This cell's broadcast message, out of one block: the first copy under each
+ * hypothesis, and when none reads, every copy in the block added up.
+ *
+ * The block holds six or seven copies and this program read only the first
+ * until 2026-12-29, which was enough for as long as a cell stood clear of its
+ * neighbours. Where three share a frame boundary, their broadcast channels
+ * land on the same elements: over one recording the first copy read in 1
+ * block of the 14 that named the cell, and the copies added up in all 14
+ * (.scratch/lte-operator-attribution/issues/02).
+ *
+ * The first copy is still tried alone because it is nearly always enough, and
+ * a decode is where the time goes.
+ *
+ * Returns 1 with `*mib` filled and, when `ports` is not NULL, the combining it
+ * read under. `trace` may be NULL.
+ */
+int lte_broadcast_read(const float *i_samples, const float *q_samples,
+                       size_t pair_count, double sample_rate,
+                       const struct lte_cell *cell, struct lte_mib *mib,
+                       int *ports, struct lte_trace *trace);
 
 /*
  * The rule itself, as a value with one implementation and two users: this
@@ -106,11 +128,13 @@ struct lte_session {
 
     struct lte_mib mib;
     int mib_valid;
+    int mib_pci;                /* whose it is: `cell` may be another by now */
     double mib_time;
     int mib_ports_used;         /* the combining the message decoded under */
 
-    /* The previous parity pass, which is all the rule needs. */
+    /* The previous parity pass, which is all the rule needs, and whose. */
     struct lte_mib_repeat repeat;
+    int repeat_pci;
 
     uint64_t blocks_seen;
     uint64_t cells_found;
