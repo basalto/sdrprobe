@@ -25,28 +25,50 @@
 
 /*
  * The secondary sequence is where a cell is actually claimed, and it is a far
- * harder test to pass by accident: 336 candidate sequences, and the winner has
- * to both match well and beat the 335 others.
+ * harder test to pass by accident: 336 candidates, and the winner has to beat
+ * the 335 others by this factor.
  *
- * The margin does nearly all the work, which is worth knowing before either
- * number is touched. Measured over blocks with no LTE cell in them -- forty of
- * pure noise, and the GSM and Mode S captures in testfiles/, which are real
- * structured signals and score higher than noise does -- the score itself
- * reached 0.565 but the margin never exceeded 0.067. Over the three live band
- * 20 captures the score ran 0.45 to 0.78 and the margin 0.16 to 0.35 on the
- * blocks that carried a readable cell. A gate on the score alone would have to
- * sit above 0.57 and would throw away half the real ones; a gate on the margin
- * separates the two populations with room to spare.
+ * A factor and not a score, because what a score is worth depends on how much
+ * was added up. Until 2026-12-29 this was a floor of 0.45 and a margin of
+ * 0.12, set for the six or seven symbols one half of the frame gives. Over the
+ * thirteen a block holds, a readable cell among neighbours came to 0.32 to
+ * 0.44, in the right place, and was refused.
+ *
+ * Measured from both ends (.scratch/lte-operator-attribution/issues/04): in 277
+ * blocks without LTE -- noise, and the GSM, Mode S, TETRA, FM and bare carrier
+ * captures -- the factor never passed 1.244.
+ * Of the 676 LTE blocks whose broadcast could be read, 660 pass 1.3.
+ *
+ * Chance reaches further over fewer symbols: 1.51 over two and 1.34 over five.
+ * What it reaches above 1 falls with the square root of how many there are, so
+ * the factor does too, and is 1.3 at thirteen.
  */
-#define LTE_SSS_MIN_CORRELATION 0.45f
-#define LTE_SSS_MIN_MARGIN 0.12f
-
+#define LTE_SSS_EXCESS 1.08f
+static float sss_min_ratio(int symbols) {
+    return 1.0f + LTE_SSS_EXCESS / sqrtf((float)symbols);
+}
 
 /* ------------------------------------------------------------------ */
 /* The FFT, hand-written and self-contained (ADR-0003).                */
 /* ------------------------------------------------------------------ */
 
-void lte_fft(float *re, float *im, int size, int inverse) {
+/* The turning factors of a forward transform, one stage after another: the
+   stage that joins pairs of `half` has its own `half` of them, from `half` on.
+   Reading them in order is what lets a compiler do several at a time. */
+static void fft_turns(int size, float *turn_re, float *turn_im) {
+    int half, k;
+    for (half = 1; half < size; half *= 2) {
+        for (k = 0; k < half; k++) {
+            turn_re[half + k] = (float)cos(M_PI * k / half);
+            turn_im[half + k] = (float)-sin(M_PI * k / half);
+        }
+    }
+}
+
+/* The transform itself, not divided by its size. Handed the two parts the
+   other way round it is the inverse. */
+static void fft_run(float *re, float *im, int size,
+                    const float *turn_re, const float *turn_im) {
     int i, j = 0, length, k;
 
     for (i = 1; i < size; i++) {
@@ -59,21 +81,44 @@ void lte_fft(float *re, float *im, int size, int inverse) {
             t = im[i]; im[i] = im[j]; im[j] = t;
         }
     }
-    for (length = 2; length <= size; length *= 2) {
-        double step = 2.0 * M_PI / length * (inverse ? 1.0 : -1.0);
-        for (k = 0; k < length / 2; k++) {
-            float wr = (float)cos(step * k), wi = (float)sin(step * k);
-            for (i = k; i < size; i += length) {
-                int o = i + length / 2;
-                float tr = re[o] * wr - im[o] * wi;
-                float ti = re[o] * wi + im[o] * wr;
-                re[o] = re[i] - tr;
-                im[o] = im[i] - ti;
-                re[i] += tr;
-                im[i] += ti;
+    /* The first two stages at once: they turn by nothing and by a quarter,
+       which needs no multiplying, and are too short to loop over. */
+    for (i = 0; i + 4 <= size; i += 4) {
+        float ar = re[i] + re[i + 1], ai = im[i] + im[i + 1];
+        float br = re[i] - re[i + 1], bi = im[i] - im[i + 1];
+        float cr = re[i + 2] + re[i + 3], ci = im[i + 2] + im[i + 3];
+        float dr = re[i + 2] - re[i + 3], di = im[i + 2] - im[i + 3];
+        re[i] = ar + cr;     im[i] = ai + ci;
+        re[i + 1] = br + di; im[i + 1] = bi - dr;
+        re[i + 2] = ar - cr; im[i + 2] = ai - ci;
+        re[i + 3] = br - di; im[i + 3] = bi + dr;
+    }
+    for (length = 8; length <= size; length *= 2) {
+        int half = length / 2;
+        const float *wr = turn_re + half, *wi = turn_im + half;
+        for (i = 0; i < size; i += length) {
+            float *restrict ar = re + i, *restrict ai = im + i;
+            float *restrict br = re + i + half, *restrict bi = im + i + half;
+            for (k = 0; k < half; k++) {
+                float tr = br[k] * wr[k] - bi[k] * wi[k];
+                float ti = br[k] * wi[k] + bi[k] * wr[k];
+                br[k] = ar[k] - tr;
+                bi[k] = ai[k] - ti;
+                ar[k] += tr;
+                ai[k] += ti;
             }
         }
     }
+}
+
+void lte_fft(float *re, float *im, int size, int inverse) {
+    float turn_re[LTE_FFT_MAX], turn_im[LTE_FFT_MAX];
+    int i;
+
+    if (size < 4 || size > LTE_FFT_MAX)
+        return;
+    fft_turns(size, turn_re, turn_im);
+    fft_run(inverse ? im : re, inverse ? re : im, size, turn_re, turn_im);
     for (i = 0; inverse && i < size; i++) {
         re[i] /= (float)size;
         im[i] /= (float)size;
@@ -437,30 +482,274 @@ static float pss_score_at(const float *i_samples, const float *q_samples,
     return (float)(0.5 * (magnitude[0] + magnitude[1]));
 }
 
+/*
+ * Every root against every place in a half-frame, added up over all the
+ * half-frames the block holds.
+ *
+ * The primary sequence repeats every half-frame and a block has 13 of them.
+ * Until 2026-12-29 the first was all that was looked at, because one is enough
+ * for a cell on its own. Where cells share a channel it is not: whichever root
+ * was strongest in those 5 ms was the block's answer, and at EARFCN 6200 a
+ * cell that could be read in 541 of 560 blocks was found in 370
+ * (.scratch/lte-operator-attribution/issues/04).
+ *
+ * The samples are counted by the receiver's own crystal, so a crystal in error
+ * makes the sequence slide: four samples over a block at the 33 ppm of the band
+ * 20 capture, where the peak is two samples wide. So the half-frames are added
+ * up in PSS_GROUPS groups, near enough together for nothing to have slid far,
+ * and pss_best_place() tries the groups against each other.
+ *
+ * `fold->sum[r][g][s]` is root r's squared scores at place s of group g.
+ * Correlating directly would cost thirteen times what one half-frame did, so
+ * this goes through a transform: a piece of the block at a time, each half of
+ * each root as a filter, and only the places the filter covers whole are kept.
+ */
+#define PSS_GROUPS 5
+struct pss_fold {
+    float sum[LTE_N_ID_2_COUNT][PSS_GROUPS][LTE_HALF_FRAME_SAMPLES];
+    size_t starts;              /* places in the whole block */
+    int half_frames;            /* begun, the last of them seldom whole */
+};
+
+/* Which group a half-frame belongs to. */
+static int pss_group(const struct pss_fold *fold, int half_frame) {
+    return half_frame * PSS_GROUPS / fold->half_frames;
+}
+
+/* The place `half_frames` on from `first`, when it slides by `drift` samples
+   in each. */
+static long pss_place(long first, double drift, int half_frames) {
+    return first + (long)half_frames * LTE_HALF_FRAME_SAMPLES +
+           lround(drift * half_frames);
+}
+
+#define PSS_PIECE 1024
+#define PSS_HALF (LTE_FFT_SIZE / 2)
+#define PSS_STEP (PSS_PIECE - PSS_HALF + 1 - PSS_HALF)
+static void pss_fold_block(const float *i_samples, const float *q_samples,
+                           size_t pair_count,
+                           const struct pss_reference *reference,
+                           struct pss_fold *fold) {
+    float turn_re[PSS_PIECE], turn_im[PSS_PIECE];
+    float filter_re[LTE_N_ID_2_COUNT][2][PSS_PIECE];
+    float filter_im[LTE_N_ID_2_COUNT][2][PSS_PIECE];
+    size_t starts = pair_count - LTE_FFT_SIZE + 1, at;
+    int r, half, n;
+
+    memset(fold, 0, sizeof(*fold));
+    fold->starts = starts;
+    fold->half_frames = (int)((starts - 1) / LTE_HALF_FRAME_SAMPLES) + 1;
+
+    fft_turns(PSS_PIECE, turn_re, turn_im);
+    for (r = 0; r < LTE_N_ID_2_COUNT; r++) {
+        for (half = 0; half < 2; half++) {
+            float *re = filter_re[r][half], *im = filter_im[r][half];
+            /* Scaled so that what comes back needs only the samples' energy
+               taken out of it. */
+            float scale = (float)(1.0 / (PSS_PIECE *
+                              sqrt(reference[r].half_energy[half])));
+            memset(re, 0, sizeof(filter_re[r][half]));
+            memset(im, 0, sizeof(filter_im[r][half]));
+            for (n = 0; n < PSS_HALF; n++) {
+                re[n] = reference[r].re[half * PSS_HALF + n] * scale;
+                im[n] = reference[r].im[half * PSS_HALF + n] * scale;
+            }
+            fft_run(re, im, PSS_PIECE, turn_re, turn_im);
+        }
+    }
+
+    for (at = 0; at < starts; at += PSS_STEP) {
+        float piece_re[PSS_PIECE], piece_im[PSS_PIECE];
+        float energy[PSS_STEP + PSS_HALF];
+        size_t have = pair_count - at < PSS_PIECE ? pair_count - at
+                                                  : PSS_PIECE;
+        int count = starts - at < PSS_STEP ? (int)(starts - at) : PSS_STEP;
+        double sum = 0.0;
+
+        memset(piece_re, 0, sizeof(piece_re));
+        memset(piece_im, 0, sizeof(piece_im));
+        memcpy(piece_re, i_samples + at, have * sizeof(*piece_re));
+        memcpy(piece_im, q_samples + at, have * sizeof(*piece_im));
+        /* Of the 64 samples from each place on, begun again for each piece so
+           that no rounding is carried along the block. */
+        for (n = 0; n < count + PSS_HALF + PSS_HALF - 1; n++) {
+            sum += (double)piece_re[n] * piece_re[n] +
+                   (double)piece_im[n] * piece_im[n];
+            if (n >= PSS_HALF - 1) {
+                int from = n - (PSS_HALF - 1);
+                energy[from] = (float)sum;
+                sum -= (double)piece_re[from] * piece_re[from] +
+                       (double)piece_im[from] * piece_im[from];
+            }
+        }
+        fft_run(piece_re, piece_im, PSS_PIECE, turn_re, turn_im);
+
+        for (r = 0; r < LTE_N_ID_2_COUNT; r++) {
+            float re[2][PSS_PIECE], im[2][PSS_PIECE], score[PSS_STEP];
+            int place, done, run;
+
+            for (half = 0; half < 2; half++) {
+                const float *fr = filter_re[r][half], *fi = filter_im[r][half];
+                /* times the conjugate, which correlates */
+                for (n = 0; n < PSS_PIECE; n++) {
+                    re[half][n] = piece_re[n] * fr[n] + piece_im[n] * fi[n];
+                    im[half][n] = piece_im[n] * fr[n] - piece_re[n] * fi[n];
+                }
+                fft_run(im[half], re[half], PSS_PIECE, turn_re, turn_im);
+            }
+            for (n = 0; n < count; n++) {
+                int o = n + PSS_HALF;
+                float e0 = energy[n], e1 = energy[o];
+                float a = re[0][n] * re[0][n] + im[0][n] * im[0][n];
+                float b = re[1][o] * re[1][o] + im[1][o] * im[1][o];
+                /* The square of half the sum of the two halves' magnitudes,
+                   each against the energy it was taken over. */
+                score[n] = e0 > 0.0f && e1 > 0.0f
+                               ? 0.25f * (a / e0 + b / e1 +
+                                          2.0f * sqrtf(a / e0 * (b / e1)))
+                               : 0.0f;
+            }
+            place = (int)(at % LTE_HALF_FRAME_SAMPLES);
+            half = (int)(at / LTE_HALF_FRAME_SAMPLES);
+            for (done = 0; done < count; done += run, half++) {
+                float *sum = fold->sum[r][pss_group(fold, half)];
+                run = LTE_HALF_FRAME_SAMPLES - place;
+                if (run > count - done)
+                    run = count - done;
+                for (n = 0; n < run; n++)
+                    sum[place + n] += score[done + n];
+                place = 0;
+            }
+        }
+    }
+}
+
+/*
+ * Where one root adds up to most, and how fast it slides.
+ *
+ * The slides tried reach as far as the whole-subcarrier sweep does, 94 parts
+ * per million, in steps that leave half a sample over a block. Returns the mean
+ * squared score there.
+ */
+#define PSS_DRIFT_STEP 0.15
+#define PSS_DRIFT_STEPS 6
+static float pss_best_place(const struct pss_fold *fold, int n_id_2,
+                            size_t *place, double *drift) {
+    int places = fold->starts < LTE_HALF_FRAME_SAMPLES
+                     ? (int)fold->starts : LTE_HALF_FRAME_SAMPLES;
+    float best = 0.0f;
+    int step, g, n;
+
+    *place = 0;
+    *drift = 0.0;
+    /* Outward from none, which wins where nothing tells them apart. */
+    for (step = 0; step <= 2 * PSS_DRIFT_STEPS; step++) {
+        double slide = PSS_DRIFT_STEP * (step % 2 ? -(step + 1) / 2 : step / 2);
+        float total[LTE_HALF_FRAME_SAMPLES];
+
+        memset(total, 0, sizeof(total));
+        for (g = 0; g < PSS_GROUPS; g++) {
+            const float *sum = fold->sum[n_id_2][g];
+            double middle = ((g + 0.5) * fold->half_frames / PSS_GROUPS) - 0.5;
+            int by = (int)lround(slide * middle);
+            /* A place that slides over the end belongs to the half-frame
+               beside, which the group holds as well. */
+            for (n = 0; n < places; n++) {
+                int at = n + by;
+                if (at < 0)
+                    at += LTE_HALF_FRAME_SAMPLES;
+                else if (at >= LTE_HALF_FRAME_SAMPLES)
+                    at -= LTE_HALF_FRAME_SAMPLES;
+                total[n] += sum[at];
+            }
+        }
+        for (n = 0; n < places; n++) {
+            float mean = total[n] /
+                (float)(1 + (fold->starts - 1 - (size_t)n) /
+                                LTE_HALF_FRAME_SAMPLES);
+            if (mean > best) {
+                best = mean;
+                *place = (size_t)n;
+                *drift = slide;
+            }
+        }
+    }
+    return best;
+}
+
+/* One root at one place, over every half-frame: its strongest score, and the
+   tuning error from the phase between the two halves of the symbol. The phase
+   is 64 samples of that error and half a turn is half a subcarrier, so this
+   reads +-7.5 kHz and no further. */
+static float pss_read_place(const float *i_samples, const float *q_samples,
+                            size_t pair_count, double sample_rate,
+                            const struct pss_reference *root, size_t first,
+                            double drift, double *offset_hz) {
+    double turn_re = 0.0, turn_im = 0.0;
+    float strongest = 0.0f;
+    size_t at;
+    int k;
+
+    for (k = 0; (at = (size_t)pss_place((long)first, drift, k)) +
+                    LTE_FFT_SIZE <= pair_count; k++) {
+        double c_re[2] = { 0.0, 0.0 }, c_im[2] = { 0.0, 0.0 }, energy = 0.0;
+        float score = pss_score_at(i_samples, q_samples, at, root);
+        int n;
+        for (n = 0; n < LTE_FFT_SIZE; n++) {
+            int half = n < PSS_HALF ? 0 : 1;
+            double xr = i_samples[at + (size_t)n], xi = q_samples[at + (size_t)n];
+            c_re[half] += xr * root->re[n] + xi * root->im[n];
+            c_im[half] += xi * root->re[n] - xr * root->im[n];
+            energy += xr * xr + xi * xi;
+        }
+        if (score > strongest)
+            strongest = score;
+        if (energy > 0.0) {
+            turn_re += (c_re[1] * c_re[0] + c_im[1] * c_im[0]) / energy;
+            turn_im += (c_im[1] * c_re[0] - c_re[1] * c_im[0]) / energy;
+        }
+    }
+    *offset_hz = atan2(turn_im, turn_re) * sample_rate /
+                 (2.0 * M_PI * (double)PSS_HALF);
+    return strongest;
+}
+
+/* A second, tiny pass either side of a place, for anyone drawing it. */
+static void pss_profile(const float *i_samples, const float *q_samples,
+                        size_t pair_count, int n_id_2, long at,
+                        struct lte_trace *trace) {
+    struct pss_reference root;
+    int n;
+
+    pss_reference_build(n_id_2, &root);
+    for (n = 0; n < LTE_TRACE_PROFILE; n++) {
+        long here = at - LTE_TRACE_PROFILE / 2 + n;
+        trace->profile[n] =
+            here < 0 || (size_t)here + LTE_FFT_SIZE > pair_count
+                ? 0.0f
+                : pss_score_at(i_samples, q_samples, (size_t)here, &root);
+    }
+    trace->profile_count = LTE_TRACE_PROFILE;
+    trace->profile_peak = LTE_TRACE_PROFILE / 2;
+}
+
+/* `per_root`, when it is given, is each root at its own best place, in the
+   order of the roots. `result` is the one that adds up to most. */
 static int pss_detect_scan(const float *i_samples, const float *q_samples,
                            size_t pair_count, double sample_rate,
                            struct lte_pss_result *result,
-                           struct lte_pss_result *per_root,
-                           struct lte_trace *trace) {
+                           struct lte_pss_result *per_root) {
     struct pss_reference reference[LTE_N_ID_2_COUNT];
-    size_t span, start;
-    double window_energy[2];
-    /* Each root's own best alignment, not only the winner's. Two cells on one
-       carrier commonly differ in N_ID_2 -- EARFCN 3625 here carries PCI 190
-       and PCI 402, roots 1 and 0 -- and keeping only where the best root
-       peaked is what made the second one invisible. */
-    float best_by_root[LTE_N_ID_2_COUNT];
-    size_t start_by_root[LTE_N_ID_2_COUNT];
-    double offset_by_root[LTE_N_ID_2_COUNT];
-    float best = -1.0f, runner_up = 0.0f;
-    int best_root = -1;
-    size_t best_start = 0;
-    double best_offset = 0.0;
-    int r;
+    struct lte_pss_result root[LTE_N_ID_2_COUNT];
+    struct pss_fold fold;
+    float best = 0.0f;
+    int best_root = -1, r, o;
 
     if (!result)
         return -1;
     memset(result, 0, sizeof(*result));
+    if (per_root)
+        memset(per_root, 0, LTE_N_ID_2_COUNT * sizeof(*per_root));
     if (!i_samples || !q_samples || pair_count < LTE_FFT_SIZE)
         return -1;
     /* The whole file's arithmetic is LTE's grid; a stream on another one is
@@ -468,163 +757,55 @@ static int pss_detect_scan(const float *i_samples, const float *q_samples,
     if (fabs(sample_rate - LTE_SAMPLE_RATE_HZ) > 1.0)
         return -1;
 
-    for (r = 0; r < LTE_N_ID_2_COUNT; r++) {
+    for (r = 0; r < LTE_N_ID_2_COUNT; r++)
         pss_reference_build(r, &reference[r]);
-        best_by_root[r] = -1.0f;
-        start_by_root[r] = 0;
-        offset_by_root[r] = 0.0;
-    }
+    pss_fold_block(i_samples, q_samples, pair_count, reference, &fold);
 
-    /* One half-frame is one PSS: searching further finds the same cell. */
-    span = pair_count - LTE_FFT_SIZE + 1;
-    if (span > LTE_HALF_FRAME_SAMPLES)
-        span = LTE_HALF_FRAME_SAMPLES;
-
-    window_energy[0] = 0.0;
-    window_energy[1] = 0.0;
-    for (start = 0; start < LTE_FFT_SIZE; start++) {
-        double e = (double)i_samples[start] * i_samples[start] +
-                   (double)q_samples[start] * q_samples[start];
-        window_energy[start < LTE_FFT_SIZE / 2 ? 0 : 1] += e;
-    }
-
-    for (start = 0; start < span; start++) {
-        if (start > 0) {
-            /* Slide both halves by one sample. */
-            size_t leaving = start - 1;
-            size_t crossing = start - 1 + LTE_FFT_SIZE / 2;
-            size_t entering = start - 1 + LTE_FFT_SIZE;
-            double out = (double)i_samples[leaving] * i_samples[leaving] +
-                         (double)q_samples[leaving] * q_samples[leaving];
-            double mid = (double)i_samples[crossing] * i_samples[crossing] +
-                         (double)q_samples[crossing] * q_samples[crossing];
-            double in = (double)i_samples[entering] * i_samples[entering] +
-                        (double)q_samples[entering] * q_samples[entering];
-            window_energy[0] += mid - out;
-            window_energy[1] += in - mid;
-        }
-        if (window_energy[0] <= 0.0 || window_energy[1] <= 0.0)
+    /* Each root's own best place, not only the winner's. Two cells on one
+       carrier commonly differ in N_ID_2 -- EARFCN 3625 here carries PCI 190
+       and PCI 402, roots 1 and 0 -- and keeping only where the best root
+       peaked is what made the second one invisible. */
+    memset(root, 0, sizeof(root));
+    for (r = 0; r < LTE_N_ID_2_COUNT; r++) {
+        float most = pss_best_place(&fold, r, &root[r].useful_start,
+                                    &root[r].drift);
+        if (most <= 0.0f)
             continue;
-
-        for (r = 0; r < LTE_N_ID_2_COUNT; r++) {
-            const struct pss_reference *ref = &reference[r];
-            double c_re[2] = { 0.0, 0.0 }, c_im[2] = { 0.0, 0.0 };
-            double magnitude[2];
-            float score;
-            int half, n;
-
-            for (half = 0; half < 2; half++) {
-                int from = half * (LTE_FFT_SIZE / 2);
-                int to = from + LTE_FFT_SIZE / 2;
-                for (n = from; n < to; n++) {
-                    float xr = i_samples[start + (size_t)n];
-                    float xi = q_samples[start + (size_t)n];
-                    /* x * conj(reference) */
-                    c_re[half] += (double)xr * ref->re[n] +
-                                  (double)xi * ref->im[n];
-                    c_im[half] += (double)xi * ref->re[n] -
-                                  (double)xr * ref->im[n];
-                }
-                magnitude[half] = sqrt(c_re[half] * c_re[half] +
-                                       c_im[half] * c_im[half]) /
-                                  sqrt(window_energy[half] *
-                                       ref->half_energy[half]);
-            }
-            score = (float)(0.5 * (magnitude[0] + magnitude[1]));
-
-            if (score > best_by_root[r]) {
-                best_by_root[r] = score;
-                start_by_root[r] = start;
-                /* Same phase arithmetic as the winner below: 64 samples of
-                   the frequency error, which wraps at half a subcarrier. */
-                offset_by_root[r] =
-                    atan2(c_im[1] * c_re[0] - c_re[1] * c_im[0],
-                          c_re[1] * c_re[0] + c_im[1] * c_im[0]) *
-                    sample_rate / (2.0 * M_PI * (LTE_FFT_SIZE / 2.0));
-            }
-            if (score > best) {
-                best = score;
-                best_root = r;
-                best_start = start;
-                /* The phase the second half has turned relative to the first
-                   is 64 samples of the frequency error. Half a turn is half a
-                   subcarrier, so this reads +-7.5 kHz and no further. */
-                best_offset = atan2(c_im[1] * c_re[0] - c_re[1] * c_im[0],
-                                    c_re[1] * c_re[0] + c_im[1] * c_im[0]) *
-                              sample_rate /
-                              (2.0 * M_PI * (LTE_FFT_SIZE / 2.0));
-            }
+        root[r].n_id_2 = r;
+        root[r].peak = pss_read_place(i_samples, q_samples, pair_count,
+                                      sample_rate, &reference[r],
+                                      root[r].useful_start, root[r].drift,
+                                      &root[r].frequency_offset_hz);
+        root[r].detected = root[r].peak >= LTE_PSS_MIN_CORRELATION;
+        if (most > best) {
+            best = most;
+            best_root = r;
         }
     }
-
     if (best_root < 0)
         return 0;
 
-    /* What the other two roots managed at their own best alignment. A cell
-       beats them by a wide margin; noise does not. */
+    /* What the other two roots managed at their own best place. A cell on its
+       own beats them by a wide margin; noise does not. */
     for (r = 0; r < LTE_N_ID_2_COUNT; r++)
-        if (r != best_root && best_by_root[r] > runner_up)
-            runner_up = best_by_root[r];
-
-    result->n_id_2 = best_root;
-    result->useful_start = best_start;
-    result->peak = best;
-    result->runner_up = runner_up;
-    result->frequency_offset_hz = best_offset;
-    result->detected = best >= LTE_PSS_MIN_CORRELATION;
-
-    if (per_root) {
-        /* The same gate applied to each root at its own alignment, and each
-           root's runner-up is the best of the *others* -- so a root reporting
-           `detected` has cleared exactly what the single-cell path clears. */
-        for (r = 0; r < LTE_N_ID_2_COUNT; r++) {
-            float other = 0.0f;
-            int o;
-            for (o = 0; o < LTE_N_ID_2_COUNT; o++)
-                if (o != r && best_by_root[o] > other)
-                    other = best_by_root[o];
-            memset(&per_root[r], 0, sizeof(per_root[r]));
-            per_root[r].n_id_2 = r;
-            per_root[r].useful_start = start_by_root[r];
-            per_root[r].peak = best_by_root[r];
-            per_root[r].runner_up = other;
-            per_root[r].frequency_offset_hz = offset_by_root[r];
-            per_root[r].detected =
-                best_by_root[r] >= LTE_PSS_MIN_CORRELATION;
-        }
-    }
-
-    /*
-     * A second, tiny pass either side of the peak, for anyone drawing it.
-     * Separate from the search on purpose: the search runs 28800 alignments
-     * and has no business carrying a buffer through them, and this is 193.
-     */
-    if (trace) {
-        long first = (long)best_start - LTE_TRACE_PROFILE / 2;
-        int n;
-        trace->profile_count = 0;
-        trace->profile_peak = 0;
-        for (n = 0; n < LTE_TRACE_PROFILE; n++) {
-            long at = first + n;
-            if (at < 0 || (size_t)at + LTE_FFT_SIZE > pair_count) {
-                trace->profile[n] = 0.0f;
-                continue;
-            }
-            trace->profile[n] = pss_score_at(i_samples, q_samples, (size_t)at,
-                                             &reference[best_root]);
-            if ((size_t)at == best_start)
-                trace->profile_peak = n;
-        }
-        trace->profile_count = LTE_TRACE_PROFILE;
-    }
+        for (o = 0; o < LTE_N_ID_2_COUNT; o++)
+            if (o != r && root[o].peak > root[r].runner_up)
+                root[r].runner_up = root[o].peak;
+    *result = root[best_root];
+    if (per_root)
+        memcpy(per_root, root, sizeof(root));
     return result->detected;
 }
 
 int lte_pss_detect(const float *i_samples, const float *q_samples,
                    size_t pair_count, double sample_rate,
                    struct lte_pss_result *result, struct lte_trace *trace) {
-    return pss_detect_scan(i_samples, q_samples, pair_count, sample_rate,
-                           result, NULL, trace);
+    int found = pss_detect_scan(i_samples, q_samples, pair_count, sample_rate,
+                                result, NULL);
+    if (trace && found > 0)
+        pss_profile(i_samples, q_samples, pair_count, result->n_id_2,
+                    (long)result->useful_start, trace);
+    return found;
 }
 
 
@@ -633,13 +814,14 @@ int lte_pss_detect(const float *i_samples, const float *q_samples,
 /* ------------------------------------------------------------------ */
 
 /*
- * How many frames of the secondary sequence to add up. A sample block covers
- * about seven, and the sequence is the same in every one of them.
+ * How many half-frames of the secondary sequence to add up. A sample block
+ * covers 13 or 14. The two halves of a frame carry different sequences, and
+ * each identity says what both of them are.
  */
-#define LTE_SSS_MAX_FRAMES 8
+#define LTE_SSS_MAX_HALVES 16
 #define LTE_SSS_PAIRS (LTE_SYNC_SUBCARRIERS - 1)
 
-/* One frame's differential reading of the secondary-sequence symbol. */
+/* One half-frame's differential reading of the secondary-sequence symbol. */
 struct sss_observation {
     float re[LTE_SSS_PAIRS];
     float im[LTE_SSS_PAIRS];
@@ -663,20 +845,27 @@ struct sss_observation {
  * The cost is that a sequence and its negation read alike. No two candidates
  * are negations of each other, so nothing is lost.
  */
+static void sss_differential(const float *re, const float *im, int integer,
+                             struct sss_observation *observation) {
+    int n;
+    for (n = 0; n < LTE_SSS_PAIRS; n++) {
+        /* A tuning error of whole subcarriers moves every one of them along
+           by that many and does nothing else. */
+        int here = (sync_subcarrier(n) + integer) & (LTE_FFT_SIZE - 1);
+        int next = (sync_subcarrier(n + 1) + integer) & (LTE_FFT_SIZE - 1);
+        observation->re[n] = re[here] * re[next] + im[here] * im[next];
+        observation->im[n] = im[here] * re[next] - re[here] * im[next];
+    }
+}
+
 static void sss_observe(const float *i_samples, const float *q_samples,
                         size_t start, double offset_hz, double sample_rate,
                         struct sss_observation *observation) {
     float re[LTE_FFT_SIZE], im[LTE_FFT_SIZE];
-    int n;
 
-    symbol_fft_corrected(i_samples, q_samples, start, 0, offset_hz,
+    symbol_fft_corrected(i_samples, q_samples, start, start, offset_hz,
                          sample_rate, re, im);
-    for (n = 0; n < LTE_SSS_PAIRS; n++) {
-        int here = lte_subcarrier_bin(sync_subcarrier(n));
-        int next = lte_subcarrier_bin(sync_subcarrier(n + 1));
-        observation->re[n] = re[here] * re[next] + im[here] * im[next];
-        observation->im[n] = im[here] * re[next] - re[here] * im[next];
-    }
+    sss_differential(re, im, 0, observation);
 }
 
 /* The 62 elements a candidate identity and half-frame would have. */
@@ -700,109 +889,174 @@ static void sss_candidate(int n_id_1, int n_id_2, int subframe5,
     }
 }
 
-/*
- * Score every N_ID_1 and both half-frames against however many frames were
- * read, and return the best.
- *
- * The frames are added by magnitude rather than coherently: the same sequence
- * arrives in each, but ten milliseconds apart the channel and whatever
- * frequency error is left have turned it by an unknown amount, and adding
- * those directly would cancel as often as it reinforced.
- */
-static int sss_best_candidate(const struct sss_observation *frames, int count,
-                              int n_id_2, int *subframe5, float *best_score,
-                              float *runner_up_score, float *scores) {
+/* What every identity's differential reading would be, in each half-frame. */
+struct sss_weights {
+    float of[2][LTE_N_ID_1_COUNT][LTE_SSS_PAIRS];
+};
+
+/* How much of one reading one identity accounts for. Four sums side by side:
+   the additions of a single one may not be reordered, so no compiler would do
+   more than one at a time. */
+static float sss_match(const struct sss_observation *seen,
+                       const float *weight) {
+    float re[4] = { 0.0f, 0.0f, 0.0f, 0.0f }, im[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
+    float sum_re, sum_im;
+    int n, k;
+
+    for (n = 0; n + 4 <= LTE_SSS_PAIRS; n += 4) {
+        for (k = 0; k < 4; k++)
+            re[k] += seen->re[n + k] * weight[n + k];
+        for (k = 0; k < 4; k++)
+            im[k] += seen->im[n + k] * weight[n + k];
+    }
+    sum_re = re[0] + re[1] + re[2] + re[3];
+    sum_im = im[0] + im[1] + im[2] + im[3];
+    for (; n < LTE_SSS_PAIRS; n++) {
+        sum_re += seen->re[n] * weight[n];
+        sum_im += seen->im[n] * weight[n];
+    }
+    return sqrtf(sum_re * sum_re + sum_im * sum_im);
+}
+
+static void sss_weights_build(int n_id_2, struct sss_weights *weights) {
     int s[31], c[31], z[31];
-    double magnitude = 0.0;
-    float best = -1.0f, second = -1.0f;
-    int best_id = 0, best_half = 0;
-    int n_id_1, k, n;
+    int half, id, n;
 
     sss_base_sequences(s, c, z);
-    for (k = 0; k < count; k++)
-        for (n = 0; n < LTE_SSS_PAIRS; n++)
-            magnitude += sqrt((double)frames[k].re[n] * frames[k].re[n] +
-                              (double)frames[k].im[n] * frames[k].im[n]);
-    if (magnitude <= 0.0 || count <= 0)
-        return -1;
-
-    for (n_id_1 = 0; n_id_1 < LTE_N_ID_1_COUNT; n_id_1++) {
-        int half;
-        for (half = 0; half < 2; half++) {
+    for (half = 0; half < 2; half++) {
+        for (id = 0; id < LTE_N_ID_1_COUNT; id++) {
             int values[LTE_SYNC_SUBCARRIERS];
-            double total = 0.0;
-            float score;
-            sss_candidate(n_id_1, n_id_2, half, s, c, z, values);
-            for (k = 0; k < count; k++) {
-                double sum_re = 0.0, sum_im = 0.0;
-                for (n = 0; n < LTE_SSS_PAIRS; n++) {
-                    int weight = values[n] * values[n + 1];
-                    sum_re += (double)frames[k].re[n] * weight;
-                    sum_im += (double)frames[k].im[n] * weight;
-                }
-                total += sqrt(sum_re * sum_re + sum_im * sum_im);
-            }
-            score = (float)(total / magnitude);
-            /* The chart wants one line, not two interleaved, so it gets the
-               better of the two half-frames at each identity. */
-            if (scores && (half == 0 || score > scores[n_id_1]))
-                scores[n_id_1] = score;
-            if (score > best) {
-                second = best;
-                best = score;
-                best_id = n_id_1;
-                best_half = half;
-            } else if (score > second) {
-                second = score;
-            }
+            sss_candidate(id, n_id_2, half, s, c, z, values);
+            for (n = 0; n < LTE_SSS_PAIRS; n++)
+                weights->of[half][id][n] = (float)(values[n] * values[n + 1]);
         }
     }
+}
 
-    if (subframe5)
-        *subframe5 = best_half;
-    if (best_score)
-        *best_score = best;
-    if (runner_up_score)
-        *runner_up_score = second < 0.0f ? 0.0f : second;
-    return best_id;
+/* The secondary-sequence symbol of every half-frame a block holds. */
+struct sss_symbols {
+    float re[LTE_SSS_MAX_HALVES][LTE_FFT_SIZE];
+    float im[LTE_SSS_MAX_HALVES][LTE_FFT_SIZE];
+    int count;
+};
+
+/* Take them where one cyclic prefix puts them -- 23 samples from where the
+   other does, far enough that the wrong one lands outside the symbol
+   altogether, which is the only measurement in the chain that tells the two
+   apart. `offset_hz` is the part of the tuning error less than a subcarrier. */
+static void sss_read_symbols(const float *i_samples, const float *q_samples,
+                             size_t pair_count,
+                             const struct lte_pss_result *pss, int lead,
+                             double offset_hz, double sample_rate,
+                             struct sss_symbols *symbols) {
+    long first = (long)pss->useful_start - lead;
+    size_t start;
+
+    symbols->count = 0;
+    if (first < 0)
+        return;
+    while (symbols->count < LTE_SSS_MAX_HALVES &&
+           (start = (size_t)pss_place(first, pss->drift, symbols->count)) +
+                   LTE_FFT_SIZE <= pair_count) {
+        symbol_fft_corrected(i_samples, q_samples, start, start, offset_hz,
+                             sample_rate, symbols->re[symbols->count],
+                             symbols->im[symbols->count]);
+        symbols->count++;
+    }
 }
 
 /*
- * One cyclic-prefix hypothesis: take the secondary-sequence symbol where that
- * prefix puts it, in every frame the block holds, and see how well the sum
- * matches a candidate. Which hypothesis matches better is the only measurement
- * in the chain that tells the two prefixes apart -- they put the symbol 23
- * samples apart, far enough that the wrong one lands outside the symbol
- * altogether.
+ * How well those symbols match each identity, moved by `integer` subcarriers.
+ *
+ * Every N_ID_1 is scored twice, for the first half-frame here being the first
+ * or the second of its frame, and the others follow in turn. They are added by
+ * magnitude rather than coherently: milliseconds apart the channel and whatever
+ * frequency error is left have turned the symbol by an unknown amount, and
+ * adding those directly would cancel as often as it reinforced.
  */
-static int sss_try(const float *i_samples, const float *q_samples,
-                   size_t pair_count, const struct lte_pss_result *pss,
-                   double sample_rate, double offset_hz, int lead,
-                   int *n_id_1, int *subframe5, float *score,
-                   float *runner_up, float *scores) {
-    struct sss_observation frames[LTE_SSS_MAX_FRAMES];
-    int count = 0, found;
+static int sss_try(const struct sss_symbols *symbols, int integer,
+                   const struct sss_weights *weights, int *n_id_1,
+                   int *subframe5, float *score, float *runner_up,
+                   float *scores) {
+    float total[2][LTE_N_ID_1_COUNT];
+    float best = -1.0f, second = -1.0f;
+    double magnitude = 0.0;
+    int half, first, id, n;
 
-    if (pss->useful_start < (size_t)lead)
-        return -1;
-    while (count < LTE_SSS_MAX_FRAMES) {
-        size_t start = pss->useful_start - (size_t)lead +
-                       (size_t)count * LTE_FRAME_SAMPLES;
-        if (start + LTE_FFT_SIZE > pair_count)
-            break;
-        sss_observe(i_samples, q_samples, start, offset_hz, sample_rate,
-                    &frames[count]);
-        count++;
+    memset(total, 0, sizeof(total));
+    for (half = 0; half < symbols->count; half++) {
+        struct sss_observation seen;
+        sss_differential(symbols->re[half], symbols->im[half], integer, &seen);
+        for (n = 0; n < LTE_SSS_PAIRS; n++)
+            magnitude += sqrt((double)seen.re[n] * seen.re[n] +
+                              (double)seen.im[n] * seen.im[n]);
+        for (first = 0; first < 2; first++)
+            for (id = 0; id < LTE_N_ID_1_COUNT; id++)
+                total[first][id] +=
+                    sss_match(&seen, weights->of[first ^ (half & 1)][id]);
     }
-    if (count == 0)
+    if (magnitude <= 0.0)
         return -1;
 
-    found = sss_best_candidate(frames, count, pss->n_id_2, subframe5, score,
-                               runner_up, scores);
-    if (found < 0)
-        return -1;
-    *n_id_1 = found;
+    for (id = 0; id < LTE_N_ID_1_COUNT; id++) {
+        for (first = 0; first < 2; first++) {
+            float reached = (float)(total[first][id] / magnitude);
+            /* The chart wants one line, not two interleaved, so it gets the
+               better of the two at each identity. */
+            if (scores && (first == 0 || reached > scores[id]))
+                scores[id] = reached;
+            if (reached > best) {
+                second = best;
+                best = reached;
+                *n_id_1 = id;
+                *subframe5 = first;
+            } else if (reached > second) {
+                second = reached;
+            }
+        }
+    }
+    *score = best;
+    *runner_up = second < 0.0f ? 0.0f : second;
     return 0;
+}
+
+/* One root's symbol with a known tuning error put on it. */
+static void pss_reference_at(int n_id_2, double offset_hz, double sample_rate,
+                             struct pss_reference *reference) {
+    double step = 2.0 * M_PI * offset_hz / sample_rate;
+    int n;
+
+    pss_reference_build(n_id_2, reference);
+    for (n = 0; n < LTE_FFT_SIZE; n++) {
+        float c = (float)cos(step * n), s = (float)sin(step * n);
+        float re = reference->re[n], im = reference->im[n];
+        reference->re[n] = re * c - im * s;
+        reference->im[n] = re * s + im * c;
+    }
+}
+
+/* Mean squared correlation over every half-frame there is, the first symbol
+   beginning at `first`. */
+static float pss_mean_at(const float *i_samples, const float *q_samples,
+                         size_t pair_count, const struct pss_reference *root,
+                         long first, double drift) {
+    double energy = root->half_energy[0] + root->half_energy[1], sum = 0.0;
+    int seen, n;
+    long at;
+
+    for (seen = 0; (size_t)(at = pss_place(first, drift, seen)) +
+                       LTE_FFT_SIZE <= pair_count; seen++) {
+        float cr = 0.0f, ci = 0.0f, power = 0.0f;
+        for (n = 0; n < LTE_FFT_SIZE; n++) {
+            float xr = i_samples[at + n], xi = q_samples[at + n];
+            cr += xr * root->re[n] + xi * root->im[n];
+            ci += xi * root->re[n] - xr * root->im[n];
+            power += xr * xr + xi * xi;
+        }
+        if (power > 0.0f)
+            sum += ((double)cr * cr + (double)ci * ci) / (power * energy);
+    }
+    return seen ? (float)(sum / seen) : 0.0f;
 }
 
 /*
@@ -821,71 +1075,64 @@ static int sss_try(const float *i_samples, const float *q_samples,
  *
  * With the offset removed the correlation can also be taken whole rather than
  * in two halves, which is what the halves were only ever a workaround for.
+ * Every half-frame counts here too, and `*peak` is then the score of the
+ * strongest one at the place they settle on.
  */
 static size_t pss_refine_timing(const float *i_samples, const float *q_samples,
                                 size_t pair_count, double sample_rate,
                                 double offset_hz, int n_id_2, size_t around,
-                                float *peak, float *sidelobe) {
-    struct pss_reference reference;
-    double step = -2.0 * M_PI * offset_hz / sample_rate;
-    long from = (long)around - LTE_TIMING_SEARCH;
-    long to = (long)around + LTE_TIMING_SEARCH;
-    size_t best_start = around;
-    float best = -1.0f;
-    long start;
-    /* Every score the walk produces, so the sidelobe can be taken relative to
-       wherever the peak finally lands -- which is not known until the walk is
-       over, so it cannot be decided as we go. */
+                                double drift, float *peak, float *sidelobe) {
+    struct pss_reference root;
     float score[2 * LTE_TIMING_SEARCH + 1];
-    int count = 0;
+    long from = (long)around - LTE_TIMING_SEARCH, at, settled = (long)around;
+    double settled_drift = drift;
+    float most = 0.0f;
+    int count = 0, best = 0, n, k;
 
-    pss_reference_build(n_id_2, &reference);
     if (from < 0)
         from = 0;
-    while (to + LTE_FFT_SIZE > (long)pair_count)
-        to--;
-
-    for (start = from; start <= to; start++) {
-        double cr = 0.0, ci = 0.0, energy = 0.0, magnitude;
-        int n;
-        for (n = 0; n < LTE_FFT_SIZE; n++) {
-            double phase = step * (double)n;
-            float c = (float)cos(phase), s = (float)sin(phase);
-            float xr = i_samples[start + n], xi = q_samples[start + n];
-            float dr = xr * c - xi * s;   /* the offset taken out */
-            float di = xr * s + xi * c;
-            cr += (double)dr * reference.re[n] + (double)di * reference.im[n];
-            ci += (double)di * reference.re[n] - (double)dr * reference.im[n];
-            energy += (double)dr * dr + (double)di * di;
-        }
-        if (energy <= 0.0)
-            continue;
-        magnitude = sqrt(cr * cr + ci * ci) /
-                    sqrt(energy * (reference.half_energy[0] +
-                                   reference.half_energy[1]));
-        if (count < (int)(sizeof(score) / sizeof(score[0])))
-            score[count++] = (float)magnitude;
-        if ((float)magnitude > best) {
-            best = (float)magnitude;
-            best_start = (size_t)start;
-        }
+    pss_reference_at(n_id_2, offset_hz, sample_rate, &root);
+    for (at = from; at <= (long)around + LTE_TIMING_SEARCH &&
+                    (size_t)at + LTE_FFT_SIZE <= pair_count; at++) {
+        score[count] = sqrtf(pss_mean_at(i_samples, q_samples, pair_count,
+                                         &root, at, drift));
+        if (score[count] > score[best])
+            best = count;
+        count++;
     }
-    if (peak)
-        *peak = best;
-    if (sidelobe) {
-        int peak_at = (int)((long)best_start - from);
-        int n;
-        float worst = 0.0f;
-        for (n = 0; n < count; n++) {
-            if (n - peak_at <= -LTE_TIMING_GUARD ||
-                n - peak_at >= LTE_TIMING_GUARD) {
-                if (score[n] > worst)
-                    worst = score[n];
+
+    /* The slide was found from groups of half-frames, which leaves the first
+       place a sample out. Settle the two together, one half-frame at a time. */
+    at = from + best;
+    for (n = -1; n <= 1; n++) {
+        double slide = drift + n * PSS_DRIFT_STEP;
+        for (k = -2; k <= 2; k++) {
+            float mean;
+            if (at + k < 0 || (size_t)(at + k) + LTE_FFT_SIZE > pair_count)
+                continue;
+            mean = pss_mean_at(i_samples, q_samples, pair_count, &root,
+                               at + k, slide);
+            if (mean > most) {
+                most = mean;
+                settled = at + k;
+                settled_drift = slide;
             }
         }
-        *sidelobe = worst;
     }
-    return best_start;
+
+    *sidelobe = 0.0f;
+    for (n = 0; n < count; n++)
+        if ((n - best <= -LTE_TIMING_GUARD || n - best >= LTE_TIMING_GUARD) &&
+            score[n] > *sidelobe)
+            *sidelobe = score[n];
+    *peak = 0.0f;
+    for (k = 0; (size_t)(at = pss_place(settled, settled_drift, k)) +
+                    LTE_FFT_SIZE <= pair_count; k++) {
+        float one = pss_score_at(i_samples, q_samples, (size_t)at, &root);
+        if (one > *peak)
+            *peak = one;
+    }
+    return (size_t)settled;
 }
 
 /* Defined with the broadcast channel below, because it reads the same
@@ -911,6 +1158,8 @@ static int cell_from_pss(const float *i_samples, const float *q_samples,
                          size_t pair_count, double sample_rate,
                          struct lte_pss_result pss,
                          struct lte_cell *cell, struct lte_trace *trace) {
+    struct sss_weights weights;
+    struct sss_symbols symbols[2];
     float scores[2][LTE_N_ID_1_COUNT];
     float winning_scores[LTE_N_ID_1_COUNT];
     int leads[2] = { LTE_SSS_LEAD_NORMAL, LTE_SSS_LEAD_EXTENDED };
@@ -939,6 +1188,17 @@ static int cell_from_pss(const float *i_samples, const float *q_samples,
     }
     if (!pss.detected)
         return 0;
+    /* A block that begins between the two symbols has the secondary one of
+       every half-frame but its first. */
+    if (pss.useful_start < LTE_SSS_LEAD_EXTENDED &&
+        pss.useful_start + LTE_HALF_FRAME_SAMPLES + LTE_FFT_SIZE <= pair_count)
+        pss.useful_start =
+            (size_t)pss_place((long)pss.useful_start, pss.drift, 1);
+    sss_weights_build(pss.n_id_2, &weights);
+    for (k = 0; k < 2; k++)
+        sss_read_symbols(i_samples, q_samples, pair_count, &pss, leads[k],
+                         pss.frequency_offset_hz, sample_rate,
+                         &symbols[k]);
 
     /*
      * Both cyclic prefixes, and every whole-subcarrier tuning error the
@@ -963,13 +1223,11 @@ static int cell_from_pss(const float *i_samples, const float *q_samples,
             if (step % 2)
                 integer = -integer;
             if (best_score >= LTE_SSS_CONFIDENT &&
-                best_score - best_runner_up >= LTE_SSS_MIN_MARGIN)
+                best_score >= sss_min_ratio(symbols[k].count) *
+                                  best_runner_up)
                 break;
-            offset = pss.frequency_offset_hz +
-                     (double)integer * LTE_SUBCARRIER_SPACING_HZ;
-            if (sss_try(i_samples, q_samples, pair_count, &pss, sample_rate,
-                        offset, leads[k], &n_id_1, &subframe5, &score,
-                        &runner_up, trace ? scores[k] : NULL) < 0)
+            if (sss_try(&symbols[k], integer, &weights, &n_id_1, &subframe5,
+                        &score, &runner_up, trace ? scores[k] : NULL) < 0)
                 continue;
             if (!cp_seen[k] || score > cp_best[k]) {
                 cp_best[k] = score;
@@ -994,8 +1252,9 @@ static int cell_from_pss(const float *i_samples, const float *q_samples,
     cell->sss_correlation = best_score < 0.0f ? 0.0f : best_score;
     cell->sss_runner_up = best_runner_up;
     cell->frequency_offset_hz = pss.frequency_offset_hz;
-    if (best_index < 0 || best_score < LTE_SSS_MIN_CORRELATION ||
-        best_score - best_runner_up < LTE_SSS_MIN_MARGIN)
+    if (best_index < 0 ||
+        best_score < sss_min_ratio(symbols[best_index].count) *
+                         best_runner_up)
         return 0;
 
     /*
@@ -1026,9 +1285,8 @@ static int cell_from_pss(const float *i_samples, const float *q_samples,
         if (!cp_seen[other]) {
             int n_id_1 = 0, subframe5 = 0;
             float score = 0.0f, runner_up = 0.0f;
-            if (sss_try(i_samples, q_samples, pair_count, &pss, sample_rate,
-                        offset, leads[other], &n_id_1, &subframe5, &score,
-                        &runner_up, NULL) == 0) {
+            if (sss_try(&symbols[other], best_integer, &weights, &n_id_1,
+                        &subframe5, &score, &runner_up, NULL) == 0) {
                 cp_best[other] = score;
                 cp_seen[other] = 1;
             }
@@ -1039,15 +1297,13 @@ static int cell_from_pss(const float *i_samples, const float *q_samples,
         float refined_peak = 0.0f, sidelobe = 0.0f;
         size_t refined = pss_refine_timing(i_samples, q_samples, pair_count,
                                            sample_rate, offset, pss.n_id_2,
-                                           pss.useful_start, &refined_peak,
+                                           pss.useful_start, pss.drift,
+                                           &refined_peak,
                                            &sidelobe);
         cell->timing_sidelobe = sidelobe;
-        if (refined_peak > pss.peak) {
-            cell->timing_shift = (int)((long)refined -
-                                       (long)pss.useful_start);
-            pss.useful_start = refined;
-            pss.peak = refined_peak;
-        }
+        cell->timing_shift = (int)((long)refined - (long)pss.useful_start);
+        pss.useful_start = refined;
+        pss.peak = refined_peak;
     }
 
     /*
@@ -1100,61 +1356,69 @@ static int cell_from_pss(const float *i_samples, const float *q_samples,
     return 1;
 }
 
+/*
+ * The cell each root leads to, and which of them the block is about: -1 when
+ * there is none, and then cells[0] is what the strongest root measured to.
+ *
+ * It is the one whose two sequences are strongest together. The strongest
+ * primary one alone, which is what decided until 2026-12-29, is often a
+ * neighbour's or nobody's: over 679 blocks it chose a cell that could be read
+ * in 607, and the two together in 648. The secondary one alone was right in
+ * 614, because a strong cell's makes a fair match under another root as well.
+ */
+static int search_roots(const float *i_samples, const float *q_samples,
+                        size_t pair_count, double sample_rate,
+                        struct lte_cell cells[LTE_N_ID_2_COUNT],
+                        struct lte_trace *trace) {
+    struct lte_pss_result best, per_root[LTE_N_ID_2_COUNT];
+    struct lte_cell drawn;
+    float most = 0.0f;
+    int chosen = -1, r;
+
+    memset(cells, 0, LTE_N_ID_2_COUNT * sizeof(*cells));
+    if (pss_detect_scan(i_samples, q_samples, pair_count, sample_rate, &best,
+                        per_root) <= 0)
+        return -1;
+    for (r = 0; r < LTE_N_ID_2_COUNT; r++) {
+        float together;
+        if (cell_from_pss(i_samples, q_samples, pair_count, sample_rate,
+                          per_root[r], &cells[r], NULL) != 1)
+            continue;
+        together = cells[r].pss_correlation * cells[r].sss_correlation;
+        if (together > most) {
+            most = together;
+            chosen = r;
+        }
+    }
+    r = chosen < 0 ? best.n_id_2 : chosen;
+    if (trace) {
+        pss_profile(i_samples, q_samples, pair_count, r,
+                    (long)per_root[r].useful_start, trace);
+        cell_from_pss(i_samples, q_samples, pair_count, sample_rate,
+                      per_root[r], &drawn, trace);
+    }
+    /* What the strongest root came to is worth having where nothing passed. */
+    if (chosen < 0)
+        cells[0] = cells[r];
+    return chosen;
+}
+
 int lte_cell_search(const float *i_samples, const float *q_samples,
                     size_t pair_count, double sample_rate,
                     struct lte_cell *cell, struct lte_trace *trace) {
-    struct lte_pss_result pss;
+    struct lte_cell cells[LTE_N_ID_2_COUNT];
+    int chosen;
 
     if (!cell)
         return -1;
-    memset(cell, 0, sizeof(*cell));
-    if (lte_pss_detect(i_samples, q_samples, pair_count, sample_rate, &pss,
-                       trace) <= 0)
-        return 0;
-    return cell_from_pss(i_samples, q_samples, pair_count, sample_rate, pss,
-                         cell, trace);
-}
-
-/* One root's symbol with a known tuning error put on it. */
-static void pss_reference_at(int n_id_2, double offset_hz, double sample_rate,
-                             struct pss_reference *reference) {
-    double step = 2.0 * M_PI * offset_hz / sample_rate;
-    int n;
-
-    pss_reference_build(n_id_2, reference);
-    for (n = 0; n < LTE_FFT_SIZE; n++) {
-        float c = (float)cos(step * n), s = (float)sin(step * n);
-        float re = reference->re[n], im = reference->im[n];
-        reference->re[n] = re * c - im * s;
-        reference->im[n] = re * s + im * c;
-    }
-}
-
-/* Mean squared correlation over every half-frame there is, the first symbol
-   beginning at `at`. */
-static float pss_fold(const float *i_samples, const float *q_samples,
-                      size_t pair_count, const struct pss_reference *root,
-                      long at) {
-    double energy = root->half_energy[0] + root->half_energy[1], sum = 0.0;
-    int seen = 0, n;
-
-    for (; (size_t)at + LTE_FFT_SIZE <= pair_count;
-         at += LTE_HALF_FRAME_SAMPLES, seen++) {
-        float cr = 0.0f, ci = 0.0f, power = 0.0f;
-        for (n = 0; n < LTE_FFT_SIZE; n++) {
-            float xr = i_samples[at + n], xi = q_samples[at + n];
-            cr += xr * root->re[n] + xi * root->im[n];
-            ci += xi * root->re[n] - xr * root->im[n];
-            power += xr * xr + xi * xi;
-        }
-        if (power > 0.0f)
-            sum += ((double)cr * cr + (double)ci * ci) / (power * energy);
-    }
-    return seen ? (float)(sum / seen) : 0.0f;
+    chosen = search_roots(i_samples, q_samples, pair_count, sample_rate, cells,
+                          trace);
+    *cell = cells[chosen < 0 ? 0 : chosen];
+    return chosen >= 0;
 }
 
 /* Every N_ID_1 against one half of the frame, over all the frames there are.
-   Added by magnitude, for the reason sss_best_candidate gives. */
+   Added by magnitude, for the reason sss_try gives. */
 struct sss_fold {
     double score[LTE_N_ID_1_COUNT];
     double magnitude;
@@ -1162,20 +1426,11 @@ struct sss_fold {
 
 static void sss_fold_half(const float *i_samples, const float *q_samples,
                           size_t pair_count, double sample_rate,
-                          double offset_hz, int n_id_2, int half, long at,
-                          struct sss_fold *fold) {
-    float weight[LTE_N_ID_1_COUNT][LTE_SSS_PAIRS];
-    int s[31], c[31], z[31];
+                          double offset_hz, const struct sss_weights *weights,
+                          int half, long at, struct sss_fold *fold) {
     int id, n;
 
     memset(fold, 0, sizeof(*fold));
-    sss_base_sequences(s, c, z);
-    for (id = 0; id < LTE_N_ID_1_COUNT; id++) {
-        int values[LTE_SYNC_SUBCARRIERS];
-        sss_candidate(id, n_id_2, half, s, c, z, values);
-        for (n = 0; n < LTE_SSS_PAIRS; n++)
-            weight[id][n] = (float)(values[n] * values[n + 1]);
-    }
     for (; (size_t)at + LTE_FFT_SIZE <= pair_count; at += LTE_FRAME_SAMPLES) {
         struct sss_observation seen;
         sss_observe(i_samples, q_samples, (size_t)at, offset_hz, sample_rate,
@@ -1183,14 +1438,8 @@ static void sss_fold_half(const float *i_samples, const float *q_samples,
         for (n = 0; n < LTE_SSS_PAIRS; n++)
             fold->magnitude += sqrt((double)seen.re[n] * seen.re[n] +
                                     (double)seen.im[n] * seen.im[n]);
-        for (id = 0; id < LTE_N_ID_1_COUNT; id++) {
-            float re = 0.0f, im = 0.0f;
-            for (n = 0; n < LTE_SSS_PAIRS; n++) {
-                re += seen.re[n] * weight[id][n];
-                im += seen.im[n] * weight[id][n];
-            }
-            fold->score[id] += sqrt((double)re * re + (double)im * im);
-        }
+        for (id = 0; id < LTE_N_ID_1_COUNT; id++)
+            fold->score[id] += sss_match(&seen, weights->of[half][id]);
     }
 }
 
@@ -1199,19 +1448,10 @@ static void measured_trace(const float *i_samples, const float *q_samples,
                            size_t pair_count, int n_id_2, long pss_at,
                            const struct sss_fold *fold, int n_id_1,
                            struct lte_trace *trace) {
-    struct pss_reference reference;
     int n;
 
     memset(trace, 0, sizeof(*trace));
-    pss_reference_build(n_id_2, &reference);
-    for (n = 0; n < LTE_TRACE_PROFILE; n++) {
-        long at = pss_at - LTE_TRACE_PROFILE / 2 + n;
-        if (at >= 0 && (size_t)at + LTE_FFT_SIZE <= pair_count)
-            trace->profile[n] = pss_score_at(i_samples, q_samples, (size_t)at,
-                                             &reference);
-    }
-    trace->profile_count = LTE_TRACE_PROFILE;
-    trace->profile_peak = LTE_TRACE_PROFILE / 2;
+    pss_profile(i_samples, q_samples, pair_count, n_id_2, pss_at, trace);
     for (n = 0; n < LTE_N_ID_1_COUNT; n++)
         trace->candidate[n] = (float)(fold->score[n] / fold->magnitude);
     trace->candidate_count = LTE_N_ID_1_COUNT;
@@ -1226,6 +1466,7 @@ int lte_cell_measure_at(const float *i_samples, const float *q_samples,
                         struct lte_trace *trace) {
     struct pss_reference root;
     struct sss_fold fold[2];
+    struct sss_weights weights;
     const struct sss_fold *first;
     double mine, other = 0.0, first_other = 0.0;
     float best = -1.0f;
@@ -1250,7 +1491,7 @@ int lte_cell_measure_at(const float *i_samples, const float *q_samples,
         float score;
         if (at < 0)
             continue;
-        score = pss_fold(i_samples, q_samples, pair_count, &root, at);
+        score = pss_mean_at(i_samples, q_samples, pair_count, &root, at, 0.0);
         if (score > best) {
             best = score;
             start = expected + shift;
@@ -1270,9 +1511,10 @@ int lte_cell_measure_at(const float *i_samples, const float *q_samples,
     strongest = pss_at;
 
     /* The identity, from every secondary one. */
+    sss_weights_build(known->n_id_2, &weights);
     for (half = 0; half < 2; half++)
         sss_fold_half(i_samples, q_samples, pair_count, sample_rate,
-                      known->frequency_offset_hz, known->n_id_2, half,
+                      known->frequency_offset_hz, &weights, half,
                       pss_at - lead + (half != first_half
                                            ? LTE_HALF_FRAME_SAMPLES : 0),
                       &fold[half]);
@@ -1820,28 +2062,27 @@ int lte_cell_search_all(const float *i_samples, const float *q_samples,
                         size_t pair_count, double sample_rate,
                         float sample_full_scale, struct lte_cell *cells,
                         int max, struct lte_trace *trace) {
-    struct lte_pss_result per_root[LTE_N_ID_2_COUNT];
-    struct lte_pss_result best;
+    struct lte_cell cells_by_root[LTE_N_ID_2_COUNT];
     float power[LTE_MAX_CELLS_PER_CARRIER];
     int measured[LTE_MAX_CELLS_PER_CARRIER];
     float coherence[LTE_PORT_COUNT];
-    int found = 0, r, a, b;
+    int found = 0, chosen, step, a, b;
 
     if (!cells || max <= 0)
         return 0;
-    if (pss_detect_scan(i_samples, q_samples, pair_count, sample_rate, &best,
-                        per_root, trace) <= 0)
+    chosen = search_roots(i_samples, q_samples, pair_count, sample_rate,
+                          cells_by_root, trace);
+    if (chosen < 0) {
+        cells[0] = cells_by_root[0];
         return 0;
+    }
 
-    for (r = 0; r < LTE_N_ID_2_COUNT && found < max; r++) {
-        struct lte_cell cell;
+    /* The chosen one first, so that a caller with room for one gets it. */
+    for (step = 0; step < LTE_N_ID_2_COUNT && found < max; step++) {
+        int r = (chosen + step) % LTE_N_ID_2_COUNT;
+        struct lte_cell cell = cells_by_root[r];
         struct lte_reference_power p;
-        if (!per_root[r].detected)
-            continue;
-        /* The trace belongs to whichever cell is reported first, and the
-           primary-sequence profile in it was drawn for the winning root. */
-        if (cell_from_pss(i_samples, q_samples, pair_count, sample_rate,
-                          per_root[r], &cell, NULL) != 1)
+        if (!cell.detected)
             continue;
         /*
          * And the identity has to predict something it was not fitted to.
@@ -1860,7 +2101,7 @@ int lte_cell_search_all(const float *i_samples, const float *q_samples,
          */
         /*
          * And it is a gate on the *neighbours*, not on the cell the carrier
-         * is about. `lte_cell_search` admits the strongest root's cell on the
+         * is about. `lte_cell_search` admits the cell it chooses on the
          * primary and secondary sequences alone -- no coherence anywhere --
          * and every other caller in this program takes that answer. Applying
          * a further gate here to that same cell made this path able to report
@@ -1873,13 +2114,13 @@ int lte_cell_search_all(const float *i_samples, const float *q_samples,
          * `test_one_cell_stays_one` says what it is for, and that is a second
          * identity invented out of a root that did not match.
          *
-         * So the strongest root is admitted on the single-cell path's terms
+         * So the chosen cell is admitted on the single-cell path's terms
          * and the others must earn their place. The invariant that buys is
          * worth stating: this function never returns fewer cells than
          * `lte_cell_search` would, which `check-lte-dsp` asserts over a
          * population of carriers.
          */
-        if (r != best.n_id_2 &&
+        if (r != chosen &&
             (!lte_port_coherence(i_samples, q_samples, pair_count, sample_rate,
                                  &cell, coherence) ||
              coherence[0] < LTE_PORT_COHERENCE_PRESENT))

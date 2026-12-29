@@ -254,7 +254,7 @@ int main(int argc, char **argv) {
                            &pss, NULL);
         per = (now_ms() - start) / lte_runs;
         printf("  %-34s %8.3f ms/block   %6.2f%% of the budget\n",
-               "PSS search (9600 offsets x 3 roots)", per,
+               "PSS search (13 half-frames, 3 roots)", per,
                100.0 * per / lte_budget_ms);
 
         start = now_ms();

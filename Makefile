@@ -688,7 +688,7 @@ check-survey-store: $(TESTS)/survey_store_test.c $(TESTS)/check.h \
 	$(Q)./$(BUILD)/survey_store_test
 
 # One LTE chain walk, over both external captures. No window, no receiver.
-check-lte-chain-analysis: $(TESTS)/lte_chain_analysis_test.c $(TESTS)/check.h \
+check-lte-chain-analysis: $(TESTS)/lte_chain_analysis_test.c $(TESTS)/check.h $(TESTS)/lte_blank.h \
 		$(SRC)/tech/lte_chain_analysis.c $(SRC)/tech/lte_chain_analysis.h \
 		$(SRC)/tech/lte_confirm.h $(SRC)/tech/lte_stats.h $(SRC)/tech/lte_session.c $(SRC)/tech/lte_hold.c \
 		$(SRC)/tech/lte_session.h $(SRC)/tech/lte_hold.h $(SRC)/tech/lte_dsp.c $(SRC)/tech/lte_dsp.h \
@@ -822,7 +822,7 @@ check-adsb-session: $(TESTS)/adsb_session_test.c $(TESTS)/check.h \
 		$(SRC)/tech/adsb_dsp.c $(SRC)/core/sdr_dsp.c -lm
 	$(Q)./$(BUILD)/adsb_session_test
 
-check-lte-session: $(TESTS)/lte_session_test.c $(TESTS)/check.h \
+check-lte-session: $(TESTS)/lte_session_test.c $(TESTS)/check.h $(TESTS)/lte_blank.h \
 		$(SRC)/tech/lte_session.c $(SRC)/tech/lte_hold.c $(SRC)/tech/lte_session.h $(SRC)/tech/lte_hold.h $(SRC)/tech/lte_dsp.c \
 		$(SRC)/tech/lte_mib.c $(SRC)/tech/lte_stats.h $(SRC)/core/sdr_dsp.c \
 		$(SRC)/core/device_profile.h

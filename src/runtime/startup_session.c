@@ -515,9 +515,7 @@ static void lte_step_begin(struct startup_session *s,
     unsigned int earfcn = lte_scan_candidate(s->band, s->lte_index);
     uint32_t carrier = 0;
 
-    s->lte_looks = 0;
-    s->lte_agreements = 0;
-    s->lte_pci = -1;
+    lte_scan_channel_clear(&s->lte_channel);
     if (!earfcn || !lte_earfcn_downlink_hz(earfcn, &carrier)) {
         s->earfcn = 0;
         return;                 /* the caller reads earfcn 0 as "band walked" */
@@ -562,22 +560,17 @@ static void lte_scan_tick(struct startup_session *s,
             (size_t)(LTE_HALF_FRAME_SAMPLES + LTE_FFT_SIZE)) {
         struct lte_cell cell;
 
-        s->lte_looks++;
+        s->lte_channel.looks++;
         if (lte_cell_search(block->i_samples, block->q_samples,
                             block->pair_count, block->sample_rate, &cell,
                             NULL) == 1) {
             /* An identity that repeats is a cell; one that does not is the
                noise the sweep's loose gate lets through. `lte_scan.h` owns
                that rule and this is the same one, not a second. */
-            if (s->lte_pci == cell.pci) {
-                s->lte_agreements++;
-            } else {
-                s->lte_pci = cell.pci;
-                s->lte_agreements = 1;
-            }
+            lte_scan_channel_saw(&s->lte_channel, &cell, 0);
             s->pci = cell.pci;
             s->pss = cell.pss_correlation;
-            if (s->lte_agreements >= STARTUP_LTE_AGREE) {
+            if (lte_scan_channel_best(&s->lte_channel) >= 0) {
                 if (out)
                     out->scan_finished = 1;
                 measure_lte_begin(s, out, now);

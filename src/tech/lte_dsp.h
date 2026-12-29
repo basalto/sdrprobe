@@ -190,6 +190,7 @@ struct lte_pss_result {
     float peak;            /* correlation, normalised to [0, 1] */
     float runner_up;       /* the best of the other two roots */
     double frequency_offset_hz;
+    double drift;          /* samples it slides by in each half-frame */
 };
 
 /*
@@ -216,10 +217,9 @@ struct lte_pss_result {
  * confidence. The whole-subcarrier part has to be found somewhere else, and
  * lte_cell_search finds it by trying them: see LTE_INTEGER_OFFSETS.
  *
- * Only the first half-frame is searched, because PSS repeats every half-frame
- * and one occurrence is all a search needs; `pair_count` must cover that plus
- * a symbol. Searching further would find the same cell again at ten times the
- * cost.
+ * PSS repeats every half-frame and all of them count: where cells share a
+ * channel, a single one is won by whichever is strongest in those 5 ms.
+ * `useful_start` is the first, `peak` the strongest.
  */
 int lte_pss_detect(const float *i_samples, const float *q_samples,
                    size_t pair_count, double sample_rate,
@@ -542,7 +542,9 @@ int lte_cell_search(const float *i_samples, const float *q_samples,
  * correlation and a margin, and a single-cell buffer duly reported two before
  * the gate was added.
  *
- * Writes at most `max` cells and returns how many. `trace` follows the first.
+ * Writes at most `max` cells and returns how many. `trace` follows the one
+ * lte_cell_search() would give, which is always among them. When there are none
+ * the first entry says what the strongest root measured to, as that does.
  */
 #define LTE_MAX_CELLS_PER_CARRIER LTE_N_ID_2_COUNT
 
@@ -623,7 +625,9 @@ int lte_crs_subcarriers(int pci, int slot, int symbol, int port, int *indices);
  * DC, which LTE does not use. Index it through lte_subcarrier_bin(), which is
  * where the skip over DC lives.
  */
-/* In place, for any power of two. The inverse divides by the size. */
+/* In place, for any power of two from 4 to LTE_FFT_MAX, which is what the widest
+   LTE carrier takes. The inverse divides by the size. */
+#define LTE_FFT_MAX 2048
 void lte_fft(float *re, float *im, int size, int inverse);
 
 void lte_symbol_fft(const float *i_samples, const float *q_samples,

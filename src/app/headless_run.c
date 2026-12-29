@@ -559,10 +559,11 @@ int run_headless(struct app *app) {
         }
         for (i = 0; i < app->lte.scan.found_count; i++) {
             const struct lte_found_cell *found = &app->lte.scan.found[i];
-            printf("cell %u %u %d %d %d %.3f %.3f\n", found->earfcn,
+            printf("cell %u %u %d %d %d %.3f %.3f %s\n", found->earfcn,
                    found->frequency_hz, found->pci, found->pci / 3,
                    found->pci % 3, (double)found->pss,
-                   (double)found->sss_margin);
+                   (double)found->sss_margin,
+                   found->read ? "read" : "unread");
         }
         /* `found` is what survived; `dropped` is what the confirmation pass
            took away. Reporting only the survivors would hide the difference

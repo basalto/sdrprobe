@@ -12,6 +12,7 @@
 #include "runtime/app.h"
 #include "runtime/debug_log.h"
 #include "runtime/runtime.h"
+#include "tech/lte_session.h"
 
 int lte_on_grid(const struct app *app) {
     int factor = lte_rate_multiple((double)app->applied.sample_rate_hz);
@@ -122,9 +123,7 @@ static int scan_tune(struct app *app, unsigned int earfcn, double now) {
         return -1;
     app->lte.scan.step_started = now;
     app->lte.scan.settled = 0;
-    app->lte.scan.looks = 0;
-    app->lte.scan.pending_pci = -1;
-    app->lte.scan.pending_hits = 0;
+    lte_scan_channel_clear(&app->lte.scan.channel);
     return 0;
 }
 
@@ -198,6 +197,19 @@ int lte_scan_running(const struct app *app) {
     return app->lte.scan.running;
 }
 
+/* A sighting as the list holds it. 0 when the channel is not on the raster. */
+static int found_cell(unsigned int earfcn, const struct lte_cell *cell,
+                      int read, struct lte_found_cell *entry) {
+    if (!lte_earfcn_downlink_hz(earfcn, &entry->frequency_hz))
+        return 0;
+    entry->earfcn = earfcn;
+    entry->pci = cell->pci;
+    entry->pss = cell->pss_correlation;
+    entry->sss_margin = cell->sss_correlation - cell->sss_runner_up;
+    entry->read = read;
+    return 1;
+}
+
 /*
  * A cell the scan has not seen before goes in the list.
  *
@@ -209,29 +221,29 @@ int lte_scan_running(const struct app *app) {
  * channels in order within each pass.
  */
 static void scan_record(struct app *app, unsigned int earfcn,
-                        const struct lte_cell *cell) {
+                        const struct lte_cell *cell, int read) {
     struct lte_band_scan *scan = &app->lte.scan;
-    uint32_t hz = 0;
+    struct lte_found_cell entry;
     int i;
 
+    if (!found_cell(earfcn, cell, read, &entry))
+        return;
     for (i = 0; i < scan->found_count; i++)
         if (scan->found[i].pci == cell->pci)
             return;
-    if (!lte_earfcn_downlink_hz(earfcn, &hz))
-        return;
 
     /*
      * And one already found too close to this to be a different carrier.
      * Two real ones are never nearer than the narrowest bandwidth the
      * standard allows; anything closer is this carrier seen from beside
      * itself, under an identity the wrong subcarriers invented. Keep
-     * whichever correlated better -- that is the one on the centre.
+     * whichever is the better account of it.
      */
     for (i = 0; i < scan->found_count; i++) {
-        if (!lte_scan_same_carrier((double)hz,
+        if (!lte_scan_same_carrier((double)entry.frequency_hz,
                                    (double)scan->found[i].frequency_hz))
             continue;
-        if (scan->found[i].pss >= cell->pss_correlation)
+        if (!lte_scan_better(&entry, &scan->found[i]))
             return;
         scan->found_count = lte_scan_remove(scan->found, scan->found_count, i);
         if (scan->selected >= scan->found_count)
@@ -240,13 +252,7 @@ static void scan_record(struct app *app, unsigned int earfcn,
     }
     if (scan->found_count >= LTE_SCAN_MAX_FOUND)
         return;
-    scan->found[scan->found_count].earfcn = earfcn;
-    scan->found[scan->found_count].frequency_hz = hz;
-    scan->found[scan->found_count].pci = cell->pci;
-    scan->found[scan->found_count].pss = cell->pss_correlation;
-    scan->found[scan->found_count].sss_margin =
-        cell->sss_correlation - cell->sss_runner_up;
-    scan->found_count++;
+    scan->found[scan->found_count++] = entry;
 
     /*
      * Strongest first. The list is read top down and the top of it is where a
@@ -256,12 +262,35 @@ static void scan_record(struct app *app, unsigned int earfcn,
      */
     for (i = scan->found_count - 1; i > 0; i--) {
         struct lte_found_cell swap;
-        if (scan->found[i - 1].pss >= scan->found[i].pss)
+        if (!lte_scan_better(&scan->found[i], &scan->found[i - 1]))
             break;
         swap = scan->found[i - 1];
         scan->found[i - 1] = scan->found[i];
         scan->found[i] = swap;
     }
+}
+
+/* One look at the channel tuned to: every cell the block holds, and whether
+   its broadcast reads. */
+static void scan_look(struct app *app) {
+    const struct signal_frame *frame = &app->frame;
+    struct lte_scan_channel *channel = &app->lte.scan.channel;
+    double rate = (double)app->applied.sample_rate_hz;
+    struct lte_cell cells[LTE_MAX_CELLS_PER_CARRIER];
+    struct lte_mib mib;
+    int count, i;
+
+    channel->looks++;
+    count = lte_cell_search_all(frame->i_samples, frame->q_samples,
+                                frame->pair_count, rate,
+                                app->device.full_scale, cells,
+                                LTE_MAX_CELLS_PER_CARRIER, NULL);
+    for (i = 0; i < count; i++)
+        lte_scan_channel_saw(channel, &cells[i],
+                             lte_broadcast_read(frame->i_samples,
+                                                frame->q_samples,
+                                                frame->pair_count, rate,
+                                                &cells[i], &mib, NULL, NULL));
 }
 
 void scan_select(struct app *app, int row) {
@@ -288,11 +317,14 @@ void scan_select(struct app *app, int row) {
  * What separates them is how they behave when asked properly. By the end of
  * the sweep there are a handful of entries rather than three hundred
  * channels, so each can afford five more looks -- and an entry that cannot
- * produce the identity it was listed under twice in five loses its place.
+ * produce the identity it was listed under twice in five, or its broadcast
+ * once, loses its place. lte_scan_confirm() is the rule.
  */
 static void scan_confirm_step(struct app *app, double now, int have_block) {
     struct lte_band_scan *scan = &app->lte.scan;
-    struct lte_cell cell;
+    struct lte_found_cell *entry = &scan->found[scan->confirm_index];
+    enum lte_scan_verdict verdict = LTE_SCAN_DROP;
+    int other = 0;
 
     if (!scan->settled) {
         if (now - scan->step_started >= LTE_SCAN_SETTLE_SECONDS) {
@@ -304,24 +336,22 @@ static void scan_confirm_step(struct app *app, double now, int have_block) {
 
     if (have_block &&
         app->frame.pair_count >= LTE_HALF_FRAME_SAMPLES + LTE_FFT_SIZE) {
-        scan->looks++;
-        if (lte_cell_search(app->frame.i_samples, app->frame.q_samples, app->frame.pair_count,
-                            (double)app->applied.sample_rate_hz, &cell,
-                            NULL) == 1 &&
-            cell.pci == scan->found[scan->confirm_index].pci)
-            scan->pending_hits++;
+        scan_look(app);
         /* Stop early once it has answered: the remaining looks would be spent
            on a question already settled, and this pass is worth having
            because it is cheap. */
-        if (!lte_scan_confirmed(scan->pending_hits) &&
-            scan->looks < LTE_SCAN_CONFIRM_LOOKS)
+        verdict = lte_scan_confirm(&scan->channel, entry, &other);
+        if (verdict == LTE_SCAN_ASK_AGAIN)
             return;
     } else if (now - scan->step_started <
                LTE_SCAN_CONFIRM_LOOKS * LTE_SCAN_PROBE_SECONDS + 1.0) {
         return;   /* still waiting for a block worth looking at */
     }
 
-    if (lte_scan_confirmed(scan->pending_hits)) {
+    if (verdict == LTE_SCAN_REPLACE)
+        found_cell(entry->earfcn, &scan->channel.identity[other].cell, 1,
+                   entry);
+    if (verdict != LTE_SCAN_DROP) {
         scan->confirm_index++;
     } else {
         scan->found_count = lte_scan_remove(scan->found, scan->found_count,
@@ -356,8 +386,6 @@ static void scan_confirm_step(struct app *app, double now, int have_block) {
 void update_lte_scan(struct app *app, double now, int have_block) {
     struct lte_band_scan *scan = &app->lte.scan;
     const struct lte_band *band = selected_band(app);
-    struct lte_cell cell;
-    unsigned int earfcn;
 
     if (!scan->running || !band)
         return;
@@ -378,30 +406,18 @@ void update_lte_scan(struct app *app, double now, int have_block) {
         return;
     }
 
-    earfcn = lte_scan_candidate(band, scan->candidate);
     if (have_block &&
         app->frame.pair_count >= LTE_HALF_FRAME_SAMPLES + LTE_FFT_SIZE) {
-        scan->looks++;
-        if (lte_cell_search(app->frame.i_samples, app->frame.q_samples, app->frame.pair_count,
-                            (double)app->applied.sample_rate_hz, &cell,
-                            NULL) == 1) {
-            if (cell.pci == scan->pending_pci) {
-                scan->pending_hits++;
-            } else {
-                scan->pending_pci = cell.pci;
-                scan->pending_hits = 1;
-            }
-            scan->pending_cell = cell;
-        }
-        if (scan->pending_hits >= LTE_SCAN_CONFIRMATIONS) {
-            scan_record(app, earfcn, &scan->pending_cell);
-        } else if (scan->looks < LTE_SCAN_MIN_LOOKS ||
-                   (scan->pending_hits > 0 &&
-                    scan->looks < LTE_SCAN_MAX_LOOKS)) {
-            /* Either this channel has not had its minimum look yet, or it has
-               said something once and is worth asking again. */
+        int best;
+
+        scan_look(app);
+        if (lte_scan_channel_wants_more(&scan->channel))
             return;
-        }
+        best = lte_scan_channel_best(&scan->channel);
+        if (best >= 0)
+            scan_record(app, lte_scan_candidate(band, scan->candidate),
+                        &scan->channel.identity[best].cell,
+                        scan->channel.identity[best].read > 0);
     } else if (now - scan->step_started <
                LTE_SCAN_MAX_LOOKS * LTE_SCAN_PROBE_SECONDS + 1.0) {
         return;   /* still waiting for a block worth looking at */

@@ -22,6 +22,7 @@
  */
 
 #include "check.h"
+#include "lte_blank.h"
 
 #include "tech/lte_chain_analysis.h"
 #include "core/sdr_dsp.h"
@@ -68,6 +69,8 @@ struct walk {
 
 /* Whether the walk is told where its blocks sit. */
 static int placed;
+/* Whether some blocks lose their primary sequence first. */
+static int blanking;
 
 static int walk_capture(const char *path, struct walk *out) {
     struct device_profile profile =
@@ -99,6 +102,8 @@ static int walk_capture(const char *path, struct walk *out) {
         block.full_scale = FULL_SCALE;
         block.place.known = placed;
         block.place.first_pair = (uint64_t)out->blocks_read * BLOCK_PAIRS;
+        if (blanking && lte_blank_this(out->blocks_read))
+            lte_blank_primary(I, Q, block.pair_count);
         out->blocks_read++;
 
         verdict = lte_chain_analyse(&out->run, &block, &r);
@@ -131,14 +136,16 @@ static int walk_capture(const char *path, struct walk *out) {
         if (r.cell_count > out->most_at_once)
             out->most_at_once = r.cell_count;
 
-        /* The primary must be the strongest correlation among the cells the
-           search returned -- not the strongest power, which is the ordering
-           lte_cell_search_all uses and the wrong one to walk. */
-        if (r.primary_from_all) {
+        /* The primary must have the strongest correlations among the cells
+           the search returned -- not the strongest power, which is the wrong
+           one to walk. */
+        {
             int c;
             for (c = 0; c < r.cell_count; c++)
-                if (r.on_carrier[c].pss_correlation >
-                    r.primary.pss_correlation + 1e-6f)
+                if (r.on_carrier[c].pss_correlation *
+                        r.on_carrier[c].sss_correlation >
+                    r.primary.pss_correlation * r.primary.sss_correlation +
+                        1e-6f)
                     out->primary_not_strongest++;
         }
 
@@ -150,8 +157,6 @@ static int walk_capture(const char *path, struct walk *out) {
             for (c = 0; c < r.cell_count; c++)
                 if (r.on_carrier[c].pci == single.pci)
                     present = 1;
-            if (r.cell_count == 0 && r.primary.pci == single.pci)
-                present = 1;   /* the fallback supplied it */
             if (!present)
                 out->single_missing_from_all++;
         }
@@ -175,17 +180,10 @@ static void test_band_20_reads_cell_28(void) {
     if (!walk_capture("testfiles/lte_b20_pci28.bin", &w))
         return;
     check_int("thirty whole blocks", w.blocks_read, 30);
-    /*
-     * **29 of 30**, and the missing one is not a defect here.
-     * `CLAUDE.md` records it: one block reads a primary sequence at 0.80 and
-     * no secondary one at all -- the "PSS without SSS" case named as its own
-     * diagnosis -- and `check-lte-session` pins the same 29 from a different
-     * interface. Two suites reaching the same number through different code is
-     * corroboration; pinning it exactly is what makes 30 mean "something
-     * improved" and 28 "something regressed".
-     */
-    check_int("twenty-nine of them hold a cell", w.analysed, 29);
-    check_int("and exactly one does not", w.refused, 1);
+    /* 29 until 2026-12-29, from the search looking at one half-frame. The
+       same number as `check-lte-session` pins, through different code. */
+    check_int("every one holds a cell", w.analysed, 30);
+    check_int("none refused", w.refused, 0);
     check_int("the primary is 28", w.primary_pci, 28);
     check_int("and never changed", w.primary_changes, 1);
     check_int("under the normal cyclic prefix throughout",
@@ -208,12 +206,12 @@ static void test_band_20_reads_cell_28(void) {
     /*
      * Decoded and agreed are two facts. Agreement is adjacent-message
      * equality, so the first decode has nothing to agree with and the
-     * relation is exact when every analysed block decodes: 29 and 28.
+     * relation is exact when every analysed block decodes: 30 and 29.
      * Collapsing them into one number is what this ticket's history did once
      * already, with "messages" meaning both.
      */
-    check_int("every block with a cell decoded", (int)w.run.decoded, 29);
-    check_int("and all but the first agreed", (int)w.run.agreed, 28);
+    check_int("every block with a cell decoded", (int)w.run.decoded, 30);
+    check_int("and all but the first agreed", (int)w.run.agreed, 29);
     check_true("agreement can never exceed decodes",
                w.run.agreed <= w.run.decoded);
 }
@@ -255,8 +253,7 @@ static void test_band_8_reads_cell_330_on_four_ports(void) {
  * Cells 330, 394 and 395 share a frame boundary, so their broadcast channels
  * land on the same elements. The first copy in a block reads for cell 330 in
  * one block of these sixteen at most; the block holds six or seven, and added
- * up they read whenever the search names the cell at all. The program tried
- * only the first.
+ * up they read in all but one. The program tried only the first.
  */
 static void test_a_crowded_carrier_reads_by_adding_copies(void) {
     struct walk w;
@@ -264,8 +261,8 @@ static void test_a_crowded_carrier_reads_by_adding_copies(void) {
     if (!walk_capture("testfiles/lte_b8_three_cells.bin", &w))
         return;
     check_int("sixteen whole blocks", w.blocks_read, 16);
-    check_true("cell 330 is named in some", w.blocks_330 >= 3);
-    check_int("and read in every one of them", w.read_330, w.blocks_330);
+    check_int("cell 330 is named in every one", w.blocks_330, 16);
+    check_true("and read in all but one", w.read_330 >= 15);
     check_int("nobody else's message is read", (int)w.run.decoded, w.read_330);
     check_int("four antenna ports", w.mib_ports, 4);
     check_int("twenty-five resource blocks", w.mib_prb, 25);
@@ -284,34 +281,26 @@ static int looks_at(const struct walk *w, int pci, int *decodes) {
     return 0;
 }
 
-/* And found in the blocks where the search names somebody else, or nobody. */
+/* And found in the blocks where the search names nobody. */
 static void test_a_known_cell_is_found_again(void) {
     struct walk alone, held;
-    int was, read_was, is, read_is, phantom, read_phantom;
+    int looks, read;
 
-    if (!walk_capture("testfiles/lte_b8_three_cells.bin", &alone))
-        return;
-    placed = 1;
-    walk_capture("testfiles/lte_b8_three_cells.bin", &held);
-    placed = 0;
-    was = looks_at(&alone, 330, &read_was);
-    is = looks_at(&held, 330, &read_is);
-    check_msg(is >= 2 * was, "330 in %d blocks held against %d\n", is, was);
-    check_msg(read_is >= 2 * read_was, "read %d times against %d\n", read_is,
-              read_was);
-    /* Its neighbours lock harder in half the blocks, and are not walked. */
-    check_msg((int)held.run.decoded >= read_is - 1,
-              "330 read %d times and the cell walked %d\n", read_is,
-              (int)held.run.decoded);
-    check_true("no block was lost by it",
-               held.run.cells >= alone.run.cells);
-    check_int("still one search a block", (int)held.run.searches,
-              held.blocks_read);
-    /* 398 is an identity the search repeats and nobody has read. */
-    was = looks_at(&alone, 398, &read_was);
-    phantom = looks_at(&held, 398, &read_phantom);
-    check_int("an unread identity is not held", phantom, was);
-    check_int("and stays unread", read_phantom, 0);
+    blanking = 1;
+    if (walk_capture("testfiles/lte_b20_pci28.bin", &alone)) {
+        check_int("the search misses four blocks", alone.refused, 4);
+        placed = 1;
+        walk_capture("testfiles/lte_b20_pci28.bin", &held);
+        placed = 0;
+        check_int("and none is lost", held.refused, 0);
+        check_int("all four from the hold", (int)held.run.held, 4);
+        looks = looks_at(&held, 28, &read);
+        check_int("28 in every block", looks, 30);
+        check_int("read in every one", read, 30);
+        check_int("still one search a block", (int)held.run.searches,
+                  held.blocks_read);
+    }
+    blanking = 0;
 }
 
 /*

@@ -102,10 +102,6 @@ struct lte_chain_result {
     int refused;
 
     struct lte_cell primary;
-    /* Where the primary came from: 1 when the multi-cell search supplied it,
-       0 when it fell back to the single-cell search. */
-    int primary_from_all;
-
     /* The search passed it over in this block. It was known from the ones
        before and measured here (lte_hold.h). */
     int primary_held;

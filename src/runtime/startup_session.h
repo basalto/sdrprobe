@@ -264,7 +264,6 @@ const char *startup_phase_name(enum startup_phase phase);
 #define STARTUP_TONE_LOOK_BLOCKS (4 * STARTUP_TONE_BLOCKS)
 
 #define STARTUP_LTE_LOOKS LTE_SCAN_MIN_LOOKS
-#define STARTUP_LTE_AGREE LTE_SCAN_CONFIRMATIONS
 
 /* The channels turned down that are kept with their reasons. */
 #define STARTUP_PASSED_MAX 16
@@ -363,9 +362,7 @@ struct startup_session {
     /* The LTE walk, when GSM had nothing. */
     const struct lte_band *band;
     int lte_index;              /* which candidate of the band */
-    int lte_looks;              /* looks spent on this channel */
-    int lte_agreements;         /* times this channel repeated its identity */
-    int lte_pci;                /* what it said, while agreeing */
+    struct lte_scan_channel lte_channel;    /* what this one has said so far */
     unsigned int earfcn;        /* the channel chosen, or 0 */
     int pci;
     float pss;
