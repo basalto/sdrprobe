@@ -79,9 +79,9 @@ Four tickets are `wontfix` purely on limits this device does not have:
   127 x 30 kHz = 3.81 MHz, "and no rate this dongle has would". A B210 covers
   3.81 MHz without noticing. 774.2 MHz becomes decodable and `nr_dsp` becomes
   worth writing.
-- `.scratch/lte-sib1/issues/03` and `04` are closed because the cell is 50
-  resource blocks and 1.92 MS/s sees six. At 20 MS/s it sees fifty, which
-  finally gives `lte_turbo.c` and `lte_transport.c` -- today "experimental
+- `.scratch/lte-sib1/issues/03` and `04` were closed because the cell is 50
+  resource blocks and 1.92 MS/s sees six. **Reopened 2026-12-28**: the B210
+  takes in all fifty at 15.36 MS/s, measured on air (ADR-0030), which gives `lte_turbo.c` and `lte_transport.c` -- today "experimental
   groundwork with no consumer" -- their consumer.
 
 Beyond that: sample timestamps, which librtlsdr cannot provide at all; a

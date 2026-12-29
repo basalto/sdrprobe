@@ -2138,6 +2138,7 @@ void viewer_link_publish_lte_state(struct viewer_link *link,
                                    uint64_t now_ms) {
     char json[16384];
     char status[320];
+    char sib1_note[320];
     char progress[192];
     char note[256];
     char cost[256];
@@ -2145,6 +2146,8 @@ void viewer_link_publish_lte_state(struct viewer_link *link,
 
     json_escape_into(status, sizeof(status), lvm->status,
                      strlen(lvm->status));
+    json_escape_into(sib1_note, sizeof(sib1_note), lvm->sib1_note,
+                     strlen(lvm->sib1_note));
     json_escape_into(progress, sizeof(progress), lvm->scan_progress,
                      strlen(lvm->scan_progress));
     json_escape_into(note, sizeof(note), lvm->scan_note,
@@ -2168,6 +2171,10 @@ void viewer_link_publish_lte_state(struct viewer_link *link,
                     "\"frame_number\":%d,"
                     "\"quarter\":%d,\"antenna_ports\":%d,"
                     "\"mib_age_seconds\":%.1f,"
+                    "\"sib1_valid\":%s,\"operators\":\"%s\","
+                    "\"tracking_area\":%d,\"lte_cell_identity\":%u,"
+                    "\"barred\":%s,\"sib1_note\":\"%s\","
+                    "\"sib1_reading\":%s,\"sib1_can_read_again\":%s,"
                     "\"on_grid\":%s,\"funnel_warn\":%s,"
                     "\"marker\":\"%s\",\"marker_hz\":%.0f,\"scanning\":%s,"
                     "\"confirming\":%s,\"scan_selected\":%d,"
@@ -2192,6 +2199,11 @@ void viewer_link_publish_lte_state(struct viewer_link *link,
                     lvm->bandwidth_rb, lvm->bandwidth_mhz, lvm->phich,
                     lvm->frame_number, lvm->quarter, lvm->antenna_ports,
                     lvm->mib_age_seconds,
+                    lvm->sib1_valid ? "true" : "false", lvm->operators,
+                    lvm->tracking_area, lvm->lte_cell_identity,
+                    lvm->barred ? "true" : "false", sib1_note,
+                    lvm->sib1_reading ? "true" : "false",
+                    lvm->sib1_can_read_again ? "true" : "false",
                     lvm->on_grid ? "true" : "false",
                     lvm->funnel_warn ? "true" : "false",
                     lvm->marker_label, lvm->marker_hz,

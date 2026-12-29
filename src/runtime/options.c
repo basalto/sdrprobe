@@ -83,9 +83,11 @@ void usage(const char *program) {
             "  --arfcn           tune to a GSM 900 downlink channel (its\n"
             "                    carrier sits 400 kHz above the tuned centre)\n"
             "  --earfcn          tune to an LTE downlink carrier, centred on\n"
-            "                    it, and set the 1.92 MS/s LTE sample grid\n"
+            "                    it, and set the 1.92 MS/s LTE sample grid; a\n"
+            "                    --file may be at 2, 4, 8 or 16 times that\n"
             "  --lte-scan        headless: walk an LTE band's channels and\n"
-            "                    print the cells found (band 8, 20 or 28)\n"
+            "                    print the cells found (band 1, 3, 7, 8, 20 or\n"
+            "                    28, as far as the receiver reaches)\n"
             "  --gsm-features    SCH decoder refinements to enable: any of\n"
             "                    filter,finecfo,trellis, or none (default all)\n"
             "  --dc-filter       spectrum/waterfall DC-spike removal\n"
@@ -469,11 +471,9 @@ int parse_options(int argc, char **argv, struct options *options) {
             if (options->lte_scan_band || i + 1 >= argc ||
                 parse_int(argv[++i], &options->lte_scan_band) < 0)
                 return -1;
-            /* Only the bands a dongle can reach. The channel map knows more,
-               but a scan of a band the tuner cannot hear finds nothing and
-               takes a minute to say so. */
-            if (options->lte_scan_band != 8 && options->lte_scan_band != 20 &&
-                options->lte_scan_band != 28)
+            /* Which bands can be scanned is the receiver's to say, and it is
+               not open yet; lte_scan_begin() refuses one it cannot reach. */
+            if (options->lte_scan_band < 1 || options->lte_scan_band > 100)
                 return -1;
         } else if (strcmp(option, "--earfcn") == 0) {
             /* The range is every band the module knows, checked properly
@@ -926,9 +926,18 @@ int parse_options(int argc, char **argv, struct options *options) {
         options->technology = "lte";
     }
     if (options->technology && strcmp(options->technology, "lte") == 0) {
-        if (sample_rate_seen && options->sample_rate != LTE_SAMPLE_RATE_HZ_U32)
+        /* A capture may be of the whole cell, at 2, 4, 8 or 16 times that. A live
+           run may not ask for it: the program borrows the wide rate itself,
+           when it knows how wide the cell is (ADR-0030). */
+        if (!sample_rate_seen)
+            options->sample_rate = LTE_SAMPLE_RATE_HZ_U32;
+        else if (options->sample_rate != LTE_SAMPLE_RATE_HZ_U32 &&
+                 (!options->file_path ||
+                  (options->sample_rate != 2 * LTE_SAMPLE_RATE_HZ_U32 &&
+                   options->sample_rate != 4 * LTE_SAMPLE_RATE_HZ_U32 &&
+                   options->sample_rate != 8 * LTE_SAMPLE_RATE_HZ_U32 &&
+                   options->sample_rate != 16 * LTE_SAMPLE_RATE_HZ_U32)))
             return -1;
-        options->sample_rate = LTE_SAMPLE_RATE_HZ_U32;
     }
     return 0;
 }

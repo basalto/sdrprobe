@@ -60,6 +60,7 @@
 struct latest_block {
     unsigned char data[SAMPLE_BLOCK_BYTES_MAX];
     uint32_t len;
+    double ended_at;
     uint64_t generation;
     uint64_t published_blocks;
     uint64_t processed_blocks;
@@ -136,6 +137,10 @@ struct acquisition {
     unsigned char raw[SAMPLE_BLOCK_BYTES_MAX];
     unsigned char file_block[SAMPLE_BLOCK_BYTES_MAX];
     uint32_t raw_len;
+    /* When the last sample of `raw` arrived, in seconds: this machine's clock
+       for a receiver and the place in the recording for a file. Blocks are
+       dropped by design, so counting them does not say when one was on air. */
+    double raw_ended_at;
     uint64_t settle_bytes;  /* not yet worth keeping, under record_mutex */
     uint64_t consumed_generation;
     pthread_mutex_t record_mutex;

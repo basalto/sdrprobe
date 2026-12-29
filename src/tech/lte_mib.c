@@ -1,5 +1,6 @@
 #include "tech/lte_mib.h"
 
+#include "tech/lte_convolutional.h"
 #include "tech/lte_gold.h"
 
 #include <string.h>
@@ -96,23 +97,9 @@ static int port_mask_bit(int antenna_ports, int index) {
     return index & 1;      /* four ports: alternating, starting at zero */
 }
 
-/* g(D) = D^16 + D^12 + D^5 + 1, the message shifted in most significant bit
-   first. */
-static unsigned int crc16(const uint8_t *bits, int count) {
-    unsigned int reg = 0;
-    int i;
-    for (i = 0; i < count; i++) {
-        unsigned int feedback = ((reg >> 15) & 1u) ^ (bits[i] & 1u);
-        reg = (reg << 1) & 0xffffu;
-        if (feedback)
-            reg ^= 0x1021u;
-    }
-    return reg;
-}
-
 void lte_mib_parity(const uint8_t bits[LTE_MIB_BITS], int antenna_ports,
                     uint8_t parity[LTE_MIB_CRC_BITS]) {
-    unsigned int remainder = crc16(bits, LTE_MIB_BITS);
+    unsigned int remainder = lte_crc16(bits, LTE_MIB_BITS);
     int i;
     for (i = 0; i < LTE_MIB_CRC_BITS; i++) {
         int bit = (int)((remainder >> (LTE_MIB_CRC_BITS - 1 - i)) & 1u);
@@ -137,25 +124,6 @@ int lte_mib_parity_ports(const uint8_t block[LTE_MIB_BLOCK_BITS]) {
 /* The convolutional code.                                             */
 /* ------------------------------------------------------------------ */
 
-/*
- * One step of the encoder. The register holds the six previous input bits,
- * the most recent in the lowest bit, and the three generators are 133, 171
- * and 165 octal read as taps on the input and those six.
- */
-static void encoder_step(int state, int input, int *next, int output[3]) {
-    int s1 = state & 1;
-    int s2 = (state >> 1) & 1;
-    int s3 = (state >> 2) & 1;
-    int s4 = (state >> 3) & 1;
-    int s5 = (state >> 4) & 1;
-    int s6 = (state >> 5) & 1;
-
-    output[0] = input ^ s2 ^ s3 ^ s5 ^ s6;
-    output[1] = input ^ s1 ^ s2 ^ s3 ^ s6;
-    output[2] = input ^ s1 ^ s2 ^ s4 ^ s6;
-    *next = ((state << 1) | input) & (LTE_MIB_STATES - 1);
-}
-
 /* The state a tail-biting block starts and ends in: its own last six bits,
    most recent first. */
 static int tail_biting_state(const uint8_t block[LTE_MIB_BLOCK_BITS]) {
@@ -170,11 +138,10 @@ void lte_mib_convolutional_encode(const uint8_t block[LTE_MIB_BLOCK_BITS],
     int state = tail_biting_state(block);
     int k;
     for (k = 0; k < LTE_MIB_BLOCK_BITS; k++) {
-        int output[3], next, stream;
-        encoder_step(state, block[k] & 1, &next, output);
+        int output[3], stream;
+        state = lte_convolutional_step(state, block[k] & 1, output);
         for (stream = 0; stream < 3; stream++)
             coded[stream * LTE_MIB_BLOCK_BITS + k] = (uint8_t)output[stream];
-        state = next;
     }
 }
 
@@ -200,9 +167,9 @@ void lte_mib_convolutional_decode(const float coded[LTE_MIB_CODED_BITS],
 
     for (state = 0; state < LTE_MIB_STATES; state++)
         for (input = 0; input < 2; input++) {
-            int output[3], next, stream;
-            encoder_step(state, input, &next, output);
-            next_state[state][input] = next;
+            int output[3], stream;
+            next_state[state][input] =
+                lte_convolutional_step(state, input, output);
             for (stream = 0; stream < 3; stream++)
                 branch[state][input][stream] = output[stream] ? -1.0f : 1.0f;
         }
@@ -269,11 +236,6 @@ void lte_mib_convolutional_decode(const float coded[LTE_MIB_CODED_BITS],
  * order (36.212 table 5.1.4.2.1-1). The padding is not transmitted; skipping
  * it is what turns 192 grid positions back into 120 bits.
  */
-static const int column_order[32] = {
-     1, 17,  9, 25,  5, 21, 13, 29,  3, 19, 11, 27,  7, 23, 15, 31,
-     0, 16,  8, 24,  4, 20, 12, 28,  2, 18, 10, 26,  6, 22, 14, 30
-};
-
 #define SUBBLOCK_COLUMNS 32
 #define SUBBLOCK_ROWS 2
 #define SUBBLOCK_SIZE (SUBBLOCK_ROWS * SUBBLOCK_COLUMNS)
@@ -284,7 +246,7 @@ static void cycle_map(int map[LTE_MIB_CODED_BITS]) {
     int stream, m, written = 0;
     for (stream = 0; stream < 3; stream++)
         for (m = 0; m < SUBBLOCK_SIZE; m++) {
-            int column = column_order[m / SUBBLOCK_ROWS];
+            int column = lte_convolutional_column(m / SUBBLOCK_ROWS);
             int row = m % SUBBLOCK_ROWS;
             int source = row * SUBBLOCK_COLUMNS + column;
             if (source < SUBBLOCK_PADDING)

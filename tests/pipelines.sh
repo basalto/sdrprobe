@@ -221,6 +221,50 @@ fi
 }
 check_lte
 
+# The whole of a cell, and the message only a recording of the whole can hold.
+# It is the only thing here that tells a misplaced control channel from a right
+# one: the unit suites write a subframe with the reader's own layout.
+#
+# Three numbers in the sidecar say which mast this is. They are compared and
+# never printed, because this output gets pasted.
+check_lte_wide() {
+    wide=testfiles/lte_b20_wide.bin
+    have "$wide" "${wide%.bin}.json" || return 0
+    field() {
+        sed -n "s/.*\"$1\": *\([0-9][0-9]*\).*/\1/p" "${wide%.bin}.json"
+    }
+    pci=$(field cell_identity_pci)
+    area=$(field sib1_tracking_area)
+    cell=$(field sib1_cell_identity)
+    checked
+    if [ -z "$pci" ] || [ -z "$area" ] || [ -z "$cell" ]; then
+        fail "lte_b20_wide.json does not say which cell it holds"
+        return
+    fi
+    output=$(run headless --file "$wide" --earfcn 6300 \
+                 --sample-rate 15360000 --decode --once)
+
+    if printf '%s\n' "$output" | grep -q "^LTE  cell $pci (" &&
+       printf '%s\n' "$output" |
+           grep -q "^MIB  50 blocks (9.00 MHz)  PHICH normal 1 .*2 antenna"; then
+        report "lte_b20_wide.bin" "the cell read live, through a decimated copy"
+    else
+        fail "lte_b20_wide did not read the cell and width it read live"
+    fi
+
+    checked
+    said=$(printf '%s\n' "$output" | grep "^SIB1 ")
+    case $said in
+    "SIB1  MCC 268 MNC 01  TAC $area  cell identity $cell  band 20  not barred")
+        report "lte_b20_wide.bin" "SIB1: MCC 268 MNC 01, band 20" ;;
+    "")
+        fail "lte_b20_wide read no System Information Block 1" ;;
+    *)
+        fail "lte_b20_wide read a SIB1 that is not this cell's" ;;
+    esac
+}
+check_lte_wide
+
 # --- TETRA: whose network is this -----------------------------------------
 printf '  TETRA decode\n'
 decode_tetra() {

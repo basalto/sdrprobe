@@ -74,6 +74,9 @@ struct lte_view_context {
     int band_count;
 };
 
+/* Six networks, the most a cell may list, each "268 / 001 (reserved), ". */
+#define LTE_VIEW_MODEL_OPERATORS 160
+
 struct lte_view_model {
     /* Where the receiver is, in the terms this screen uses. `earfcn` is 0
        when the tuning is not on the raster at all. */
@@ -133,6 +136,22 @@ struct lte_view_model {
     int quarter;
     int antenna_ports;
     double mib_age_seconds;
+
+    /*
+     * Whose cell it is, from System Information Block 1. It belongs to the
+     * identity above and is empty for any other, and `sib1_note` says what
+     * there is instead: being read, or which of the ways it could not be.
+     * `lte_cell_identity` is the network's 28-bit name for the cell and not
+     * the physical identity, which repeats every few masts.
+     */
+    int sib1_valid;
+    char operators[LTE_VIEW_MODEL_OPERATORS];
+    int tracking_area;
+    unsigned int lte_cell_identity;
+    int barred;
+    char sib1_note[160];
+    int sib1_reading;           /* the rate is borrowed: nothing else updates */
+    int sib1_can_read_again;
 
     /* And what all of it adds up to, already worded. */
     struct lte_findings findings;

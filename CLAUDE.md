@@ -37,6 +37,11 @@ make check-adsb-analysis # trace latching, the message log, the funnel
 make check-gsm-continuity # whether consecutive SCH decodes hang together
 make check-gsm-bcch   # four bursts to a System Information message
 make check-lte-transport # CRC-24A, the fillers, and the circular buffer
+make check-lte-control # the LTE control region, laid out and read
+make check-lte-sib1   # a subframe 5 to a transport block, every arrangement
+make check-lte-sib1-message # whose cell SIB1 says it is
+make check-lte-sib1-session # when to widen for SIB1, when to stop, whose it is
+make check-lte-sib1-borrow # the borrowed rate always goes back
 make check-tetra-dsp  # a TETRA carrier to dibits
 make check-srd-dsp    # SRD 430-440 MHz OOK/Manchester DSP
 make check-srd-frame  # SRD 430-440 MHz frame extraction
@@ -831,7 +836,7 @@ Walking an LTE band without a browser -- the scan is otherwise a button, and a
 button is not something a script can press:
 
 ```sh
-./sdrprobe headless --lte-scan 20          # bands 8, 20, 28; ~170 s for a band
+./sdrprobe headless --lte-scan 20          # any band the receiver reaches; ~170 s for 20
 ```
 
 One `cell` line per identity found, then a summary. The sweep takes three
@@ -1401,14 +1406,45 @@ Tabs are presentation only, not the boundary (ADR-0010, ADR-0021).
   descramble (four offsets, since one transmission does not say which quarter
   of the 40 ms period it is) → rate dematch → tail-biting rate-1/3 Viterbi →
   CRC-16 masked by the antenna-port count → a Master Information Block.
-  `src/tech/lte_gold.h` holds the length-31 Gold sequence both sides need.
-- `src/lte_turbo.{c,h}` and `src/lte_transport.{c,h}` — experimental
-  groundwork for the transport layer above the MIB, **with no consumer and
-  outside the supported Decoder outcomes**. Built for System Information Block 1:
-  SIB1 does not fit this receiver, because the cell is 50 resource blocks and
-  1.92 MS/s sees six of them, so the control message that locates it cannot be
-  assembled (`.scratch/lte-sib1/spec.md`). Kept because turbo coding and
-  CRC-24 are the transport layer of every LTE shared channel. The turbo code is rate 1/3 with a quadratic
+  `src/tech/lte_gold.h` holds the length-31 Gold sequence both sides need, and
+  `src/tech/lte_convolutional.h` the code and parity `lte_control` shares.
+- `src/tech/lte_control.{c,h}` and `src/tech/lte_sib1.{c,h}` — System
+  Information Block 1 as far as a parity-checked transport block, from one
+  sample block at the **whole-cell rate**, 1.92 x 2^n MS/s (ADR-0030).
+  `lte_control` is arithmetic and coding with no sample in it: where the
+  control channel's elements are, formats 1A and 1C, which blocks they assign.
+  `lte_sib1` turns samples into a grid and drives it. **It is told which cell
+  it is reading**, because `lte_cell_search()` reports one only when a whole
+  subframe 0 is present and an 8.5 ms block often has none.
+  **A cell too weak
+  to read at once is added up** over its repeats, `struct lte_sib1_combine`,
+  placed by `acq.raw_ended_at` because blocks are dropped. **The frequency
+  offset comes from this cell's reference signals and never from the cyclic
+  prefix**, which is whoever is loudest on the channel: it was 3.3 kHz out
+  beside a stronger cell and read as a weak signal.
+  `src/tech/lte_sib1_message.{c,h}` is the Decoder side: the block's bits to the
+  operators, tracking area code, LTE cell identity and barred status. The
+  recorded cell reads MCC 268 MNC 01 and **band 20**, a field that comes after
+  all of those and so says the reader never lost its place. **The tracking
+  area code and cell identity name a mast and this repository is public**: do
+  not commit them. `make probe-lte-sib1` walks a recording and prints them only
+  with `SHOW_SIB1=identity`. `src/tech/lte_sib1_session.{c,h}` is the
+  machine: once a Master Information Block is believed it asks for the wider
+  rate, tries blocks until one reads or 4 s pass, and gives the rate back. It
+  answers **per identity**, because one carrier here holds two cells and the
+  search alternates between them. It moves nothing itself;
+  `src/runtime/lte_sib1_runtime.c` does, on a receiver lease of its own.
+  **Anything new that takes the receiver while LTE is up calls
+  `lte_sib1_give_back()` first.** On the B210 the whole excursion is about
+  70 ms. While it lasts the narrow chain does not run, and
+  the LTE view says so. `lte_view_model_build()` shows an answer only while its
+  identity **and** its carrier are the ones on screen.
+  **A picture of that view over `lte_b20_wide.bin` or a live cell shows the
+  mast**: never commit one. A capture may be at 2, 4, 8 or 16 times 1.92;
+  at 16 a block holds less than half a frame, so `lte_narrow_add()` joins them
+  for the cell search. An RTL-SDR reads only a six-block cell's.
+- `src/tech/lte_turbo.{c,h}` and `src/tech/lte_transport.{c,h}` — the coding of every
+  LTE shared channel, which `lte_sib1` is the first to use. The turbo code is rate 1/3 with a quadratic
   permutation polynomial between its two encoders, decoded max-log-MAP;
   `lte_transport` is the layer between that codeword and the air — CRC-24A,
   the filler bits, the 32-column sub-block interleaver and the circular
@@ -2021,7 +2057,13 @@ share the header -- which is exactly what makes it hard to notice.
   interleaved I/Q with 127.5 = zero, 2 MS/s (1 sample = 0.5 µs), block size
   `16*16384`.
 - Test captures are `testfiles/<tech>_<detail>.bin`, each with a `.json`
-  sidecar. `lte_b20_pci28.bin` is at **1.92 MS/s**, not the house rate, and
+  sidecar. `lte_b20_wide.bin` is a whole 10 MHz cell at **15.36 MS/s**, 16-bit,
+  204.8 ms, and must read MCC 268 MNC 01 and band 20. **It is the only check
+  that catches a misplaced control channel**: the unit suites write their
+  subframe with the reader's own layout, and with the acknowledgement
+  channel's spacing wrong they stay green while this reads nothing. Its sidecar
+  holds the three numbers that name the mast; `check-pipelines` compares them
+  and prints none of them. `lte_b20_pci28.bin` is at **1.92 MS/s**, not the house rate, and
   must keep reading **cell 28** under the normal cyclic prefix in **29 of its
   30 blocks** — that identity is the check a conjugated PSS cannot pass. Both
   those numbers were wrong here until `check-lte-session` measured them: this

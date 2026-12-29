@@ -117,9 +117,16 @@ help:
 #: [Build] build ./sdrprobe
 all: sdrprobe
 
+LTE_SIB1_SRC=$(SRC)/tech/lte_sib1.c $(SRC)/tech/lte_control.c \
+	$(SRC)/tech/lte_transport.c $(SRC)/tech/lte_turbo.c $(SRC)/tech/lte_dsp.c
+LTE_SIB1_HDR=$(LTE_SIB1_SRC:.c=.h) $(SRC)/tech/lte_gold.h $(SRC)/tech/lte_convolutional.h
+
 DSP_SRC=$(SRC)/tech/gsm_session.c $(SRC)/tech/tetra_session.c $(SRC)/tech/lte_session.c $(SRC)/tech/adsb_session.c $(SRC)/tech/fm_session.c $(SRC)/tech/srd_session.c $(SRC)/core/signal_probe.c $(SRC)/core/sdr_dsp.c $(SRC)/tech/gsm_dsp.c $(SRC)/tech/gsm_bcch.c $(SRC)/tech/adsb_dsp.c \
 	$(SRC)/tech/lte_dsp.c $(SRC)/tech/lte_mib.c $(SRC)/tech/fm_dsp.c $(SRC)/tech/rds.c \
-	$(SRC)/tech/tetra_dsp.c $(SRC)/tech/tetra_sync.c $(SRC)/tech/srd_dsp.c $(SRC)/tech/srd_frame.c
+	$(SRC)/tech/tetra_dsp.c $(SRC)/tech/tetra_sync.c $(SRC)/tech/srd_dsp.c $(SRC)/tech/srd_frame.c \
+	$(SRC)/tech/lte_sib1_session.c $(SRC)/tech/lte_sib1_message.c \
+	$(SRC)/tech/lte_sib1.c $(SRC)/tech/lte_control.c \
+	$(SRC)/tech/lte_transport.c $(SRC)/tech/lte_turbo.c
 #
 # Every application source but main(), so a check can link them all.
 CORE_SRC=$(SRC)/runtime/installation.c $(SRC)/runtime/backend_rtlsdr.c $(SRC)/runtime/backend_capture.c \
@@ -134,7 +141,8 @@ CORE_SRC=$(SRC)/runtime/installation.c $(SRC)/runtime/backend_rtlsdr.c $(SRC)/ru
 	$(SRC)/runtime/survey_view_model.c $(SRC)/runtime/fm_view_model.c $(SRC)/runtime/gsm_view_model.c $(SRC)/runtime/adsb_view_model.c $(SRC)/runtime/tetra_view_model.c $(SRC)/runtime/srd_view_model.c $(SRC)/runtime/lte_view_model.c $(SRC)/runtime/settings_view_model.c $(SRC)/runtime/settings_runtime.c $(SRC)/runtime/calibration_view_model.c $(SRC)/server/websocket.c \
 	$(SRC)/server/viewer_link.c $(SRC)/server/viewer_session.c $(SRC)/runtime/fm_runtime.c \
 	$(SRC)/runtime/gsm_runtime.c $(SRC)/runtime/adsb_runtime.c $(SRC)/runtime/tetra_runtime.c \
-	$(SRC)/runtime/srd_runtime.c $(SRC)/runtime/lte_runtime.c $(SRC)/runtime/scope_runtime.c \
+	$(SRC)/runtime/srd_runtime.c $(SRC)/runtime/lte_runtime.c \
+	$(SRC)/runtime/lte_sib1_runtime.c $(SRC)/runtime/scope_runtime.c \
 	$(SRC)/runtime/scan_runtime.c $(SRC)/runtime/calibration_runtime.c $(SRC)/runtime/calibration_reference.c $(SRC)/runtime/calibration_apply.c $(SRC)/runtime/gps_calibration.c $(SRC)/runtime/startup_runtime.c \
 	$(SRC)/runtime/survey_runtime.c $(SRC)/runtime/survey_installation.c \
 	$(SRC)/runtime/survey_handoff.c $(SRC)/core/band_plan.c \
@@ -160,11 +168,15 @@ CORE_HDR=$(SRC)/core/ppm.h $(SRC)/runtime/options.h $(SRC)/runtime/config.h $(SR
 	$(SRC)/tech/srd_log.h $(SRC)/runtime/debug_log.h $(SRC)/runtime/receiver_lease.h \
 	$(SRC)/core/device_profile.h $(SRC)/runtime/signal_analysis.h $(SRC)/runtime/signal_pick.h $(SRC)/model/signal_report.h $(SRC)/runtime/installation.h \
 	$(SRC)/core/capture_sidecar.h $(SRC)/runtime/device_backend.h $(SRC)/runtime/app.h \
+	$(SRC)/runtime/stream_gate.h \
 	$(SRC)/runtime/version.h $(SRC)/tech/lte_stats.h $(SRC)/tech/lte_confirm.h \
 	$(SRC)/tech/lte_findings.h $(SRC)/tech/fm_scan.h $(SRC)/core/iq_ring.h \
 	$(SRC)/core/survey_bands.h $(SRC)/model/survey_mark.h $(SRC)/runtime/acquisition.h
-DSP_HDR=$(SRC)/tech/gsm_session.h $(SRC)/tech/tetra_session.h $(SRC)/tech/lte_session.h $(SRC)/tech/adsb_session.h $(SRC)/tech/fm_session.h $(SRC)/core/device_profile.h $(SRC)/core/signal_probe.h $(SRC)/core/signal_findings.h $(SRC)/core/sdr_dsp.h $(SRC)/tech/gsm_dsp.h $(SRC)/tech/gsm_bcch.h $(SRC)/tech/adsb_dsp.h \
-	$(SRC)/tech/lte_dsp.h $(SRC)/tech/lte_mib.h $(SRC)/tech/lte_gold.h $(SRC)/tech/lte_scan.h \
+DSP_HDR=$(SRC)/tech/lte_sib1_session.h $(SRC)/tech/lte_sib1_message.h \
+	$(SRC)/tech/lte_sib1.h $(SRC)/tech/lte_control.h \
+	$(SRC)/tech/lte_transport.h $(SRC)/tech/lte_turbo.h \
+	$(SRC)/tech/gsm_session.h $(SRC)/tech/tetra_session.h $(SRC)/tech/lte_session.h $(SRC)/tech/adsb_session.h $(SRC)/tech/fm_session.h $(SRC)/core/device_profile.h $(SRC)/core/signal_probe.h $(SRC)/core/signal_findings.h $(SRC)/core/sdr_dsp.h $(SRC)/tech/gsm_dsp.h $(SRC)/tech/gsm_bcch.h $(SRC)/tech/adsb_dsp.h \
+	$(SRC)/tech/lte_dsp.h $(SRC)/tech/lte_mib.h $(SRC)/tech/lte_gold.h $(SRC)/tech/lte_convolutional.h $(SRC)/tech/lte_scan.h \
 	$(SRC)/tech/fm_dsp.h $(SRC)/tech/rds.h $(SRC)/tech/tetra_dsp.h $(SRC)/tech/tetra_sync.h \
 	$(SRC)/tech/srd_dsp.h $(SRC)/tech/srd_frame.h $(SRC)/tech/srd_record.h
 
@@ -384,12 +396,14 @@ check-settings-apply: $(TESTS)/settings_apply_test.c $(TESTS)/check.h \
 #: [Checks] the LTE screen's cell, statistics, broadcast and findings
 check-lte-view-model: $(TESTS)/lte_view_model_test.c $(TESTS)/check.h \
 		$(SRC)/runtime/lte_view_model.c $(SRC)/model/lte_view_model.h \
-		$(SRC)/runtime/app.h
+		$(SRC)/runtime/app.h $(SRC)/tech/lte_sib1_session.c \
+		$(SRC)/tech/lte_sib1_message.c $(LTE_SIB1_SRC)
 	@mkdir -p $(BUILD)
 	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -I$(TESTS) \
 		-o $(BUILD)/lte_view_model_test \
 		$(TESTS)/lte_view_model_test.c $(SRC)/runtime/lte_view_model.c \
-		$(SRC)/tech/lte_mib.c -lm
+		$(SRC)/tech/lte_mib.c $(SRC)/tech/lte_sib1_session.c \
+		$(SRC)/tech/lte_sib1_message.c $(LTE_SIB1_SRC) -lm
 	$(Q)./$(BUILD)/lte_view_model_test
 
 #: [Checks] the SRD screen's tuning, counters and frame log, without a screen
@@ -595,7 +609,7 @@ check-adsb-dsp: $(TESTS)/adsb_dsp_test.c $(TESTS)/check.h $(SRC)/tech/adsb_dsp.c
 # makes it worth running -- every mapping the plugin uses is written out a
 # second time and independently, so agreement means something.
 check-lte-dsp: $(TESTS)/lte_dsp_test.c $(TESTS)/check.h $(SRC)/tech/lte_dsp.c \
-		$(SRC)/tech/lte_dsp.h $(SRC)/tech/lte_gold.h $(SRC)/tech/lte_mib.c $(SRC)/tech/lte_mib.h \
+		$(SRC)/tech/lte_dsp.h $(SRC)/tech/lte_gold.h $(SRC)/tech/lte_convolutional.h $(SRC)/tech/lte_mib.c $(SRC)/tech/lte_mib.h \
 		$(SRC)/core/device_profile.h
 	@mkdir -p $(BUILD)
 	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/lte_dsp_test \
@@ -606,7 +620,7 @@ check-lte-dsp: $(TESTS)/lte_dsp_test.c $(TESTS)/check.h $(SRC)/tech/lte_dsp.c \
 # Scrambling, rate matching, a tail-biting trellis and a masked parity, each
 # pushed on in both directions. No samples, no receiver.
 check-lte-mib: $(TESTS)/lte_mib_test.c $(TESTS)/check.h $(SRC)/tech/lte_mib.c \
-		$(SRC)/tech/lte_mib.h $(SRC)/tech/lte_gold.h
+		$(SRC)/tech/lte_mib.h $(SRC)/tech/lte_gold.h $(SRC)/tech/lte_convolutional.h
 	@mkdir -p $(BUILD)
 	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/lte_mib_test \
 		$(TESTS)/lte_mib_test.c $(SRC)/tech/lte_mib.c -lm
@@ -975,7 +989,8 @@ check-make-help: scripts/make_help.py Makefile
 	$(Q)CHECK_TALLY=$(CHECK_TALLY) python3 scripts/make_help.py --self-test
 
 check-device-backend: $(TESTS)/device_backend_test.c $(TESTS)/check.h \
-		$(SRC)/runtime/device_backend.h $(SRC)/core/device_profile.h \
+		$(SRC)/runtime/device_backend.h $(SRC)/runtime/stream_gate.h \
+		$(SRC)/core/device_profile.h \
 		$(SRC)/core/capture_sidecar.h $(SRC)/runtime/backend_capture.c $(FORMAT16)
 	@mkdir -p $(BUILD)
 	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/device_backend_test \
@@ -1138,10 +1153,14 @@ check-survey-installation: $(TESTS)/survey_installation_test.c \
 
 #: [Checks] the decode views' controls as a browser asks for them, and refusals
 check-decode-controls: $(TESTS)/decode_controls_test.c $(TESTS)/check.h \
-		$(SRC)/runtime/decode_controls.c $(CORE_HDR) $(DSP_HDR)
+		$(SRC)/runtime/decode_controls.c $(CORE_HDR) $(DSP_HDR) \
+		$(SRC)/tech/lte_sib1_session.c $(SRC)/tech/lte_sib1_message.c \
+		$(LTE_SIB1_SRC)
 	@mkdir -p $(BUILD)
 	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/decode_controls_test \
-		$(TESTS)/decode_controls_test.c $(SRC)/runtime/decode_controls.c -lm
+		$(TESTS)/decode_controls_test.c $(SRC)/runtime/decode_controls.c \
+		$(SRC)/tech/lte_sib1_session.c $(SRC)/tech/lte_sib1_message.c \
+		$(LTE_SIB1_SRC) -lm
 	$(Q)./$(BUILD)/decode_controls_test
 
 #: [Checks] a signal picked off a waterfall, held, saved and reported on
@@ -1236,7 +1255,7 @@ CHECK_UNITS=check-signal-probe check-layers check-no-graphics check-signal-frame
 	check-gsm-dsp check-rds \
 	check-lte-scan check-tetra-dsp check-srd-dsp check-srd-frame check-srd-record check-srd-session check-adsb-session \
 	check-sdr-dsp check-sample-format check-survey-store check-survey-record \
-	check-lte-transport check-lte-turbo check-options check-tetra-sync \
+	check-lte-transport check-lte-turbo check-lte-control check-lte-sib1 check-lte-sib1-message check-lte-sib1-session check-lte-sib1-borrow check-options check-tetra-sync \
 	check-gsm-bcch check-adsb-dsp check-suspect check-acquisition check-iq-ring check-config \
 	check-signal-findings check-signal-analysis check-device-backend check-site-history \
 	check-installation check-survey-installation check-survey-handoff check-decode-controls check-calibration-reference check-signal-pick check-calibration check-device-profile \
@@ -1415,6 +1434,48 @@ check-lte-transport: $(TESTS)/lte_transport_test.c $(TESTS)/check.h \
 		$(SRC)/tech/lte_turbo.c -lm
 	$(Q)./$(BUILD)/lte_transport_test
 
+check-lte-control: $(TESTS)/lte_control_test.c $(TESTS)/check.h \
+		$(SRC)/tech/lte_control.c $(SRC)/tech/lte_control.h \
+		$(SRC)/tech/lte_mib.c $(SRC)/tech/lte_mib.h $(SRC)/tech/lte_gold.h $(SRC)/tech/lte_convolutional.h \
+		$(SRC)/tech/lte_turbo.c $(SRC)/tech/lte_turbo.h
+	@mkdir -p $(BUILD)
+	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/lte_control_test \
+		$(TESTS)/lte_control_test.c $(SRC)/tech/lte_control.c \
+		$(SRC)/tech/lte_mib.c $(SRC)/tech/lte_turbo.c -lm
+	$(Q)./$(BUILD)/lte_control_test
+
+check-lte-sib1: $(TESTS)/lte_sib1_test.c $(TESTS)/check.h $(LTE_SIB1_SRC) \
+		$(LTE_SIB1_HDR)
+	@mkdir -p $(BUILD)
+	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/lte_sib1_test \
+		$(TESTS)/lte_sib1_test.c $(LTE_SIB1_SRC) -lm
+	$(Q)./$(BUILD)/lte_sib1_test
+
+check-lte-sib1-message: $(TESTS)/lte_sib1_message_test.c $(TESTS)/check.h \
+		$(SRC)/tech/lte_sib1_message.c $(SRC)/tech/lte_sib1_message.h
+	@mkdir -p $(BUILD)
+	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/lte_sib1_message_test \
+		$(TESTS)/lte_sib1_message_test.c $(SRC)/tech/lte_sib1_message.c
+	$(Q)./$(BUILD)/lte_sib1_message_test
+
+check-lte-sib1-session: $(TESTS)/lte_sib1_session_test.c $(TESTS)/check.h \
+		$(SRC)/tech/lte_sib1_session.c $(SRC)/tech/lte_sib1_session.h \
+		$(SRC)/tech/lte_sib1_message.h $(SRC)/tech/lte_sib1.h \
+		$(SRC)/tech/lte_control.h $(SRC)/tech/lte_session.h
+	@mkdir -p $(BUILD)
+	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/lte_sib1_session_test \
+		$(TESTS)/lte_sib1_session_test.c $(SRC)/tech/lte_sib1_session.c
+	$(Q)./$(BUILD)/lte_sib1_session_test
+
+check-lte-sib1-borrow: $(TESTS)/lte_sib1_borrow_test.c $(TESTS)/check.h \
+		$(SRC)/runtime/lte_sib1_runtime.c $(SRC)/runtime/receiver_borrow.c \
+		$(SRC)/tech/lte_sib1_session.c $(CORE_HDR) $(DSP_HDR)
+	@mkdir -p $(BUILD)
+	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/lte_sib1_borrow_test \
+		$(TESTS)/lte_sib1_borrow_test.c $(SRC)/runtime/lte_sib1_runtime.c \
+		$(SRC)/runtime/receiver_borrow.c $(SRC)/tech/lte_sib1_session.c -lm
+	$(Q)./$(BUILD)/lte_sib1_borrow_test
+
 #: walk the GSM SCH chain, stage by stage (FILE=)
 probe-gsm-chain: scripts/gsm_chain_probe.c $(PROBE_HDR) $(SRC)/tech/gsm_dsp.c $(SRC)/tech/gsm_dsp.h \
 		$(SRC)/core/sdr_dsp.c $(SRC)/core/sdr_dsp.h
@@ -1446,7 +1507,7 @@ probe-nbiot: scripts/nbiot_gate.c $(PROBE_HDR) $(SRC)/tech/lte_dsp.h \
 
 #: walk the LTE chain over a capture, single-cell beside multi-cell (FILE_LTE=)
 probe-lte-chain: scripts/lte_chain_probe.c $(PROBE_HDR) $(SRC)/tech/lte_dsp.c $(SRC)/tech/lte_dsp.h \
-		$(SRC)/tech/lte_mib.c $(SRC)/tech/lte_mib.h $(SRC)/tech/lte_gold.h \
+		$(SRC)/tech/lte_mib.c $(SRC)/tech/lte_mib.h $(SRC)/tech/lte_gold.h $(SRC)/tech/lte_convolutional.h \
 		$(SRC)/tech/lte_chain_analysis.c $(SRC)/tech/lte_chain_analysis.h \
 		$(SRC)/tech/lte_session.c $(SRC)/tech/lte_session.h \
 		$(SRC)/core/sdr_dsp.c
@@ -1456,6 +1517,18 @@ probe-lte-chain: scripts/lte_chain_probe.c $(PROBE_HDR) $(SRC)/tech/lte_dsp.c $(
 		$(SRC)/tech/lte_session.c $(SRC)/tech/lte_mib.c \
 		$(SRC)/core/sdr_dsp.c -lm
 	$(Q)./$(BUILD)/lte_chain_probe $(FILE_LTE)
+
+RATE_SIB1 ?= 15360000
+#: SIB1 in a whole-cell recording, block by block (FILE_SIB1= RATE_SIB1= SHOW_SIB1=identity)
+probe-lte-sib1: scripts/lte_sib1_probe.c $(PROBE_HDR) $(LTE_SIB1_SRC) \
+		$(LTE_SIB1_HDR) $(SRC)/tech/lte_mib.c $(SRC)/tech/lte_mib.h \
+		$(SRC)/tech/lte_sib1_message.c $(SRC)/tech/lte_sib1_message.h \
+		$(SRC)/core/sdr_dsp.c
+	@mkdir -p $(BUILD)
+	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/lte_sib1_probe \
+		scripts/lte_sib1_probe.c $(LTE_SIB1_SRC) $(SRC)/tech/lte_mib.c \
+		$(SRC)/tech/lte_sib1_message.c $(SRC)/core/sdr_dsp.c -lm
+	$(Q)./$(BUILD)/lte_sib1_probe $(FILE_SIB1) $(RATE_SIB1) $(SHOW_SIB1)
 
 # Where the two-cell fixture stops separating two cells, and whether that is a
 # property of the fixture or of one draw of its interfering traffic. Built
@@ -1470,7 +1543,7 @@ MODE_TWO_CELL ?= --seeds
 #: the two-cell fixture over forty draws of its traffic (MODE_TWO_CELL=--fixture hashes it stage by stage)
 probe-two-cell: $(TESTS)/lte_dsp_test.c $(TESTS)/two_cell_sweep.inc \
 		$(TESTS)/check.h $(SRC)/tech/lte_dsp.c $(SRC)/tech/lte_dsp.h \
-		$(SRC)/tech/lte_mib.c $(SRC)/tech/lte_mib.h $(SRC)/tech/lte_gold.h \
+		$(SRC)/tech/lte_mib.c $(SRC)/tech/lte_mib.h $(SRC)/tech/lte_gold.h $(SRC)/tech/lte_convolutional.h \
 		$(SRC)/core/device_profile.h
 	@mkdir -p $(BUILD)
 	$(Q)$(CC) $(CFLAGS) -Wno-unused-function $(SRC_INC) -I$(TESTS) \

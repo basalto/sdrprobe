@@ -25,7 +25,8 @@
  * in the central 1.08 MHz of a carrier whatever its real bandwidth, precisely
  * so a handset can find a cell before it knows how wide it is. Everything
  * above the MIB -- SIB1 and the rest -- is spread across the full bandwidth
- * and is simply not in these samples.
+ * and is simply not in these samples. lte_sib1.h reads it from samples taken
+ * at the whole-cell rate instead (ADR-0030).
  */
 
 /* The grid. 128 * 15 kHz = 1.92 MHz, and every count below follows from it. */
@@ -594,6 +595,9 @@ int lte_crs_subcarriers(int pci, int slot, int symbol, int port, int *indices);
  * DC, which LTE does not use. Index it through lte_subcarrier_bin(), which is
  * where the skip over DC lives.
  */
+/* In place, for any power of two. The inverse divides by the size. */
+void lte_fft(float *re, float *im, int size, int inverse);
+
 void lte_symbol_fft(const float *i_samples, const float *q_samples,
                     float *real_out, float *imag_out);
 /* The FFT bin a physical subcarrier lands in. DC (0) is unused by LTE, so

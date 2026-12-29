@@ -146,8 +146,9 @@ static int still_settling(struct acquisition *acq, uint32_t len) {
     return settling;
 }
 
-void publish_block(struct acquisition *acq, const unsigned char *data,
-                          uint32_t len) {
+static void publish_block_at(struct acquisition *acq,
+                             const unsigned char *data, uint32_t len,
+                             double ended_at) {
     struct latest_block *latest = &acq->latest;
     uint32_t valid_len;
 
@@ -181,6 +182,7 @@ void publish_block(struct acquisition *acq, const unsigned char *data,
         latest->overwritten_blocks++;
     memcpy(latest->data, data, valid_len);
     latest->len = valid_len;
+    latest->ended_at = ended_at;
     latest->generation++;
     latest->published_blocks++;
     latest->ready = 1;
@@ -190,6 +192,16 @@ void publish_block(struct acquisition *acq, const unsigned char *data,
         return;
     iq_ring_push(&acq->ring, data, valid_len, 0.0);
     record_capture(acq, data, valid_len);
+}
+
+void publish_block(struct acquisition *acq, const unsigned char *data,
+                   uint32_t len) {
+    struct timespec now;
+
+    /* Before the slot is asked for, which can wait. */
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    publish_block_at(acq, data, len,
+                     (double)now.tv_sec + (double)now.tv_nsec / 1e9);
 }
 
 static void finish_worker(struct acquisition *acq, const char *error) {
@@ -342,6 +354,8 @@ void *file_worker(void *arg) {
     }
 
     const size_t block_bytes = acquisition_block_bytes(acq);
+    const double byte_rate =
+        (double)(block_bytes / SAMPLE_BLOCK_PAIRS) * acq->sample_rate;
 
     while (!worker_stop_requested(acq)) {
         size_t filled = 0;
@@ -370,7 +384,8 @@ void *file_worker(void *arg) {
                    instead of decoding it again. */
                 if (!acq->capture_loop) {
                     if (filled > 0)
-                        publish_block(acq, block, (uint32_t)filled);
+                        publish_block_at(acq, block, (uint32_t)filled,
+                                         (double)position / byte_rate);
                     finish_worker(acq, NULL);
                     return NULL;
                 }
@@ -386,11 +401,13 @@ void *file_worker(void *arg) {
         if (worker_stop_requested(acq))
             break;
 
-        publish_block(acq, block, (uint32_t)block_bytes);
         /* A block is SAMPLE_BLOCK_PAIRS pairs on every container now, so this
            is a constant again -- and it is the *pair* count, which is what
            real time is measured in. */
         published_pairs += SAMPLE_BLOCK_PAIRS;
+        publish_block_at(acq, block, (uint32_t)block_bytes,
+                         (double)(position ? position
+                                           : acq->capture_bytes) / byte_rate);
         /* Pacing exists so playback looks like a receiver. A lossless run has
            no display to feed and publish_block already waits for the consumer,
            so pacing would only make the check slower. */
@@ -419,6 +436,7 @@ int consume_latest(struct acquisition *acq, struct slot_snapshot *snapshot) {
     if (latest->ready && latest->generation != acq->consumed_generation) {
         memcpy(acq->raw, latest->data, latest->len);
         acq->raw_len = latest->len;
+        acq->raw_ended_at = latest->ended_at;
         acq->consumed_generation = latest->generation;
         latest->ready = 0;
         latest->processed_blocks++;

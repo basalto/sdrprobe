@@ -227,6 +227,11 @@ const HELP = {
         + 'synchronisation signals were found.'],
       ['Broadcast', 'what the cell says about itself. It is shown once two '
         + 'messages agree, because one can pass its check by chance.'],
+      ['Read again', 'asks the cell once more whose it is: the operator, the '
+        + 'tracking area code, the LTE cell identity, and whether it is '
+        + 'barred. That is read once for each cell. It needs the whole width '
+        + 'of the cell, so the receiver samples faster for a moment and the '
+        + 'measurements stop until it is done.', 'lte-again'],
       ['Show charts', 'swaps the waterfall for the search itself: both '
         + 'synchronisation signals, the channel, the antennas and the '
         + 'broadcast symbols.', 'lte-charts'],

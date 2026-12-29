@@ -1,0 +1,134 @@
+#ifndef LTE_SIB1_SESSION_H
+#define LTE_SIB1_SESSION_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+#include "tech/lte_dsp.h"
+#include "tech/lte_mib.h"
+#include "tech/lte_sib1.h"
+#include "tech/lte_sib1_message.h"
+
+/*
+ * One read of System Information Block 1 per cell, and the sample rate it
+ * takes (ADR-0030).
+ *
+ * The narrow chain finds a cell and believes its Master Information Block.
+ * This then says what rate the receiver should borrow, tries each block until
+ * one passes its parity or the time runs out, and says when to give the rate
+ * back. **It does not touch the receiver**: it says what it wants and is told
+ * what happened, as survey_session.h does, so every transition can be checked
+ * without one.
+ *
+ * What came of it is kept **per identity**, not for the last cell seen. One
+ * carrier can hold two cells that the search alternates between, and
+ * forgetting at each change would borrow the rate again every few blocks.
+ */
+
+/*
+ * How long a borrowed rate may go on without an answer. Of 729 live reads on
+ * the B210, the 678 at 4 dB of RS-SINR or better took 0.2 s at most. At about
+ * 3 dB, 51 took 0.5 s in the middle and 3.2 at worst. Below that most of a
+ * minute's attempts read nothing, and waiting longer only keeps the
+ * measurements stopped (.scratch/lte-sib1/issues/06).
+ */
+#define LTE_SIB1_LIMIT_SECONDS 4.0
+
+#define LTE_SIB1_CELLS 8
+
+enum lte_sib1_outcome {
+    LTE_SIB1_WAITING,        /* not answered yet */
+    LTE_SIB1_ANSWERED,
+    LTE_SIB1_OUT_OF_REACH,   /* the source cannot sample the whole cell */
+    LTE_SIB1_REFUSED,        /* it can, and would not move */
+    LTE_SIB1_TIMED_OUT
+};
+
+struct lte_sib1_cell {
+    struct lte_control_config cell;
+    enum lte_sib1_outcome outcome;
+    struct lte_sib1_message message;    /* when answered */
+    uint32_t rate_needed_hz;
+    uint32_t rate_reach_hz;             /* the source's, when out of reach */
+    uint64_t blocks_tried;
+    uint64_t parity_failures;
+    int copies;                         /* added up to read it */
+    double seconds;                     /* spent on it */
+};
+
+struct lte_sib1_session {
+    uint32_t frequency_hz;              /* the carrier all of this is about */
+    int count;
+    struct lte_sib1_cell cells[LTE_SIB1_CELLS];     /* oldest first */
+    int have_current;                   /* the cell last seen is cells[current] */
+    int current;
+    double frequency_offset_hz;
+    int extended_cp;                    /* and so cannot be read here */
+
+    int borrowed;
+    double borrowed_at;
+    struct lte_sib1_combine combine;    /* of the current cell */
+};
+
+void lte_sib1_session_reset(struct lte_sib1_session *s);
+
+/* Whether a tuning is still on that carrier. A receiver reads the same request
+   back a hertz or two apart at two sample rates. */
+int lte_sib1_session_on_carrier(const struct lte_sib1_session *s,
+                                uint32_t frequency_hz);
+
+/* The narrow chain found a cell at this tuning. `mib` is its broadcast when
+   this block confirmed one, NULL otherwise. Another tuning forgets every cell. */
+void lte_sib1_session_observe(struct lte_sib1_session *s, uint32_t frequency_hz,
+                              const struct lte_cell *cell,
+                              const struct lte_mib *mib);
+
+/* The cell last seen, once its broadcast has been believed; NULL before. */
+const struct lte_sib1_cell *
+lte_sib1_session_current(const struct lte_sib1_session *s);
+
+/*
+ * The rate to borrow now, or 0 for none. `reach_hz` is the fastest the source
+ * samples; a cell needing more is marked so here, once.
+ */
+uint32_t lte_sib1_session_wants(struct lte_sib1_session *s,
+                                uint32_t sample_rate_hz, uint32_t reach_hz);
+
+/* What came of asking: the receiver moved, or would not. */
+void lte_sib1_session_borrowed(struct lte_sib1_session *s, double now);
+void lte_sib1_session_refused(struct lte_sib1_session *s);
+
+/*
+ * Try a block. Returns 1 only for the one that gave the message. A rate that
+ * does not cover the cell is not a try. `now` is what the time limit is
+ * measured on while the rate is borrowed; with nothing borrowed it is the
+ * signal tried that counts, since a recording can be read at any speed.
+ */
+int lte_sib1_session_feed(struct lte_sib1_session *s,
+                          const struct lte_sib1_samples *in, double now,
+                          struct lte_sib1_work *work);
+
+/* Whether the whole-cell rate is being held for this. */
+static inline int
+lte_sib1_session_borrowing(const struct lte_sib1_session *s) {
+    return s->borrowed;
+}
+
+/* Whether the borrowed rate has served its purpose. */
+int lte_sib1_session_done(const struct lte_sib1_session *s);
+
+/* The rate went back. A read cut short is asked for again. */
+void lte_sib1_session_returned(struct lte_sib1_session *s);
+
+/* Forget the current cell's answer, so that it is read again. */
+void lte_sib1_session_again(struct lte_sib1_session *s);
+
+/* An outcome as one word, for a report a script reads. */
+const char *lte_sib1_outcome_name(enum lte_sib1_outcome outcome);
+
+/* What there is instead of an answer, as a sentence; empty when there is one
+   or when no cell's broadcast has been believed. */
+void lte_sib1_session_status(const struct lte_sib1_session *s, char *out,
+                             size_t cap);
+
+#endif

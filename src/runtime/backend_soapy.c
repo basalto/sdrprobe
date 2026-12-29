@@ -28,6 +28,7 @@
  */
 
 #include "runtime/device_backend.h"
+#include "runtime/stream_gate.h"
 
 #ifdef HAVE_SOAPY
 
@@ -43,7 +44,7 @@
 
 /*
  * The backend's own handle. The device is SoapySDR's; the RX stream and the
- * stop flag are ours. `stop` is set from another thread (the caller's `stop`)
+ * stop flag are ours. `stop` is asked for from another thread (stream_gate.h)
  * while `stream` loops on the worker thread, exactly as the capture backend's
  * flag is -- a single word polled, no queue (ADR-0002).
  */
@@ -55,7 +56,7 @@ struct soapy_handle {
     uint32_t tuned_hz;  /* the frequency wanted, 0 before the first tuning */
     int has_gps;        /* a GPS the driver can read */
     int gps_pulse;      /* and its pulse is the one being timed */
-    volatile int stop;
+    struct stream_gate gate;
 };
 
 /* RX channel 0. MIMO is out of scope for this ticket (07, "Not in scope"). */
@@ -312,13 +313,12 @@ static int soapy_flush(struct device_session *s) {
  * design (ADR-0002), so an overflow is dropped and streaming continues rather
  * than queued. The read timeout is short so `stop` is noticed promptly.
  */
-static int soapy_stream(struct device_session *s, device_block_fn cb, void *ctx,
-                        uint32_t block_bytes) {
-    struct soapy_handle *h = s ? s->handle : NULL;
+static int stream_blocks(struct soapy_handle *h, device_block_fn cb, void *ctx,
+                         uint32_t block_bytes) {
     uint8_t *block;
     size_t elems_per_block;
 
-    if (!h || !cb || block_bytes == 0 || (block_bytes % 4) != 0)
+    if (!cb || block_bytes == 0 || (block_bytes % 4) != 0)
         return -1;
     elems_per_block = block_bytes / 4;   /* S16 I/Q = 4 bytes per pair */
 
@@ -338,10 +338,9 @@ static int soapy_stream(struct device_session *s, device_block_fn cb, void *ctx,
         return -1;
     }
 
-    h->stop = 0;
-    while (!h->stop) {
+    while (!stream_gate_stopping(&h->gate)) {
         size_t filled = 0;   /* pairs */
-        while (filled < elems_per_block && !h->stop) {
+        while (filled < elems_per_block && !stream_gate_stopping(&h->gate)) {
             void *buffs[1];
             int flags = 0;
             long long time_ns = 0;
@@ -368,12 +367,23 @@ static int soapy_stream(struct device_session *s, device_block_fn cb, void *ctx,
     return 0;
 }
 
-static int soapy_stop(struct device_session *s) {
+static int soapy_stream(struct device_session *s, device_block_fn cb, void *ctx,
+                        uint32_t block_bytes) {
     struct soapy_handle *h = s ? s->handle : NULL;
+    int result;
+
     if (!h)
         return -1;
-    h->stop = 1;
-    return 0;
+    stream_gate_open(&h->gate);
+    result = stream_blocks(h, cb, ctx, block_bytes);
+    stream_gate_close(&h->gate);
+    return result;
+}
+
+static int soapy_stop(struct device_session *s) {
+    struct soapy_handle *h = s ? s->handle : NULL;
+
+    return h ? stream_gate_stop(&h->gate) : -1;
 }
 
 /*

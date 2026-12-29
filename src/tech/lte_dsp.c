@@ -43,46 +43,40 @@
 
 
 /* ------------------------------------------------------------------ */
-/* A 128-point FFT, hand-written and self-contained (ADR-0003).        */
+/* The FFT, hand-written and self-contained (ADR-0003).                */
 /* ------------------------------------------------------------------ */
 
-static void fft128(float *re, float *im, int inverse) {
-    const unsigned int n = LTE_FFT_SIZE;
-    unsigned int i, j, len;
+void lte_fft(float *re, float *im, int size, int inverse) {
+    int i, j = 0, length, k;
 
-    for (i = 1, j = 0; i < n; i++) {
-        unsigned int bit = n >> 1;
+    for (i = 1; i < size; i++) {
+        int bit = size >> 1;
         for (; j & bit; bit >>= 1)
             j ^= bit;
         j ^= bit;
         if (i < j) {
-            float tr = re[i]; re[i] = re[j]; re[j] = tr;
-            float ti = im[i]; im[i] = im[j]; im[j] = ti;
+            float t = re[i]; re[i] = re[j]; re[j] = t;
+            t = im[i]; im[i] = im[j]; im[j] = t;
         }
     }
-    for (len = 2; len <= n; len <<= 1) {
-        double step = 2.0 * M_PI / (double)len * (inverse ? 1.0 : -1.0);
-        unsigned int half = len >> 1;
-        for (i = 0; i < n; i += len) {
-            for (j = 0; j < half; j++) {
-                double angle = step * (double)j;
-                float wr = (float)cos(angle);
-                float wi = (float)sin(angle);
-                float ur = re[i + j], ui = im[i + j];
-                float vr = re[i + j + half] * wr - im[i + j + half] * wi;
-                float vi = re[i + j + half] * wi + im[i + j + half] * wr;
-                re[i + j] = ur + vr;
-                im[i + j] = ui + vi;
-                re[i + j + half] = ur - vr;
-                im[i + j + half] = ui - vi;
+    for (length = 2; length <= size; length *= 2) {
+        double step = 2.0 * M_PI / length * (inverse ? 1.0 : -1.0);
+        for (k = 0; k < length / 2; k++) {
+            float wr = (float)cos(step * k), wi = (float)sin(step * k);
+            for (i = k; i < size; i += length) {
+                int o = i + length / 2;
+                float tr = re[o] * wr - im[o] * wi;
+                float ti = re[o] * wi + im[o] * wr;
+                re[o] = re[i] - tr;
+                im[o] = im[i] - ti;
+                re[i] += tr;
+                im[i] += ti;
             }
         }
     }
-    if (inverse) {
-        for (i = 0; i < n; i++) {
-            re[i] /= (float)n;
-            im[i] /= (float)n;
-        }
+    for (i = 0; inverse && i < size; i++) {
+        re[i] /= (float)size;
+        im[i] /= (float)size;
     }
 }
 
@@ -99,7 +93,7 @@ void lte_symbol_fft(const float *i_samples, const float *q_samples,
         real_out[n] = i_samples[n];
         imag_out[n] = q_samples[n];
     }
-    fft128(real_out, imag_out, 0);
+    lte_fft(real_out, imag_out, LTE_FFT_SIZE, 0);
 }
 
 /* The same, with a frequency offset taken out first. The rotation is measured
@@ -122,7 +116,7 @@ static void symbol_fft_corrected(const float *i_samples, const float *q_samples,
         real_out[n] = ir * cr - qi * ci;
         imag_out[n] = ir * ci + qi * cr;
     }
-    fft128(real_out, imag_out, 0);
+    lte_fft(real_out, imag_out, LTE_FFT_SIZE, 0);
 }
 
 
@@ -405,7 +399,7 @@ static void pss_reference_build(int n_id_2, struct pss_reference *reference) {
         grid_re[bin] = seq_re[n];
         grid_im[bin] = seq_im[n];
     }
-    fft128(grid_re, grid_im, 1);
+    lte_fft(grid_re, grid_im, LTE_FFT_SIZE, 1);
 
     reference->half_energy[0] = 0.0;
     reference->half_energy[1] = 0.0;

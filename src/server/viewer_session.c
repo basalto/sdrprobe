@@ -79,6 +79,8 @@ static int handle_action(struct app *app, const struct viewer_command *cmd,
         return decode_gsm_back(app, error, cap);
     case VIEWER_ACTION_LTE_BAND:
         return decode_lte_band(app, cmd->value, error, cap);
+    case VIEWER_ACTION_LTE_READ_AGAIN:
+        return decode_lte_read_again(app, error, cap);
     case VIEWER_ACTION_GSM_RECORD:
         return decode_record(app, DECODE_GSM, 0.0, error, cap);
     case VIEWER_ACTION_LTE_RECORD:
@@ -1225,7 +1227,10 @@ int viewer_session_run(struct app *app) {
         }
 
         published = monotonic_seconds() - started;
-        viewer_link_poll(&link, VIEWER_SESSION_POLL_MS);
+        /* A block at LTE's borrowed rate is 8.5 ms, and the usual wait would
+           sleep through two of every three. It is held four seconds at most. */
+        viewer_link_poll(&link, lte_sib1_session_borrowing(&app->lte.sib1)
+                                    ? 1 : VIEWER_SESSION_POLL_MS);
         if (debug_log_active()) {
             struct loop_pass pass;
             double end = monotonic_seconds() - started;

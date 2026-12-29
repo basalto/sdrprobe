@@ -93,6 +93,7 @@ static const struct {
     { "adsb", "home", VIEWER_ACTION_ADSB_HOME, ACTION_BARE },
     { "gsm",  "back", VIEWER_ACTION_GSM_BACK,  ACTION_BARE },
     { "lte",  "band", VIEWER_ACTION_LTE_BAND,  ACTION_NUMBER },
+    { "lte",  "again", VIEWER_ACTION_LTE_READ_AGAIN, ACTION_BARE },
     { "gsm",  "record", VIEWER_ACTION_GSM_RECORD,  ACTION_BARE },
     { "lte",  "record", VIEWER_ACTION_LTE_RECORD,  ACTION_BARE },
     { "adsb", "record", VIEWER_ACTION_ADSB_RECORD, ACTION_BARE },
@@ -792,6 +793,7 @@ int viewer_command_moves_receiver(const struct viewer_command *cmd) {
         case VIEWER_ACTION_ADSB_HOME:
         case VIEWER_ACTION_GSM_BACK:
         case VIEWER_ACTION_LTE_BAND:
+        case VIEWER_ACTION_LTE_READ_AGAIN:
             return 1;
         case VIEWER_ACTION_GSM_RECORD:
         case VIEWER_ACTION_LTE_RECORD:

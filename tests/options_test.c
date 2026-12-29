@@ -175,6 +175,17 @@ static void test_conflicting_flags(void) {
        contradiction rather than something to quietly override (ADR-0014). */
     rejects("--earfcn 6200 --sample-rate 2M");
     rejects("--technology lte --sample-rate 2400000");
+    /* The whole-cell rates are for a capture; live, the rate is borrowed
+       (ADR-0030). */
+    rejects("--earfcn 6300 --sample-rate 15360000");
+    accepts("--earfcn 6300 --sample-rate 15360000 --file x.bin");
+    accepts("--technology lte --sample-rate 3840000 --file x.bin");
+    accepts("--technology lte --sample-rate 7680000 --file x.bin");
+    rejects("--technology lte --sample-rate 5760000 --file x.bin");
+    accepts("--technology lte --sample-rate 30720000 --file x.bin");
+    rejects("--technology lte --sample-rate 61440000 --file x.bin");
+    rejects("--earfcn 6300 --sample-rate 30720000");
+    rejects("--technology lte --sample-rate 2M --file x.bin");
     /* A band scan walks the band; a decode reads one tuning; a survey prints
        its own list. No two of them share a stdout or a receiver. */
     rejects("--lte-scan 20");                       /* needs headless */
@@ -182,8 +193,8 @@ static void test_conflicting_flags(void) {
     rejects("headless --lte-scan 20 --survey --survey-range 791M:821M");
     rejects("headless --lte-scan 20 --earfcn 6200");
     rejects("headless --lte-scan 20 --file testfiles/lte_b20_pci28.bin");
-    rejects("headless --lte-scan 3");             /* out of a dongle's reach */
     rejects("headless --lte-scan 0");
+    rejects("headless --lte-scan 101");
     rejects("headless --lte-scan 20 --technology gsm");
     rejects("--arfcn 73 --technology adsb");
     rejects("--arfcn 0");
@@ -232,6 +243,7 @@ static void test_conflicting_flags(void) {
             "--file testfiles/lte_b20_pci28.bin");
     accepts("--earfcn 6200 --sample-rate 1920000");
     accepts("headless --lte-scan 20");
+    accepts("headless --lte-scan 3");        /* the receiver says, later */
     accepts("--view spectrum --duration 5");
     accepts("headless --lte-scan 28 --gain max");
     accepts("headless --technology lte --record-seconds 2");
