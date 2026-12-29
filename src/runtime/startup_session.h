@@ -362,7 +362,7 @@ struct startup_session {
     /* The LTE walk, when GSM had nothing. */
     const struct lte_band *band;
     int lte_index;              /* which candidate of the band */
-    struct lte_scan_channel lte_channel;    /* what this one has said so far */
+    struct lte_scan_looks lte_looks;    /* what this one has said so far */
     unsigned int earfcn;        /* the channel chosen, or 0 */
     int pci;
     float pss;

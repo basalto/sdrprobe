@@ -339,6 +339,42 @@ static void test_power_without_a_tone_falls_through_to_lte(void) {
                s.phase != STARTUP_SCAN_GSM && s.phase != STARTUP_MEASURE_GSM);
 }
 
+/* One block of a cell whose broadcast reads is a reference; seen and not read,
+   it would take two. */
+static void test_a_cell_that_reads_is_taken_at_once(void) {
+    enum { BLOCK = 131072 };
+    static uint8_t raw[2 * BLOCK];
+    static float i_samples[BLOCK], q_samples[BLOCK];
+    struct startup_session s;
+    struct startup_session_event ev;
+    struct startup_block block;
+    FILE *file = fopen("testfiles/lte_b20_pci28.bin", "rb");
+    size_t got, n;
+
+    if (!file) {
+        printf("  (no testfiles/lte_b20_pci28.bin, skipped)\n");
+        return;
+    }
+    got = fread(raw, 1, sizeof(raw), file);
+    fclose(file);
+    check_size("a whole block", got, sizeof(raw));
+    for (n = 0; n < BLOCK; n++) {
+        i_samples[n] = (float)raw[2 * n] - 127.5f;
+        q_samples[n] = (float)raw[2 * n + 1] - 127.5f;
+    }
+    memset(&block, 0, sizeof(block));
+    block.i_samples = i_samples;
+    block.q_samples = q_samples;
+    block.pair_count = BLOCK;
+    block.sample_rate = LTE_SAMPLE_RATE_HZ;
+
+    startup_session_begin(&s, RATE, 0, 0, lte_band_for_number(20), 0.0, &ev);
+    startup_session_retuned(&s, 0.0);
+    startup_session_tick(&s, &block, 1, 1.0, &ev);
+    check_int("measured from the first look", s.phase, STARTUP_MEASURE_LTE);
+    check_int("against the cell that read", s.pci, 28);
+}
+
 static void test_an_empty_band_finds_nothing_and_says_so(void) {
     struct startup_session s;
     struct startup_session_event ev;
@@ -1220,6 +1256,7 @@ int main(void) {
     test_a_long_search_keeps_the_last_it_passed_over();
     test_the_measured_correction_is_the_error_that_was_there();
     test_power_without_a_tone_falls_through_to_lte();
+    test_a_cell_that_reads_is_taken_at_once();
     test_an_empty_band_finds_nothing_and_says_so();
     test_the_settle_is_timed_from_the_tuning();
     test_a_measurement_does_not_believe_blocks_before_the_retune();

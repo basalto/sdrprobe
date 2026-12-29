@@ -355,7 +355,7 @@ C sources and headers live in `src/`; hardware-free DSP test sources live in
   not obvious: LTE cannot be swept ten channels to a tuning the way GSM is,
   because the primary sequence is found by a time-domain correlation that a
   frequency error of more than a few kilohertz destroys. It also decides what a
-  channel's looks add up to, `struct lte_scan_channel`, for the band scan and
+  channel's looks add up to, `struct lte_scan_looks`, for the band scan and
   Auto calibration both.
 - `src/tech/lte_hold.h` / `src/tech/lte_hold.c` — the cells of a carrier whose
   broadcast has been read, found again in later blocks at the place they

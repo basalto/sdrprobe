@@ -12,12 +12,12 @@
 /*
  * The two gates, and why the second one carries the weight.
  *
- * A PSS correlation is a maximum over 28800 alignments -- 9600 sample offsets
- * against three roots -- so noise alone reaches further than intuition
- * suggests. Measured over a hundred blocks of pure noise the peak got to
- * 0.353, while a cell at 16 dB never fell below 0.723. A threshold anywhere
- * between them would separate those two populations, but a weak cell off a
- * rooftop antenna is not the 16 dB case, so this one is set low on purpose:
+ * The place is chosen over the whole block, and the peak is the strongest
+ * half-frame there. In noise that is still a maximum over a dozen, so it
+ * reaches further than intuition suggests: 0.341 over 200 whole blocks, and
+ * 0.378 over as many of 10 ms. The weakest of 1035 blocks on air whose
+ * broadcast read came to 0.321, so nothing separates the two and this is low
+ * on purpose:
  * passing it means a candidate worth taking to the secondary sequence, not a
  * cell. Nothing is claimed on the strength of it alone.
  */
@@ -456,12 +456,14 @@ static void pss_reference_build(int n_id_2, struct pss_reference *reference) {
     }
 }
 
-/* The correlation of one root at one alignment, normalised the way the search
-   normalises it. Used by the search's inner loop and, afterwards, to walk a
-   window either side of the peak for the trace. */
-static float pss_score_at(const float *i_samples, const float *q_samples,
-                          size_t start, const struct pss_reference *ref) {
-    double magnitude[2];
+/* One root against the samples at one alignment, each half of the symbol on
+   its own. */
+struct pss_halves {
+    double re[2], im[2], energy[2];
+};
+static void pss_correlate(const float *i_samples, const float *q_samples,
+                          size_t start, const struct pss_reference *ref,
+                          struct pss_halves *out) {
     int half, n;
     for (half = 0; half < 2; half++) {
         double cr = 0.0, ci = 0.0, energy = 0.0;
@@ -474,12 +476,32 @@ static float pss_score_at(const float *i_samples, const float *q_samples,
             ci += (double)xi * ref->re[n] - (double)xr * ref->im[n];
             energy += (double)xr * xr + (double)xi * xi;
         }
-        if (energy <= 0.0)
+        out->re[half] = cr;
+        out->im[half] = ci;
+        out->energy[half] = energy;
+    }
+}
+
+/* What that comes to, normalised the way the search normalises it. */
+static float pss_score(const struct pss_halves *seen,
+                       const struct pss_reference *ref) {
+    double magnitude[2];
+    int half;
+    for (half = 0; half < 2; half++) {
+        if (seen->energy[half] <= 0.0)
             return 0.0f;
-        magnitude[half] = sqrt(cr * cr + ci * ci) /
-                          sqrt(energy * ref->half_energy[half]);
+        magnitude[half] = sqrt(seen->re[half] * seen->re[half] +
+                               seen->im[half] * seen->im[half]) /
+                          sqrt(seen->energy[half] * ref->half_energy[half]);
     }
     return (float)(0.5 * (magnitude[0] + magnitude[1]));
+}
+
+static float pss_score_at(const float *i_samples, const float *q_samples,
+                          size_t start, const struct pss_reference *ref) {
+    struct pss_halves seen;
+    pss_correlate(i_samples, q_samples, start, ref, &seen);
+    return pss_score(&seen, ref);
 }
 
 /*
@@ -564,7 +586,8 @@ static void pss_fold_block(const float *i_samples, const float *q_samples,
         size_t have = pair_count - at < PSS_PIECE ? pair_count - at
                                                   : PSS_PIECE;
         int count = starts - at < PSS_STEP ? (int)(starts - at) : PSS_STEP;
-        double sum = 0.0;
+        double sum = 0.0, all = 0.0;
+        float least;
 
         memset(piece_re, 0, sizeof(piece_re));
         memset(piece_im, 0, sizeof(piece_im));
@@ -582,6 +605,12 @@ static void pss_fold_block(const float *i_samples, const float *q_samples,
                        (double)piece_im[from] * piece_im[from];
             }
         }
+        /* Silence has no score. What the running sum leaves there is rounding,
+           and so is what the transform does, and one over the other is not. */
+        for (n = 0; n < PSS_PIECE; n++)
+            all += (double)piece_re[n] * piece_re[n] +
+                   (double)piece_im[n] * piece_im[n];
+        least = (float)(all * 1e-9);
         fft_run(piece_re, piece_im, PSS_PIECE, turn_re, turn_im);
 
         for (r = 0; r < LTE_N_ID_2_COUNT; r++) {
@@ -604,7 +633,7 @@ static void pss_fold_block(const float *i_samples, const float *q_samples,
                 float b = re[1][o] * re[1][o] + im[1][o] * im[1][o];
                 /* The square of half the sum of the two halves' magnitudes,
                    each against the energy it was taken over. */
-                score[n] = e0 > 0.0f && e1 > 0.0f
+                score[n] = e0 > least && e1 > least
                                ? 0.25f * (a / e0 + b / e1 +
                                           2.0f * sqrtf(a / e0 * (b / e1)))
                                : 0.0f;
@@ -692,21 +721,20 @@ static float pss_read_place(const float *i_samples, const float *q_samples,
 
     for (k = 0; (at = (size_t)pss_place((long)first, drift, k)) +
                     LTE_FFT_SIZE <= pair_count; k++) {
-        double c_re[2] = { 0.0, 0.0 }, c_im[2] = { 0.0, 0.0 }, energy = 0.0;
-        float score = pss_score_at(i_samples, q_samples, at, root);
-        int n;
-        for (n = 0; n < LTE_FFT_SIZE; n++) {
-            int half = n < PSS_HALF ? 0 : 1;
-            double xr = i_samples[at + (size_t)n], xi = q_samples[at + (size_t)n];
-            c_re[half] += xr * root->re[n] + xi * root->im[n];
-            c_im[half] += xi * root->re[n] - xr * root->im[n];
-            energy += xr * xr + xi * xi;
-        }
+        struct pss_halves seen;
+        double energy;
+        float score;
+
+        pss_correlate(i_samples, q_samples, at, root, &seen);
+        score = pss_score(&seen, root);
+        energy = seen.energy[0] + seen.energy[1];
         if (score > strongest)
             strongest = score;
         if (energy > 0.0) {
-            turn_re += (c_re[1] * c_re[0] + c_im[1] * c_im[0]) / energy;
-            turn_im += (c_im[1] * c_re[0] - c_re[1] * c_im[0]) / energy;
+            turn_re += (seen.re[1] * seen.re[0] + seen.im[1] * seen.im[0]) /
+                       energy;
+            turn_im += (seen.im[1] * seen.re[0] - seen.re[1] * seen.im[0]) /
+                       energy;
         }
     }
     *offset_hz = atan2(turn_im, turn_re) * sample_rate /
@@ -1365,6 +1393,7 @@ static int cell_from_pss(const float *i_samples, const float *q_samples,
  * neighbour's or nobody's: over 679 blocks it chose a cell that could be read
  * in 607, and the two together in 648. The secondary one alone was right in
  * 614, because a strong cell's makes a fair match under another root as well.
+ * The ticket has the counts (.scratch/lte-operator-attribution/issues/04).
  */
 static int search_roots(const float *i_samples, const float *q_samples,
                         size_t pair_count, double sample_rate,
@@ -1376,21 +1405,27 @@ static int search_roots(const float *i_samples, const float *q_samples,
     int chosen = -1, r;
 
     memset(cells, 0, LTE_N_ID_2_COUNT * sizeof(*cells));
+    /* Each root has to pass on its own. The one that adds up to most may have
+       no half-frame that does. */
     if (pss_detect_scan(i_samples, q_samples, pair_count, sample_rate, &best,
-                        per_root) <= 0)
+                        per_root) < 0 ||
+        (!per_root[0].detected && !per_root[1].detected &&
+         !per_root[2].detected))
         return -1;
     for (r = 0; r < LTE_N_ID_2_COUNT; r++) {
         float together;
         if (cell_from_pss(i_samples, q_samples, pair_count, sample_rate,
                           per_root[r], &cells[r], NULL) != 1)
             continue;
-        together = cells[r].pss_correlation * cells[r].sss_correlation;
+        together = lte_cell_strength(&cells[r]);
         if (together > most) {
             most = together;
             chosen = r;
         }
     }
     r = chosen < 0 ? best.n_id_2 : chosen;
+    while (!per_root[r].detected)
+        r = (r + 1) % LTE_N_ID_2_COUNT;
     if (trace) {
         pss_profile(i_samples, q_samples, pair_count, r,
                     (long)per_root[r].useful_start, trace);

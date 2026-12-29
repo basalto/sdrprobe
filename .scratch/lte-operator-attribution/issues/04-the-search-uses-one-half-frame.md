@@ -86,7 +86,7 @@ without LTE. The largest factor over a whole block was 1.244 against the 1.3
 asked for.
 
 The band scan reads broadcasts now, counts each identity on its own, and
-confirms with the same looks (`struct lte_scan_channel`). Carriers listed on the
+confirms with the same looks (`struct lte_scan_looks`). Carriers listed on the
 B210, old and new taking turns:
 
 | | carriers | before | after |
@@ -99,6 +99,34 @@ B210, old and new taking turns:
 2 on band 8 and 4 on band 3. Its miss was EARFCN 6400: the sweep read PCI 402
 there and the confirmation then dropped the carrier, because only 190 answered.
 The last looks give the entry to the cell that reads.
+
+**It finds PCI 28 less often than the prototype did in the bad spells.** Over the
+six captures of 6200 it names and reads 28 in 508 blocks of 560, and in 512 when
+every cell it names is counted, against 543. The prototype read the broadcast of
+every identity it could think of, up to nine a block. Of the 206 bad blocks:
+
+| | 28 read |
+| --- | --- |
+| as built, one cell | 154 |
+| as built, every cell | 158 |
+| every root, without the coherence gate on neighbours | 164 |
+| the same, three places of each root | 164 |
+| the same, the factor at 1.2 | 171 |
+| the same, no factor at all | 181 |
+
+More places are worth nothing. Without the factor the one cell named is right
+in 153, so loosening it buys nothing where one cell is asked for. A recalled
+cell needs neither gate, so the hold makes up some of this once 28 has been read.
+
+What the constants in `src/tech/lte_dsp.c` rest on: the factor passed in 660 of
+the 676 blocks whose broadcast could be read then. In 277 blocks without LTE it
+came to 1.244 at most over a whole block, 1.34 over five symbols and 1.51 over
+two. Of 679 blocks, the cell chosen could be read in 607 by the primary sequence
+alone, 614 by the secondary and 648 by both.
+
+**Auto calibration** takes its LTE reference by the same rule as the band scan,
+so a cell that reads is taken at the first look, and an identity seen twice
+counts with another in between.
 
 **Two carriers hold a second cell.** 6400 has PCI 190 and 402, and 6300 has 59
 and 156. All four read their broadcasts in recordings of 6 s. The scan lists one

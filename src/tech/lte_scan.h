@@ -90,8 +90,9 @@
  * extra look it takes is paid three hundred times over.
  *
  * A pass at the end can, because by then there are only the few entries the
- * sweep listed. Each is revisited and asked five more times, and keeps its
- * place only if the identity it was listed under comes back at least twice.
+ * sweep listed. Each is revisited and asked up to five more times, and keeps
+ * its place when its broadcast reads once or its identity comes back twice.
+ * lte_scan_confirm() has the whole rule, and when another cell takes the place.
  * For a handful of cells that is about four seconds -- the cheapest certainty
  * in the whole scan, and the reason the sweep is allowed to stay generous.
  */
@@ -169,9 +170,9 @@ static inline int lte_scan_better(const struct lte_found_cell *a,
  * was, and another in between began the count again, so two cells taking turns
  * on one carrier could keep each other off the list for ever.
  */
-#define LTE_SCAN_IDENTITIES 8
-struct lte_scan_channel {
-    int looks;
+#define LTE_SCAN_IDENTITIES (LTE_SCAN_MAX_LOOKS * LTE_MAX_CELLS_PER_CARRIER)
+struct lte_scan_looks {
+    int taken;
     int count;
     struct {
         struct lte_cell cell;   /* the last sighting */
@@ -180,60 +181,58 @@ struct lte_scan_channel {
     } identity[LTE_SCAN_IDENTITIES];
 };
 
-static inline void lte_scan_channel_clear(struct lte_scan_channel *channel) {
-    channel->looks = 0;
-    channel->count = 0;
+static inline void lte_scan_looks_clear(struct lte_scan_looks *looks) {
+    looks->taken = 0;
+    looks->count = 0;
 }
 
 /* One cell of the look being taken, and whether its broadcast read. */
-static inline void lte_scan_channel_saw(struct lte_scan_channel *channel,
-                                        const struct lte_cell *cell,
-                                        int read) {
+static inline void lte_scan_looks_saw(struct lte_scan_looks *looks,
+                                      const struct lte_cell *cell, int read) {
     int i;
 
-    for (i = 0; i < channel->count; i++)
-        if (channel->identity[i].cell.pci == cell->pci)
+    for (i = 0; i < looks->count; i++)
+        if (looks->identity[i].cell.pci == cell->pci)
             break;
     if (i == LTE_SCAN_IDENTITIES)
         return;
-    if (i == channel->count) {
-        channel->count++;
-        channel->identity[i].seen = 0;
-        channel->identity[i].read = 0;
+    if (i == looks->count) {
+        looks->count++;
+        looks->identity[i].seen = 0;
+        looks->identity[i].read = 0;
     }
-    channel->identity[i].cell = *cell;
-    channel->identity[i].seen++;
-    channel->identity[i].read += read ? 1 : 0;
+    looks->identity[i].cell = *cell;
+    looks->identity[i].seen++;
+    looks->identity[i].read += read ? 1 : 0;
 }
 
 /* The identity to believe: one that has read, or else the one seen most, if
    that is often enough. -1 when there is none. */
-static inline int lte_scan_channel_best(
-        const struct lte_scan_channel *channel) {
+static inline int lte_scan_looks_best(const struct lte_scan_looks *looks) {
     int best = -1, i;
 
-    for (i = 0; i < channel->count; i++)
+    for (i = 0; i < looks->count; i++)
         if (best < 0 ||
-            channel->identity[i].read > channel->identity[best].read ||
-            (channel->identity[i].read == channel->identity[best].read &&
-             channel->identity[i].seen > channel->identity[best].seen))
+            looks->identity[i].read > looks->identity[best].read ||
+            (looks->identity[i].read == looks->identity[best].read &&
+             looks->identity[i].seen > looks->identity[best].seen))
             best = i;
-    if (best >= 0 && !channel->identity[best].read &&
-        channel->identity[best].seen < LTE_SCAN_CONFIRMATIONS)
+    if (best >= 0 && !looks->identity[best].read &&
+        looks->identity[best].seen < LTE_SCAN_CONFIRMATIONS)
         best = -1;
     return best;
 }
 
 /* Whether another look could change the answer: not once something has read,
    and a channel that has said nothing gets the fewest. */
-static inline int lte_scan_channel_wants_more(
-        const struct lte_scan_channel *channel) {
-    int best = lte_scan_channel_best(channel);
+static inline int lte_scan_looks_want_more(
+        const struct lte_scan_looks *looks) {
+    int best = lte_scan_looks_best(looks);
 
-    if (best >= 0 && channel->identity[best].read)
+    if (best >= 0 && looks->identity[best].read)
         return 0;
-    return channel->looks < (channel->count ? LTE_SCAN_MAX_LOOKS
-                                            : LTE_SCAN_MIN_LOOKS);
+    return looks->taken < (looks->count ? LTE_SCAN_MAX_LOOKS
+                                          : LTE_SCAN_MIN_LOOKS);
 }
 
 /*
@@ -245,7 +244,7 @@ static inline int lte_scan_channel_wants_more(
  * It also takes the place of one that has read and does not come back. EARFCN
  * 6400 carries PCI 190 and, for a few blocks in a hundred, 402; a sweep that
  * happened on 402 would otherwise lose the carrier. `*identity` is then the one
- * to list.
+ * to list. An entry kept because it read says so from then on.
  */
 enum lte_scan_verdict {
     LTE_SCAN_ASK_AGAIN,
@@ -254,19 +253,21 @@ enum lte_scan_verdict {
     LTE_SCAN_DROP
 };
 static inline enum lte_scan_verdict lte_scan_confirm(
-        const struct lte_scan_channel *channel,
-        const struct lte_found_cell *entry, int *identity) {
-    int best = lte_scan_channel_best(channel), seen = 0, last, i;
+        const struct lte_scan_looks *looks,
+        struct lte_found_cell *entry, int *identity) {
+    int best = lte_scan_looks_best(looks), seen = 0, last, i;
 
-    last = channel->looks >= LTE_SCAN_CONFIRM_LOOKS;
-    for (i = 0; i < channel->count; i++) {
-        if (channel->identity[i].cell.pci != entry->pci)
+    last = looks->taken >= LTE_SCAN_CONFIRM_LOOKS;
+    for (i = 0; i < looks->count; i++) {
+        if (looks->identity[i].cell.pci != entry->pci)
             continue;
-        if (channel->identity[i].read)
+        if (looks->identity[i].read) {
+            entry->read = 1;
             return LTE_SCAN_KEEP;
-        seen = channel->identity[i].seen;
+        }
+        seen = looks->identity[i].seen;
     }
-    if (best >= 0 && channel->identity[best].read &&
+    if (best >= 0 && looks->identity[best].read &&
         (!entry->read || (last && !lte_scan_confirmed(seen)))) {
         *identity = best;
         return LTE_SCAN_REPLACE;
@@ -292,6 +293,60 @@ static inline int lte_scan_remove(struct lte_found_cell *found, int count,
     for (i = index; i < count - 1; i++)
         found[i] = found[i + 1];
     return count - 1;
+}
+
+/*
+ * Best first: the ones that read, and the stronger of two alike. The list is
+ * read top down, and the receiver is left on the top of it, so it should be
+ * the cell most likely to reward that.
+ */
+static inline void lte_scan_sort(struct lte_found_cell *found, int count) {
+    int i, j;
+
+    for (i = 1; i < count; i++) {
+        struct lte_found_cell moved = found[i];
+        for (j = i; j > 0 && lte_scan_better(&moved, &found[j - 1]); j--)
+            found[j] = found[j - 1];
+        found[j] = moved;
+    }
+}
+
+/*
+ * Put a sighting in the list, in order, and return the new count.
+ *
+ * Two entries closer than the narrowest carrier are one carrier seen from
+ * beside itself, under whatever identity the wrong subcarriers invented, and
+ * the better account of it stays. Of two under one identity the first stays,
+ * which is the one nearest the true centre, unless only the second has read.
+ *
+ * Further apart, one identity twice is a strong cell answering from a tuning
+ * that is not its own -- unless its broadcast read there as well. A broadcast
+ * does not read a carrier's width away, and a mast may well use one identity
+ * on two carriers.
+ */
+static inline int lte_scan_add(struct lte_found_cell *found, int count,
+                               const struct lte_found_cell *entry) {
+    int i;
+
+    for (i = 0; i < count; i++) {
+        int same_pci = found[i].pci == entry->pci;
+        int stays = same_pci ? found[i].read || !entry->read
+                             : !lte_scan_better(entry, &found[i]);
+
+        if (lte_scan_same_carrier((double)entry->frequency_hz,
+                                  (double)found[i].frequency_hz)
+                ? stays : same_pci && !entry->read)
+            return count;
+    }
+    for (i = count - 1; i >= 0; i--)
+        if (lte_scan_same_carrier((double)entry->frequency_hz,
+                                  (double)found[i].frequency_hz))
+            count = lte_scan_remove(found, count, i);
+    if (count >= LTE_SCAN_MAX_FOUND)
+        return count;
+    found[count++] = *entry;
+    lte_scan_sort(found, count);
+    return count;
 }
 
 /* How many channels a band holds. */

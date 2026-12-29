@@ -1103,12 +1103,16 @@ check-startup-session: $(TESTS)/startup_session_test.c $(TESTS)/check.h \
 		$(SRC)/runtime/scan_plan.h $(SRC)/tech/lte_scan.h $(SRC)/runtime/calibration_gate.h \
 		$(SRC)/tech/gsm_dsp.c $(SRC)/tech/gsm_dsp.h \
 		$(SRC)/tech/lte_dsp.c $(SRC)/tech/lte_dsp.h \
+		$(SRC)/tech/lte_session.c $(SRC)/tech/lte_hold.c $(SRC)/tech/lte_mib.c \
+		$(SRC)/tech/lte_session.h $(SRC)/tech/lte_mib.h \
 		$(SRC)/core/sdr_dsp.c $(SRC)/core/sdr_dsp.h \
 		$(SRC)/core/ppm.h
 	@mkdir -p $(BUILD)
 	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/startup_session_test \
 		$(TESTS)/startup_session_test.c $(SRC)/runtime/startup_session.c \
-		$(SRC)/tech/gsm_dsp.c $(SRC)/tech/lte_dsp.c $(SRC)/core/sdr_dsp.c -lm
+		$(SRC)/tech/gsm_dsp.c $(SRC)/tech/lte_dsp.c \
+		$(SRC)/tech/lte_session.c $(SRC)/tech/lte_hold.c $(SRC)/tech/lte_mib.c \
+		$(SRC)/core/sdr_dsp.c -lm
 	$(Q)$(BUILD)/startup_session_test $(TEE)
 
 # The survey's own state machine: which block is stale, when a step is over,

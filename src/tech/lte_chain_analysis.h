@@ -94,9 +94,9 @@ struct lte_chain_neighbour {
 struct lte_chain_result {
     /*
      * Three outcomes and not two. `have_cell` 0 with `refused` 1 is the
-     * "no cell" line -- the multi-cell search came back empty *and* the
-     * single-cell search declined -- and it still carries what the refusal
-     * measured, which is what that line reports.
+     * "no cell" line -- the search found none and the hold recalled none -- and
+     * it still carries what the refusal measured, which is what that line
+     * reports.
      */
     int have_cell;
     int refused;

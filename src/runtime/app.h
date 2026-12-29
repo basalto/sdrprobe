@@ -543,7 +543,7 @@ struct lte_band_scan {
     int total;
     double step_started;
     int settled;                /* past the tuner's settling time */
-    struct lte_scan_channel channel;    /* what this one has said so far */
+    struct lte_scan_looks looks;    /* what this one has said so far */
     struct lte_found_cell found[LTE_SCAN_MAX_FOUND];
     int found_count;
     int selected;               /* the row the reader picked, -1 for none */

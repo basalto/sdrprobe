@@ -164,9 +164,9 @@ Several searches here over ~400k hypotheses scored 12 samples each, hit a
 ceiling near 0.9 by chance alone, and returned confident wrong answers.
 Averaging over ten symbols dropped the floor to ~0.43 and the real match stood
 clear. Raise the evidence per hypothesis until the floor is visibly below a
-true match; a margin over the runner-up is worth more than an absolute score,
-which is why `lte_cell_search` carries `LTE_SSS_MIN_MARGIN` as well as a
-threshold.
+true match; how far the winner is ahead of the runner-up is worth more than an
+absolute score, which is why `lte_cell_search` asks for a factor over it
+(`sss_min_ratio()`), and a larger one when it has fewer symbols to go by.
 
 The same arithmetic applies to parity. 16 bits accept 1 in 65536 by chance, and
 36 MIB attempts a block over a long session make a false pass a certainty

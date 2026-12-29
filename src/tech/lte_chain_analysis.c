@@ -18,11 +18,6 @@ void lte_chain_run_reset(struct lte_chain_run *run) {
     lte_hold_reset(&run->hold);
 }
 
-/* What the search itself goes by: the two sequences together. */
-static float together(const struct lte_cell *cell) {
-    return cell->pss_correlation * cell->sss_correlation;
-}
-
 /*
  * The strongest *correlations*, not the strongest level, among the cells whose
  * broadcast has been believed, or among them all when none has.
@@ -49,7 +44,8 @@ static int pick_primary(const struct lte_hold *hold,
 
         if (believed > best_believed ||
             (believed == best_believed &&
-             together(&cells[i]) > together(&cells[best]))) {
+             lte_cell_strength(&cells[i]) >
+                 lte_cell_strength(&cells[best]))) {
             best = i;
             best_believed = believed;
         }

@@ -548,6 +548,11 @@ int lte_cell_search(const float *i_samples, const float *q_samples,
  */
 #define LTE_MAX_CELLS_PER_CARRIER LTE_N_ID_2_COUNT
 
+/* What cells on one carrier are ranked by: the two sequences together. */
+static inline float lte_cell_strength(const struct lte_cell *cell) {
+    return cell->pss_correlation * cell->sss_correlation;
+}
+
 int lte_cell_search_all(const float *i_samples, const float *q_samples,
                         size_t pair_count, double sample_rate,
                         float sample_full_scale, struct lte_cell *cells,

@@ -540,7 +540,7 @@ int run_headless(struct app *app) {
                 band->band, band->name, lte_scan_count(band),
                 lte_scan_seconds(band));
         printf("# cell <earfcn> <frequency_hz> <pci> <n_id_1> <n_id_2>"
-               " <pss> <sss_margin>\n");
+               " <pss> <sss_margin> <read|unread>\n");
         while (lte_scan_running(app) && !stop_requested()) {
             struct timespec tick = { 0, 5 * 1000000L };
             struct slot_snapshot snapshot;
