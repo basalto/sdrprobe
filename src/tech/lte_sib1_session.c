@@ -82,6 +82,27 @@ void lte_sib1_session_observe(struct lte_sib1_session *s, uint32_t frequency_hz,
     s->have_current = 1;
 }
 
+void lte_sib1_session_observe_all(struct lte_sib1_session *s,
+                                  uint32_t frequency_hz,
+                                  const struct lte_cell *const *cells,
+                                  const struct lte_mib *const *mibs,
+                                  int count) {
+    int i;
+
+    if (!s || !cells || !mibs || count <= 0)
+        return;
+    for (i = 0; i < count; i++) {
+        const struct lte_sib1_cell *c;
+
+        lte_sib1_session_observe(s, frequency_hz, cells[i], mibs[i]);
+        c = lte_sib1_session_current(s);
+        if (c && c->outcome == LTE_SIB1_WAITING)
+            return;
+    }
+    if (count > 1)
+        lte_sib1_session_observe(s, frequency_hz, cells[0], mibs[0]);
+}
+
 uint32_t lte_sib1_session_wants(struct lte_sib1_session *s,
                                 uint32_t sample_rate_hz, uint32_t reach_hz) {
     struct lte_sib1_cell *c = current_cell(s);

@@ -28,7 +28,7 @@
  * existing public modules and changes none of their arithmetic:
  * `lte_cell_search_all`, `lte_cell_search`, `lte_reference_power`,
  * `lte_channel_shape`, `lte_port_coherence`, `lte_pbch_soft_bits`,
- * `lte_mib_decode`, `lte_mib_repeat_observe`, `lte_confirm` and `lte_stats`.
+ * `lte_mib_decode`, `lte_hold`, `lte_confirm` and `lte_stats`.
  *
  * **It is not a chain interface for GSM, TETRA, FM or ADS-B.** ADR-0023 asks
  * technology modules to share dependency and testability constraints, not one
@@ -63,13 +63,20 @@ struct lte_chain_block {
     size_t pair_count;
     double sample_rate_hz;
     float full_scale;
+    /* Where it sits in the stream. Zeroed is "not known", and then every block
+       starts from nothing. */
+    struct lte_place place;
 };
+
+/* What the search can find at once, and as many again from the blocks before. */
+#define LTE_CHAIN_CELLS (2 * LTE_MAX_CELLS_PER_CARRIER)
 
 /* Another identity on the same carrier, and whether its own broadcast channel
    decoded -- which is what settles it, since a search repeats its mistakes and
    a sidelobe reported every block looks exactly like a neighbour. */
 struct lte_chain_neighbour {
     struct lte_cell cell;
+    int held;                   /* as `primary_held` */
     /* How far its frame boundary sits from the primary's. An identity
        invented out of a strong cell's sidelobe lands at that cell's timing;
        a genuine neighbour has no reason to. */
@@ -77,6 +84,8 @@ struct lte_chain_neighbour {
     int have_power;
     struct lte_reference_power power;
     int mib_decoded;
+    struct lte_mib mib;         /* when decoded */
+    int mib_agreed;
 };
 
 /* One block's worth of measured fact. No formatted text, and no pointer into
@@ -96,9 +105,15 @@ struct lte_chain_result {
        0 when it fell back to the single-cell search. */
     int primary_from_all;
 
-    struct lte_cell on_carrier[LTE_MAX_CELLS_PER_CARRIER];
+    /* The search passed it over in this block. It was known from the ones
+       before and measured here (lte_hold.h). */
+    int primary_held;
+
+    /* The search's first, `searched` of them, then the held ones. */
+    struct lte_cell on_carrier[LTE_CHAIN_CELLS];
     int cell_count;
-    struct lte_chain_neighbour neighbour[LTE_MAX_CELLS_PER_CARRIER];
+    int searched;
+    struct lte_chain_neighbour neighbour[LTE_CHAIN_CELLS];
     int neighbour_count;
 
     int have_shape;
@@ -125,6 +140,7 @@ struct lte_chain_result {
 struct lte_chain_run {
     unsigned long blocks;
     unsigned long cells;
+    unsigned long held;     /* of those, blocks whose primary was held */
     /*
      * `decoded` counts **blocks whose primary broadcast decoded**, and the
      * per-identity figures in `tally` count decodes per identity. A block
@@ -137,7 +153,7 @@ struct lte_chain_run {
 
     struct lte_cell_tally tally;
     struct lte_cell_stats stats;
-    struct lte_mib_repeat repeat;
+    struct lte_hold hold;
 
     /*
      * How many multi-cell searches have been run, which exists so a check can

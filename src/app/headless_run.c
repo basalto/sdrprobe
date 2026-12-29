@@ -655,22 +655,24 @@ int run_headless(struct app *app) {
         printf("# chain <block> pss <corr> <runner_up> n_id_2 <n> timing <sample> "
                "offset_hz <hz> integer <subcarriers>\n");
         printf("# chain <block> sss <corr> <runner_up> n_id_1 <n> pci <n> cp "
-               "<normal|extended> half_frame <0|1>\n");
+               "<normal|extended> half_frame <0|1> from <search|hold>\n");
         printf("# chain <block> mib ports <n> prb <n> phich <duration> "
                "<resource> sfn <n> quarter <n> combining <ports>\n");
         fflush(stdout);
         began = monotonic_seconds();
 
-        /* A read in progress is let finish; it has a limit of its own. */
+        /* A read in progress is let finish. Its own limit is looked at when a
+           block arrives, and a stream that stopped brings none: on a B210
+           fallen back to USB 2 this went on for ever. */
         while (!stop_requested() &&
-               (monotonic_seconds() - began < limit ||
-                lte_sib1_session_borrowing(&app->lte.sib1))) {
+               monotonic_seconds() - began <
+                   limit + (lte_sib1_session_borrowing(&app->lte.sib1)
+                                ? LTE_SIB1_LIMIT_SECONDS + 2.0 : 0.0)) {
             struct timespec tick = { 0, 5 * 1000000L };
             struct slot_snapshot snapshot;
             struct lte_chain_block input;
             struct lte_chain_result r;
             int have_new = consume_latest(&app->acq, &snapshot);
-            unsigned long agreed = run.agreed;
             int verdict, c;
 
             if (!have_new) {
@@ -702,6 +704,9 @@ int run_headless(struct app *app) {
             input.pair_count = app->frame.pair_count;
             input.sample_rate_hz = (double)app->applied.sample_rate_hz;
             input.full_scale = app->device.full_scale;
+            input.place.known = 1;
+            input.place.first_pair = app->acq.raw_first_pair;
+            input.place.carrier_hz = app->applied.frequency_hz;
             verdict = lte_chain_analyse(&run, &input, &r);
             if (verdict < 0)
                 continue;   /* too short to look at, and counted as nothing */
@@ -720,23 +725,25 @@ int run_headless(struct app *app) {
                    r.primary.subframe0_start, r.primary.frequency_offset_hz,
                    r.primary.integer_offset);
             printf("chain %lu sss %.3f %.3f n_id_1 %d pci %d cp %s "
-                   "half_frame %d\n", run.blocks,
+                   "half_frame %d from %s\n", run.blocks,
                    (double)r.primary.sss_correlation,
                    (double)r.primary.sss_runner_up, r.primary.n_id_1,
                    r.primary.pci,
                    r.primary.extended_cp ? "extended" : "normal",
-                   r.primary.half_frame);
+                   r.primary.half_frame,
+                   r.primary_held ? "hold" : "search");
             for (c = 0; c < r.neighbour_count; c++) {
                 const struct lte_chain_neighbour *n = &r.neighbour[c];
 
                 printf("chain %lu neighbour pci %d n_id_1 %d n_id_2 %d "
                        "at %+ld pss %.3f sss %.3f rsrp_dbfs %.1f "
-                       "mib %s\n", run.blocks, n->cell.pci, n->cell.n_id_1,
+                       "mib %s from %s\n", run.blocks, n->cell.pci, n->cell.n_id_1,
                        n->cell.n_id_2, n->timing_from_primary,
                        (double)n->cell.pss_correlation,
                        (double)n->cell.sss_correlation,
                        n->have_power ? (double)n->power.rsrp_dbfs : 0.0,
-                       n->mib_decoded ? "yes" : "no");
+                       n->mib_decoded ? "yes" : "no",
+                       n->held ? "hold" : "search");
             }
             if (r.have_shape)
                 printf("chain %lu channel delay_ns %.0f spread_ns %.0f "
@@ -763,9 +770,21 @@ int run_headless(struct app *app) {
                        r.mib.quarter, r.mib_ports_combined);
             }
             fflush(stdout);
-            lte_sib1_session_observe(&app->lte.sib1, app->applied.frequency_hz,
-                                     &r.primary,
-                                     run.agreed > agreed ? &r.mib : NULL);
+            {
+                const struct lte_cell *cells[1 + LTE_CHAIN_CELLS];
+                const struct lte_mib *mibs[1 + LTE_CHAIN_CELLS];
+
+                cells[0] = &r.primary;
+                mibs[0] = r.mib_agreed ? &r.mib : NULL;
+                for (c = 0; c < r.neighbour_count; c++) {
+                    cells[c + 1] = &r.neighbour[c].cell;
+                    mibs[c + 1] = r.neighbour[c].mib_agreed
+                                      ? &r.neighbour[c].mib : NULL;
+                }
+                lte_sib1_session_observe_all(&app->lte.sib1,
+                                             app->applied.frequency_hz, cells,
+                                             mibs, 1 + r.neighbour_count);
+            }
             if (lte_sib1_step(app))
                 print_chain_sib1(app);
         }
@@ -778,7 +797,8 @@ int run_headless(struct app *app) {
          * in one report. `decoded` now means the same thing in both.
          */
         printf("lte-chain-summary blocks %lu cells %lu decoded %lu agreed "
-               "%lu\n", run.blocks, run.cells, run.decoded, run.agreed);
+               "%lu held %lu\n", run.blocks, run.cells, run.decoded,
+               run.agreed, run.held);
         /*
          * And a verdict per identity, which the per-block lines cannot give.
          * Seeing an identity often is not evidence that it is a cell: the

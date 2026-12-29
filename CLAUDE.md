@@ -1409,6 +1409,15 @@ Tabs are presentation only, not the boundary (ADR-0010, ADR-0021).
   **A block holds six or seven copies of the message**, and
   `lte_broadcast_read()` adds them up when the first does not read alone. It is
   the one reader for the session and the chain walk.
+- `src/tech/lte_hold.{c,h}` — a carrier's cells from one block to the next. The
+  search starts over in every block and passes a crowded cell by in most of
+  them. A cell is recalled only when its **own broadcast has been read**,
+  for eight blocks on one read and for good on two that agree, and when `lte_cell_measure_at()` finds it in this block: nothing
+  is reported from memory alone, and the measurement alone is not enough, since
+  PCI 398 on EARFCN 3475 passes it in every block and has never read. The place
+  comes from `acq.raw_first_pair`, which counts dropped blocks and jumps at a
+  retune; `acq.raw_ended_at` is a clock and is not good to a sample. The band
+  scan, calibration and a decimated wide capture do not use it.
   `src/tech/lte_gold.h` holds the length-31 Gold sequence both sides need, and
   `src/tech/lte_convolutional.h` the code and parity `lte_control` shares.
 - `src/tech/lte_control.{c,h}` and `src/tech/lte_sib1.{c,h}` — System
@@ -2077,7 +2086,9 @@ share the header -- which is exactly what makes it hard to notice.
   `check-lte-session` pins it exactly, because 30 would mean something improved
   and 28 that something regressed. `lte_b8_three_cells.bin` is a carrier
   where cells 330, 394 and 395 share a frame boundary; 330 must read in every
-  block that names it, which takes adding the copies up.
+  block that names it, which takes adding the copies up. Told where its blocks
+  sit, the session finds cell 28 in all 30 blocks, block 25 among them, and
+  330 in at least twice as many.
   `adsb_cpr_pair.bin` is the only one recorded by the app itself
   (`"provenance": "recorded by sdrprobe"`, 29.7 dB, R820T); it must keep
   decoding 6 frames with 1 global CPR position resolved, which is what makes it

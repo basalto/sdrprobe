@@ -110,6 +110,31 @@ static void test_a_block_is_taken_once(void) {
     teardown();
 }
 
+/* A dropped block still moves the stream on, and a retune breaks it. */
+static void test_where_a_block_sits(void) {
+    struct slot_snapshot snap;
+    uint64_t first;
+
+    setup();
+    publish_block(&acq, block, sizeof(block));
+    take(&snap);
+    first = acq.raw_first_pair;
+    publish_block(&acq, block, sizeof(block));
+    publish_block(&acq, block, sizeof(block));
+    publish_block(&acq, block, sizeof(block));
+    take(&snap);
+    check_int("two were dropped", (long)snap.overwritten_blocks, 2);
+    check_size("and are counted", (size_t)(acq.raw_first_pair - first),
+               3 * sizeof(block) / 2);
+    first = acq.raw_first_pair;
+    acquisition_wait_out(&acq, 0.0);
+    publish_block(&acq, block, sizeof(block));
+    take(&snap);
+    check_true("a retune is a break",
+               acq.raw_first_pair - first >= ACQUISITION_BREAK_PAIRS);
+    teardown();
+}
+
 /* Blocks that are not a whole number of I/Q pairs, or not a block at all. */
 static void test_malformed_blocks(void) {
     struct slot_snapshot snap;
@@ -345,6 +370,7 @@ static void test_a_loop_goes_back(void) {
     struct slot_snapshot snap;
     pthread_t thread;
     double last = 0.0, length;
+    uint64_t last_pair = 0;
     int guard = 0, back = 0;
 
     if (!capture) {
@@ -368,6 +394,11 @@ static void test_a_loop_goes_back(void) {
         }
         check_true("never past the end", acq.raw_ended_at <= length + 1e-9);
         back = acq.raw_ended_at < last;
+        if (last_pair)
+            check_int("the stream breaks where it goes round, and only there",
+                      acq.raw_first_pair - last_pair >= ACQUISITION_BREAK_PAIRS,
+                      back);
+        last_pair = acq.raw_first_pair;
         last = acq.raw_ended_at;
     }
     check_int("it went back", back, 1);
@@ -588,6 +619,7 @@ int main(void) {
     test_block_bytes_follow_the_container();
     test_the_slot_overwrites();
     test_a_block_is_taken_once();
+    test_where_a_block_sits();
     test_malformed_blocks();
     test_stop_closes_the_slot();
     test_lossless_delivers_every_block();

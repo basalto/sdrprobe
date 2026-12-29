@@ -89,3 +89,5 @@ Captures are not in git, so without it those checks are skips.
 **Not done:** the search names 330 in 14 of the 44 blocks. Holding the identity
 and timing through the others read 33 of 42, so there is as much again to be
 had from not starting over every block.
+
+**2026-12-29, later:** built, as ticket 03.

@@ -15,7 +15,7 @@ void lte_chain_run_reset(struct lte_chain_run *run) {
         return;
     memset(run, 0, sizeof(*run));
     lte_stats_clear(&run->stats);
-    lte_mib_repeat_reset(&run->repeat);
+    lte_hold_reset(&run->hold);
 }
 
 /*
@@ -46,16 +46,14 @@ static int strongest_correlation(const struct lte_cell *cells, int count) {
  * with the identity and checked by a CRC, so it cannot fit unless the
  * identity is right.
  *
- * `mib` and `ports` may be NULL for a caller that only wants the yes or no.
+ * `ports` may be NULL.
  */
 static int broadcast_decodes(const struct lte_chain_block *block,
                              const struct lte_cell *cell, struct lte_mib *mib,
                              int *ports) {
-    struct lte_mib scratch;
-
     return lte_broadcast_read(block->i_samples, block->q_samples,
                               block->pair_count, block->sample_rate_hz, cell,
-                              mib ? mib : &scratch, ports, NULL);
+                              mib, ports, NULL);
 }
 
 int lte_chain_analyse(struct lte_chain_run *run,
@@ -83,10 +81,19 @@ int lte_chain_analyse(struct lte_chain_run *run,
                                 block->pair_count, block->sample_rate_hz,
                                 block->full_scale, out->on_carrier,
                                 LTE_MAX_CELLS_PER_CARRIER, NULL);
+    out->searched = found;
+    lte_hold_begin(&run->hold, &block->place);
+    for (c = 0; c < found; c++)
+        lte_hold_seen(&run->hold, &block->place, &out->on_carrier[c]);
+    found += lte_hold_recall(&run->hold, &block->place, block->i_samples,
+                             block->q_samples, block->pair_count,
+                             block->sample_rate_hz, out->on_carrier, found,
+                             out->on_carrier + found, LTE_CHAIN_CELLS - found);
     if (found > 0) {
         out->cell_count = found;
-        out->primary = out->on_carrier[strongest_correlation(out->on_carrier,
-                                                             found)];
+        c = strongest_correlation(out->on_carrier, found);
+        out->primary = out->on_carrier[c];
+        out->primary_held = c >= out->searched;
         out->primary_from_all = 1;
         out->have_cell = 1;
     } else {
@@ -108,6 +115,7 @@ int lte_chain_analyse(struct lte_chain_run *run,
         out->have_cell = 1;
     }
     run->cells++;
+    run->held += (unsigned long)out->primary_held;
 
     /*
      * Anyone else on the carrier. A block holding two cells reported one and
@@ -121,9 +129,13 @@ int lte_chain_analyse(struct lte_chain_run *run,
             continue;
         n = &out->neighbour[out->neighbour_count++];
         n->cell = out->on_carrier[c];
+        n->held = c >= out->searched;
         n->timing_from_primary = (long)n->cell.subframe0_start -
                                  (long)out->primary.subframe0_start;
-        n->mib_decoded = broadcast_decodes(block, &n->cell, NULL, NULL);
+        n->mib_decoded = broadcast_decodes(block, &n->cell, &n->mib, NULL);
+        if (n->mib_decoded)
+            n->mib_agreed = lte_hold_read(&run->hold, &block->place, &n->cell,
+                                          &n->mib);
         n->have_power = lte_reference_power(block->i_samples, block->q_samples,
                                             block->pair_count,
                                             block->sample_rate_hz,
@@ -183,7 +195,8 @@ int lte_chain_analyse(struct lte_chain_run *run,
         run->decoded++;
         /* A parity that passes is not yet a message. What separates them is a
            repeat that agrees, and this is the one implementation of it. */
-        out->mib_agreed = lte_mib_repeat_observe(&run->repeat, &out->mib);
+        out->mib_agreed = lte_hold_read(&run->hold, &block->place,
+                                        &out->primary, &out->mib);
         if (out->mib_agreed)
             run->agreed++;
     }

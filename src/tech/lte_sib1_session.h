@@ -83,6 +83,18 @@ void lte_sib1_session_observe(struct lte_sib1_session *s, uint32_t frequency_hz,
                               const struct lte_cell *cell,
                               const struct lte_mib *mib);
 
+/*
+ * Every cell one block held, each with its broadcast or NULL as above. The one
+ * left current is the first still waiting for its answer, and otherwise
+ * `cells[0]`: a carrier's strongest cell would keep the others from ever being
+ * asked.
+ */
+void lte_sib1_session_observe_all(struct lte_sib1_session *s,
+                                  uint32_t frequency_hz,
+                                  const struct lte_cell *const *cells,
+                                  const struct lte_mib *const *mibs,
+                                  int count);
+
 /* The cell last seen, once its broadcast has been believed; NULL before. */
 const struct lte_sib1_cell *
 lte_sib1_session_current(const struct lte_sib1_session *s);

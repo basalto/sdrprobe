@@ -159,6 +159,42 @@ static void test_two_cells_on_one_carrier(void) {
     check_int("two reads in all", asked, 2);
 }
 
+/* A block that holds several: the strongest is always the first of them, and
+   would be the only one ever asked. */
+static void test_every_cell_gets_its_turn(void) {
+    struct lte_sib1_session s;
+    struct lte_cell one, two;
+    struct lte_mib mib;
+    const struct lte_cell *cells[2] = { &one, &two };
+    const struct lte_mib *mibs[2] = { &mib, &mib };
+
+    memset(&one, 0, sizeof(one));
+    memset(&two, 0, sizeof(two));
+    memset(&mib, 0, sizeof(mib));
+    one.pci = 7;
+    two.pci = 8;
+    mib.bandwidth_prb = 50;
+    mib.antenna_ports = 2;
+    lte_sib1_session_reset(&s);
+    lte_sib1_session_observe_all(&s, CARRIER, cells, mibs, 2);
+    check_int("the first is asked first",
+              lte_sib1_session_current(&s)->cell.pci, 7);
+    set_answer(1, LTE_SIB1_READ, 1);
+    check_int("and answers", feed(&s, 0.0), 1);
+    mibs[1] = NULL;
+    lte_sib1_session_observe_all(&s, CARRIER, cells, mibs, 2);
+    check_int("one nobody has believed is not asked",
+              lte_sib1_session_current(&s)->cell.pci, 7);
+    mibs[1] = &mib;
+    lte_sib1_session_observe_all(&s, CARRIER, cells, mibs, 2);
+    check_int("then the other", lte_sib1_session_current(&s)->cell.pci, 8);
+    check_int("answers too", feed(&s, 0.0), 1);
+    lte_sib1_session_observe_all(&s, CARRIER, cells, mibs, 2);
+    check_int("and the first is the one shown",
+              lte_sib1_session_current(&s)->cell.pci, 7);
+    check_int("with its answer kept", outcome(&s), LTE_SIB1_ANSWERED);
+}
+
 static void test_another_carrier_forgets(void) {
     struct lte_sib1_session s;
 
@@ -339,6 +375,7 @@ static void test_more_cells_than_it_keeps(void) {
 int main(void) {
     test_narrow_widen_read_give_back();
     test_two_cells_on_one_carrier();
+    test_every_cell_gets_its_turn();
     test_another_carrier_forgets();
     test_the_ways_of_not_answering();
     test_a_source_already_wide_enough();

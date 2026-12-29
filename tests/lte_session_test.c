@@ -20,6 +20,7 @@
 
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 /* 131072 pairs at 1.92 MS/s is 68.3 ms, not the house 65.5. */
@@ -32,8 +33,19 @@ static uint8_t raw[BLOCK_BYTES];
 static float I[BLOCK_PAIRS], Q[BLOCK_PAIRS], M[BLOCK_PAIRS];
 static struct lte_session session;
 
+/* What the session is told of where each block sits. */
+enum placing {
+    UNPLACED,           /* nothing: every block starts from nothing */
+    PLACED,
+    PLACED_GAPS,        /* two blocks in three never reach it, and are counted */
+    PLACED_WRONG        /* 4001 samples further out at every block */
+};
+static enum placing placing;
+
 struct replay {
     int blocks_fed;
+    int held;
+    int named_330, named_398;
     int cells_found;
     int parity_passes;
     int messages;
@@ -48,6 +60,8 @@ static int replay(const char *path, double rate, struct replay *out) {
                                1920000);
     FILE *f = fopen(path, "rb");
 
+    uint64_t block = 0;
+
     memset(out, 0, sizeof(*out));
     out->last_pci = -1;
     lte_session_reset(&session);
@@ -55,21 +69,30 @@ static int replay(const char *path, double rate, struct replay *out) {
         check_skip(path);
         return 0;
     }
-    for (;;) {
+    for (;; block++) {
         struct lte_session_event event;
+        struct lte_place place = { 1, 0, 927500000 };
         size_t got = fread(raw, 1, sizeof(raw), f);
         size_t pairs;
 
         if (got < sizeof(raw))
             break;  /* whole blocks only, so a run is repeatable */
+        if (placing == PLACED_GAPS && block > 3 && block % 3)
+            continue;
+        place.first_pair = block * BLOCK_PAIRS +
+                           (placing == PLACED_WRONG ? block * 4001 : 0);
         pairs = sdr_dsp_convert_iq(&profile, raw, got, I, Q, M, BLOCK_PAIRS);
         out->blocks_fed++;
         lte_session_feed(&session, I, Q, pairs, rate, FULL_SCALE,
+                         placing == UNPLACED ? NULL : &place,
                          (double)out->blocks_fed, NULL, &event);
         if (event.off_grid)
             out->off_grid++;
         if (event.cell_found) {
             out->cells_found++;
+            out->held += event.cell_held;
+            out->named_330 += session.cell.pci == 330;
+            out->named_398 += session.cell.pci == 398;
             if (session.cell.pci != out->last_pci) {
                 out->pci_changes++;
                 out->last_pci = session.cell.pci;
@@ -172,6 +195,157 @@ static void test_a_crowded_carrier(void) {
     check_int("25 resource blocks", session.mib.bandwidth_prb, 25);
 }
 
+/*
+ * A cell once believed is found where it has to be, in blocks where the search
+ * names another or nobody (.scratch/lte-operator-attribution/issues/03).
+ */
+static void test_a_cell_is_held_between_blocks(void) {
+    struct replay alone, held;
+
+    /* Block 25's secondary sequence is there: over one half-frame it is not
+       told apart and over thirteen it is. */
+    placing = PLACED;
+    if (replay("testfiles/lte_b20_pci28.bin", RATE, &held)) {
+        check_int("all thirty blocks", held.cells_found, 30);
+        check_int("one of them from the hold", held.held, 1);
+        check_int("and nobody but cell 28", held.pci_changes, 1);
+        check_int("every one read", held.parity_passes, 30);
+    }
+    placing = UNPLACED;
+    if (!replay("testfiles/lte_b8_three_cells.bin", RATE, &alone))
+        return;
+    placing = PLACED;
+    replay("testfiles/lte_b8_three_cells.bin", RATE, &held);
+    check_int("nothing is held of a stream with no places", alone.held, 0);
+    check_msg(held.named_330 >= 2 * alone.named_330,
+              "330 named in %d blocks held against %d\n", held.named_330,
+              alone.named_330);
+    check_msg(held.parity_passes >= 2 * alone.parity_passes,
+              "%d broadcasts read against %d\n", held.parity_passes,
+              alone.parity_passes);
+    check_int("what is held is 330", session.hold.count, 1);
+    check_int("and nobody else", session.hold.cells[0].cell.pci, 330);
+    /* 398 passes the measurement in every block and has never read. */
+    check_msg(alone.named_398 > held.named_398,
+              "398 named %d times held against %d\n", held.named_398,
+              alone.named_398);
+    placing = UNPLACED;
+}
+
+/* Blocks the program was too slow for are counted by the worker, so the ones
+   that arrive are still where they are said to be. */
+static void test_a_hold_survives_dropped_blocks(void) {
+    struct replay gaps;
+
+    placing = PLACED_GAPS;
+    if (replay("testfiles/lte_b8_three_cells.bin", RATE, &gaps)) {
+        check_true("blocks were dropped", gaps.blocks_fed < 10);
+        check_true("a cell is still held", gaps.held > 0);
+    }
+    placing = UNPLACED;
+}
+
+/* Nothing comes from memory alone. */
+static void test_a_wrong_place_holds_nothing(void) {
+    struct replay wrong;
+
+    placing = PLACED_WRONG;
+    if (replay("testfiles/lte_b8_three_cells.bin", RATE, &wrong)) {
+        check_int("330 is believed all the same",
+                  lte_hold_believes(&session.hold, 330), 1);
+        check_int("and never found where it is not", wrong.held, 0);
+    }
+    placing = UNPLACED;
+}
+
+/* The rules around the measurement, with the block loaded once. */
+static void test_when_a_cell_is_held(void) {
+    struct device_profile profile =
+        device_profile_capture("", SAMPLE_FORMAT_U8, FULL_SCALE, 0.0, 1920000);
+    FILE *f = fopen("testfiles/lte_b20_pci28.bin", "rb");
+    static struct lte_hold hold;
+    struct lte_place place = { 1, 1000000, 796000000 };
+    struct lte_place later = place;
+    struct lte_cell cell, out;
+    struct lte_mib mib;
+    int i, recalled = 0;
+
+    if (!f) {
+        check_skip("testfiles/lte_b20_pci28.bin");
+        return;
+    }
+    check_size("a block", fread(raw, 1, sizeof(raw), f), sizeof(raw));
+    fclose(f);
+    sdr_dsp_convert_iq(&profile, raw, sizeof(raw), I, Q, M, BLOCK_PAIRS);
+    check_int("holding cell 28",
+              lte_cell_search(I, Q, BLOCK_PAIRS, RATE, &cell, NULL), 1);
+    check_int("which reads",
+              lte_broadcast_read(I, Q, BLOCK_PAIRS, RATE, &cell, &mib, NULL,
+                                 NULL), 1);
+
+#define RECALL(where) \
+    lte_hold_recall(&hold, where, I, Q, BLOCK_PAIRS, RATE, NULL, 0, &out, 1)
+    lte_hold_reset(&hold);
+    lte_hold_begin(&hold, &place);
+    lte_hold_seen(&hold, &place, &cell);
+    check_int("a cell nobody has read is not held", RECALL(&place), 0);
+    check_int("one message is not believed",
+              lte_hold_read(&hold, &place, &cell, &mib), 0);
+    for (i = 0; i < 2 * LTE_HOLD_TRIAL_BLOCKS; i++)
+        recalled += RECALL(&place);
+    check_int("and holds the cell for a few blocks", recalled,
+              LTE_HOLD_TRIAL_BLOCKS);
+    recalled = 0;
+    lte_hold_read(&hold, &place, &cell, &mib);
+    check_int("a second is", lte_hold_read(&hold, &place, &cell, &mib), 1);
+    check_int("and it is", RECALL(&place), 1);
+    check_int("as itself", out.pci, 28);
+    check_msg(labs((long)out.subframe0_start - (long)cell.subframe0_start) <= 4,
+              "found at %zu against the search's %zu\n", out.subframe0_start,
+              cell.subframe0_start);
+    check_close("at its frequency", out.frequency_offset_hz,
+                cell.frequency_offset_hz, 60.0);
+    check_int("not when it is already known",
+              lte_hold_recall(&hold, &place, I, Q, BLOCK_PAIRS, RATE, &cell, 1,
+                              &out, 1), 0);
+
+    /* The same samples again are a whole number of frames later. */
+    later.first_pair += 10 * LTE_FRAME_SAMPLES;
+    check_int("ten frames on it is there", RECALL(&later), 1);
+    later.first_pair += LTE_FRAME_SAMPLES / 3;
+    check_int("a third of a frame out it is not", RECALL(&later), 0);
+    later.first_pair += (uint64_t)1 << 40;
+    check_int("nor past a break in the stream", RECALL(&later), 0);
+    check_int("which forgets the timing", hold.cells[0].placed, 0);
+    check_int("and not the cell", lte_hold_believes(&hold, 28), 1);
+    lte_hold_seen(&hold, &later, &cell);
+    check_int("so one sighting brings it back", RECALL(&later), 1);
+
+    for (i = 0; i < 2 * LTE_HOLD_UNREAD_BLOCKS; i++)
+        recalled += RECALL(&later);
+    check_msg(recalled < LTE_HOLD_UNREAD_BLOCKS,
+              "held %d blocks without reading\n", recalled);
+    check_int("and then not believed", lte_hold_believes(&hold, 28), 0);
+
+    lte_hold_read(&hold, &later, &cell, &mib);
+    lte_hold_read(&hold, &later, &cell, &mib);
+    later.carrier_hz += 2;
+    lte_hold_begin(&hold, &later);
+    check_int("two hertz is the same carrier", hold.count, 1);
+    later.carrier_hz += 100000;
+    lte_hold_begin(&hold, &later);
+    check_int("the next channel is not", hold.count, 0);
+#undef RECALL
+
+    lte_hold_begin(&hold, &place);
+    for (i = 0; i < LTE_HOLD_CELLS + 1; i++) {
+        cell.pci = 100 + i;
+        lte_hold_read(&hold, &place, &cell, &mib);
+    }
+    check_int("it keeps so many", hold.count, LTE_HOLD_CELLS);
+    check_int("dropping the oldest", hold.cells[0].cell.pci, 101);
+}
+
 /* A block too short for a half-frame is its own answer. */
 static void test_a_short_block(void) {
     struct lte_session_event event;
@@ -180,7 +354,7 @@ static void test_a_short_block(void) {
     lte_session_reset(&session);
     check_int("too few samples",
               lte_session_feed(&session, zero, zero, 1000, RATE, FULL_SCALE,
-                               0.0, NULL, &event),
+                               NULL, 0.0, NULL, &event),
               0);
     check_int("and it says which", event.block_too_short, 1);
     check_int("not off grid", event.off_grid, 0);
@@ -188,12 +362,12 @@ static void test_a_short_block(void) {
                strstr(session.status, "cell search needs") != NULL);
 
     check_int("a null session",
-              lte_session_feed(NULL, zero, zero, 1000, RATE, FULL_SCALE, 0.0,
-                               NULL, &event),
+              lte_session_feed(NULL, zero, zero, 1000, RATE, FULL_SCALE, NULL,
+                               0.0, NULL, &event),
               0);
     check_int("null buffers",
               lte_session_feed(&session, NULL, NULL, 1000, RATE, FULL_SCALE,
-                               0.0, NULL, &event),
+                               NULL, 0.0, NULL, &event),
               0);
 }
 
@@ -230,7 +404,7 @@ static void test_reset(void) {
     check_int("and then it is not", session.cell_valid, 0);
     check_int("nor its broadcast", session.mib_valid, 0);
     check_int("nor the previous pass it was comparing against",
-              session.repeat.have_previous, 0);
+              session.hold.count, 0);
     check_msg(session.blocks_seen == 0, "the funnel is cleared too\n");
 }
 
@@ -327,6 +501,10 @@ int main(void) {
     test_a_message_needs_a_second_that_agrees();
     test_off_the_grid_says_so();
     test_a_crowded_carrier();
+    test_a_cell_is_held_between_blocks();
+    test_a_hold_survives_dropped_blocks();
+    test_a_wrong_place_holds_nothing();
+    test_when_a_cell_is_held();
     test_a_short_block();
     test_the_statistics_follow_the_identity();
     test_reset();
