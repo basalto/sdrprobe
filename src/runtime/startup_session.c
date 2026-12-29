@@ -5,6 +5,8 @@
 #include <string.h>
 
 #include "core/sdr_dsp.h"
+#include "tech/lte_mib.h"
+#include "tech/lte_session.h"
 
 /*
  * The machine described in startup_session.h. Nothing here touches a receiver
@@ -515,9 +517,7 @@ static void lte_step_begin(struct startup_session *s,
     unsigned int earfcn = lte_scan_candidate(s->band, s->lte_index);
     uint32_t carrier = 0;
 
-    s->lte_looks = 0;
-    s->lte_agreements = 0;
-    s->lte_pci = -1;
+    lte_scan_looks_clear(&s->lte_looks);
     if (!earfcn || !lte_earfcn_downlink_hz(earfcn, &carrier)) {
         s->earfcn = 0;
         return;                 /* the caller reads earfcn 0 as "band walked" */
@@ -561,23 +561,24 @@ static void lte_scan_tick(struct startup_session *s,
     if (have_block && block && block->pair_count >=
             (size_t)(LTE_HALF_FRAME_SAMPLES + LTE_FFT_SIZE)) {
         struct lte_cell cell;
+        struct lte_mib mib;
 
-        s->lte_looks++;
+        s->lte_looks.taken++;
         if (lte_cell_search(block->i_samples, block->q_samples,
                             block->pair_count, block->sample_rate, &cell,
                             NULL) == 1) {
-            /* An identity that repeats is a cell; one that does not is the
-               noise the sweep's loose gate lets through. `lte_scan.h` owns
-               that rule and this is the same one, not a second. */
-            if (s->lte_pci == cell.pci) {
-                s->lte_agreements++;
-            } else {
-                s->lte_pci = cell.pci;
-                s->lte_agreements = 1;
-            }
+            /* An identity that reads, or repeats, is a cell; one that does
+               neither is what the sweep's loose gate lets through.
+               `lte_scan.h` owns that rule and the band scan has the same. */
+            lte_scan_looks_saw(&s->lte_looks, &cell,
+                               lte_broadcast_read(block->i_samples,
+                                                  block->q_samples,
+                                                  block->pair_count,
+                                                  block->sample_rate, &cell,
+                                                  &mib, NULL, NULL));
             s->pci = cell.pci;
             s->pss = cell.pss_correlation;
-            if (s->lte_agreements >= STARTUP_LTE_AGREE) {
+            if (lte_scan_looks_best(&s->lte_looks) >= 0) {
                 if (out)
                     out->scan_finished = 1;
                 measure_lte_begin(s, out, now);

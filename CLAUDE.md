@@ -777,10 +777,10 @@ headroom, and headroom is not free here because ADR-0002 has a slow renderer
 and the biggest stage is where that starts. The whole suite passes at `-O3`,
 real-capture invariants included, and there is no `-ffast-math`.
 LTE is reported against its own budget, because 131072 pairs at 1.92 MS/s is
-68.3 ms rather than 65.5: the cell search costs about 14 ms of it -- 11 for the
-PSS correlation over 9600 offsets against three roots, the rest for the integer
-frequency sweep -- and each Master Information Block attempt about 9 more, of
-which the view makes up to three.
+68.3 ms rather than 65.5: the cell search costs about 24 ms of it -- 17 for the
+PSS correlation over every half-frame against three roots, the rest for the
+secondary sequences and the integer frequency sweep -- and the Master
+Information Block about 5 more.
 See `docs/liquid-dsp-sdrprobe-assessment.md` for the numbers and for where the
 time would come from if it were ever needed.
 
@@ -839,12 +839,14 @@ button is not something a script can press:
 ./sdrprobe headless --lte-scan 20          # any band the receiver reaches; ~170 s for 20
 ```
 
-One `cell` line per identity found, then a summary. The sweep takes three
-looks at every channel and lists an identity that repeats; a confirmation pass
-then revisits each entry with five more looks and drops any that cannot say the
-same thing twice, which the summary reports as `dropped`. The `cell` line
-carries the PSS correlation and the SSS margin, so a weak survivor can still be
-told from a solid one.
+One `cell` line per identity found, then a summary. A channel is listed when a
+cell's broadcast reads, or when one identity is seen twice in its three to five
+looks, each identity counted on its own. A confirmation pass then revisits each
+entry: it stays if it reads or is seen twice in five, gives way to another cell
+that reads there if it never has or does not come back, and is otherwise
+dropped, which the summary counts. The line ends in `read` or `unread`, and before that carries the PSS
+correlation and the SSS margin, so a weak survivor can still be told from a
+solid one.
 
 Reading a band survey without a browser — the only way an agent can see what
 the survey found, since a sweep is otherwise reached by clicking:
@@ -1350,6 +1352,13 @@ Tabs are presentation only, not the boundary (ADR-0010, ADR-0021).
   offsets to find the rest, and then re-finds the PSS peak with the offset
   removed, because a frequency error *moves* a Zadoff-Chu correlation as well
   as weakening it.
+  **It adds up every half-frame of the block**, not the first alone: where
+  cells share a channel a single one is won by whichever is loudest in those
+  5 ms, and on EARFCN 6200 that found cell 28 in 370 blocks of 560 where it
+  could be read in 541. Adding up needs the crystal's error followed, since 33 ppm
+  slides the sequence by a third of a sample in every half-frame. The identity
+  has to beat the other 335 by a **factor**, which is stricter the fewer
+  symbols were added; a score alone refused real cells among neighbours.
   Two measurements sit beside the identity rather than after it.
   `lte_reference_power()` is 36.214's RSRP, carrier RSSI and RSRQ over the six
   central resource blocks -- **RSRP in dBFS and not dBm**, so it compares cells
@@ -1384,7 +1393,7 @@ Tabs are presentation only, not the boundary (ADR-0010, ADR-0021).
   the broadcast's parity mask while sharing no code with it.
 - `src/lte_chain_analysis.{c,h}` — the public LTE chain walk, once, for a live
   receiver and for a capture. `lte_cell_search_all`, the primary chosen by
-  strongest **correlation**, every other identity's own broadcast channel, the
+  strongest **correlations**, every other identity's own broadcast channel, the
   primary's channel shape, port coherence and reference power, its Master
   Information Block under the three combining hypotheses, and the run's
   tallies (`lte_confirm`), statistics (`lte_stats`) and repeat rule
@@ -2079,19 +2088,13 @@ share the header -- which is exactly what makes it hard to notice.
   channel's spacing wrong they stay green while this reads nothing. Its sidecar
   holds the three numbers that name the mast; `check-pipelines` compares them
   and prints none of them. `lte_b20_pci28.bin` is at **1.92 MS/s**, not the house rate, and
-  must keep reading **cell 28** under the normal cyclic prefix in **29 of its
-  30 blocks** — that identity is the check a conjugated PSS cannot pass. Both
-  those numbers were wrong here until `check-lte-session` measured them: this
-  said "cell 32", which is not what the capture reads and not what its own
-  filename says, and "in every block", which overstates it. **Block 25 reads a
-  primary sequence at 0.80 and no secondary one at all** — the "PSS without
-  SSS" case named further up as its own diagnosis. It is pre-existing and
-  `check-lte-session` pins it exactly, because 30 would mean something improved
-  and 28 that something regressed. `lte_b8_three_cells.bin` is a carrier
-  where cells 330, 394 and 395 share a frame boundary; 330 must read in every
-  block that names it, which takes adding the copies up. Told where its blocks
-  sit, the session finds cell 28 in all 30 blocks, block 25 among them, and
-  330 in at least twice as many.
+  must keep reading **cell 28** under the normal cyclic prefix in **all 30 of
+  its blocks** — that identity is the check a conjugated PSS cannot pass. It was
+  29 until 2026-12-29, with block 25 reading a primary sequence at 0.80 and no
+  secondary one, because the search looked at one half-frame of the thirteen.
+  `lte_b8_three_cells.bin` is a carrier
+  where cells 330, 394 and 395 share a frame boundary; 330 must be
+  named in all 16 and read in at least 14, which takes adding the copies up.
   `adsb_cpr_pair.bin` is the only one recorded by the app itself
   (`"provenance": "recorded by sdrprobe"`, 29.7 dB, R820T); it must keep
   decoding 6 frames with 1 global CPR position resolved, which is what makes it

@@ -58,7 +58,7 @@ Blocks of about 110 whose broadcast read. USB 3 runs only: see below.
 Carriers with one strong cell (3475, 3625, 1300, 103, 500, 2950) read nearly
 every block with both. At 1875 PCI 335 read 2 and 0.
 
-The first sighting is luck, so a second pair of runs on USB 3 gave 6200 112 of
+(It is not luck: see ticket 04.) The first sighting is luck, so a second pair of runs on USB 3 gave 6200 112 of
 112 on v0.80.1 as well. What holds up in both sets is the crowded carriers: 300
 PCI 402 went 53, 43 to 103, 57, and 1500 PCI 402 12, 18 to 29, 31.
 

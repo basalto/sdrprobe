@@ -491,8 +491,8 @@ int main(int argc, char **argv) {
          * the cyclic-prefix competitors, the parity distance, the every-
          * identity descrambling -- is measured against that cell, and swapping
          * it for the module's primary would silently change all of them. The
-         * two can differ: the live adapter takes the strongest correlation on
-         * the carrier and the single-cell search has its own gate. They agree
+         * two can differ: the live adapter prefers a cell whose broadcast has
+         * been read and the single-cell search has its own gate. They agree
          * on both committed captures, and where they would not, the line
          * above is the public fact and the lines below are this probe's.
          */

@@ -543,13 +543,7 @@ struct lte_band_scan {
     int total;
     double step_started;
     int settled;                /* past the tuner's settling time */
-    /* This channel so far: how many blocks have been looked at, and the
-       identity they keep agreeing on. An identity is only believed once it
-       has repeated -- see lte_scan.h. */
-    int looks;
-    int pending_pci;
-    int pending_hits;
-    struct lte_cell pending_cell;
+    struct lte_scan_looks looks;    /* what this one has said so far */
     struct lte_found_cell found[LTE_SCAN_MAX_FOUND];
     int found_count;
     int selected;               /* the row the reader picked, -1 for none */

@@ -94,18 +94,14 @@ struct lte_chain_neighbour {
 struct lte_chain_result {
     /*
      * Three outcomes and not two. `have_cell` 0 with `refused` 1 is the
-     * "no cell" line -- the multi-cell search came back empty *and* the
-     * single-cell search declined -- and it still carries what the refusal
-     * measured, which is what that line reports.
+     * "no cell" line -- the search found none and the hold recalled none -- and
+     * it still carries what the refusal measured, which is what that line
+     * reports.
      */
     int have_cell;
     int refused;
 
     struct lte_cell primary;
-    /* Where the primary came from: 1 when the multi-cell search supplied it,
-       0 when it fell back to the single-cell search. */
-    int primary_from_all;
-
     /* The search passed it over in this block. It was known from the ones
        before and measured here (lte_hold.h). */
     int primary_held;

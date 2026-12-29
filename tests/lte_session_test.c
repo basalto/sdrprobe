@@ -14,6 +14,7 @@
  */
 
 #include "check.h"
+#include "lte_blank.h"
 
 #include "tech/lte_session.h"
 #include "core/sdr_dsp.h"
@@ -42,10 +43,14 @@ enum placing {
 };
 static enum placing placing;
 
+/* Whether some blocks lose their primary sequence first. */
+static int blanking;
+
 struct replay {
     int blocks_fed;
     int held;
-    int named_330, named_398;
+    int blanked;
+    int named_330;
     int cells_found;
     int parity_passes;
     int messages;
@@ -82,6 +87,8 @@ static int replay(const char *path, double rate, struct replay *out) {
         place.first_pair = block * BLOCK_PAIRS +
                            (placing == PLACED_WRONG ? block * 4001 : 0);
         pairs = sdr_dsp_convert_iq(&profile, raw, got, I, Q, M, BLOCK_PAIRS);
+        if (blanking && lte_blank_this((int)block))
+            out->blanked += lte_blank_primary(I, Q, pairs);
         out->blocks_fed++;
         lte_session_feed(&session, I, Q, pairs, rate, FULL_SCALE,
                          placing == UNPLACED ? NULL : &place,
@@ -92,7 +99,6 @@ static int replay(const char *path, double rate, struct replay *out) {
             out->cells_found++;
             out->held += event.cell_held;
             out->named_330 += session.cell.pci == 330;
-            out->named_398 += session.cell.pci == 398;
             if (session.cell.pci != out->last_pci) {
                 out->pci_changes++;
                 out->last_pci = session.cell.pci;
@@ -116,18 +122,11 @@ static void test_cell_28(void) {
     }
     check_int("thirty whole blocks", r.blocks_fed, 30);
     /*
-     * Twenty-nine of them find the cell, not thirty, and CLAUDE.md's "in
-     * every block" overstates it. **Block 25 reads a primary sequence at 0.80
-     * and no secondary one at all** -- SSS 0.000, which is the "PSS without
-     * SSS" case the LTE notes name as its own diagnosis. It is pre-existing:
-     * calling `lte_cell_search()` directly on that block does the same, with
-     * no session involved.
-     *
-     * Pinned exactly rather than loosened to "most blocks", because a change
-     * either way is worth noticing -- 30 would mean something improved and 28
-     * that something regressed.
+     * Twenty-nine of them until 2026-12-29, with block 25 reading a primary
+     * sequence at 0.80 and no secondary one. The search looked at one
+     * half-frame of the thirteen and it was a bad one.
      */
-    check_int("twenty-nine of them find the cell", r.cells_found, 29);
+    check_int("every one of them finds the cell", r.cells_found, 30);
     check_int("cell 28", session.cell.pci, 28);
     check_int("N_ID_1 9", session.cell.n_id_1, 9);
     check_int("N_ID_2 1", session.cell.n_id_2, 1);
@@ -188,7 +187,10 @@ static void test_a_crowded_carrier(void) {
 
     if (!replay("testfiles/lte_b8_three_cells.bin", RATE, &r))
         return;
-    check_msg(r.parity_passes >= 3, "%d of %d blocks read a broadcast\n",
+    /* Over one half-frame the search named 330 in four of them: whichever
+       cell is loudest there wins it, and 330 is loudest over the block. */
+    check_int("330 is named in every block", r.named_330, r.blocks_fed);
+    check_msg(r.parity_passes >= 14, "%d of %d blocks read a broadcast\n",
               r.parity_passes, r.blocks_fed);
     check_true("and one is believed", session.mib_valid != 0);
     check_int("four antenna ports", session.mib.antenna_ports, 4);
@@ -197,39 +199,27 @@ static void test_a_crowded_carrier(void) {
 
 /*
  * A cell once believed is found where it has to be, in blocks where the search
- * names another or nobody (.scratch/lte-operator-attribution/issues/03).
+ * names nobody (.scratch/lte-operator-attribution/issues/03).
  */
 static void test_a_cell_is_held_between_blocks(void) {
     struct replay alone, held;
 
-    /* Block 25's secondary sequence is there: over one half-frame it is not
-       told apart and over thirteen it is. */
-    placing = PLACED;
-    if (replay("testfiles/lte_b20_pci28.bin", RATE, &held)) {
-        check_int("all thirty blocks", held.cells_found, 30);
-        check_int("one of them from the hold", held.held, 1);
-        check_int("and nobody but cell 28", held.pci_changes, 1);
-        check_int("every one read", held.parity_passes, 30);
-    }
-    placing = UNPLACED;
-    if (!replay("testfiles/lte_b8_three_cells.bin", RATE, &alone))
+    blanking = 1;
+    if (!replay("testfiles/lte_b20_pci28.bin", RATE, &alone)) {
+        blanking = 0;
         return;
-    placing = PLACED;
-    replay("testfiles/lte_b8_three_cells.bin", RATE, &held);
+    }
+    check_int("four blocks lost their primary sequence", alone.blanked, 4);
+    check_int("and the search finds nobody in them", alone.cells_found, 26);
     check_int("nothing is held of a stream with no places", alone.held, 0);
-    check_msg(held.named_330 >= 2 * alone.named_330,
-              "330 named in %d blocks held against %d\n", held.named_330,
-              alone.named_330);
-    check_msg(held.parity_passes >= 2 * alone.parity_passes,
-              "%d broadcasts read against %d\n", held.parity_passes,
-              alone.parity_passes);
-    check_int("what is held is 330", session.hold.count, 1);
-    check_int("and nobody else", session.hold.cells[0].cell.pci, 330);
-    /* 398 passes the measurement in every block and has never read. */
-    check_msg(alone.named_398 > held.named_398,
-              "398 named %d times held against %d\n", held.named_398,
-              alone.named_398);
+    placing = PLACED;
+    replay("testfiles/lte_b20_pci28.bin", RATE, &held);
+    check_int("all thirty blocks", held.cells_found, 30);
+    check_int("those four from the hold", held.held, 4);
+    check_int("and nobody but cell 28", held.pci_changes, 1);
+    check_int("every one read", held.parity_passes, 30);
     placing = UNPLACED;
+    blanking = 0;
 }
 
 /* Blocks the program was too slow for are counted by the worker, so the ones
@@ -238,10 +228,14 @@ static void test_a_hold_survives_dropped_blocks(void) {
     struct replay gaps;
 
     placing = PLACED_GAPS;
-    if (replay("testfiles/lte_b8_three_cells.bin", RATE, &gaps)) {
-        check_true("blocks were dropped", gaps.blocks_fed < 10);
-        check_true("a cell is still held", gaps.held > 0);
+    blanking = 1;
+    if (replay("testfiles/lte_b20_pci28.bin", RATE, &gaps)) {
+        check_true("blocks were dropped", gaps.blocks_fed < 20);
+        check_int("the cell is held through every one lost", gaps.held,
+                  gaps.blanked);
+        check_int("of four", gaps.blanked, 4);
     }
+    blanking = 0;
     placing = UNPLACED;
 }
 
@@ -250,11 +244,13 @@ static void test_a_wrong_place_holds_nothing(void) {
     struct replay wrong;
 
     placing = PLACED_WRONG;
-    if (replay("testfiles/lte_b8_three_cells.bin", RATE, &wrong)) {
-        check_int("330 is believed all the same",
-                  lte_hold_believes(&session.hold, 330), 1);
+    blanking = 1;
+    if (replay("testfiles/lte_b20_pci28.bin", RATE, &wrong)) {
+        check_int("28 is believed all the same",
+                  lte_hold_believes(&session.hold, 28), 1);
         check_int("and never found where it is not", wrong.held, 0);
     }
+    blanking = 0;
     placing = UNPLACED;
 }
 

@@ -778,6 +778,28 @@ static void test_cell_search_from_the_second_half_frame(void) {
                      1200.0, skip, expected, 1);
 }
 
+/* A cell whose first primary sequence is lost has others in the block. The
+   search looked no further than the first half-frame until 2026-12-29. */
+static void test_cell_search_uses_the_whole_block(void) {
+    size_t at = LEAD_IN + LTE_PSS_USEFUL_OFFSET;
+
+    build_buffer(227, 1, 2000.0, 0.006, 12u);
+    memcpy(buffer_i + at, buffer_i + at + 3 * LTE_SLOT_SAMPLES,
+           LTE_FFT_SIZE * sizeof(*buffer_i));
+    memcpy(buffer_q + at, buffer_q + at + 3 * LTE_SLOT_SAMPLES,
+           LTE_FFT_SIZE * sizeof(*buffer_q));
+    {
+        struct lte_cell cell;
+
+        check_int("found by the ones after it",
+                  lte_cell_search(buffer_i, buffer_q, BUFFER_SAMPLES,
+                                  LTE_SAMPLE_RATE_HZ, &cell, NULL), 1);
+        check_int("as itself", cell.pci, 227);
+        check_int("with its frame where it was",
+                  (int)(cell.subframe0_start % LTE_FRAME_SAMPLES), LEAD_IN);
+    }
+}
+
 static void test_cell_search_refuses(void) {
     struct lte_cell cell;
     struct lte_pss_result pss;
@@ -800,6 +822,24 @@ static void test_cell_search_refuses(void) {
               lte_cell_search(buffer_i, buffer_q, BUFFER_SAMPLES,
                               LTE_SAMPLE_RATE_HZ, &cell, NULL), 0);
     check_int("and nothing is claimed about it", cell.detected, 0);
+
+    /* Fewer symbols leave chance more room, and the gate is stricter for it.
+       At the whole block's 1.3 these lengths name a cell in one of some
+       hundreds. */
+    {
+        int draw, named = 0;
+
+        for (draw = 0; draw < 60; draw++) {
+            for (k = 0; k < BUFFER_SAMPLES; k++) {
+                buffer_i[k] = (float)(0.05 * rng_normal());
+                buffer_q[k] = (float)(0.05 * rng_normal());
+            }
+            named += lte_cell_search(buffer_i, buffer_q,
+                                     LTE_HALF_FRAME_SAMPLES + 2000,
+                                     LTE_SAMPLE_RATE_HZ, &cell, NULL) == 1;
+        }
+        check_int("nor is a short look at it, sixty times", named, 0);
+    }
 }
 
 static void check_broadcast_bits(const char *label, int pci, int ports) {
@@ -1017,9 +1057,7 @@ static void check_real_capture(const char *path, int pci, int integer_offset,
 
     check_msg(blocks >= min_blocks, "%s holds %d blocks, expected %d\n", path,
               blocks, min_blocks);
-    /* 29 of 30 as measured; the floor sits one under so a real loss of
-       sensitivity shows and one marginal block does not. */
-    check_msg(cells >= blocks - 1, "%s: a cell in %d of %d blocks\n", path,
+    check_msg(cells == blocks, "%s: a cell in %d of %d blocks\n", path,
               cells, blocks);
     check_msg(profiled == cells,
               "%s: the primary sequence's peak was drawn for %d of %d cells\n",
@@ -1593,6 +1631,7 @@ int main(void) {
     test_crs();
     test_cell_search();
     test_cell_search_from_the_second_half_frame();
+    test_cell_search_uses_the_whole_block();
     test_cell_search_refuses();
     test_broadcast_channel();
     test_reference_power();

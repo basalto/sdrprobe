@@ -19,7 +19,7 @@ void lte_chain_run_reset(struct lte_chain_run *run) {
 }
 
 /*
- * The strongest *correlation*, not the strongest level, among the cells whose
+ * The strongest *correlations*, not the strongest level, among the cells whose
  * broadcast has been believed, or among them all when none has.
  *
  * `lte_cell_search_all` ranks by reference power, which is the right order for
@@ -44,7 +44,8 @@ static int pick_primary(const struct lte_hold *hold,
 
         if (believed > best_believed ||
             (believed == best_believed &&
-             cells[i].pss_correlation > cells[best].pss_correlation)) {
+             lte_cell_strength(&cells[i]) >
+                 lte_cell_strength(&cells[best]))) {
             best = i;
             best_believed = believed;
         }
@@ -73,7 +74,6 @@ int lte_chain_analyse(struct lte_chain_run *run,
                       const struct lte_chain_block *block,
                       struct lte_chain_result *out) {
     struct lte_hold_block held;
-    struct lte_cell fallback;
     int found, c;
 
     if (!run || !block || !out || !block->i_samples || !block->q_samples ||
@@ -111,26 +111,12 @@ int lte_chain_analyse(struct lte_chain_run *run,
         c = pick_primary(&run->hold, out->on_carrier, found);
         out->primary = out->on_carrier[c];
         out->primary_held = c >= out->searched;
-        out->primary_from_all = 1;
         out->have_cell = 1;
     } else {
-        /*
-         * The single-cell search is called only when nothing survived, and it
-         * fills in what it measured even when it refuses -- which is what the
-         * no-cell line reports, and a block with no cell in it has the time to
-         * spare.
-         */
-        memset(&fallback, 0, sizeof(fallback));
-        if (lte_cell_search(block->i_samples, block->q_samples,
-                            block->pair_count, block->sample_rate_hz,
-                            &fallback, NULL) != 1) {
-            out->primary = fallback;
-            out->refused = 1;
-            return 0;
-        }
-        out->primary = fallback;
-        out->have_cell = 1;
-        lte_hold_seen(&run->hold, &block->place, &fallback);
+        /* What the strongest root measured to, for the line that says so. */
+        out->primary = out->on_carrier[0];
+        out->refused = 1;
+        return 0;
     }
     run->cells++;
     run->held += (unsigned long)out->primary_held;

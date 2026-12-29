@@ -168,6 +168,198 @@ static void test_the_confirmation_pass(void) {
                    lte_scan_seconds(lte_band_for_earfcn(6200)) / 40.0);
 }
 
+static void look(struct lte_scan_looks *looks, int pci, int read) {
+    struct lte_cell cell;
+
+    memset(&cell, 0, sizeof(cell));
+    cell.pci = pci;
+    looks->taken++;
+    if (pci >= 0)
+        lte_scan_looks_saw(looks, &cell, read);
+}
+
+static struct lte_found_cell found_at(double mhz, int pci, float pss,
+                                      int read) {
+    struct lte_found_cell entry;
+
+    memset(&entry, 0, sizeof(entry));
+    entry.frequency_hz = (uint32_t)(mhz * 1e6 + 0.5);
+    entry.pci = pci;
+    entry.pss = pss;
+    entry.read = read;
+    return entry;
+}
+
+static int add(struct lte_found_cell *list, int count, double mhz, int pci,
+               float pss, int read) {
+    struct lte_found_cell entry = found_at(mhz, pci, pss, read);
+    return lte_scan_add(list, count, &entry);
+}
+
+/* What the list takes, and in what order. */
+static void test_what_the_list_takes(void) {
+    struct lte_found_cell list[LTE_SCAN_MAX_FOUND];
+    int count = 0, i;
+
+    count = add(list, count, 796.0, 28, 0.6f, 0);
+    count = add(list, count, 806.0, 59, 0.9f, 0);
+    check_int("two carriers", count, 2);
+    check_int("the stronger first", list[0].pci, 59);
+
+    count = add(list, count, 801.0, 28, 0.95f, 0);
+    check_int("one identity heard elsewhere is not a third", count, 2);
+    count = add(list, count, 796.1, 28, 0.9f, 0);
+    check_close("and of two beside each other the first stays",
+                list[1].frequency_hz, 796.0e6, 1.0);
+    count = add(list, count, 796.1, 28, 0.5f, 1);
+    check_int("unless only the second has read", count, 2);
+    check_close("which puts it at its own centre", list[0].frequency_hz,
+                796.1e6, 1.0);
+    check_true("and on top", list[0].pci == 28 && list[0].read);
+
+    count = add(list, count, 796.2, 402, 0.99f, 0);
+    check_true("a shadow beside one that read is refused",
+               count == 2 && list[0].pci == 28);
+    count = add(list, count, 816.0, 28, 0.5f, 1);
+    check_int("one identity that reads on two carriers is two entries", count,
+              3);
+
+    /* Between two entries, too near to both. */
+    count = add(list, 0, 700.0, 1, 0.5f, 0);
+    count = add(list, count, 702.0, 2, 0.5f, 0);
+    count = add(list, count, 701.0, 3, 0.4f, 1);
+    check_true("it takes the place of both", count == 1 && list[0].pci == 3);
+
+    for (count = 0, i = 0; i < LTE_SCAN_MAX_FOUND + 1; i++)
+        count = add(list, count, 700.0 + 2.0 * i, i, 0.5f, 0);
+    check_int("and it holds only so many", count, LTE_SCAN_MAX_FOUND);
+
+    list[0] = found_at(796.0, 1, 0.9f, 0);
+    list[1] = found_at(806.0, 2, 0.5f, 1);
+    list[2] = found_at(816.0, 3, 0.6f, 1);
+    lte_scan_sort(list, 3);
+    check_true("what read during the confirmation moves up",
+               list[0].pci == 3 && list[1].pci == 2 && list[2].pci == 1);
+}
+
+/* What a channel's looks add up to. */
+static void test_what_a_channel_says(void) {
+    struct lte_scan_looks looks;
+    int best, i;
+
+    lte_scan_looks_clear(&looks);
+    check_int("nothing yet", lte_scan_looks_best(&looks), -1);
+    look(&looks, -1, 0);
+    look(&looks, -1, 0);
+    check_true("two silent looks are not enough",
+               lte_scan_looks_want_more(&looks));
+    look(&looks, -1, 0);
+    check_true("three are", !lte_scan_looks_want_more(&looks));
+
+    /* 28, 32, 28: each used to begin the other's count again. */
+    lte_scan_looks_clear(&looks);
+    look(&looks, 28, 0);
+    look(&looks, 32, 0);
+    check_int("two that differ say nothing", lte_scan_looks_best(&looks),
+              -1);
+    check_true("and earn more looks", lte_scan_looks_want_more(&looks));
+    look(&looks, 28, 0);
+    best = lte_scan_looks_best(&looks);
+    check_int("one between does not undo the repeat", best, 0);
+    check_int("which is the cell", looks.identity[best].cell.pci, 28);
+
+    /* A shadow repeats as well as a cell does, and does not read. */
+    look(&looks, 32, 0);
+    look(&looks, 32, 0);
+    check_int("seen more, it is believed",
+              looks.identity[lte_scan_looks_best(&looks)].cell.pci, 32);
+    look(&looks, 28, 1);
+    check_int("until the other reads",
+              looks.identity[lte_scan_looks_best(&looks)].cell.pci, 28);
+    check_true("which ends the looking",
+               !lte_scan_looks_want_more(&looks));
+
+    lte_scan_looks_clear(&looks);
+    look(&looks, 330, 1);
+    check_int("one read is enough to list", lte_scan_looks_best(&looks),
+              0);
+    for (i = 0; i < 2 * LTE_SCAN_IDENTITIES; i++)
+        look(&looks, i, 0);
+    check_int("a channel holds only so many", looks.count,
+              LTE_SCAN_IDENTITIES);
+}
+
+/* And what is made of an entry when its channel is asked again. */
+static void test_the_confirmation_verdict(void) {
+    struct lte_scan_looks looks;
+    struct lte_found_cell entry, other;
+    int identity = -1, i;
+
+    memset(&entry, 0, sizeof(entry));
+    entry.pci = 32;
+    entry.pss = 0.6f;
+
+    lte_scan_looks_clear(&looks);
+    look(&looks, 32, 0);
+    look(&looks, 32, 0);
+    check_true("nothing read yet", !entry.read);
+    check_int("a repeat alone waits for the rest of the looks",
+              lte_scan_confirm(&looks, &entry, &identity),
+              LTE_SCAN_ASK_AGAIN);
+    look(&looks, 28, 1);
+    check_int("another cell reading takes its place",
+              lte_scan_confirm(&looks, &entry, &identity),
+              LTE_SCAN_REPLACE);
+    check_int("and is named", looks.identity[identity].cell.pci, 28);
+    entry.read = 1;
+    check_int("not that of one that has read itself",
+              lte_scan_confirm(&looks, &entry, &identity),
+              LTE_SCAN_ASK_AGAIN);
+    look(&looks, 32, 1);
+    check_int("which is kept as soon as it reads again",
+              lte_scan_confirm(&looks, &entry, &identity), LTE_SCAN_KEEP);
+    entry.read = 0;
+    lte_scan_confirm(&looks, &entry, &identity);
+    check_true("and says that it read, if the sweep could not", entry.read);
+
+    lte_scan_looks_clear(&looks);
+    entry.read = 0;
+    for (i = 0; i < LTE_SCAN_CONFIRM_LOOKS; i++)
+        look(&looks, i < 2 ? 32 : -1, 0);
+    check_int("seen twice in five, kept",
+              lte_scan_confirm(&looks, &entry, &identity), LTE_SCAN_KEEP);
+    entry.pci = 33;
+    check_int("and never, dropped",
+              lte_scan_confirm(&looks, &entry, &identity), LTE_SCAN_DROP);
+
+    /* EARFCN 6400: the sweep read 402 in a strong spell, and it is 190 that
+       is there to be asked. */
+    lte_scan_looks_clear(&looks);
+    entry.pci = 402;
+    entry.read = 1;
+    for (i = 0; i < LTE_SCAN_CONFIRM_LOOKS - 1; i++)
+        look(&looks, 190, 1);
+    check_int("one that has read is waited for",
+              lte_scan_confirm(&looks, &entry, &identity),
+              LTE_SCAN_ASK_AGAIN);
+    look(&looks, 190, 1);
+    check_int("and the carrier is not lost with it",
+              lte_scan_confirm(&looks, &entry, &identity),
+              LTE_SCAN_REPLACE);
+    check_int("but goes to the cell that reads",
+              looks.identity[identity].cell.pci, 190);
+    entry.read = 0;
+
+    other = entry;
+    other.pss = 0.5f;
+    check_true("of two unread the stronger is the better",
+               lte_scan_better(&entry, &other));
+    other.read = 1;
+    check_true("but not than one that read",
+               lte_scan_better(&other, &entry) &&
+                   !lte_scan_better(&entry, &other));
+}
+
 /*
  * Dropping an entry keeps the rest in order. The confirmation pass walks the
  * list while removing from it, so an entry sliding past the index is how a
@@ -235,6 +427,9 @@ int main(void) {
     test_how_long_it_takes();
     test_the_third_look();
     test_the_confirmation_pass();
+    test_what_the_list_takes();
+    test_what_a_channel_says();
+    test_the_confirmation_verdict();
     test_dropping_an_entry();
     test_ghosts_are_one_carrier();
     test_refuses_nonsense();
