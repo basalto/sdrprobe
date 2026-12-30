@@ -545,7 +545,8 @@ C sources and headers live in `src/`; hardware-free DSP test sources live in
 - `src/tech/gsm_bcch.h` / `src/tech/gsm_bcch.c` — the BCCH: four normal bursts to a
   System Information message. Interleaving, the (224,184) Fire code, the
   rate-1/2 convolutional code with a soft Viterbi, and what the message says --
-  MCC, MNC, LAC, Cell Identity, neighbour ARFCNs. This is the Decoder context's
+  MCC, MNC, LAC, Cell Identity, the ARFCNs the cell uses (type 1) and its
+  neighbours' (type 2). This is the Decoder context's
   side of GSM, where bits become a message, and it depends on nothing but
   the physical-layer constants in `gsm_dsp.h`. Fed by `gsm_normal_bursts()`,
   which does the coherent detection and equalisation a GMSK burst needs; on

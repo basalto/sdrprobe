@@ -1,6 +1,7 @@
 #define _POSIX_C_SOURCE 200809L
 
 #include <math.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -173,6 +174,10 @@ void gsm_view_model_build(const struct gsm_view *gsm,
         out->lac = cell->lac;
         out->have_cell_id = cell->have_cell_id;
         out->cell_id = cell->cell_id;
+        snprintf(out->last_message, sizeof(out->last_message), "%s",
+                 gsm_si_type_name(cell->last_type));
+        out->channel_count = cell->channel_count;
+        memcpy(out->channels, cell->channels, sizeof(out->channels));
         out->neighbour_count = cell->neighbour_count;
         memcpy(out->neighbours, cell->neighbours, sizeof(out->neighbours));
     }

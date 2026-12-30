@@ -146,6 +146,9 @@ static void test_stale_fields_do_not_survive(void) {
     gsm.session.cell.lac = 4010;
     gsm.session.cell.have_cell_id = 1;
     gsm.session.cell.cell_id = 5131;
+    gsm.session.cell.last_type = GSM_SI_TYPE_3;
+    gsm.session.cell.channel_count = 1;
+    gsm.session.cell.channels[0] = 69;
     gsm.session.cell.neighbour_count = 2;
     gsm.session.cell.neighbours[0] = 50;
     gsm.session.cell.neighbours[1] = 51;
@@ -156,6 +159,9 @@ static void test_stale_fields_do_not_survive(void) {
     check_int("the cell identity passes through", m.cell_id, 5131);
     check_int("the first neighbour passes through", m.neighbours[0], 50);
     check_int("and the count", m.neighbour_count, 2);
+    check_int("the cell's own channel is not among them", m.channels[0], 69);
+    check_str("and the last message is named", m.last_message,
+              "System Information 3");
 
     /* Now the decode goes away -- the cell's own fields are still sitting in
        the session, exactly as they would be on air. */
@@ -167,6 +173,8 @@ static void test_stale_fields_do_not_survive(void) {
     check_int("nor the MCC", m.mcc, 0);
     check_int("nor the cell identity", m.cell_id, 0);
     check_int("nor a neighbour", m.neighbours[0], 0);
+    check_int("nor a channel of its own", m.channel_count, 0);
+    check_str("nor a message", m.last_message, "");
 }
 
 /* `[T1 JUMPED]` in the window: T1 advances once per 1326 frames, so a jump

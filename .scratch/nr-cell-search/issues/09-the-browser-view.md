@@ -36,4 +36,6 @@ refuses the same two.
 - GSM is measured at 2 MS/s whatever rate the receiver was at
   (`gsm_measuring_rate()`). Its tone is judged against the whole span, and from
   the 5G tab's rate a calibration missed one 20 dB over the noise.
-- The tracking area and cell identity are not sent to the page.
+- The tracking area and cell identity are not sent to the page. Changed the
+  same day at the operator's request: see
+  `.scratch/web-visualization/issues/51-everything-a-cell-says.md`.

@@ -145,6 +145,9 @@ const HELP = {
       ['Channel chart', 'a bar for each channel. Green ones carry the tone a '
         + 'cell sends on its broadcast channel, so choose the strongest green '
         + 'bar and not the tallest. Click a bar to listen to it.'],
+      ['Cell', 'whose cell it is, read from its broadcast. Channels used are '
+        + 'the ones it lists as its own, which may leave out the one you are '
+        + 'listening to. Neighbours are the channels it tells phones to watch.'],
       ['Back to scan', 'leaves the channel and shows the scan again.',
         'gsm-back'],
       ['Show burst charts', 'swaps the waterfall for the inside of one burst: '
@@ -228,8 +231,8 @@ const HELP = {
       ['Broadcast', 'what the cell says about itself. It is shown once two '
         + 'messages agree, because one can pass its check by chance.'],
       ['Read again', 'asks the cell once more whose it is: the operator, the '
-        + 'tracking area code, the LTE cell identity, and whether it is '
-        + 'barred. That is read once for each cell. It needs the whole width '
+        + 'tracking area code, the LTE cell identity, its band, and whether '
+        + 'it is barred. That is read once for each cell. It needs the whole width '
         + 'of the cell, so the receiver samples faster for a moment and the '
         + 'measurements stop until it is done.', 'lte-again'],
       ['Show charts', 'swaps the waterfall for the search itself: both '
@@ -249,11 +252,21 @@ const HELP = {
         + 'at.', 'nr-scan'],
       ['Operator', 'the country and network codes the cell sends, or why there '
         + 'are none. A weak cell often says who it is only in some scans.'],
+      ['TAC, cell identity', 'the tracking area code and the cell\'s own '
+        + 'number in its network, which names one mast. A dash means they were '
+        + 'not read, and none that the cell gives no TAC: phones use such a '
+        + 'cell only beside another one. A cell shared by several networks may have one of each '
+        + 'for each of them, in the order of the operators.'],
       ['PSS / SSS', 'how clearly its two synchronisation signals were found, '
         + 'from 0 to 1. Cells that share a frequency lower each other\'s.'],
       ['Broadcast', 'whether what the cell says about itself was read. One '
         + 'that was read is certain; one only heard came back when asked '
         + 'again.'],
+      ['The panel beside the list', 'everything else read from one cell. '
+        + 'Click a row to choose which. Beam is which of the cell\'s '
+        + 'directions was heard. The frame number is from when it was last '
+        + 'read. A barred cell takes no phones; the panel says whether they '
+        + 'may try others on its frequency.'],
       ['Marks on the waterfall', 'the cells at that frequency, the strongest '
         + 'first. When a scan ends the receiver is left on the strongest '
         + 'cell, unless you moved it.'],

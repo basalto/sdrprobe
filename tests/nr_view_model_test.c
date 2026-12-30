@@ -138,6 +138,107 @@ static void test_whose_a_cell_is(void) {
                strlen("268-03") + 11 * strlen(", 001-001"));
 }
 
+static void test_where_a_cell_is(void) {
+    struct nr_found_cell *found;
+    struct nr_plmn *plmn;
+    int k;
+
+    begin();
+    found = cell(GSCN, 190, 0.3f);
+    check_str("nothing read: no tracking area", build()->cell[0].tracking_areas,
+              "--");
+    check_str("and no cell identity", said.cell[0].cell_identities, "--");
+
+    plmn = found->sib1.plmn;
+    found->sib1.plmn_count = 2;
+    for (k = 0; k < 2; k++) {
+        strcpy(plmn[k].mcc, "001");
+        strcpy(plmn[k].mnc, k ? "02" : "01");
+        plmn[k].tracking_area = 0xffffff;
+        plmn[k].cell_identity = 0xfffffffffULL;
+    }
+    plmn[1].reserved = 1;
+    read_it(found);
+    check_str("one for both networks", build()->cell[0].tracking_areas,
+              "16777215");
+    check_str("all 36 bits of it", said.cell[0].cell_identities,
+              "68719476735");
+    check_str("one is kept for the operator", said.cell[0].operators,
+              "001-01, 001-02 (reserved)");
+    plmn[1].tracking_area = -1;
+    plmn[1].cell_identity = 7;
+    check_str("or one each", build()->cell[0].tracking_areas, "16777215, none");
+    check_str("in their order", said.cell[0].cell_identities,
+              "68719476735, 7");
+
+    /* The longest there can be. */
+    for (k = 0; k < NR_PLMN_MAX; k++) {
+        strcpy(plmn[k].mcc, "999");
+        strcpy(plmn[k].mnc, "999");
+        plmn[k].reserved = 1;
+        plmn[k].tracking_area = 0xffffff - (k == 0);
+        plmn[k].cell_identity = 0xfffffffffULL - (k == 0);
+    }
+    found->sib1.plmn_count = NR_PLMN_MAX;
+    build();
+    check_size("twelve areas fit", strlen(said.cell[0].tracking_areas),
+               NR_PLMN_MAX * 10 - 2);
+    check_size("twelve identities", strlen(said.cell[0].cell_identities),
+               NR_PLMN_MAX * 13 - 2);
+    check_size("and twelve operators", strlen(said.cell[0].operators),
+               NR_PLMN_MAX * 20 - 2);
+}
+
+static const char *fact(enum nr_view_fact which) {
+    return build()->cell[0].fact[which];
+}
+
+static void test_the_rest_of_a_cell(void) {
+    struct nr_found_cell *found;
+    struct nr_mib *mib;
+    int k;
+
+    begin();
+    found = cell(GSCN, 190, 0.3f);
+    found->cell.offset_hz = -1250.0;
+    for (k = 0; k < NR_FACT_COUNT; k++)
+        check_true("every line has a name and something in it",
+                   nr_view_fact_name((enum nr_view_fact)k)[0] &&
+                   fact((enum nr_view_fact)k)[0]);
+    check_str("its sequences are known at once", fact(NR_FACT_SEQUENCES),
+              "63 and 1");
+    check_str("and how far off it is", fact(NR_FACT_FREQUENCY_OFFSET),
+              "-1.2 kHz");
+    check_str("not whether it is barred", fact(NR_FACT_BARRED), "--");
+
+    read_it(found);
+    mib = &found->cell.mib;
+    mib->frame_number = 1023;
+    mib->second_half = 1;
+    mib->block_index = 7;
+    mib->common_spacing_khz = 30;
+    mib->control_set = 12;
+    mib->search_space = 5;
+    check_str("when", fact(NR_FACT_FRAME), "1023, second half");
+    check_str("which beam", fact(NR_FACT_BEAM), "7");
+    check_str("where SIB1's control is", fact(NR_FACT_SIB1_CONTROL),
+              "set 12, search 5");
+    check_str("open to all", fact(NR_FACT_BARRED), "no");
+    mib->barred = 1;
+    check_str("barred with its neighbours", fact(NR_FACT_BARRED),
+              "yes, neighbours too");
+    mib->same_frequency_allowed = 1;
+    check_str("or alone", fact(NR_FACT_BARRED), "yes, neighbours allowed");
+    check_str("no band without SIB1", fact(NR_FACT_BAND), "--");
+    found->sib1.plmn_count = 1;
+    found->sib1.band = 78;
+    check_str("the band it names", fact(NR_FACT_BAND), "78");
+
+    mib->subcarrier_offset = 24;
+    check_str("a cell without SIB1", fact(NR_FACT_SIB1_SPACING), "no SIB1");
+    check_str("does not say where one is", fact(NR_FACT_SIB1_CONTROL), "--");
+}
+
 static void test_the_order_and_the_marks(void) {
     int i;
 
@@ -175,6 +276,8 @@ int main(void) {
     test_before_a_scan();
     test_where_a_scan_is();
     test_whose_a_cell_is();
+    test_where_a_cell_is();
+    test_the_rest_of_a_cell();
     test_the_order_and_the_marks();
     return check_report("the 5G screen's scan, cells and operators");
 }

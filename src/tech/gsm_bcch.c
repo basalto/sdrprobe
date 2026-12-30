@@ -280,7 +280,8 @@ static void parse_lai(const uint8_t *p, struct gsm_si *out) {
  * bitmap-of-0 format is read here -- the range formats are a different
  * encoding each, and reporting a wrong ARFCN is worse than reporting none.
  */
-static void parse_frequency_bitmap(const uint8_t *p, struct gsm_si *out) {
+static void parse_frequency_bitmap(const uint8_t *p, int *arfcns,
+                                   int *count) {
     if ((p[0] & 0xC0) != 0x00)
         return; /* a range or variable-bitmap format, not read */
     /*
@@ -297,8 +298,8 @@ static void parse_frequency_bitmap(const uint8_t *p, struct gsm_si *out) {
 
         if (!((p[octet] >> shift) & 1))
             continue;
-        if (out->neighbour_count < GSM_SI_MAX_NEIGHBOURS)
-            out->neighbours[out->neighbour_count++] = arfcn;
+        if (*count < GSM_SI_MAX_ARFCNS)
+            arfcns[(*count)++] = arfcn;
     }
 }
 
@@ -328,11 +329,13 @@ int gsm_si_parse(const uint8_t octets[GSM_BCCH_INFO_OCTETS],
     switch (out->type) {
     case GSM_SI_TYPE_1:
         /* Cell Channel Description, 16 octets from octet 3. */
-        parse_frequency_bitmap(&octets[3], out);
+        parse_frequency_bitmap(&octets[3], out->channels,
+                               &out->channel_count);
         break;
     case GSM_SI_TYPE_2:
         /* Neighbour Cell Description, 16 octets from octet 3. */
-        parse_frequency_bitmap(&octets[3], out);
+        parse_frequency_bitmap(&octets[3], out->neighbours,
+                               &out->neighbour_count);
         break;
     case GSM_SI_TYPE_3:
         /* Cell Identity, then the Location Area Identification. */

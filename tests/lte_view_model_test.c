@@ -437,6 +437,7 @@ static void test_an_operator_belongs_to_its_cell(void) {
     said->tracking_area = 0x1234;
     said->cell_identity = 0xffffffe;
     said->barred = 1;
+    said->band = 20;
     m = build(796000000u);
     check_int("read", m.sib1_valid, 1);
     check_str("every operator, zeros kept", m.operators,
@@ -444,6 +445,7 @@ static void test_an_operator_belongs_to_its_cell(void) {
     check_int("tracking area", m.tracking_area, 0x1234);
     check_int("cell identity", (long)m.lte_cell_identity, 0xffffffe);
     check_int("barred", m.barred, 1);
+    check_int("the band it names", m.sib1_band, 20);
     check_str("nothing to explain", m.sib1_note, "");
     check_int("it can be asked again", m.sib1_can_read_again, 1);
 

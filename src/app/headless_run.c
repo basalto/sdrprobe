@@ -88,6 +88,12 @@ static void print_broadcast(struct app *app, const struct gsm_sch_result *sch)
                si.lac);
     if (si.have_cell_id)
         printf("  CI %d", si.cell_id);
+    /* A message has one list or the other, never both. */
+    if (si.channel_count) {
+        printf("  ARFCN");
+        for (int i = 0; i < si.channel_count; i++)
+            printf(" %d", si.channels[i]);
+    }
     if (si.neighbour_count) {
         printf("  ARFCN");
         for (int i = 0; i < si.neighbour_count; i++)

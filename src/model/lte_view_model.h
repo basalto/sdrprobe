@@ -149,6 +149,7 @@ struct lte_view_model {
     int tracking_area;
     unsigned int lte_cell_identity;
     int barred;
+    int sib1_band;              /* the band the cell says it is in */
     char sib1_note[160];
     int sib1_reading;           /* the rate is borrowed: nothing else updates */
     int sib1_can_read_again;

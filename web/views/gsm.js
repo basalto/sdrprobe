@@ -271,7 +271,6 @@ const GsmView = (function () {
       text += 'MCC ' + s.mcc + '  MNC '
         + String(s.mnc).padStart(s.mnc_digits, '0') + '  LAC ' + s.lac + '   ';
     if (s.have_cell_id) text += 'cell ' + s.cell_id + '   ';
-    if (s.neighbours.length) text += 'neighbours ' + s.neighbours.join(' ');
     return { text, color: CELL_COLOR };
   }
 
@@ -328,8 +327,10 @@ const GsmView = (function () {
         ? s.mcc + ' / ' + String(s.mnc).padStart(s.mnc_digits, '0') : '-'),
       row('location area', s.have_lai ? String(s.lac) : '-'),
       row('cell identity', s.have_cell_id ? String(s.cell_id) : '-'),
-      row('neighbours', s.neighbours.length ? String(s.neighbours.length) : '0'),
+      row('channels used', s.channels.join(' ') || '-'),
+      row('neighbours', s.neighbours.join(' ') || '-'),
       row('messages read', String(s.blocks)),
+      row('last message', escapeHtml(s.last_message)),
     ] : [row('cell', s.bcch === 'none' ? 'no synchronisation burst yet'
                                        : 'nothing read yet')]);
 

@@ -379,6 +379,7 @@ const LteView = (function () {
         row('LTE cell identity', s.lte_cell_identity),
         row('Cell barred', s.barred ? 'yes' : 'no',
             s.barred ? WARNING : undefined),
+        row('Band the cell names', s.sib1_band),
       ] : []));
       e.mibNote.textContent = 'last read ' + s.mib_age_seconds.toFixed(1)
         + ' s ago';
