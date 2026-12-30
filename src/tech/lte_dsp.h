@@ -655,6 +655,9 @@ void lte_symbol_fft(const float *i_samples, const float *q_samples,
 /* The FFT bin a physical subcarrier lands in. DC (0) is unused by LTE, so
    subcarrier +1 is bin 1 and subcarrier -1 is bin LTE_FFT_SIZE - 1. */
 int lte_subcarrier_bin(int subcarrier);
+/* The physical subcarrier one of the central 72 is: 36 either side of DC, which
+   is skipped. */
+int lte_pbch_subcarrier(int index);
 
 /*
  * Samples at a whole multiple of a rate down to that rate, so a wide recording

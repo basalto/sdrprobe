@@ -4,7 +4,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "tech/lte_diversity.h"
+#include "tech/lte_block_code.h"
 #include "tech/lte_session.h"
 
 #ifndef M_PI
@@ -33,8 +33,7 @@ struct row {
 /* ------------------------------------------------------------------ */
 
 static int bin_of(int index) {
-    return lte_subcarrier_bin(index < WIDTH / 2 ? index - WIDTH / 2
-                                                : index - WIDTH / 2 + 1);
+    return lte_subcarrier_bin(lte_pbch_subcarrier(index));
 }
 
 static void read_row(const struct air *air, long at, struct row *out) {
@@ -180,17 +179,15 @@ static void send_broadcast(const float bits[LTE_PBCH_SOFT_BITS], int ports,
     for (n = 0; n + 1 < count; n += 2) {
         struct row *row = &sent[place[n] / WIDTH];
         int a = place[n] % WIDTH, b = place[n + 1] % WIDTH, i;
-        int p = ports == 4 ? (n / 2) & 1 : 0, q = ports == 4 ? p + 2 : 1;
+        int p, q;
         float h0[2], h1[2] = {0.0f, 0.0f}, x[4], out[4];
 
         for (i = 0; i < 4; i++)
             x[i] = bits[2 * n + i];
-        h0[0] = 0.5f * (channel[p].re[a] + channel[p].re[b]);
-        h0[1] = 0.5f * (channel[p].im[a] + channel[p].im[b]);
-        if (ports > 1) {
-            h1[0] = 0.5f * (channel[q].re[a] + channel[q].re[b]);
-            h1[1] = 0.5f * (channel[q].im[a] + channel[q].im[b]);
-        }
+        lte_pair_ports(ports, n / 2, &p, &q);
+        lte_pair_channel(channel[p].re, channel[p].im, a, b, h0);
+        if (ports > 1)
+            lte_pair_channel(channel[q].re, channel[q].im, a, b, h1);
         lte_pair_sent(h0, h1, x, out);
         row->re[a] = out[0];
         row->im[a] = out[1];
@@ -228,7 +225,7 @@ static void remove_broadcast(struct air *air, long frame,
                              const struct lte_cell *cell,
                              const struct lte_mib *mib) {
     struct row seen[SLOT1_SYMBOLS], sent[SLOT1_SYMBOLS];
-    struct row channel[SLOT1_SYMBOLS][LTE_PORT_COUNT], first[LTE_PORT_COUNT];
+    struct row references[SLOT1_SYMBOLS], channel[LTE_PORT_COUNT];
     float bits[LTE_PBCH_SOFT_BITS];
     long at[SLOT1_SYMBOLS];
     int symbol, port, n;
@@ -236,15 +233,15 @@ static void remove_broadcast(struct air *air, long frame,
     lte_mib_encode(mib, cell->pci, mib->system_frame_number % LTE_MIB_QUARTERS,
                    bits);
     memset(sent, 0, sizeof(sent));
-    memset(first, 0, sizeof(first));
+    memset(references, 0, sizeof(references));
+    memset(channel, 0, sizeof(channel));
     for (symbol = 0; symbol < SLOT1_SYMBOLS; symbol++) {
         at[symbol] = frame + LTE_SLOT_SAMPLES + LTE_CP_FIRST_SAMPLES +
                      symbol * (LTE_FFT_SIZE + LTE_CP_REST_SAMPLES);
         read_row(air, at[symbol], &seen[symbol]);
-    }
-    for (symbol = 0; symbol < SLOT1_SYMBOLS; symbol++)
         for (port = 0; port < mib->antenna_ports; port++) {
             float pr[WIDTH / 6], pi[WIDTH / 6], hr[WIDTH / 6], hi[WIDTH / 6];
+            struct row h;
             int places[WIDTH / 6];
             int count = lte_crs_subcarriers(cell->pci, 1, symbol, port,
                                             places);
@@ -259,31 +256,24 @@ static void remove_broadcast(struct air *air, long frame,
                 hr[n] = re * pr[n] + im * pi[n];
                 hi[n] = im * pr[n] - re * pi[n];
             }
-            smooth(hr, hi, count, places[0], 6, &channel[symbol][port]);
-            if (symbol < LTE_PBCH_SYMBOLS)
-                first[port] = channel[symbol][port];
-        }
-    send_broadcast(bits, mib->antenna_ports, cell->pci, first, sent);
-    for (symbol = 0; symbol < LTE_PBCH_SYMBOLS; symbol++)
-        fit_row(&sent[symbol], &seen[symbol]);
-    /* The references last: they are measured where they are, and need no fit. */
-    for (symbol = 0; symbol < SLOT1_SYMBOLS; symbol++) {
-        for (port = 0; port < mib->antenna_ports; port++) {
-            const struct row *h = &channel[symbol][port];
-            float pr[WIDTH / 6], pi[WIDTH / 6];
-            int places[WIDTH / 6];
-            int count = lte_crs_subcarriers(cell->pci, 1, symbol, port,
-                                            places);
-
-            if (count <= 0)
-                continue;
-            lte_crs_sequence(cell->pci, 1, symbol, port, 0, pr, pi);
+            smooth(hr, hi, count, places[0], 6, &h);
             for (n = 0; n < count; n++) {
                 int k = places[n];
 
-                sent[symbol].re[k] = h->re[k] * pr[n] - h->im[k] * pi[n];
-                sent[symbol].im[k] = h->re[k] * pi[n] + h->im[k] * pr[n];
+                references[symbol].re[k] = h.re[k] * pr[n] - h.im[k] * pi[n];
+                references[symbol].im[k] = h.re[k] * pi[n] + h.im[k] * pr[n];
             }
+            if (symbol < LTE_PBCH_SYMBOLS)
+                channel[port] = h;
+        }
+    }
+    send_broadcast(bits, mib->antenna_ports, cell->pci, channel, sent);
+    for (symbol = 0; symbol < SLOT1_SYMBOLS; symbol++) {
+        /* The references were measured where they are, and need no fit. */
+        fit_row(&sent[symbol], &seen[symbol]);
+        for (n = 0; n < WIDTH; n++) {
+            sent[symbol].re[n] += references[symbol].re[n];
+            sent[symbol].im[n] += references[symbol].im[n];
         }
         subtract_row(air, at[symbol],
                      symbol ? LTE_CP_REST_SAMPLES : LTE_CP_FIRST_SAMPLES,

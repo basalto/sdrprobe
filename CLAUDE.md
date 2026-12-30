@@ -2176,7 +2176,8 @@ share the header -- which is exactly what makes it hard to notice.
   29 until 2026-12-29, with block 25 reading a primary sequence at 0.80 and no
   secondary one, because the search looked at one half-frame of the thirteen.
   `lte_b7_two_cells.bin` is 2640 MHz, where 59 and 158 share a primary sequence:
-  59 must be named and read in all 22 blocks and 158 in some.
+  59 must be named and read in all 22 blocks, and 158 in some by the plain
+  search and in all 22 by `lte_cells_read()`.
   `lte_b8_three_cells.bin` is a carrier
   where cells 330, 394 and 395 share a frame boundary; 330 must be
   named in all 16 and read in at least 14, which takes adding the copies up.

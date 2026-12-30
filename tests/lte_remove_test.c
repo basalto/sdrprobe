@@ -77,7 +77,7 @@ static void test_the_weaker_of_two(void) {
     if (!count_reads(path, 0, &plain) || !count_reads(path, 1, &both))
         return;
     check_int("twenty-two blocks", both.blocks, 22);
-    check_true("the search alone passes 158 by in half", plain.read[158] < 15);
+    check_true("the search alone misses 158 in a third or more", plain.read[158] < 15);
     check_int("under 59 it reads in every one", both.read[158], 22);
     check_int("and 59 still does", both.read[59], 22);
     for (pci = 0; pci < 504; pci++)

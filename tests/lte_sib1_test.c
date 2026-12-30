@@ -75,6 +75,7 @@ static void put_bits(const struct lte_control_config *cfg, int symbol,
 
 struct message {
     int quiet;              /* nobody else is being served */
+    int whole;              /* a level 8 message keeps its first half */
     enum lte_dci_format format;
     int distributed, gap2, level, candidate, cfi, redundancy, mcs;
     int start, length;
@@ -180,7 +181,7 @@ static void write_subframe(const struct lte_control_config *cfg, int slot,
          * from the same start, and is read as that if it can be. Losing the
          * first half is what makes level 8 necessary.
          */
-        if (m->level == 8 && n < count / 2)
+        if (m->level == 8 && !m->whole && n < count / 2)
             for (port = 0; port < 4; port++)
                 for (i = 0; i < 4; i++) {
                     k = regs[at + n].subcarrier[i];
@@ -469,61 +470,134 @@ static void test_from_samples(void) {
 }
 
 /*
- * PCI 59 and 158 at 2640 MHz: one time, one bandwidth, reference signals on the
- * same subcarriers and both messages in the same blocks, one 8 dB under the
- * other. Read alone the weaker says nothing. The stronger serves nobody else:
- * what it sends them cannot be taken out, and this far down would bury the
- * control message.
+ * Two cells of 25 blocks on one carrier. The weaker, at `gain` of the other, is
+ * in its subframe 5; the stronger is in the subframe of `slot` and `late`
+ * samples behind it. It serves nobody else: what it sends them cannot be taken
+ * out, and would bury the weaker's control message.
+ */
+#define PAIR_SAMPLES 32768
+static void two_on_air(const struct lte_control_config *weak,
+                       struct message *below, float gain,
+                       const struct lte_control_config *strong,
+                       struct message *above, int slot, int late) {
+    const size_t start = 9001;
+    size_t n;
+
+    above->quiet = 1;
+    quiet_air(1.0);
+    write_subframe(weak, 10, below);
+    add_sync(weak, 1);
+    add_to_air(weak, 4, start, 310.0);
+    for (n = 0; n < PAIR_SAMPLES; n++) {
+        air_i[n] *= gain;
+        air_q[n] *= gain;
+    }
+    write_subframe(strong, slot, above);
+    add_sync(strong, slot == 10);
+    add_to_air(strong, 4, start + (size_t)late, 310.0);
+}
+
+/* Read one of them, knowing of `other` or of nobody. */
+static int read_beside(const struct lte_control_config *cfg,
+                       const struct lte_control_config *other,
+                       struct lte_sib1_block *out) {
+    struct lte_sib1_samples in = {air_i, air_q, PAIR_SAMPLES,
+                                  4 * LTE_SAMPLE_RATE_HZ, 0.0};
+    struct lte_sib1_others others = {0};
+
+    if (other) {
+        others.count = 1;
+        others.cell[0] = *other;
+    }
+    return lte_sib1_find(&in, cfg, &others, 0.0, &work, NULL, out);
+}
+
+static int said(const struct lte_sib1_block *out, const struct message *m) {
+    return out->bit_count == m->bit_count &&
+           !memcmp(out->bits, m->bits, (size_t)m->bit_count);
+}
+
+/*
+ * PCI 59 and 158 at 2640 MHz: one time, reference signals on the same
+ * subcarriers and both messages in the same blocks, one 8 dB under the other.
+ * Read alone the weaker says nothing.
  */
 static void test_under_a_stronger_cell(void) {
     static const int ports[3] = {1, 2, 4};
     static struct lte_sib1_block out;
-    const double rate = 4 * LTE_SAMPLE_RATE_HZ;
-    const size_t count = 32768, start = 9001;
-    size_t n;
     int p;
 
     for (p = 0; p < 3; p++) {
         struct lte_control_config strong = {59, 25, ports[p], 6, 0};
         struct lte_control_config weak = {158, 25, ports[p], 6, 0};
-        struct lte_sib1_others others = {1, {strong}};
-        struct lte_sib1_samples in = {air_i, air_q, count, rate, 0.0};
+        struct lte_control_config absent = {62, 25, ports[p], 6, 0};
         struct message below = plain_message(), above = plain_message();
 
         below.start = above.start = 8;
-        above.quiet = 1;
-        quiet_air(1.0);
-        write_subframe(&weak, 10, &below);
-        add_sync(&weak, 1);
-        add_to_air(&weak, 4, start, 310.0);
-        for (n = 0; n < count; n++) {
-            air_i[n] *= 0.4f;
-            air_q[n] *= 0.4f;
-        }
-        write_subframe(&strong, 10, &above);
-        add_sync(&strong, 1);
-        add_to_air(&strong, 4, start, 310.0);
-
+        two_on_air(&weak, &below, 0.4f, &strong, &above, 10, 0);
         check_int("the weaker does not read alone",
-                  lte_sib1_find(&in, &weak, NULL, 0.0, &work, NULL, &out), 0);
+                  read_beside(&weak, NULL, &out), 0);
         check_int("nor beside a cell that is not there",
-                  (others.cell[0].pci = 62,
-                   lte_sib1_find(&in, &weak, &others, 0.0, &work, NULL,
-                                 &out)), 0);
-        others.cell[0] = strong;
-        check_msg(lte_sib1_find(&in, &weak, &others, 0.0, &work, NULL,
-                                &out) == 1,
+                  read_beside(&weak, &absent, &out), 0);
+        check_msg(read_beside(&weak, &strong, &out) == 1,
                   "%d ports: not read with the stronger known", ports[p]);
-        check_true("its own bits", out.bit_count == below.bit_count &&
-                                       !memcmp(out.bits, below.bits,
-                                               (size_t)below.bit_count));
+        check_true("its own bits", said(&out, &below));
         check_close("the offset", out.frequency_offset_hz, 310.0, 30.0);
-        others.cell[0] = weak;
         check_int("and the stronger reads whoever is known",
-                  lte_sib1_find(&in, &strong, &others, 0.0, &work, NULL,
-                                &out), 1);
-        check_true("with its own", !memcmp(out.bits, above.bits,
-                                           (size_t)above.bit_count));
+                  read_beside(&strong, &weak, &out), 1);
+        check_true("with its own", said(&out, &above));
+    }
+}
+
+/*
+ * A control message sent on eight elements reads from its first four, and the
+ * weaker's is under the other four. 20 dB down the stronger's format indicator
+ * is in its way as well.
+ */
+static void test_all_of_the_stronger_goes(void) {
+    static const float gains[] = { 0.25f, 0.1f };
+    static struct lte_sib1_block out;
+    struct lte_control_config strong = {59, 25, 2, 6, 0};
+    struct lte_control_config weak = {158, 25, 2, 6, 0};
+    size_t n;
+
+    for (n = 0; n < sizeof(gains) / sizeof(gains[0]); n++) {
+        struct message below = plain_message(), above = plain_message();
+
+        below.start = above.start = 8;
+        below.candidate = 1;
+        above.level = 8;
+        above.whole = 1;
+        two_on_air(&weak, &below, gains[n], &strong, &above, 10, 0);
+        check_int("the stronger reads", read_beside(&strong, NULL, &out), 1);
+        check_int("from four elements", out.level, 4);
+        check_msg(read_beside(&weak, &strong, &out) == 1 && said(&out, &below),
+                  "at %.2f of it the weaker does not", gains[n]);
+    }
+}
+
+/* A stronger cell that keeps another time does not come out, and the weaker is
+   then read as if nobody knew of it. */
+static void test_a_stronger_cell_at_another_time(void) {
+    static const struct { int pci, slot, late; } beside[] = {
+        { 59, 0, 0 }, { 60, 0, 0 }, { 60, 10, 66 }
+    };
+    static struct lte_sib1_block out;
+    size_t n;
+
+    for (n = 0; n < sizeof(beside) / sizeof(beside[0]); n++) {
+        struct lte_control_config strong = {beside[n].pci, 25, 2, 6, 0};
+        struct lte_control_config weak = {158, 25, 2, 6, 0};
+        struct message below = plain_message(), above = plain_message();
+
+        below.start = 8;
+        above.start = 14;
+        two_on_air(&weak, &below, 0.8f, &strong, &above, beside[n].slot,
+                   beside[n].late);
+        check_msg(read_beside(&weak, NULL, &out) == 1,
+                  "case %d: does not read alone", (int)n);
+        check_msg(read_beside(&weak, &strong, &out) == 1 && said(&out, &below),
+                  "case %d: knowing of the stronger hides it", (int)n);
     }
 }
 
@@ -795,6 +869,8 @@ int main(void) {
     test_every_arrangement();
     test_from_samples();
     test_under_a_stronger_cell();
+    test_all_of_the_stronger_goes();
+    test_a_stronger_cell_at_another_time();
     test_what_nothing_means();
     test_copies_add_up();
     test_a_copy_off_the_grid();

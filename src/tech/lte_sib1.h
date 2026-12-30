@@ -122,9 +122,10 @@ struct lte_sib1_others {
  * included, and has to be within 1 kHz. The rate may be more than the cell
  * needs. What cannot be read alone is added to `combine`, unless that is NULL.
  *
- * When one of `others` is stronger, and as wide, it is read first and taken out
- * of the samples. It has to keep the same time, to within a cyclic prefix. NULL
- * is nobody known. Beside PCI 59 at 2640 MHz, 158 read in none of 27 looks of a
+ * The strongest of `others`, when it is stronger than `cfg` and as wide, is read
+ * first and taken out of the subframe. If it does not read, because it keeps
+ * another time or sends nothing here, the subframe is read as if nobody were
+ * known, which is what NULL is. Beside PCI 59 at 2640 MHz, 158 read in none of 27 looks of a
  * second without this and in the first subframe of each with it.
  *
  * Returns 1 when a block was read, 0 when not, -1 for a rate that does not

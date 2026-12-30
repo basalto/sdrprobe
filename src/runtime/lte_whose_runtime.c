@@ -53,7 +53,7 @@ int lte_whose_begin(struct app *app, double now) {
 static void look_for_broadcast(struct app *app, struct lte_found_cell *entry) {
     const struct signal_frame *frame = &app->frame;
     struct lte_cell_read cells[LTE_CELLS_READ_MAX];
-    int count, i, own;
+    int count, i, wanted;
 
     if (frame->pair_count < LTE_HALF_FRAME_SAMPLES + LTE_FFT_SIZE)
         return;
@@ -62,18 +62,18 @@ static void look_for_broadcast(struct app *app, struct lte_found_cell *entry) {
                            frame->pair_count,
                            (double)app->applied.sample_rate_hz,
                            app->device.full_scale, &app->lte.remainder, cells);
-    for (own = 0; own < count && (cells[own].cell.pci != entry->pci ||
-                                  !cells[own].read); own++)
+    for (wanted = 0; wanted < count && (cells[wanted].cell.pci != entry->pci ||
+                                        !cells[wanted].read); wanted++)
         ;
-    if (own == count)
+    if (wanted == count)
         return;
     entry->read = 1;
     for (i = 0; i < count; i++)
-        if (i != own && cells[i].read)
+        if (i != wanted && cells[i].read)
             lte_sib1_session_observe(&app->lte.sib1, app->applied.frequency_hz,
                                      &cells[i].cell, &cells[i].mib);
     lte_sib1_session_observe(&app->lte.sib1, app->applied.frequency_hz,
-                             &cells[own].cell, &cells[own].mib);
+                             &cells[wanted].cell, &cells[wanted].mib);
 }
 
 int lte_whose_step(struct app *app, double now, int have_block) {

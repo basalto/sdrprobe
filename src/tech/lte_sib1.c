@@ -3,7 +3,7 @@
 #include <math.h>
 #include <string.h>
 
-#include "tech/lte_diversity.h"
+#include "tech/lte_block_code.h"
 #include "tech/lte_dsp.h"
 #include "tech/lte_gold.h"
 #include "tech/lte_transport.h"
@@ -294,7 +294,8 @@ static double slot_wrap(const struct lte_control_config *cfg,
 }
 
 /* How strongly port 0's references of one slot number arrive in the first
-   symbol. `most` is what they would make if every one of them agreed. */
+   symbol, as the size of their sum. `most` is what it would be if every one of
+   them agreed. */
 static float reference_power(const struct lte_control_config *cfg, int slot,
                              const struct lte_sib1_work *w, float *most) {
     float pr[2 * LTE_MAX_PRB], pi[2 * LTE_MAX_PRB];
@@ -353,17 +354,17 @@ static void element_bits(const struct lte_control_config *cfg,
     }
     for (n = 0; n + 1 < count; n += 2, (*pair)++) {
         int a = subcarriers[n], b = subcarriers[n + 1];
-        int p = cfg->ports == 4 ? *pair & 1 : 0;
-        int q = cfg->ports == 4 ? p + 2 : 1;
-        float h0r = 0.5f * (w->channel_re[p][a] + w->channel_re[p][b]);
-        float h0i = 0.5f * (w->channel_im[p][a] + w->channel_im[p][b]);
-        float h1r = 0.5f * (w->channel_re[q][a] + w->channel_re[q][b]);
-        float h1i = 0.5f * (w->channel_im[q][a] + w->channel_im[q][b]);
+        int p, q;
+        float h0[2], h1[2];
+
+        lte_pair_ports(cfg->ports, *pair, &p, &q);
+        lte_pair_channel(w->channel_re[p], w->channel_im[p], a, b, h0);
+        lte_pair_channel(w->channel_re[q], w->channel_im[q], a, b, h1);
         /* conj(h0) * ra + h1 * conj(rb), then conj(h0) * rb - h1 * conj(ra) */
-        *out++ = h0r * re[a] + h0i * im[a] + h1r * re[b] + h1i * im[b];
-        *out++ = h0r * im[a] - h0i * re[a] + h1i * re[b] - h1r * im[b];
-        *out++ = h0r * re[b] + h0i * im[b] - h1r * re[a] - h1i * im[a];
-        *out++ = h0r * im[b] - h0i * re[b] - h1i * re[a] + h1r * im[a];
+        *out++ = h0[0] * re[a] + h0[1] * im[a] + h1[0] * re[b] + h1[1] * im[b];
+        *out++ = h0[0] * im[a] - h0[1] * re[a] + h1[1] * re[b] - h1[0] * im[b];
+        *out++ = h0[0] * re[b] + h0[1] * im[b] - h1[0] * re[a] - h1[1] * im[a];
+        *out++ = h0[0] * im[b] - h0[1] * re[b] - h1[1] * re[a] + h1[0] * im[a];
     }
 }
 
@@ -634,6 +635,7 @@ static int on_grid(struct lte_sib1_combine *c, double seconds) {
 /* The control message a block was read by, as it was sent. */
 struct sent_message {
     int first, level;            /* control channel elements */
+    int region;                  /* how many the subframe has */
     int bit_count;
     uint8_t bits[LTE_DCI_MAX_BITS];
     struct lte_assignment assignment;
@@ -677,6 +679,7 @@ static int read_subframe(const struct lte_control_config *cfg,
 
             sent->first = first[c];
             sent->level = level[c];
+            sent->region = regs / LTE_REGS_PER_CCE;
             sent->bit_count = lte_dci_bits((enum lte_dci_format)f, cfg->prb);
             if (!lte_dci_decode(soft, 8 * count, sent->bit_count, LTE_SI_RNTI,
                                 sent->bits) ||
@@ -741,18 +744,15 @@ static void subtract_bits(const struct lte_control_config *cfg,
 
     for (n = 0; n + 1 < count; n += 2, (*pair)++) {
         int a = subcarriers[n], b = subcarriers[n + 1];
-        int p = cfg->ports == 4 ? *pair & 1 : 0;
-        int q = cfg->ports == 4 ? p + 2 : 1;
+        int p, q;
         float h0[2], h1[2] = {0.0f, 0.0f}, x[4];
 
+        lte_pair_ports(cfg->ports, *pair, &p, &q);
         for (i = 0; i < 4; i++)
             x[i] = (float)(1 - 2 * (int)bits[2 * n + i]);
-        h0[0] = 0.5f * (w->channel_re[p][a] + w->channel_re[p][b]);
-        h0[1] = 0.5f * (w->channel_im[p][a] + w->channel_im[p][b]);
-        if (cfg->ports > 1) {
-            h1[0] = 0.5f * (w->channel_re[q][a] + w->channel_re[q][b]);
-            h1[1] = 0.5f * (w->channel_im[q][a] + w->channel_im[q][b]);
-        }
+        lte_pair_channel(w->channel_re[p], w->channel_im[p], a, b, h0);
+        if (cfg->ports > 1)
+            lte_pair_channel(w->channel_re[q], w->channel_im[q], a, b, h1);
         lte_pair_sent(h0, h1, x, &sent[2 * n]);
     }
     count = n;
@@ -771,11 +771,12 @@ static void subtract_bits(const struct lte_control_config *cfg,
     }
 }
 
-/* Element groups, four elements and eight bits each. */
+/* Element groups, four elements and eight bits each, no more than four control
+   channel elements of them. */
 static void subtract_groups(const struct lte_control_config *cfg,
                             struct lte_sib1_work *w, const struct lte_reg *regs,
                             int count, const uint8_t *bits) {
-    int symbols[4 * 8 * LTE_REGS_PER_CCE], places[4 * 8 * LTE_REGS_PER_CCE];
+    int symbols[4 * 4 * LTE_REGS_PER_CCE], places[4 * 4 * LTE_REGS_PER_CCE];
     int n, pair = 0;
 
     for (n = 0; n < 4 * count; n++) {
@@ -801,18 +802,25 @@ static void subtract_cfi(const struct lte_control_config *cfg, int cfi,
     subtract_groups(cfg, w, regs, 4, bits);
 }
 
+/* A message sent on eight elements can read from the first four, so the four
+   after those are tried too. Each half has a size of its own, and a second half
+   that was not sent fits next to nothing. */
 static void subtract_control(const struct lte_control_config *cfg,
                              const struct sent_message *sent,
                              struct lte_sib1_work *w) {
+    enum { HALF = 4 * LTE_REGS_PER_CCE };
     uint8_t bits[8 * LTE_BITS_PER_CCE];
     int from = sent->first * LTE_REGS_PER_CCE;
-    int count = sent->level * LTE_REGS_PER_CCE, n;
+    int level = sent->first % 8 == 0 && sent->first + 8 <= sent->region
+                    ? 8 : sent->level;
+    int count = level * LTE_REGS_PER_CCE, n;
 
     lte_dci_encode(sent->bits, sent->bit_count, LTE_SI_RNTI, bits, 8 * count);
     lte_gold_sequence(control_seed(cfg), 8 * (from + count), w->sequence);
     for (n = 0; n < 8 * count; n++)
         bits[n] ^= w->sequence[8 * from + n];
-    subtract_groups(cfg, w, &w->regs[from], count, bits);
+    for (n = 0; n < count; n += HALF)
+        subtract_groups(cfg, w, &w->regs[from + n], HALF, bits + 8 * n);
 }
 
 /* The block itself, coded again. A symbol at a time: those that carry
@@ -876,46 +884,15 @@ static void subtract_references(const struct lte_control_config *cfg,
         }
 }
 
-/*
- * Take a stronger cell out of the subframe, all of it that lies on the message
- * wanted: two cells of one operator send theirs at the same time in the same
- * blocks. Its own message has to be read for that. When it is not, what goes is
- * its reference signals and its format indicator.
- */
-static void remove_cell(const struct lte_control_config *cfg,
-                        struct lte_sib1_work *w) {
-    struct sent_message sent;
-    struct lte_sib1_block block;
-    int read;
-
-    memset(&block, 0, sizeof(block));
-    read = read_subframe(cfg, w, NULL, &block, &sent);
-    subtract_cfi(cfg, block.cfi, w);
-    if (read) {
-        subtract_control(cfg, &sent, w);
-        subtract_block(cfg, &sent.assignment, &block, w);
-    }
-    subtract_references(cfg, w);
-}
-
-/* Whichever of the two subframes with synchronisation signals this is. */
-static float cell_power(const struct lte_control_config *cfg,
-                        const struct lte_sib1_work *w) {
-    float most;
-
-    return fmaxf(reference_power(cfg, SUBFRAME5_SLOT, w, &most),
-                 reference_power(cfg, 0, w, &most));
-}
-
-/* The strongest cell in the grid, `cfg` or one of the others on its carrier.
+/* The strongest of the others in subframe 5, when it is stronger than `cfg`.
    It is their power that says so and not how well they fit: a weak cell's
    references fit best where a strong one sends nothing. */
 static const struct lte_control_config *
-strongest_cell(const struct lte_control_config *cfg,
-               const struct lte_sib1_others *others,
-               const struct lte_sib1_work *w) {
-    const struct lte_control_config *best = cfg;
-    float most = cell_power(cfg, w);
+stronger_cell(const struct lte_control_config *cfg,
+              const struct lte_sib1_others *others,
+              const struct lte_sib1_work *w) {
+    const struct lte_control_config *best = NULL;
+    float all, most = reference_power(cfg, SUBFRAME5_SLOT, w, &all);
     int n;
 
     for (n = 0; others && n < others->count; n++) {
@@ -925,13 +902,62 @@ strongest_cell(const struct lte_control_config *cfg,
         if (other->prb != cfg->prb || other->pci == cfg->pci ||
             !lte_control_config_valid(other))
             continue;
-        power = cell_power(other, w);
-        if (power > most) {
+        power = reference_power(other, SUBFRAME5_SLOT, w, &all);
+        if (power > most && power > reference_power(other, 0, w, &all)) {
             most = power;
             best = other;
         }
     }
     return best;
+}
+
+/* One subframe of the samples. */
+struct subframe {
+    const float *i, *q;
+    int factor;
+    double rate;
+};
+
+/* Put it in the grid at the frequency `cfg` is sent on, starting from one that
+   is near. Returns that frequency. */
+static double tune_grid(const struct subframe *at,
+                        const struct lte_control_config *cfg, double offset,
+                        struct lte_sib1_work *w) {
+    double wrap;
+
+    offset += reference_offset(cfg, w);
+    read_grid(at->i, at->q, at->factor, offset, at->rate, cfg->prb, w);
+    wrap = slot_wrap(cfg, w);
+    if (wrap != 0.0) {
+        offset += wrap;
+        read_grid(at->i, at->q, at->factor, offset, at->rate, cfg->prb, w);
+    }
+    return offset;
+}
+
+/*
+ * Read a stronger cell and take it out of the grid, all of it that lies on the
+ * message wanted: two cells of one operator send theirs at the same time in the
+ * same blocks. Only once its message has been read is it known to be there, in
+ * this subframe and at this time. Returns 0, with the grid spoiled, when it
+ * does not read.
+ */
+static int remove_cell(const struct subframe *at,
+                       const struct lte_control_config *cfg, double *offset,
+                       struct lte_sib1_work *w) {
+    struct sent_message sent;
+    struct lte_sib1_block block;
+    double tuned = tune_grid(at, cfg, *offset, w);
+
+    memset(&block, 0, sizeof(block));
+    if (!read_subframe(cfg, w, NULL, &block, &sent))
+        return 0;
+    subtract_cfi(cfg, block.cfi, w);
+    subtract_control(cfg, &sent, w);
+    subtract_block(cfg, &sent.assignment, &block, w);
+    subtract_references(cfg, w);
+    *offset = tuned;
+    return 1;
 }
 
 /* ------------------------------------------------------------------ */
@@ -1035,34 +1061,32 @@ int lte_sib1_find(const struct lte_sib1_samples *in,
          start < 0 || (size_t)start + length <= in->count;
          start += LTE_HALF_FRAME_SAMPLES * factor) {
         struct lte_sib1_block was = *out;
-        const struct lte_control_config *lead;
-        const float *si, *sq;
-        double offset, wrap;
+        const struct lte_control_config *stronger;
+        struct subframe at;
+        double offset = frequency_offset_hz;
 
         if (start < 0)
             continue;
-        si = in->i + start;
-        sq = in->q + start;
-        read_grid(si, sq, factor, frequency_offset_hz, in->rate, cfg->prb,
-                  w);
-        /* Where one cell stands over the other, only its own references say
-           which subframe this is and how far off the frequency is. */
-        lead = strongest_cell(cfg, others, w);
-        if (reference_fit(lead, SUBFRAME5_SLOT, w) <=
-            reference_fit(lead, 0, w))
-            continue;
-        offset = frequency_offset_hz + reference_offset(lead, w);
-        read_grid(si, sq, factor, offset, in->rate, cfg->prb, w);
-        wrap = slot_wrap(lead, w);
-        if (wrap != 0.0) {
-            offset += wrap;
-            read_grid(si, sq, factor, offset, in->rate, cfg->prb, w);
+        at.i = in->i + start;
+        at.q = in->q + start;
+        at.factor = factor;
+        at.rate = in->rate;
+        read_grid(at.i, at.q, factor, offset, in->rate, cfg->prb, w);
+        /* Two cells side by side share their frequency and their time to
+           within what a grid forgives, so what is left when the stronger is out
+           is read where it is. */
+        stronger = stronger_cell(cfg, others, w);
+        if (!stronger || !remove_cell(&at, stronger, &offset, w)) {
+            if (stronger)
+                read_grid(at.i, at.q, factor, offset, in->rate, cfg->prb, w);
+            if (reference_fit(cfg, SUBFRAME5_SLOT, w) <=
+                reference_fit(cfg, 0, w))
+                continue;
+            offset = tune_grid(&at, cfg, offset, w);
         }
         out->subframes++;
         out->subframe_start = (size_t)start;
         out->frequency_offset_hz = offset;
-        if (lead != cfg)
-            remove_cell(lead, w);
         if (lte_sib1_from_grid(cfg, in->started_at + start / in->rate, w,
                                combine, out))
             return 1;

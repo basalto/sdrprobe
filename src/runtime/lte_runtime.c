@@ -230,6 +230,10 @@ static void scan_record(struct app *app, unsigned int earfcn,
         scan->selected = -1;
 }
 
+/* Or a scan would stop looking under the cells it reads, and say nothing. */
+_Static_assert(LTE_REMAINDER_PAIRS == SAMPLE_BLOCK_PAIRS,
+               "a block has to fit where a cell is taken out of it");
+
 /* One look at the channel tuned to: every cell the block holds, and whether
    its broadcast reads. `under` is whether to look under those that do. */
 static void scan_look(struct app *app, int under) {

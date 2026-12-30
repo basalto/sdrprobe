@@ -119,7 +119,7 @@ all: sdrprobe
 
 LTE_SIB1_SRC=$(SRC)/tech/lte_sib1.c $(SRC)/tech/lte_control.c \
 	$(SRC)/tech/lte_transport.c $(SRC)/tech/lte_turbo.c $(SRC)/tech/lte_dsp.c
-LTE_SIB1_HDR=$(LTE_SIB1_SRC:.c=.h) $(SRC)/tech/lte_diversity.h $(SRC)/tech/lte_gold.h $(SRC)/tech/lte_convolutional.h
+LTE_SIB1_HDR=$(LTE_SIB1_SRC:.c=.h) $(SRC)/tech/lte_block_code.h $(SRC)/tech/lte_gold.h $(SRC)/tech/lte_convolutional.h
 
 DSP_SRC=$(SRC)/tech/gsm_session.c $(SRC)/tech/tetra_session.c $(SRC)/tech/lte_session.c $(SRC)/tech/lte_hold.c $(SRC)/tech/lte_remove.c $(SRC)/tech/adsb_session.c $(SRC)/tech/fm_session.c $(SRC)/tech/srd_session.c $(SRC)/core/signal_probe.c $(SRC)/core/sdr_dsp.c $(SRC)/tech/gsm_dsp.c $(SRC)/tech/gsm_bcch.c $(SRC)/tech/adsb_dsp.c \
 	$(SRC)/tech/lte_dsp.c $(SRC)/tech/nr_dsp.c $(SRC)/tech/nr_mib.c \
@@ -174,7 +174,7 @@ CORE_HDR=$(SRC)/core/ppm.h $(SRC)/runtime/options.h $(SRC)/runtime/config.h $(SR
 	$(SRC)/runtime/version.h $(SRC)/tech/lte_stats.h $(SRC)/tech/lte_confirm.h \
 	$(SRC)/tech/lte_findings.h $(SRC)/tech/fm_scan.h $(SRC)/core/iq_ring.h \
 	$(SRC)/core/survey_bands.h $(SRC)/model/survey_mark.h $(SRC)/runtime/acquisition.h
-DSP_HDR=$(SRC)/tech/packed_bits.h $(SRC)/tech/lte_remove.h $(SRC)/tech/lte_diversity.h $(SRC)/tech/lte_sib1_session.h $(SRC)/tech/lte_sib1_message.h \
+DSP_HDR=$(SRC)/tech/packed_bits.h $(SRC)/tech/lte_remove.h $(SRC)/tech/lte_block_code.h $(SRC)/tech/lte_sib1_session.h $(SRC)/tech/lte_sib1_message.h \
 	$(SRC)/tech/lte_sib1.h $(SRC)/tech/lte_control.h \
 	$(SRC)/tech/lte_transport.h $(SRC)/tech/lte_turbo.h \
 	$(SRC)/tech/gsm_session.h $(SRC)/tech/tetra_session.h $(SRC)/tech/lte_session.h $(SRC)/tech/lte_hold.h $(SRC)/tech/adsb_session.h $(SRC)/tech/fm_session.h $(SRC)/core/device_profile.h $(SRC)/core/signal_probe.h $(SRC)/core/signal_findings.h $(SRC)/core/sdr_dsp.h $(SRC)/tech/gsm_dsp.h $(SRC)/tech/gsm_bcch.h $(SRC)/tech/adsb_dsp.h \
@@ -644,6 +644,7 @@ check-lte-mib: $(TESTS)/lte_mib_test.c $(TESTS)/check.h $(SRC)/tech/lte_mib.c \
 # The LTE band scan's order: every channel of a band named exactly once, and
 # the likely carrier centres named first. Links lte_dsp.c for the band table.
 check-lte-scan: $(TESTS)/lte_scan_test.c $(TESTS)/check.h $(SRC)/tech/lte_scan.h \
+		$(SRC)/tech/lte_remove.h $(SRC)/tech/lte_sib1_session.h \
 		$(SRC)/tech/lte_dsp.c $(SRC)/tech/lte_dsp.h \
 		$(SRC)/core/device_profile.h
 	@mkdir -p $(BUILD)
@@ -1545,7 +1546,7 @@ check-lte-control: $(TESTS)/lte_control_test.c $(TESTS)/check.h \
 
 check-lte-remove: $(TESTS)/lte_remove_test.c $(TESTS)/check.h \
 		$(SRC)/tech/lte_remove.c $(SRC)/tech/lte_remove.h \
-		$(SRC)/tech/lte_diversity.h $(SRC)/tech/lte_session.c \
+		$(SRC)/tech/lte_block_code.h $(SRC)/tech/lte_session.c \
 		$(SRC)/tech/lte_session.h $(SRC)/tech/lte_hold.c \
 		$(SRC)/tech/lte_hold.h $(SRC)/tech/lte_dsp.c $(SRC)/tech/lte_dsp.h \
 		$(SRC)/tech/lte_mib.c $(SRC)/tech/lte_mib.h $(SRC)/core/sdr_dsp.c \

@@ -89,7 +89,9 @@ sends is known.
   its last pass use it.
 - `lte_sib1_find()` is told which other cells are on the carrier. The strongest,
   by the power of its references, is read and its format indicator, control
-  message, SIB1 and references go out of the grid.
+  message, SIB1 and references go out of the grid. If it does not read, the
+  subframe is read as it was before. Until the review it was taken for granted
+  that it keeps the same time, and one half a frame out hid a cell that read.
 
 | | before | after |
 |---|---|---|
@@ -102,7 +104,8 @@ sends is known.
 not 59's. With 59's references alone taken out it was 20 of 27, and mostly after
 adding repeats up.
 
-Over 16 recordings at 2640 MHz, 484 blocks, both read in every block. On other
+Over 16 recordings at 2640 MHz, 484 blocks, both read in every block. In one
+more, `lte_earfcn2950_20261230-164445.bin`, 59 read in 20 of 22, from 10. On other
 carriers the same search reads PCI 402 under 190, and 156 under 59 at another
 frequency, in most blocks where the plain one read them in almost none.
 
@@ -114,9 +117,13 @@ A block costs about 75 ms in place of 36, more than the 68 it lasts, which is wh
 nothing that runs on every block does this.
 
 **What it cannot do.** What the stronger cell sends to its own users stays. In
-`check-lte-sib1`'s made-up pair the weaker reads 14 dB down when the other is
-otherwise idle, and only to about 6 dB down when it is full.
+a pair made with `check-lte-sib1`'s writer, swept once by hand, the weaker read
+14 dB down when the other was otherwise idle, and only to about 6 dB down when
+it was full. The suite holds 8, 12 and 20 dB with it idle. Only one cell is
+taken out for SIB1, and only one of the same bandwidth. No recording of such a
+pair at the wide rate is in `testfiles/`, so what holds SIB1 is made up.
 
-Not done: the LTE view and `--lte-chain` still use the plain search. A strong
+Not done: the LTE view and `--lte-chain` still find cells with the plain search,
+though their SIB1 reading is told of the others it found. A strong
 cell does leave something behind: PCI 28 on EARFCN 6200, taken out of its own
 recording, still read in 1 block of 30.
