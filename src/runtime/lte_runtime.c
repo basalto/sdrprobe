@@ -103,7 +103,7 @@ void enter_lte(struct app *app) {
 }
 
 void leave_lte(struct app *app) {
-    app->lte.scan.running = 0;
+    scan_stop(app);
     /* If the rate will not go back by itself, let go of it: nothing asks again
        once this view is left, and its claim would stand in the way of the
        view's own, which puts back the rate as well. */
@@ -153,7 +153,7 @@ void lte_choose_band(struct app *app, int index) {
     park_in_band(app);
 }
 
-int scan_start(struct app *app, int want_whose, double now) {
+int scan_start(struct app *app, enum lte_scan_purpose purpose, double now) {
     struct lte_band_scan *scan = &app->lte.scan;
     const struct lte_band *band = selected_band(app);
 
@@ -166,7 +166,7 @@ int scan_start(struct app *app, int want_whose, double now) {
     scan->selected = -1;
     scan->running = 1;
     scan->confirming = 0;
-    scan->want_whose = want_whose;
+    scan->purpose = purpose;
     scan->asking_whose = 0;
     scan->confirm_index = 0;
     scan->confirm_total = 0;
@@ -180,8 +180,8 @@ int scan_start(struct app *app, int want_whose, double now) {
     return 0;
 }
 
-int lte_scan_begin(struct app *app, int band_number, int want_whose,
-                   double now) {
+int lte_scan_begin(struct app *app, int band_number,
+                   enum lte_scan_purpose purpose, double now) {
     int i;
     {
     int bands[LTE_BANDS_MAX];
@@ -193,7 +193,7 @@ int lte_scan_begin(struct app *app, int band_number, int want_whose,
             debug_log_write("lte-scan", "begin band %d, %d channels, ~%.0f s",
                             band_number, lte_scan_count(band),
                             lte_scan_seconds(band));
-            return scan_start(app, want_whose, now);
+            return scan_start(app, purpose, now);
         }
     }
     return -1;
@@ -272,11 +272,11 @@ static void scan_finish(struct app *app) {
 
     for (i = 0; i < scan->found_count; i++)
         known += scan->found[i].whose == LTE_WHOSE_READ;
-    if (scan->want_whose && scan->found_count)
+    if (scan->purpose == LTE_SCAN_FOR_OPERATORS && scan->found_count)
         debug_log_write("lte-scan", "%d of %d cells said whose they are",
                         known, scan->found_count);
     scan->running = 0;
-    /* What was read or replaced since may belong higher now. */
+    /* And a cell may have read for the first time since. */
     lte_scan_sort(scan->found, scan->found_count);
     if (scan->found_count > 0)
         scan_select(app, 0);
@@ -344,7 +344,11 @@ static void scan_confirm_step(struct app *app, double now, int have_block) {
            measure of how much of the list was never real. */
         debug_log_write("lte-scan", "done, %d cells, %d dropped",
                         scan->found_count, scan->confirm_dropped);
-        if (!scan->want_whose || lte_whose_begin(app, now) < 0)
+        /* What was read or replaced here may belong higher now, and a scan
+           stopped in the last pass keeps the order it has. */
+        lte_scan_sort(scan->found, scan->found_count);
+        if (scan->purpose != LTE_SCAN_FOR_OPERATORS ||
+            lte_whose_begin(app, now) < 0)
             scan_finish(app);
         return;
     }
@@ -421,7 +425,7 @@ static int read_sib1(struct app *app) {
     int settled = lte_sib1_step(app);
 
     if (settled)
-        lte_whose_note(app);
+        lte_whose_keep_answer(app);
     return settled;
 }
 

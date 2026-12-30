@@ -14,3 +14,12 @@ function renderRows(tbody, rows, rowStyle) {
     '<tr' + (rowStyle ? ' style="' + rowStyle(i) + '"' : '') + '>'
     + cells.join('') + '</tr>').join('');
 }
+
+// The three cells that say whose a cell is, or why that is not known: the same
+// in the LTE scan's list and the 5G one.
+function ownerCells(read, operators, area, identity) {
+  const cell = (color, text) =>
+    '<td style="color:' + color + '">' + escapeHtml(text) + '</td>';
+  return [cell(read ? '#ffca69' : '#788c9b', operators),
+          cell('#e2ecf3', area), cell('#e2ecf3', identity)];
+}

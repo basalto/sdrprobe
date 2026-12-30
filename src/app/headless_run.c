@@ -98,6 +98,13 @@ static void print_broadcast(struct app *app, const struct gsm_sch_result *sch)
     printf("\n");
 }
 
+/* Every operator a cell names, a word each. */
+static void print_plmns(const struct lte_sib1_message *said)
+{
+    for (int n = 0; n < said->plmn_count; n++)
+        printf(" %s-%s", said->plmn[n].mcc, said->plmn[n].mnc);
+}
+
 /* Whose cell it is, or why that could not be read. Once a cell: the message
    does not change, and it is read once. */
 static void print_sib1(const struct app *app)
@@ -121,15 +128,11 @@ static void print_sib1(const struct app *app)
    left out: they name a mast, and a list of a band's gets pasted. */
 static void print_scan_sib1(const struct lte_found_cell *found)
 {
-    const struct lte_sib1_message *said = &found->sib1;
-    int n;
-
     printf("sib1 %u %d %s", found->earfcn, found->pci,
            lte_whose_name(found->whose));
     if (found->whose == LTE_WHOSE_READ) {
-        printf(" band %d operator", said->band);
-        for (n = 0; n < said->plmn_count; n++)
-            printf(" %s-%s", said->plmn[n].mcc, said->plmn[n].mnc);
+        printf(" band %d operator", found->sib1.band);
+        print_plmns(&found->sib1);
     }
     printf("\n");
 }
@@ -632,7 +635,8 @@ int run_headless(struct app *app) {
         for (i = 0; i < lte_band_count(); i++)
             if (lte_band_at(i)->band == app->options.lte_scan_band)
                 band = lte_band_at(i);
-        if (!band || lte_scan_begin(app, app->options.lte_scan_band, 1,
+        if (!band || lte_scan_begin(app, app->options.lte_scan_band,
+                                    LTE_SCAN_FOR_OPERATORS,
                                     monotonic_seconds() - began) < 0) {
             fprintf(stderr, band ? "This receiver does not reach all of LTE "
                                    "band %d.\n"
@@ -728,7 +732,8 @@ int run_headless(struct app *app) {
             if (retune_receiver_at_rate(app, app->applied.frequency_hz,
                                         LTE_SAMPLE_RATE_HZ,
                                         app->applied.ppm) < 0 ||
-                lte_scan_begin(app, app->options.lte_chain_band, 0,
+                lte_scan_begin(app, app->options.lte_chain_band,
+                               LTE_SCAN_FOR_CARRIERS,
                                monotonic_seconds()) != 0) {
                 fprintf(stderr, "Could not start the band scan\n");
                 return -1;
@@ -1074,7 +1079,8 @@ int run_headless(struct app *app) {
             if (retune_receiver_at_rate(app, app->applied.frequency_hz,
                                         LTE_SAMPLE_RATE_HZ,
                                         app->applied.ppm) < 0 ||
-                lte_scan_begin(app, app->options.calibrate_band, 0,
+                lte_scan_begin(app, app->options.calibrate_band,
+                               LTE_SCAN_FOR_CARRIERS,
                                monotonic_seconds()) != 0) {
                 fprintf(stderr, "Could not start the band scan\n");
                 return -1;

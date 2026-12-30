@@ -172,7 +172,6 @@ const LteView = (function () {
   const ROW_LABEL = '#849cac';     /* 132, 156, 172 */
   const ROW_VALUE = '#e2ecf3';     /* 226, 236, 243 */
   const ROW_MUTED = '#788c9b';     /* 120, 140, 155 */
-  const OPERATOR = '#ffca69';
   const WARNING = '#fabe4a';       /* 250, 190, 74 */
   const HEAD_COLOR = '#97aebc';    /* 151, 174, 188 */
 
@@ -297,12 +296,8 @@ const LteView = (function () {
           + (f.hz / 1e6).toFixed(1) + '</td>',
         '<td style="color:' + ROW_LABEL + '">' + f.earfcn + '</td>',
         '<td style="color:' + ROW_VALUE + '">' + f.pci + '</td>',
-        '<td style="color:' + (f.operators_read ? OPERATOR : ROW_MUTED) + '">'
-          + escapeHtml(f.operators) + '</td>',
-        '<td style="color:' + ROW_VALUE + '">' + escapeHtml(f.tracking_area)
-          + '</td>',
-        '<td style="color:' + ROW_VALUE + '">' + escapeHtml(f.cell_identity)
-          + '</td>',
+        ...ownerCells(f.operators_read, f.operators, f.tracking_area,
+                      f.cell_identity),
         '<td style="color:' + ROW_MUTED + '">' + f.pss.toFixed(2)
           + ' / ' + f.sss_margin.toFixed(2) + '</td>',
       // The row the receiver is parked on, highlighted the way the window

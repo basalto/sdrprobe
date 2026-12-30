@@ -164,7 +164,8 @@ int calibration_scan_lte(struct app *app, int band_number) {
         return -1;
     }
     if (!band ||
-        lte_scan_begin(app, band_number, 0, monotonic_seconds()) < 0) {
+        lte_scan_begin(app, band_number, LTE_SCAN_FOR_CARRIERS,
+                       monotonic_seconds()) < 0) {
         calibration_stop_measuring(app);
         snprintf(app->cal.status, sizeof(app->cal.status),
                  "This receiver does not reach LTE band %d", band_number);

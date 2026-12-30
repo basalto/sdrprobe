@@ -1577,12 +1577,13 @@ check-lte-sib1-borrow: $(TESTS)/lte_sib1_borrow_test.c $(TESTS)/check.h \
 	$(Q)./$(BUILD)/lte_sib1_borrow_test
 
 check-lte-whose: $(TESTS)/lte_whose_test.c $(TESTS)/check.h \
-		$(SRC)/runtime/lte_whose_runtime.c \
+		$(SRC)/runtime/lte_whose_runtime.c $(SRC)/runtime/lte_runtime.c \
 		$(SRC)/runtime/lte_sib1_runtime.c $(SRC)/runtime/receiver_borrow.c \
 		$(SRC)/tech/lte_sib1_session.c $(CORE_HDR) $(DSP_HDR)
 	@mkdir -p $(BUILD)
 	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/lte_whose_test \
 		$(TESTS)/lte_whose_test.c $(SRC)/runtime/lte_whose_runtime.c \
+		$(SRC)/runtime/lte_runtime.c \
 		$(SRC)/runtime/lte_sib1_runtime.c $(SRC)/runtime/receiver_borrow.c \
 		$(SRC)/tech/lte_sib1_session.c -lm
 	$(Q)./$(BUILD)/lte_whose_test

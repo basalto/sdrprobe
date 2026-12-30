@@ -199,16 +199,17 @@ void leave_lte(struct app *app);
 void update_lte_scan(struct app *app, double now, int have_block);
 /* Start one, by band number rather than by button. Returns 0 when it began.
    Shared with the headless scan (ADR-0012). */
-int lte_scan_begin(struct app *app, int band_number, int want_whose,
-                   double now);
+int lte_scan_begin(struct app *app, int band_number,
+                   enum lte_scan_purpose purpose, double now);
 int lte_scan_running(const struct app *app);
-/* The scan's last pass, which asks each cell found whose it is. Beginning
-   returns -1 when there is nothing to ask. A step returns 1 when it was the
-   last one. */
+/* The scan's last pass, which asks each cell found whose it is. A cell the
+   receiver would not tune to is marked refused and passed over. Beginning
+   returns -1 when that leaves nobody to ask, and a step 1 when it was the
+   last. */
 int lte_whose_begin(struct app *app, double now);
 int lte_whose_step(struct app *app, double now, int have_block);
-/* An answer read after the scan goes in the list as well. */
-void lte_whose_note(struct app *app);
+/* Put the answer the view has just read in the list as well. */
+void lte_whose_keep_answer(struct app *app);
 
 /* Begin the kept samples again, at the tuning in force. */
 void ring_follow_tuning(struct app *app);
@@ -349,7 +350,7 @@ const struct lte_band *selected_band(const struct app *app);
 /* Put the receiver in the selected band, start and stop a scan, and take the
    cell a row names. The input handler drives all four; none of them draws. */
 void park_in_band(struct app *app);
-int scan_start(struct app *app, int want_whose, double now);
+int scan_start(struct app *app, enum lte_scan_purpose purpose, double now);
 void scan_stop(struct app *app);
 void scan_select(struct app *app, int row);
 

@@ -40,7 +40,7 @@ static void say_found(const struct lte_found_cell *cell,
         return;
     case LTE_WHOSE_UNASKED:
         /* A calibration's scan asks nobody. */
-        if (scan->want_whose)
+        if (scan->purpose == LTE_SCAN_FOR_OPERATORS)
             why = scan->running ? "still to be asked" : "not asked";
         break;
     case LTE_WHOSE_NO_BROADCAST: why = "its broadcast did not read"; break;

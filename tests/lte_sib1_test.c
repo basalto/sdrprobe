@@ -468,9 +468,9 @@ static void test_from_samples(void) {
 }
 
 /*
- * How far out the offset given may be. It is one block's measurement, and on a
- * cell at 2.6 GHz one in ten was more than 1.1 kHz out: the turn between slots
- * then wraps and every later block was read 2 kHz from the cell.
+ * How far out the offset given may be. It is one block's measurement, and at
+ * 2.6 GHz some were 1.2 to 1.5 kHz out: the turn between slots then wraps, and
+ * every later block was read 2 kHz from the cell.
  */
 static void test_an_offset_past_the_wrap(void) {
     static const double out_by[] = { -1500.0, -1100.0, 1100.0, 1500.0 };

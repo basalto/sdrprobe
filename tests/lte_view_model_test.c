@@ -228,7 +228,7 @@ static void test_a_row_says_whose_it_is(void) {
     lte.scan.found_count = 2;
     m = build(796000000u);
     check_str("a scan that asks nobody", m.found[0].operators, "--");
-    lte.scan.want_whose = 1;
+    lte.scan.purpose = LTE_SCAN_FOR_OPERATORS;
     m = build(796000000u);
     check_str("one that was stopped", m.found[0].operators, "not asked");
     lte.scan.running = lte.scan.asking_whose = 1;

@@ -848,7 +848,8 @@ button is not something a script can press:
 ./sdrprobe headless --lte-scan 20          # any band the receiver reaches; ~170 s for 20
 ```
 
-One `cell` line per identity found, then a summary. A channel is listed when a
+One `cell` line per identity found, a `sib1` line under it, then a summary. A
+channel is listed when a
 cell's broadcast reads, or when one identity is seen twice in its three to five
 looks, each identity counted on its own. A confirmation pass then revisits each
 entry: it stays if it reads or is seen twice in five, gives way to another cell

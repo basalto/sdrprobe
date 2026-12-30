@@ -107,9 +107,12 @@
  * is, and then System Information Block 1 at that rate. Most broadcasts read at
  * the first look, but the search can pass a cell by for a dozen blocks in a
  * row, so it gets more looks than the confirmation gives. The rest of the time
- * is the read's own limit.
+ * is a second for blocks that are slow to come and the read's own limit.
+ *
+ * A pass that has not run for LTE_SCAN_WHOSE_PAUSE_SECONDS was held still.
  */
 #define LTE_SCAN_WHOSE_LOOKS 20
+#define LTE_SCAN_WHOSE_PAUSE_SECONDS 1.0
 #define LTE_SCAN_WHOSE_SECONDS \
     (LTE_SCAN_WHOSE_LOOKS * LTE_SCAN_PROBE_SECONDS + 1.0 + \
      LTE_SIB1_LIMIT_SECONDS + LTE_SIB1_GRACE_SECONDS)

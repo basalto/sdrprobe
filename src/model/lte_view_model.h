@@ -77,8 +77,9 @@ struct lte_view_context {
 /* Six networks, the most a cell may list, each "268 / 001 (reserved), ". */
 #define LTE_VIEW_MODEL_OPERATORS 160
 
-/* A row of the scan's list. The last three are "--" until the cell has said
-   whose it is, and `operators` is then why it has not. */
+/* A row of the scan's list. Until the cell has said whose it is, `operators`
+   says why it has not, or "--" when the scan does not ask, and the last two
+   are "--". */
 struct lte_view_found {
     unsigned int earfcn;
     uint32_t frequency_hz;

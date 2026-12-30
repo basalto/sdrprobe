@@ -19,18 +19,22 @@ static const struct lte_sib1_cell *account_of(const struct app *app,
     return cell && cell->cell.pci == e->pci ? cell : NULL;
 }
 
-static int next_entry(struct app *app, double now) {
+/* Tune to the entry the pass has come to, or to the first after it that the
+   receiver will take. -1 when there is none left. */
+static int tune_to_entry(struct app *app, double now) {
     struct lte_band_scan *scan = &app->lte.scan;
 
-    if (scan->whose_index >= scan->found_count ||
-        retune_receiver(app, scan->found[scan->whose_index].frequency_hz,
-                        app->applied.ppm) < 0) {
+    while (scan->whose_index < scan->found_count &&
+           retune_receiver(app, scan->found[scan->whose_index].frequency_hz,
+                           app->applied.ppm) < 0)
+        scan->found[scan->whose_index++].whose = LTE_WHOSE_REFUSED;
+    if (scan->whose_index >= scan->found_count) {
         scan->asking_whose = 0;
         return -1;
     }
     lte_sib1_session_reset(&app->lte.sib1);
     lte_scan_looks_clear(&scan->looks);
-    scan->step_started = now;
+    scan->step_started = scan->whose_stepped = now;
     scan->settled = 0;
     return 0;
 }
@@ -38,7 +42,7 @@ static int next_entry(struct app *app, double now) {
 int lte_whose_begin(struct app *app, double now) {
     app->lte.scan.asking_whose = 1;
     app->lte.scan.whose_index = 0;
-    return next_entry(app, now);
+    return tune_to_entry(app, now);
 }
 
 /* Find the entry's cell in this block and read its broadcast, which says how
@@ -75,6 +79,12 @@ int lte_whose_step(struct app *app, double now, int have_block) {
     struct lte_found_cell *entry = &scan->found[scan->whose_index];
     int late;
 
+    /* Held still, and perhaps moved. The time it had left went by with nobody
+       asking, so this cell begins again. */
+    if (now - scan->whose_stepped >= LTE_SCAN_WHOSE_PAUSE_SECONDS &&
+        lte_sib1_give_back(app) == 0)
+        return tune_to_entry(app, now) < 0;
+    scan->whose_stepped = now;
     if (!lte_scan_settled(&scan->settled, &scan->step_started, now))
         return 0;
     if (!have_block) {
@@ -97,10 +107,10 @@ int lte_whose_step(struct app *app, double now, int have_block) {
     if (entry->whose == LTE_WHOSE_UNASKED && !late)
         return 0;
     scan->whose_index++;
-    return next_entry(app, now) < 0;
+    return tune_to_entry(app, now) < 0;
 }
 
-void lte_whose_note(struct app *app) {
+void lte_whose_keep_answer(struct app *app) {
     const struct lte_sib1_cell *cell = lte_sib1_session_current(&app->lte.sib1);
     int i;
 

@@ -80,9 +80,11 @@ int retune_receiver_at_rate(struct app *a, uint32_t hz, uint32_t rate,
     return 0;
 }
 
-int lte_scan_begin(struct app *a, int band, int want_whose, double now) {
+int lte_scan_begin(struct app *a, int band, enum lte_scan_purpose purpose,
+                   double now) {
     (void)now;
-    check_int("a calibration asks nobody whose they are", want_whose, 0);
+    check_int("a calibration asks nobody whose they are", (int)purpose,
+              LTE_SCAN_FOR_CARRIERS);
     if (band != 20)
         return -1;
     a->lte.scan.running = 1;

@@ -21,7 +21,9 @@ receiver is back at 1.92 MS/s before the next one.
   operators only. The other two name a mast.
 - A calibration's scan does not ask: it wants a carrier and not its owner.
 - Stop ends the pass and gives the rate back. The cells not reached say `not
-  asked`.
+  asked`. The view then reads the cell it was left on, as it always does.
+- Opening Calibration holds the pass still. It begins the same cell again after.
+- A cell the receiver will not tune to says so, and the next one is asked.
 - A cell the scan could not read is filled in if the page reads it later.
 
 ## Measured, 2026-12-30, B210
