@@ -242,6 +242,10 @@ static int viewer_session_handle_command(void *ctx, const struct viewer_command 
                 set_decode(app, DECODE_LTE, now);
                 set_tab(app, TAB_DECODE, now);
                 break;
+            case VIEWER_SCREEN_NR:
+                set_decode(app, DECODE_NR, now);
+                set_tab(app, TAB_DECODE, now);
+                break;
             /*
              * The overlays are opened rather than tabbed to, because that is
              * what they are: full-screen modals orthogonal to the tab bar
@@ -389,6 +393,8 @@ static int viewer_session_handle_command(void *ctx, const struct viewer_command 
         }
         if (cmd->scan == VIEWER_SCAN_GSM)
             return decode_gsm_scan(app, error, error_cap);
+        if (cmd->scan == VIEWER_SCAN_NR)
+            return decode_nr_scan(app, error, error_cap);
         if (cmd->scan == VIEWER_SCAN_LTE) {
             /* scan_start() returns -1 without a receiver or without a band
                picked; `app->lte.scan.status` is not a thing, so the message is
@@ -626,6 +632,7 @@ static enum viewer_screen screen_of_view(enum start_view view) {
     case START_VIEW_TETRA:       return VIEWER_SCREEN_TETRA;
     case START_VIEW_SRD:         return VIEWER_SCREEN_SRD;
     case START_VIEW_LTE:         return VIEWER_SCREEN_LTE;
+    case START_VIEW_NR:          return VIEWER_SCREEN_NR;
     case START_VIEW_SETTINGS:    return VIEWER_SCREEN_SETTINGS;
     case START_VIEW_CALIBRATION: return VIEWER_SCREEN_CALIBRATION;
     case START_VIEW_SCOPE:
@@ -1054,6 +1061,21 @@ int viewer_session_run(struct app *app) {
                 lte_view_model_build(&app->lte, &lte_ctx, &lte_svm);
             }
             viewer_link_publish_lte_state(&link, &lte_svm, now_ms);
+            /* And 5G, on the same gate. */
+            if (viewer_link_wanted(&link, VIEWER_STREAM_NR_STATE)) {
+                struct nr_view_context nr_ctx;
+                struct nr_view_model nr_svm;
+
+                nr_ctx.band = nr_view_band();
+                nr_ctx.centre_hz = app->applied.frequency_hz;
+                nr_ctx.receiver_mode = app->receiver_mode;
+                nr_ctx.can_start = nr_scan_can_start(app, nr_ctx.band);
+                nr_ctx.can_ask_sib1 = nr_scan_can_ask_sib1(
+                    app->receiver_mode, app->device.rate_max_hz,
+                    app->applied.sample_rate_hz);
+                nr_view_model_build(&app->nr.scan, &nr_ctx, &nr_svm);
+                viewer_link_publish_nr_state(&link, &nr_svm, now_ms);
+            }
         }
         /*
          * Not gated on spectrum_updated -- the tuning can change (the retune

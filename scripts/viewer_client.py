@@ -113,6 +113,7 @@ ALL_STREAMS = ("spectrum", "waterfall", "receiver_state", "link_health",
                "tetra_state", "tetra_scatter", "tetra_profile",
                "srd_state", "srd_envelope", "srd_chips",
                "lte_state",
+               "nr_state",
                "lte_pss", "lte_sss", "lte_channel", "lte_ports", "lte_scatter",
                "magnitude", "scatter", "fm_sound",
                "settings_state", "cal_state")
@@ -404,6 +405,11 @@ def run_print(client, count):
                      f"{state['antenna_ports']}port "
                      f"findings={len(state['findings'])} "
                      f"found={len(state['found'])} "
+                     f"age={now_ms - state['timestamp_ms']:.1f} ms")
+            elif state.get("type") == "nr_state":
+                print(f"nr_state        scanning={state['scanning']} "
+                     f"note={state['note']!r} "
+                     f"cells={[(c['pci'], c['operators']) for c in state['cells']]} "
                      f"age={now_ms - state['timestamp_ms']:.1f} ms")
             elif state.get("type") == "settings_state":
                 st, ap = state["staged"], state["applied"]

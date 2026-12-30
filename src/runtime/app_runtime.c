@@ -722,6 +722,8 @@ void set_tab(struct app *app, int new_tab, double now) {
         leave_gsm(app);
     if (app->tab == TAB_DECODE && app->decode == DECODE_LTE)
         leave_lte(app);
+    if (app->tab == TAB_DECODE && app->decode == DECODE_NR)
+        leave_nr(app);
     if (app->tab == TAB_DECODE && app->decode == DECODE_SRD)
         leave_srd(app);
     if (app->tab == TAB_DECODE && app->decode == DECODE_ADSB)
@@ -740,6 +742,8 @@ void set_tab(struct app *app, int new_tab, double now) {
         enter_fm(app, now);
     if (new_tab == TAB_DECODE && app->decode == DECODE_LTE)
         enter_lte(app);
+    if (new_tab == TAB_DECODE && app->decode == DECODE_NR)
+        enter_nr(app);
     if (new_tab == TAB_DECODE && app->decode == DECODE_SRD)
         enter_srd(app);
     if (new_tab == TAB_DECODE && app->decode == DECODE_ADSB)
@@ -762,6 +766,8 @@ void set_decode(struct app *app, int kind, double now) {
         leave_gsm(app);
     if (showing && app->decode == DECODE_LTE)
         leave_lte(app);
+    if (showing && app->decode == DECODE_NR)
+        leave_nr(app);
     if (showing && app->decode == DECODE_SRD)
         leave_srd(app);
     if (showing && app->decode == DECODE_ADSB)
@@ -771,6 +777,8 @@ void set_decode(struct app *app, int kind, double now) {
         enter_gsm(app);
     if (showing && kind == DECODE_LTE)
         enter_lte(app);
+    if (showing && kind == DECODE_NR)
+        enter_nr(app);
     if (showing && kind == DECODE_FM)
         enter_fm(app, now);
     if (showing && kind == DECODE_SRD)
@@ -855,6 +863,9 @@ void cli_record_labels(const struct options *options,
     } else if (options->view == START_VIEW_LTE) {
         *basename = "lte";
         *technology = "lte";
+    } else if (options->view == START_VIEW_NR) {
+        *basename = "nr";
+        *technology = "nr";
     } else {
         *basename = "raw";
         *technology = "raw";

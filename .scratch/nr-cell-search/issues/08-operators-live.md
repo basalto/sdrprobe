@@ -47,4 +47,4 @@ look to look.
 
 ## What is left
 
-The browser has no 5G at all.
+The browser had no 5G at all: ticket 09.

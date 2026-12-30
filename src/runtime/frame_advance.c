@@ -50,6 +50,10 @@ int frame_advance(struct app *app, struct slot_snapshot *snapshot, double now,
         else if (!have_new)
             lte_sib1_unstick(app);
     }
+    /* Every frame, as LTE's scan is, and nothing else: a cell is looked for in
+       80 ms of the ring, and a block is a tenth of that. */
+    if (app->tab == TAB_DECODE && app->decode == DECODE_NR && !app->cal.open)
+        update_nr(app, snapshot->worker_done);
     if (app->tab == TAB_DECODE && app->decode == DECODE_FM) {
         /* Every block, and only when one arrived: the pilot loop is a
            continuous thing and a block skipped is a quarter second of its

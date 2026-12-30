@@ -38,6 +38,7 @@ static const struct {
     { "tetra",  VIEWER_SCREEN_TETRA },
     { "srd",    VIEWER_SCREEN_SRD },
     { "lte",    VIEWER_SCREEN_LTE },
+    { "nr",     VIEWER_SCREEN_NR },
     { "settings", VIEWER_SCREEN_SETTINGS },
     { "calibration", VIEWER_SCREEN_CALIBRATION }
 };
@@ -498,6 +499,7 @@ int viewer_command_parse(const char *line, size_t len, struct viewer_command *ou
         } targets[] = {
             { "fm",   VIEWER_SCAN_FM },
             { "lte",  VIEWER_SCAN_LTE },
+            { "nr",   VIEWER_SCAN_NR },
             { "gsm",  VIEWER_SCAN_GSM },
             { "stop", VIEWER_SCAN_STOP }
         };
@@ -509,7 +511,7 @@ int viewer_command_parse(const char *line, size_t len, struct viewer_command *ou
         while (*value_start == ' ' || *value_start == '\t')
             value_start++;
         if (sscanf(value_start, "%31s%n", which, &which_consumed) != 1) {
-            set_error(error, error_cap, "scan requires fm, gsm, lte or stop");
+            set_error(error, error_cap, "scan requires fm, gsm, lte, nr or stop");
             return -1;
         }
         for (i = 0; value_start[which_consumed + i] != '\0'; i++) {

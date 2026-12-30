@@ -35,7 +35,7 @@ struct receiver_view_model {
      * in JavaScript as raw numbers, which is exactly what drew the survey's
      * marks swapped for months (`web-visualization/15`). The vocabulary is
      * the one `view <name>` already uses: "survey", "scope", and on the
-     * Decode tab the technology -- "fm", "adsb", "gsm", "lte", "tetra",
+     * Decode tab the technology -- "fm", "adsb", "gsm", "lte", "nr", "tetra",
      * "srd" -- and, when one is up, the overlay: "settings" or
      * "calibration". The overlays outrank the tab because that is what the
      * window shows: they are full-screen modals over whatever tab is

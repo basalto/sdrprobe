@@ -178,7 +178,7 @@ static void test_every_stream_says_what_paces_it(void) {
      * changes when somebody *types* should wait for a sample block. It
      * should not.
      */
-    check_int("the fourteen view streams are paced on data", on_data, 14);
+    check_int("the fifteen view streams are paced on data", on_data, 15);
     /* receiver_state, link_health, the Settings and Calibration panels, and
        the analysis charts -- three for FM, two each for TETRA and SRD, four
        each for ADS-B and GSM, five for LTE -- which are measurement arrays but

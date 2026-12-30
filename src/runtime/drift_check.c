@@ -39,7 +39,7 @@ static int receiver_walking(const struct app *app) {
 
     if (app->bandscan.running || app->lte.scan.running ||
         lte_sib1_session_borrowing(&app->lte.sib1) ||
-        app->fm.scan.running)
+        app->fm.scan.running || nr_scan_running(app))
         return 1;
     return (survey_session_sweeping(ss) &&
             !survey_session_between_sweeps(ss)) ||
@@ -74,7 +74,10 @@ void update_drift_check(struct app *app, int have_block) {
             app->cal.drift_last_check_at = now;
             return;
         }
-        if (retune_receiver(app, app->cal.gsm_tune_hz, app->cal.gsm_ppm) < 0) {
+        if (retune_receiver_at_rate(
+                app, app->cal.gsm_tune_hz,
+                gsm_measuring_rate(app->applied.sample_rate_hz),
+                app->cal.gsm_ppm) < 0) {
             receiver_lease_cancel(&app->lease, &app->cal.drift_token);
             app->cal.drift_last_check_at = now; /* retry next interval */
             return;

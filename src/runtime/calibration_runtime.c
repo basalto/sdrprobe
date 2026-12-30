@@ -172,7 +172,9 @@ int start_calibration(struct app *app) {
                  "Could not take the receiver: %.100s", app->receiver_error);
         return -1;
     }
-    if (retune_receiver(app, app->cal.tune_hz, app->applied.ppm) < 0) {
+    if (retune_receiver_at_rate(app, app->cal.tune_hz,
+                                gsm_measuring_rate(app->applied.sample_rate_hz),
+                                app->applied.ppm) < 0) {
         /*
          * Quoted rather than assumed. Both of these used to return with no
          * status at all and let the headless report print whatever
@@ -213,6 +215,7 @@ int close_overlays(struct app *app) {
 
 void open_calibration(struct app *app) {
     lte_sib1_give_back(app);
+    nr_view_stop(app);
     app->cal.open = 1;
     app->cal.running = 0;
     app->cal.technology = 0;

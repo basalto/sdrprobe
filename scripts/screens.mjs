@@ -52,6 +52,10 @@ const RECIPES = TAB ? [[opt('--serve', GSM), [
     ['lte', 'lte', [], 8],
     ['lte-charts', 'lte', ['lte-charts'], 4],
   ]],
+  ['--file testfiles/nr_n78_three_cells.bin --sample-rate 15360000 '
+   + '--frequency 3619M', [
+    ['nr', 'nr', ['nr-scan'], 5],
+  ]],
   ['--file testfiles/fm_rds_tsf.bin --sample-rate 2048000 --frequency 89.5M', [
     ['fm', 'fm', [], 12],
     ['fm-charts', 'fm', ['fm-charts'], 4],

@@ -27,6 +27,10 @@ static double clock_now;
 
 double monotonic_seconds(void) { return clock_now; }
 
+int nr_scan_running(const struct app *a) {
+    return a->nr.scan.phase != NR_SCAN_IDLE;
+}
+
 /* The receiver, as far as this needs one. */
 int retune_receiver(struct app *a, uint32_t frequency, double ppm) {
     retunes++;
@@ -553,8 +557,22 @@ static void test_a_recheck_waits_for_a_walk(void) {
     app.fm.scan.running = 1;
     it_waits_for("an FM scan");
     app.fm.scan.running = 0;
+    app.nr.scan.phase = NR_SCAN_SWEEP;
+    it_waits_for("a 5G scan");
+    app.nr.scan.phase = NR_SCAN_IDLE;
     update_drift_check(&app, 0);
     check_int("and then starts", (int)app.applied.frequency_hz, 957200000);
+
+    begin();
+    clock_now = 1000.0;
+    app.applied.sample_rate_hz = 15360000;
+    a_recheck_is_due();
+    update_drift_check(&app, 0);
+    check_int("from a wide rate it measures at GSM's",
+              (int)app.applied.sample_rate_hz, GSM_MEASURING_RATE_HZ);
+    drift_check_end(&app);
+    check_int("and gives the wide one back", (int)app.applied.sample_rate_hz,
+              15360000);
 
     begin_watching();
     ss->watching = 0;

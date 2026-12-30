@@ -3,6 +3,8 @@
 
 #include <math.h>
 #include <stddef.h>
+#include <stdint.h>
+#include <stdio.h>
 #include <string.h>
 
 #include "tech/nr_dsp.h"
@@ -179,6 +181,52 @@ enum nr_standing {
     NR_CELL_UNREAD,          /* came back, and never read */
     NR_CELL_READ
 };
+
+/*
+ * A scan under way. nr_runtime.c moves it one step at a time, because the
+ * serve loop has a page to feed between two looks.
+ */
+enum nr_scan_phase {
+    NR_SCAN_IDLE,
+    NR_SCAN_SWEEP,           /* walking the band */
+    NR_SCAN_CONFIRM,         /* asking again about what did not read */
+    NR_SCAN_WHOSE            /* looking wider for SIB1 */
+};
+
+struct nr_look;
+
+struct nr_band_scan {
+    const struct nr_band *band;      /* NULL until one has been started */
+    enum nr_scan_phase phase;
+    int tunings, tuning;     /* in the sweep, and the one being looked at */
+    int looks;               /* tunings looked at */
+    int gscn;                /* the frequency asked about after the sweep */
+    int stopped;             /* ended by a stop, not by running out of work */
+    int moved;               /* ended by something else tuning the receiver */
+    char problem[200];       /* why it could not start, or go on */
+    struct nr_look *look;    /* nr_runtime.c's, held while a scan runs */
+    uint64_t began;          /* the stream's position when the scan started */
+    struct nr_scan_list list;
+};
+
+/* Why a receiver that does not reach `band` cannot scan it. */
+static inline void nr_scan_say_unreachable(const struct nr_band *band,
+                                           char *out, size_t cap) {
+    snprintf(out, cap, "This receiver cannot scan 5G band %d: that takes %.0f "
+                       "to %.0f MHz at %.2f MS/s.", band->band,
+             nr_gscn_hz(band->gscn_low) / 1e6,
+             nr_gscn_hz(band->gscn_high) / 1e6, NR_SAMPLE_RATE_HZ / 1e6);
+}
+
+/* The strongest cell on the list, or -1. */
+static inline int nr_scan_strongest(const struct nr_scan_list *list) {
+    int i, best = -1;
+
+    for (i = 0; i < list->count; i++)
+        if (best < 0 || list->found[i].cell.pss > list->found[best].cell.pss)
+            best = i;
+    return best;
+}
 
 static inline enum nr_standing
 nr_scan_standing(const struct nr_found_cell *found) {

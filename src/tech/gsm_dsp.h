@@ -76,6 +76,20 @@ int gsm_downlink_hz(unsigned int arfcn, uint32_t *frequency_hz);
    holding a measured frequency and wanting the channel it belongs to. */
 int gsm_arfcn_for_hz(double hz);
 
+/*
+ * The rate to measure a GSM channel at, given the one in force.
+ *
+ * gsm_fcch_detect() judges the tone against everything the receiver hears, so
+ * noise from a wider span hides it: at 15.36 MS/s a tone 20 dB over the noise
+ * in its own channel is missed. What an RTL-SDR can sample at is left alone.
+ */
+#define GSM_MEASURING_RATE_MAX_HZ 3200000U
+#define GSM_MEASURING_RATE_HZ 2000000U
+static inline uint32_t gsm_measuring_rate(uint32_t rate_hz) {
+    return rate_hz > GSM_MEASURING_RATE_MAX_HZ ? GSM_MEASURING_RATE_HZ
+                                               : rate_hz;
+}
+
 /* Detect the FCCH pure tone near target_offset_hz (baseband) within
    +/- search_window_hz. Returns 1 (and sets result->detected) when the peak
    coherence meets the internal threshold; result->confidence carries the peak

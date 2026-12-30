@@ -150,6 +150,7 @@ int decode_srd_step(struct app *app, int direction, char *error, size_t cap);
 /* The "Retune to 434 MHz" and "Retune to 1090 MHz" buttons. */
 int decode_srd_home(struct app *app, char *error, size_t cap);
 int decode_adsb_home(struct app *app, char *error, size_t cap);
+int decode_nr_scan(struct app *app, char *error, size_t cap);
 int decode_gsm_scan(struct app *app, char *error, size_t cap);
 int decode_gsm_back(struct app *app, char *error, size_t cap);
 int decode_gsm_select(struct app *app, int arfcn, char *error, size_t cap);
@@ -204,13 +205,32 @@ int lte_scan_running(const struct app *app);
 /* Begin the kept samples again, at the tuning in force. */
 void ring_follow_tuning(struct app *app);
 
-/* Walk a 5G band and fill `list` with the cells that read, or came back when
-   asked again, or could not be, and with the operators of those whose SIB1
-   read. `looks` is how many tunings were looked at,
-   and a capture is one tuning. Returns 0, or -1 having said why on stderr;
-   `list` then has what was found before that. */
-int nr_scan_run(struct app *app, const struct nr_band *band,
-                struct nr_scan_list *list, int *looks);
+/*
+ * Walk a 5G band: `app->nr.scan` has the cells that read, or came back when
+ * asked again, or could not be, and the operators of those whose SIB1 read. A
+ * capture is one tuning.
+ *
+ * nr_scan_begin() returns 0, or -1 with `problem` saying why not.
+ * nr_scan_step() does what there is to do now, one look at most, and returns 1
+ * if there was anything; `ended` is a capture's end. With a look to search it
+ * takes up to a third of a second beside a receiver, and it never waits for
+ * samples. What was found stays when a scan ends early.
+ */
+int nr_scan_begin(struct app *app, const struct nr_band *band);
+int nr_scan_step(struct app *app, int ended);
+int nr_scan_running(const struct app *app);
+void nr_scan_stop(struct app *app);
+/* Whether there is anything to press Scan for: a receiver that reaches the
+   band, or a capture in it at a rate a scan takes. */
+int nr_scan_can_start(const struct app *app, const struct nr_band *band);
+
+/* The 5G view, which borrows the tuning and the rate. nr_view_stop() is its
+   Stop button: it leaves the receiver on what was found. */
+const struct nr_band *nr_view_band(void);
+void enter_nr(struct app *app);
+void leave_nr(struct app *app);
+void nr_view_stop(struct app *app);
+void update_nr(struct app *app, int ended);
 /* Whether the receiver is on LTE's 1.92 MS/s grid, which is the one thing
    that has to be true before any of it works (ADR-0014). */
 int lte_on_grid(const struct app *app);

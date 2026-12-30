@@ -8,6 +8,7 @@
 #include "model/adsb_view_model.h"
 #include "model/gsm_view_model.h"
 #include "model/lte_view_model.h"
+#include "model/nr_view_model.h"
 #include "model/calibration_view_model.h"
 #include "model/settings_view_model.h"
 #include "model/srd_view_model.h"
@@ -251,6 +252,7 @@ enum viewer_stream {
     VIEWER_STREAM_SRD_ENVELOPE,
     VIEWER_STREAM_SRD_CHIPS,
     VIEWER_STREAM_LTE_STATE,
+    VIEWER_STREAM_NR_STATE,
     /* The LTE analysis charts, paced on time at 4 Hz, the same as the rest. */
     VIEWER_STREAM_LTE_PSS,
     VIEWER_STREAM_LTE_SSS,
@@ -585,6 +587,12 @@ void viewer_link_publish_srd_state(struct viewer_link *link,
 void viewer_link_publish_lte_state(struct viewer_link *link,
                                    const struct lte_view_model *lvm,
                                    uint64_t now_ms);
+
+/* The 5G screen: the band scan and the cells it has found. No tracking area or
+   cell identity: they name a mast. */
+void viewer_link_publish_nr_state(struct viewer_link *link,
+                                  const struct nr_view_model *nvm,
+                                  uint64_t now_ms);
 
 /* The Settings panel: the staged set, what is applied, whether the two
    differ, and the panel's own failure line. Paced **on time** rather than on

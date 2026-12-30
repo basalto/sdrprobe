@@ -28,6 +28,10 @@ static double clock_now;
 
 double monotonic_seconds(void) { return clock_now; }
 
+int nr_scan_running(const struct app *a) {
+    return a->nr.scan.phase != NR_SCAN_IDLE;
+}
+
 static int worker(void *ctx) {
     (void)ctx;
     return 0;

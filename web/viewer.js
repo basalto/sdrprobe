@@ -20,7 +20,7 @@ const versionEl = document.getElementById('version');
 // The views used to also declare `tab` and `decode` as raw numbers, which
 // was two of this program's enums re-declared in JavaScript.
 const VIEWS = [ScopeView, SurveyView, FmView, GsmView, AdsbView, TetraView,
-               SrdView, LteView, SettingsView,
+               SrdView, LteView, NrView, SettingsView,
                CalibrationView];
 
 let activeView = null;
