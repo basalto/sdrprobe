@@ -512,6 +512,30 @@ static void test_a_correction_made_in_the_tuning(void) {
 }
 
 /* librtlsdr is given a whole number, and the tuning makes up the rest. */
+/*
+ * Where a direct-conversion tuner's oscillator goes. The B210's converter ran
+ * at 32 MHz for 2 MS/s when its noise was measured.
+ */
+static void test_the_oscillator_is_parked_outside_the_span(void) {
+    double rates[] = { 1.92e6, 2.0e6, 2.048e6 };
+    size_t i;
+
+    for (i = 0; i < sizeof(rates) / sizeof(rates[0]); i++) {
+        double offset = device_oscillator_offset(rates[i], 32e6);
+
+        check_true("the oscillator and 100 kHz of its noise are outside "
+                   "the span", offset - 100e3 > rates[i] / 2.0);
+        check_true("the span stays inside what the converter sees",
+                   offset + rates[i] / 2.0 <= 16e6 * DEVICE_CONVERTER_USABLE);
+    }
+    check_true("a whole LTE cell at 15.36 MS/s has no room at 30.72 MHz",
+               device_oscillator_offset(15.36e6, 30.72e6) == 0.0);
+    check_true("a converter that will not say its rate gets no offset",
+               device_oscillator_offset(2e6, 0.0) == 0.0);
+    check_true("a rate that cannot be read gets no offset",
+               device_oscillator_offset(0.0, 32e6) == 0.0);
+}
+
 static void test_a_correction_in_two_parts(void) {
     double ppm;
 
@@ -544,5 +568,6 @@ int main(void) {
     test_a_long_name_is_bounded();
     test_a_correction_made_in_the_tuning();
     test_a_correction_in_two_parts();
+    test_the_oscillator_is_parked_outside_the_span();
     return check_report("what a receiver is, in the terms the numbers need");
 }
