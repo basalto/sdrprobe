@@ -1457,7 +1457,7 @@ static void test_every_stream_name_can_be_subscribed_to(void) {
         "adsb_landscape", "adsb_confidence", "adsb_envelope", "adsb_scatter",
         "tetra_state", "tetra_scatter", "tetra_profile", "srd_state",
         "srd_envelope", "srd_chips",
-        "lte_state",
+        "lte_state", "nr_state",
         "lte_pss", "lte_sss", "lte_channel", "lte_ports", "lte_scatter",
         "magnitude", "scatter", "fm_sound",
         "settings_state", "cal_state"
@@ -1704,7 +1704,7 @@ static void test_link_health_reports_this_clients_own_counters(void) {
             "adsb_scatter", "tetra_state",
             "tetra_scatter", "tetra_profile",
             "srd_state", "srd_envelope", "srd_chips",
-            "lte_state",
+            "lte_state", "nr_state",
         "lte_pss", "lte_sss", "lte_channel", "lte_ports", "lte_scatter",
         "magnitude", "scatter", "fm_sound",
         "settings_state", "cal_state"

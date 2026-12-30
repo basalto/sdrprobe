@@ -8,6 +8,7 @@
 #include "model/adsb_view_model.h"
 #include "model/gsm_view_model.h"
 #include "model/lte_view_model.h"
+#include "model/nr_view_model.h"
 #include "model/calibration_view_model.h"
 #include "model/settings_view_model.h"
 #include "model/srd_view_model.h"
@@ -251,6 +252,7 @@ enum viewer_stream {
     VIEWER_STREAM_SRD_ENVELOPE,
     VIEWER_STREAM_SRD_CHIPS,
     VIEWER_STREAM_LTE_STATE,
+    VIEWER_STREAM_NR_STATE,
     /* The LTE analysis charts, paced on time at 4 Hz, the same as the rest. */
     VIEWER_STREAM_LTE_PSS,
     VIEWER_STREAM_LTE_SSS,
@@ -582,6 +584,9 @@ void viewer_link_publish_srd_state(struct viewer_link *link,
    the band scan's rows. The largest of these objects by some way -- eight
    findings of 120 characters and 24 scan rows -- so its buffer is sized for
    both rather than for the usual case. */
+void viewer_link_publish_nr_state(struct viewer_link *link,
+                                  const struct nr_view_model *nvm,
+                                  uint64_t now_ms);
 void viewer_link_publish_lte_state(struct viewer_link *link,
                                    const struct lte_view_model *lvm,
                                    uint64_t now_ms);

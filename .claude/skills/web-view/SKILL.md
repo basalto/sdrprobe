@@ -129,6 +129,13 @@ files against the three; those others are their own thing.
 - **In `web_layout.mjs` a hidden panel measures zero.** Call
   `selectView(view, true)` and wait about 600 ms before measuring it.
 
+- **A scan the page starts has to be a step, not a loop.** 5G's was written for
+  the headless report as one call lasting half a minute, and the page could not
+  have been fed meanwhile. Make it `begin` and `step`, have both callers use
+  them, and compare the headless output byte for byte before and after.
+- **A help entry's name is the label in full**: "Scan band" failed
+  `check-web-layout` against a button reading "Scan band 78".
+
 ## The C side is where a decision belongs
 
 **Look for what the server computes and throws away.** Three of the four
@@ -440,6 +447,7 @@ more than half:
 | adsb | waterfall `2`, message log `3` | **log** 370 |
 | tetra | waterfall `3`, identity log `1` | waterfall 484 |
 | srd | waterfall `2`, frame log `2` | even |
+| nr | waterfall `3`, cell list `2` | waterfall 320 |
 
 TETRA's log is one row per *identity*, not per burst -- a base station has
 one -- so it is the chart that needs the room there, the opposite of ADS-B.

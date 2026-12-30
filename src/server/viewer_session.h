@@ -203,6 +203,7 @@ viewer_stream_pacing(enum viewer_stream stream) {
     case VIEWER_STREAM_TETRA_STATE:
     case VIEWER_STREAM_SRD_STATE:
     case VIEWER_STREAM_LTE_STATE:
+    case VIEWER_STREAM_NR_STATE:
         return VIEWER_PACED_ON_DATA;
     case VIEWER_STREAM_COUNT:
         break;

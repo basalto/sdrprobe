@@ -35,7 +35,7 @@ void usage(const char *program) {
             "Usage: %s [--frequency Hz|K|M|G] [--sample-rate samples_per_second]\n"
             "          [--gain max|auto|dB] [--ppm number]\n"
             "          [--file capture.bin] [--device index]\n"
-            "          [--view scope|survey|fm|gsm|adsb|tetra|srd|lte|\n"
+            "          [--view scope|survey|fm|gsm|adsb|tetra|srd|lte|nr|\n"
             "                  settings|calibration]\n"
             "          [--record-seconds n] [--technology gsm|adsb|lte|fm|tetra|srd|raw]\n"
             "          [--debug-log FILE|-] [--survey-select n] [--fft points]\n"
@@ -275,6 +275,7 @@ int parse_view(const char *text, enum start_view *view) {
         { "gsm", START_VIEW_GSM },
         { "adsb", START_VIEW_ADSB },
         { "lte", START_VIEW_LTE },
+        { "nr", START_VIEW_NR },
         { "fm", START_VIEW_FM },
         { "tetra", START_VIEW_TETRA },
         { "srd", START_VIEW_SRD },

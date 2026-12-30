@@ -43,6 +43,7 @@ make check-nr-shared  # 5G's shared channel: its code, and where SIB1 is in it
 make check-nr-sib1    # 5G's SIB1 and where it is, planted and on air
 make check-nr-sib1-message # whose cell 5G's SIB1 says it is
 make check-nr-scan    # the 5G raster, its tunings, which cells stay, and whose
+make check-nr-view    # the 5G scan step by step, and where it leaves the receiver
 make check-lte-transport # CRC-24A, the fillers, and the circular buffer
 make check-lte-control # the LTE control region, laid out and read
 make check-lte-sib1   # a subframe 5 to a transport block, every arrangement
@@ -870,6 +871,12 @@ stopped, or the capture ended, before it could be settled), a `mib` line and a
 `read` with the band and operators, `unread` after eight looks, `unasked` when
 the scan ended before that or a capture at 15.36 is too narrow for any, or
 `absent` when the cell sends none. A capture at 30.72 needs `--sample-rate 30720000`.
+
+**The 5G tab is the same scan**, stepped by `nr_scan_step()`, which both the
+serve loop and the headless report call: it searches one look at most and never
+waits for samples inside a call. A recording served to a page goes round, so a
+scan of one ends after its length: asking again has to be of other samples. The
+page gets no tracking area or cell identity.
 
 A cell that reads stays. Any other is asked about again in other samples and
 stays if it then reads or comes back twice in three, since chance passes the

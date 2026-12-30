@@ -55,7 +55,7 @@ each thing there is to look at: **Scope**, where it opens, **Survey**, one for e
 - **Four scope views** — magnitude over time, dBFS spectrum with average and
   peak hold, I/Q scatter, and a frequency/time waterfall. Scroll to
   zoom, drag to pan; `+`/`-`, `Left`/`Right` and `0` do the same.
-- **A decode view per technology** — FM, ADS-B, GSM, LTE, TETRA and SRD.
+- **A decode view per technology** — FM, ADS-B, GSM, LTE, 5G, TETRA and SRD.
   **Show charts** opens the analysis behind the data.
 - **A decode funnel on every one of them.** Two empty panels look identical
   whether nothing is transmitting or every message is failing parity, and the
@@ -159,7 +159,7 @@ last tag that has it.
            [--frequency Hz|K|M|G] [--sample-rate samples_per_second]
            [--gain max|auto|dB] [--ppm number] [--file capture.bin]
            [--device index]
-           [--view scope|survey|fm|adsb|gsm|lte|tetra|srd|calibration|settings]
+           [--view scope|survey|fm|adsb|gsm|lte|nr|tetra|srd|calibration|settings]
            [--record-seconds n] [--technology fm|adsb|gsm|lte|tetra|srd|raw]
            [--antenna name] [--site name]
            [--arfcn 1-124] [--earfcn n] [--lte-scan band]

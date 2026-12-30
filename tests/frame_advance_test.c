@@ -45,6 +45,7 @@ static struct {
     int update_lte_scan_have_block;
     int update_lte_calls;
     int unstick_calls;
+    int update_nr_calls;
 
 
     int update_drift_calls;
@@ -123,6 +124,12 @@ void update_srd(struct app *app, double now) {
     (void)app;
     (void)now;
     fake.update_srd_calls++;
+}
+
+void update_nr(struct app *app, int ended) {
+    (void)app;
+    (void)ended;
+    fake.update_nr_calls++;
 }
 
 void update_lte_scan(struct app *app, double now, int have_block) {
@@ -389,6 +396,29 @@ static void test_lte_dispatch(void) {
               fake.update_lte_scan_calls + fake.update_lte_calls, 0);
 }
 
+/* A 5G look takes its samples from the ring, so a scan goes on whether or not
+   a block came with this frame. */
+static void test_nr_dispatch(void) {
+    static struct app app;
+    zero_app(&app);
+    struct slot_snapshot snapshot;
+
+    fake_reset();
+    app.tab = TAB_DECODE;
+    app.decode = DECODE_NR;
+    frame_advance(&app, &snapshot, 4.0, 2048);
+    fake.consume_latest_returns = 0;
+    frame_advance(&app, &snapshot, 4.0, 2048);
+    check_int("5G: with a block and without", fake.update_nr_calls, 2);
+    app.cal.open = 1;
+    frame_advance(&app, &snapshot, 4.0, 2048);
+    app.cal.open = 0;
+    app.tab = TAB_SCOPE;
+    frame_advance(&app, &snapshot, 4.0, 2048);
+    check_int("5G: but not behind calibration, nor another tab",
+              fake.update_nr_calls, 2);
+}
+
 /* FM is the one technology that keeps running while calibration is open -- a
    calibration borrows the receiver but does not stop the FM chain the way it
    stops every other decode. Preserved exactly. */
@@ -562,6 +592,7 @@ int main(void) {
     test_have_new_without_spectrum_updated();
     test_decode_dispatch_by_tab_and_kind();
     test_lte_dispatch();
+    test_nr_dispatch();
     test_fm_dispatch_ignores_calibration();
     test_fm_pilot_locks_through_the_dispatch();
     test_survey_dispatch();

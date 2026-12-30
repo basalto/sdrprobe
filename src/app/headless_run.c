@@ -490,12 +490,36 @@ static void print_nr_sib1(const struct nr_found_cell *found) {
 
 /* `--nr-scan`: the walk, then what it found. Takes the worker running. */
 static int nr_scan_report(struct app *app) {
-    static struct nr_scan_list list;
     const struct nr_band *band = nr_band_for_number(app->options.nr_scan_band);
-    int i, looks = 0, result;
+    const struct nr_band_scan *scan = &app->nr.scan;
+    const struct nr_scan_list *list = &scan->list;
+    int i, failed = 0;
 
-    result = nr_scan_run(app, band, &list, &looks);
-    if (looks) {
+    if (nr_scan_begin(app, band) == 0)
+        fprintf(stderr, "Scanning 5G band %d: %d tunings.\n", band->band,
+                scan->tunings);
+    while (nr_scan_running(app)) {
+        struct timespec tick = { 0, 2 * 1000000L };
+        struct slot_snapshot snapshot;
+
+        /* Only so that a capture's worker goes on; the ring has the block. */
+        consume_latest(&app->acq, &snapshot);
+        if (snapshot.worker_failed) {
+            fprintf(stderr, "Acquisition failed: %s\n", snapshot.worker_error);
+            failed = 1;
+            nr_scan_stop(app);
+        } else if (stop_requested()) {
+            nr_scan_stop(app);
+            fprintf(stderr, "Stopped before the end.\n");
+        } else if (!nr_scan_step(app, snapshot.worker_done)) {
+            nanosleep(&tick, NULL);
+        }
+    }
+    if (scan->problem[0]) {
+        fprintf(stderr, "%s\n", scan->problem);
+        failed = 1;
+    }
+    if (scan->looks) {
         /* unasked: the scan ended before it could be asked about again. */
         printf("# cell <gscn> <frequency_hz> <pci> <n_id_1> <n_id_2> <pss>"
                " <sss> <sss_next> <offset_hz> <read|unread|unasked>\n");
@@ -506,8 +530,8 @@ static int nr_scan_report(struct app *app) {
            or a capture is too narrow for any. */
         printf("# sib1 <gscn> <pci> <read|unread|unasked|absent> looks <n>"
                " [band <n> operator <mcc>-<mnc> ...]\n");
-        for (i = 0; i < list.count; i++) {
-            const struct nr_found_cell *found = &list.found[i];
+        for (i = 0; i < list->count; i++) {
+            const struct nr_found_cell *found = &list->found[i];
             const struct nr_cell *cell = &found->cell;
             const struct nr_mib *mib = &cell->mib;
             enum nr_standing standing = nr_scan_standing(found);
@@ -528,11 +552,11 @@ static int nr_scan_report(struct app *app) {
             print_nr_sib1(found);
         }
         printf("nr-scan band %d tunings %d searched %d found %d dropped %d\n",
-               band->band, app->receiver_mode ? nr_scan_tunings(band) : 1,
-               looks, list.count, list.dropped);
+               band->band, scan->tunings, scan->looks, list->count,
+               list->dropped);
         fflush(stdout);
     }
-    return stop_acquisition(app) < 0 ? -1 : result;
+    return stop_acquisition(app) < 0 || failed ? -1 : 0;
 }
 
 int run_headless(struct app *app) {

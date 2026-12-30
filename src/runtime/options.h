@@ -30,6 +30,7 @@ enum start_view {
     START_VIEW_GSM,
     START_VIEW_ADSB,
     START_VIEW_LTE,
+    START_VIEW_NR,
     START_VIEW_FM,
     START_VIEW_TETRA,
     START_VIEW_SRD,

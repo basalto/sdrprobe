@@ -72,6 +72,7 @@ JS_ORDER = [
     "views/tetra.js",
     "views/srd.js",
     "views/lte.js",
+    "views/nr.js",
     "views/settings.js",
     "views/calibration.js",
     "help.js",

@@ -85,6 +85,24 @@ void scan_select(struct app *a, int row) {
     a->lte.scan.selected = row;
 }
 
+const struct nr_band *nr_view_band(void) {
+    return nr_band_for_number(78);
+}
+
+int nr_scan_begin(struct app *a, const struct nr_band *band) {
+    if (refuse) {
+        snprintf(a->nr.scan.problem, sizeof(a->nr.scan.problem), "no 5G here");
+        return -1;
+    }
+    a->nr.scan.band = band;
+    a->nr.scan.phase = NR_SCAN_SWEEP;
+    return 0;
+}
+
+void nr_view_stop(struct app *a) {
+    a->nr.scan.phase = NR_SCAN_IDLE;
+}
+
 static int rate_given_back;
 
 int lte_sib1_give_back(struct app *a) {
@@ -172,6 +190,22 @@ static void test_fm_takes_a_frequency_in_its_band(void) {
     check_int("a receiver that will not", decode_fm_tune(&app, 89500000, error,
                                                          sizeof(error)), -1);
     check_str("is quoted", error, "no such tune");
+}
+
+static void test_5g_scans_from_its_own_view(void) {
+    begin(DECODE_NR);
+    check_int("scan", decode_nr_scan(&app, error, sizeof(error)), 0);
+    check_int("runs", app.nr.scan.phase, NR_SCAN_SWEEP);
+    decode_scan_stop(&app);
+    check_int("and the one stop ends it", app.nr.scan.phase, NR_SCAN_IDLE);
+    refuse = 1;
+    check_int("one that cannot start",
+              decode_nr_scan(&app, error, sizeof(error)), -1);
+    check_str("is quoted", error, "no 5G here");
+    begin(DECODE_LTE);
+    check_int("not from another view",
+              decode_nr_scan(&app, error, sizeof(error)), -1);
+    check_true("which it names", strstr(error, "5G view") != NULL);
 }
 
 static void test_srd_walks_its_allocation(void) {
@@ -349,6 +383,7 @@ int main(void) {
     test_lte_reads_again_when_it_can();
     test_fm_takes_a_frequency_in_its_band();
     test_srd_walks_its_allocation();
+    test_5g_scans_from_its_own_view();
     test_adsb_goes_home();
     test_a_view_without_the_receiver_refuses();
     return check_report("the decode views' controls, asked for by name");

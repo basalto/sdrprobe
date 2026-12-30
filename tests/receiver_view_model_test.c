@@ -104,6 +104,7 @@ static void test_every_screen_has_a_name(void) {
         { TAB_DECODE, DECODE_ADSB,   "adsb"   },
         { TAB_DECODE, DECODE_GSM,    "gsm"    },
         { TAB_DECODE, DECODE_LTE,    "lte"    },
+        { TAB_DECODE, DECODE_NR,     "nr"     },
         { TAB_DECODE, DECODE_TETRA,  "tetra"  },
         { TAB_DECODE, DECODE_SRD,    "srd"    },
     };

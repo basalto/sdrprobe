@@ -238,6 +238,27 @@ const HELP = {
       ['Record 2 s', HELP_RECORD, 'lte-record'],
     ]], HELP_FREQUENCY, HELP_WATERFALL],
 
+  nr: [
+    ['5G: which cells there are, and whose', [
+      ['Scan band 78', 'listens at every place in band 78 where a cell may send '
+        + 'its synchronisation block, about 30 seconds in all. It asks again '
+        + 'about a cell whose broadcast it could not read, and drops one that '
+        + 'does not come back. Then it listens twice as wide for whose each '
+        + 'cell is. The button stops a scan that is running, and what was '
+        + 'found stays. A recording holds one tuning, so only that is looked '
+        + 'at.', 'nr-scan'],
+      ['Operator', 'the country and network codes the cell sends, or why there '
+        + 'are none. A weak cell often says who it is only in some scans.'],
+      ['PSS / SSS', 'how clearly its two synchronisation signals were found, '
+        + 'from 0 to 1. Cells that share a frequency lower each other\'s.'],
+      ['Broadcast', 'whether what the cell says about itself was read. One '
+        + 'that was read is certain; one only heard came back when asked '
+        + 'again.'],
+      ['Marks on the waterfall', 'the cells at that frequency, the strongest '
+        + 'first. When a scan ends the receiver is left on the strongest '
+        + 'cell.'],
+    ]], HELP_FREQUENCY, HELP_WATERFALL],
+
   settings: [
     ['Settings: how the receiver is set up', [
       ['PPM', 'the correction for this receiver\'s crystal, to a hundredth. '

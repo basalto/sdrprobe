@@ -46,8 +46,9 @@ enum viewer_command_type {
      */
     VIEWER_COMMAND_CALIBRATE,
     /*
-     * `scan fm` starts the FM band-II walk, `scan lte` the LTE band walk, and
-     * `scan stop` ends whichever is running -- the "Scan band" button: the FM
+     * `scan fm` starts the FM band-II walk, `scan lte` the LTE band walk,
+     * `scan nr` the 5G one, and `scan stop` ends whichever is running -- the
+     * "Scan band" button: the FM
      * Band II table (and its station marks) and the LTE scan list stay empty
      * until a scan has run, and a scan takes a live receiver
      * (`fm_scan_begin()`/`scan_start()` say so when there is none). Unlike
@@ -193,6 +194,7 @@ enum viewer_calibrate {
 enum viewer_scan {
     VIEWER_SCAN_FM = 0,
     VIEWER_SCAN_LTE,
+    VIEWER_SCAN_NR,
     VIEWER_SCAN_GSM,
     VIEWER_SCAN_STOP
 };
@@ -230,6 +232,7 @@ enum viewer_screen {
     VIEWER_SCREEN_TETRA,
     VIEWER_SCREEN_SRD,
     VIEWER_SCREEN_LTE,
+    VIEWER_SCREEN_NR,
     /* The two overlays. They are screens here for the same reason
        `receiver_state.screen` names them: each is a full-screen modal, so
        "which screen is up" is the overlay, not the tab underneath

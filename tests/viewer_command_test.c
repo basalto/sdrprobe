@@ -543,6 +543,10 @@ static void test_scan_names_its_target(void) {
     check_int("is also a scan", cmd.type, VIEWER_COMMAND_SCAN);
     check_int("of an LTE band", cmd.scan, VIEWER_SCAN_LTE);
 
+    check_int("the 5G band", parse("scan nr", &cmd, error), 0);
+    check_int("is one too", cmd.type, VIEWER_COMMAND_SCAN);
+    check_int("of a 5G band", cmd.scan, VIEWER_SCAN_NR);
+
     check_int("and stopping", parse("scan stop", &cmd, error), 0);
     check_int("is the same command", cmd.type, VIEWER_COMMAND_SCAN);
     check_int("asking for a stop", cmd.scan, VIEWER_SCAN_STOP);
@@ -761,6 +765,7 @@ static void test_which_commands_take_the_receiver(void) {
         { "tune 948400000", 1 },   { "view gsm", 1 },
         { "view settings", 1 },    { "calibrate auto", 1 },
         { "calibrate stop", 1 },   { "scan lte", 1 },
+        { "scan nr", 1 },
         { "select arfcn 69", 1 },  { "sweep 88M 108M 0.1", 1 },
         { "survey ask", 1 },       { "survey waterfall", 1 },
         { "fm tune 89500000", 1 }, { "srd up", 1 },

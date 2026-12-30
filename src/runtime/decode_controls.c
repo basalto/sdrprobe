@@ -177,9 +177,20 @@ int decode_lte_select(struct app *app, int row, char *error, size_t cap) {
     return 0;
 }
 
+int decode_nr_scan(struct app *app, char *error, size_t cap) {
+    if (!view_is_up(app, DECODE_NR, "5G", error, cap))
+        return -1;
+    if (nr_scan_begin(app, nr_view_band()) < 0) {
+        snprintf(error, cap, "%s", app->nr.scan.problem);
+        return -1;
+    }
+    return 0;
+}
+
 void decode_scan_stop(struct app *app) {
     fm_scan_stop(app);
     scan_stop(app);
+    nr_view_stop(app);
     if (app->bandscan.running) {
         gsm_scan_stop(app);
         /* The scan forgot the channel it interrupted. */
@@ -240,6 +251,7 @@ const char *waterfall_technology(const struct app *app) {
     case DECODE_ADSB:  return "adsb";
     case DECODE_GSM:   return "gsm";
     case DECODE_LTE:   return "lte";
+    case DECODE_NR:    return "nr";
     case DECODE_TETRA: return "tetra";
     case DECODE_SRD:   return "srd";
     default:           return NULL;

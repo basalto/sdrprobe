@@ -388,7 +388,13 @@ C sources and headers live in `src/`; hardware-free DSP test sources live in
   seven references to a tuning, and a cell staying when its broadcast reads or
   it comes back in two of three more looks; then up to eight looks at 30.72 MS/s
   for whose each one is. `src/runtime/nr_runtime.c` moves the receiver and takes
-  each look's 80 ms from the sample ring.
+  each look's 80 ms from the sample ring, one step at a time, for `--nr-scan`
+  and for the browser.
+- `src/model/nr_view_model.h` / `src/runtime/nr_view_model.c` — what the 5G tab
+  says: where the scan is, the cells by frequency with their operators or why
+  there is none, and the marks over the waterfall. **Scan band 78** is `scan nr`
+  and Stop is `scan stop`. The view borrows the tuning and the rate, 15.36 MS/s,
+  and a scan leaves the receiver on the strongest cell it found.
 - `src/tech/lte_hold.h` / `src/tech/lte_hold.c` — the cells of a carrier whose
   broadcast has been read, found again in later blocks at the place they
   have to be; and the rule for believing a message, one per identity.

@@ -21,6 +21,7 @@
 #include "tech/lte_stats.h"
 #include "tech/lte_mib.h"
 #include "tech/lte_scan.h"
+#include "tech/nr_scan.h"
 #include "runtime/receiver_lease.h"
 #include "runtime/options.h"
 #include "tech/gsm_session.h"
@@ -99,6 +100,7 @@ enum decode_kind {
     DECODE_ADSB,
     DECODE_GSM,
     DECODE_LTE,
+    DECODE_NR,
     DECODE_TETRA,
     DECODE_SRD
 };
@@ -599,6 +601,12 @@ struct lte_view {
     struct lte_trace trace;
 };
 
+/* The 5G view: its band scan, and the tuning and rate it borrowed. */
+struct nr_view {
+    struct receiver_lease_token lease_token;
+    struct nr_band_scan scan;
+};
+
 /*
  * The GSM decode screen's own state: which channel is being inspected, the
  * last SCH decode and the symbols behind it, and the decode options the
@@ -753,6 +761,7 @@ struct app {
     struct adsb_view adsb;
     struct tetra_view tetra;
     struct lte_view lte;
+    struct nr_view nr;
     struct fm_view fm;
     struct srd_view srd;
     struct settings_panel set;

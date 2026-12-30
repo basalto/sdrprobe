@@ -97,6 +97,7 @@ static const char *const stream_names[VIEWER_STREAM_COUNT] = {
     "tetra_state", "tetra_scatter", "tetra_profile",
     "srd_state", "srd_envelope", "srd_chips",
     "lte_state",
+    "nr_state",
     "lte_pss", "lte_sss", "lte_channel", "lte_ports", "lte_scatter",
     "magnitude", "scatter", "fm_sound",
     "settings_state", "cal_state"
@@ -2289,6 +2290,70 @@ void viewer_link_publish_lte_state(struct viewer_link *link,
                                           WEBSOCKET_OP_TEXT,
                                           (const uint8_t *)json,
                                           (size_t)json_len);
+        if (frame_len == 0)
+            continue;
+        slot->length = frame_len;
+        slot->sent = 0;
+    }
+}
+
+/* The 5G screen. */
+void viewer_link_publish_nr_state(struct viewer_link *link,
+                                  const struct nr_view_model *nvm,
+                                  uint64_t now_ms) {
+    char json[16384];
+    char note[sizeof(nvm->note) * 2];
+    int used, i;
+
+    json_escape_into(note, sizeof(note), nvm->note, strlen(nvm->note));
+    used = snprintf(json, sizeof(json),
+                    "{\"type\":\"nr_state\",\"timestamp_ms\":%llu,"
+                    "\"band\":%d,\"lower_hz\":%.0f,\"upper_hz\":%.0f,"
+                    "\"can_start\":%s,\"scanning\":%s,"
+                    "\"ended_badly\":%s,\"note\":\"%s\",\"marks\":[",
+                    (unsigned long long)now_ms, nvm->band, nvm->lower_hz,
+                    nvm->upper_hz, nvm->can_start ? "true" : "false",
+                    nvm->scanning ? "true" : "false",
+                    nvm->ended_badly ? "true" : "false", note);
+    if (used <= 0 || (size_t)used >= sizeof(json))
+        return;
+    for (i = 0; i < nvm->mark_count; i++)
+        used += snprintf(json + used, sizeof(json) - (size_t)used,
+                         "%s{\"hz\":%.0f,\"label\":\"%s\"}", i ? "," : "",
+                         nvm->mark[i].hz, nvm->mark[i].label);
+    used += snprintf(json + used, sizeof(json) - (size_t)used,
+                     "],\"cells\":[");
+    for (i = 0; i < nvm->cell_count; i++) {
+        const struct nr_view_cell *c = &nvm->cell[i];
+
+        if (used > (int)sizeof(json) - 320)
+            break;      /* stop the list rather than truncate the object */
+        used += snprintf(json + used, sizeof(json) - (size_t)used,
+                         "%s{\"hz\":%.0f,\"pci\":%d,\"pss\":%.2f,"
+                         "\"sss\":%.2f,\"broadcast\":\"%s\","
+                         "\"operators_read\":%s,\"operators\":\"%s\"}",
+                         i ? "," : "", c->hz, c->pci, c->pss, c->sss,
+                         c->broadcast, c->operators_read ? "true" : "false",
+                         c->operators);
+    }
+    used += snprintf(json + used, sizeof(json) - (size_t)used, "]}");
+    if (used <= 0 || (size_t)used >= sizeof(json))
+        return; /* truncated: a half-written object is not JSON */
+
+    for (i = 0; i < VIEWER_LINK_MAX_CLIENTS; i++) {
+        struct viewer_client *c = &link->clients[i];
+        struct viewer_stream_slot *slot;
+        size_t frame_len;
+
+        if (c->state != VIEWER_CLIENT_OPEN ||
+            !c->subscribed[VIEWER_STREAM_NR_STATE])
+            continue;
+        slot = &c->slot[VIEWER_STREAM_NR_STATE];
+        if (!slot_ready_for_new_message(slot))
+            continue;
+        frame_len = websocket_frame_encode(slot->data, sizeof(slot->data), 1,
+                                          WEBSOCKET_OP_TEXT,
+                                          (const uint8_t *)json, (size_t)used);
         if (frame_len == 0)
             continue;
         slot->length = frame_len;

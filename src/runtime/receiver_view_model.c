@@ -16,7 +16,7 @@
  * indexed by that enum, so the two agree or nothing does.
  */
 static const char *const decode_screens[] = {
-    "fm", "adsb", "gsm", "lte", "tetra", "srd"
+    "fm", "adsb", "gsm", "lte", "nr", "tetra", "srd"
 };
 
 #define DECODE_SCREEN_COUNT \

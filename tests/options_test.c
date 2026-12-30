@@ -565,7 +565,7 @@ static void test_saving_a_scripted_sweep(void) {
  */
 static void test_every_screen_is_reachable(void) {
     static const char *const screens[] = {
-        "scope", "survey", "gsm", "adsb", "lte", "fm", "tetra", "srd",
+        "scope", "survey", "gsm", "adsb", "lte", "nr", "fm", "tetra", "srd",
         "calibration", "settings"
     };
     enum { COUNT = sizeof(screens) / sizeof(screens[0]) };
