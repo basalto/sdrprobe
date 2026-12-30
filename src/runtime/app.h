@@ -619,9 +619,10 @@ struct nr_view {
  * What the cell has said about itself so far.
  *
  * One System Information message carries some of these and not others -- the
- * identity comes from type 3, its channels from type 1, the neighbours from type 2 -- so they
- * accumulate across blocks rather than being replaced by each. Cleared when
- * the view tunes elsewhere, because then it is a different cell.
+ * identity comes from type 3, its channels from type 1, the neighbours from
+ * type 2 -- so they accumulate across blocks rather than being replaced by
+ * each. Cleared when the view tunes elsewhere, because then it is a different
+ * cell.
  */
 struct gsm_view {
     /*

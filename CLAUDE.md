@@ -878,7 +878,8 @@ waits for samples inside a call. A recording served to a page goes round, so a
 scan of one ends after its length: asking again has to be of other samples. The
 page lists each cell's operators, tracking area and cell identity, and a panel
 beside the list has the rest of what one cell said. **A picture of that tab over
-a live scan names masts**: never commit one. No log carries them either.
+a live scan or either 30.72 MS/s capture names masts**: never commit one.
+`--nr-scan` and the debug log do not carry them either.
 
 A cell that reads stays. Any other is asked about again in other samples and
 stays if it then reads or comes back twice in three, since chance passes the

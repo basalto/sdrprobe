@@ -8,7 +8,7 @@ as the TAC and LAC. Built 2026-12-30 for 5G, LTE and GSM.
 ## Done
 
 - **5G**: tracking area and cell identity in the list, and a panel with the
-  rest of one cell: the band it names, barred, frame number, beam, how SIB1 is
+  rest of one cell: the band it names, barred, frame number, block index, how SIB1 is
   sent, both sequence numbers, the next best SSS and the frequency offset.
   Clicking a row chooses the cell.
 - **LTE**: the band the cell names.
@@ -21,7 +21,11 @@ One scan with the B210 listed eight cells. All six that gave an operator gave a
 cell identity, and five a tracking area: the 268-01 cell sends none, which the
 page shows as `none` and not as unread.
 
-The values name masts, so no log, report, committed picture or ticket has them.
+The values name masts. 5G's are in no log or report, and no committed picture
+or ticket has any. The headless GSM and LTE decodes print theirs, as before.
+
+What the scan counts for itself is not shown: how many periods and looks it
+added up, and where in a period a block came.
 
 ## Not done
 

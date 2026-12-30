@@ -255,18 +255,19 @@ const HELP = {
       ['TAC, cell identity', 'the tracking area code and the cell\'s own '
         + 'number in its network, which names one mast. A dash means they were '
         + 'not read, and none that the cell gives no TAC: phones use such a '
-        + 'cell only beside another one. A cell shared by several networks may have one of each '
-        + 'for each of them, in the order of the operators.'],
+        + 'cell only beside another one. A cell shared by several networks '
+        + 'may have one of each for each of them, in the order of the '
+        + 'operators.'],
       ['PSS / SSS', 'how clearly its two synchronisation signals were found, '
         + 'from 0 to 1. Cells that share a frequency lower each other\'s.'],
       ['Broadcast', 'whether what the cell says about itself was read. One '
         + 'that was read is certain; one only heard came back when asked '
         + 'again.'],
       ['The panel beside the list', 'everything else read from one cell. '
-        + 'Click a row to choose which. Beam is which of the cell\'s '
-        + 'directions was heard. The frame number is from when it was last '
-        + 'read. A barred cell takes no phones; the panel says whether they '
-        + 'may try others on its frequency.'],
+        + 'Click a row to choose which. Block index is which of the '
+        + 'cell\'s directions was heard. The frame number is from when it was '
+        + 'last read. A barred cell takes no phones, and the line below it '
+        + 'says whether they may then try others on its frequency.'],
       ['Marks on the waterfall', 'the cells at that frequency, the strongest '
         + 'first. When a scan ends the receiver is left on the strongest '
         + 'cell, unless you moved it.'],

@@ -66,6 +66,7 @@ static void print_broadcast(struct app *app, const struct gsm_sch_result *sch)
     float coded[GSM_BCCH_CODED_BITS];
     struct gsm_bcch_block block;
     struct gsm_si si;
+    const struct gsm_arfcn_list *list;
 
     if (sch->frame_number % 51 != 1)
         return;
@@ -89,16 +90,11 @@ static void print_broadcast(struct app *app, const struct gsm_sch_result *sch)
     if (si.have_cell_id)
         printf("  CI %d", si.cell_id);
     /* A message has one list or the other, never both. */
-    if (si.channel_count) {
+    list = si.channels.count ? &si.channels : &si.neighbours;
+    if (list->count)
         printf("  ARFCN");
-        for (int i = 0; i < si.channel_count; i++)
-            printf(" %d", si.channels[i]);
-    }
-    if (si.neighbour_count) {
-        printf("  ARFCN");
-        for (int i = 0; i < si.neighbour_count; i++)
-            printf(" %d", si.neighbours[i]);
-    }
+    for (int i = 0; i < list->count; i++)
+        printf(" %d", list->arfcn[i]);
     printf("\n");
 }
 

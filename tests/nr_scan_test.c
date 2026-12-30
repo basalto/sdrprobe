@@ -271,6 +271,12 @@ static void test_a_wide_look_finds_more(void) {
     check_int("and this look does", list.found[0].sib1_looks, 1);
     check_int("is read from now on", nr_scan_standing(&list.found[0]),
               NR_CELL_READ);
+    read.mib.frame_number = 700;
+    nr_scan_sib1_cell(&list, gscn, &read);
+    check_int("read again, that counts", list.found[0].cell.reads,
+              2 * read.reads);
+    check_int("and the last message is kept",
+              list.found[0].cell.mib.frame_number, 700);
     check_true("one the sweep missed",
                nr_scan_sib1_cell(&list, gscn, &missed) == &list.found[1]);
     check_int("has had this look", list.found[1].sib1_looks, 1);

@@ -1896,17 +1896,9 @@ void viewer_link_publish_gsm_state(struct viewer_link *link,
         return;
 
     used += snprintf(json + used, sizeof(json) - (size_t)used,
-                     ",\"last_message\":\"%s\",\"channels\":[",
-                     gvm->last_message);
-    for (i = 0; i < gvm->channel_count && used < (int)sizeof(json) - 8; i++)
-        used += snprintf(json + used, sizeof(json) - (size_t)used, "%s%d",
-                         i ? "," : "", gvm->channels[i]);
-    used += snprintf(json + used, sizeof(json) - (size_t)used,
-                     "],\"neighbours\":[");
-    for (i = 0; i < gvm->neighbour_count && used < (int)sizeof(json) - 8; i++)
-        used += snprintf(json + used, sizeof(json) - (size_t)used, "%s%d",
-                         i ? "," : "", gvm->neighbours[i]);
-    used += snprintf(json + used, sizeof(json) - (size_t)used, "]");
+                     ",\"last_message\":\"%s\",\"channels\":\"%s\","
+                     "\"neighbours\":\"%s\"",
+                     gvm->last_message, gvm->channels, gvm->neighbours);
 
     /*
      * The band. Both arrays are sent whole rather than as the visited

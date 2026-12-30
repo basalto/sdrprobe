@@ -43,10 +43,8 @@ struct gsm_cell {
     int lac;
     int have_cell_id;
     int cell_id;
-    int channel_count;          /* what the cell itself uses */
-    int channels[GSM_SI_MAX_ARFCNS];
-    int neighbour_count;
-    int neighbours[GSM_SI_MAX_ARFCNS];
+    struct gsm_arfcn_list channels;     /* what the cell itself uses */
+    struct gsm_arfcn_list neighbours;
 };
 
 /*

@@ -101,7 +101,18 @@ enum gsm_si_type {
     GSM_SI_TYPE_13
 };
 
-#define GSM_SI_MAX_ARFCNS 32
+/* A list of channels a cell sends: up to all 124 of the band. */
+enum gsm_list_state {
+    GSM_LIST_UNHEARD = 0,
+    GSM_LIST_READ,
+    GSM_LIST_UNREADABLE     /* sent in a format this does not read */
+};
+
+struct gsm_arfcn_list {
+    enum gsm_list_state state;
+    int count;
+    int arfcn[124];
+};
 
 /*
  * What one System Information message told us. Every field has a `have_`
@@ -122,10 +133,8 @@ struct gsm_si {
 
     /* The ARFCNs this cell itself uses, from SI 1, and those its neighbours
        broadcast on, from SI 2. Lists it sends, not measurements. */
-    int channel_count;
-    int channels[GSM_SI_MAX_ARFCNS];
-    int neighbour_count;
-    int neighbours[GSM_SI_MAX_ARFCNS];
+    struct gsm_arfcn_list channels;
+    struct gsm_arfcn_list neighbours;
 };
 
 const char *gsm_si_type_name(enum gsm_si_type type);

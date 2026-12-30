@@ -327,8 +327,8 @@ const GsmView = (function () {
         ? s.mcc + ' / ' + String(s.mnc).padStart(s.mnc_digits, '0') : '-'),
       row('location area', s.have_lai ? String(s.lac) : '-'),
       row('cell identity', s.have_cell_id ? String(s.cell_id) : '-'),
-      row('channels used', s.channels.join(' ') || '-'),
-      row('neighbours', s.neighbours.join(' ') || '-'),
+      row('channels used', escapeHtml(s.channels)),
+      row('neighbours', escapeHtml(s.neighbours)),
       row('messages read', String(s.blocks)),
       row('last message', escapeHtml(s.last_message)),
     ] : [row('cell', s.bcch === 'none' ? 'no synchronisation burst yet'

@@ -99,9 +99,11 @@ static int replay_capture(const char *path, uint32_t options,
     return 1;
 }
 
-static int lists(const int *arfcns, int count, int wanted) {
-    while (count-- > 0)
-        if (arfcns[count] == wanted)
+static int lists(const struct gsm_arfcn_list *list, int wanted) {
+    int i;
+
+    for (i = 0; i < list->count; i++)
+        if (list->arfcn[i] == wanted)
             return 1;
     return 0;
 }
@@ -139,16 +141,13 @@ static void test_arfcn_69(void) {
 
     /* Neighbours come from a different message type than the identity, which
        is why the cell folds messages together rather than keeping the last. */
-    check_true("it heard neighbours too", r.session.cell.neighbour_count > 0);
+    check_true("it heard neighbours too", r.session.cell.neighbours.count > 0);
     check_true("ARFCN 73, the other capture, is one",
-               lists(r.session.cell.neighbours, r.session.cell.neighbour_count,
-                     73));
+               lists(&r.session.cell.neighbours, 73));
     check_true("ARFCN 58 is one it uses",
-               lists(r.session.cell.channels, r.session.cell.channel_count,
-                     58));
+               lists(&r.session.cell.channels, 58));
     check_true("and is not among the neighbours",
-               !lists(r.session.cell.neighbours,
-                      r.session.cell.neighbour_count, 58));
+               !lists(&r.session.cell.neighbours, 58));
 }
 
 /*

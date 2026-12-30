@@ -180,7 +180,7 @@ const NrView = (function () {
       + '<th>TAC</th><th>CELL IDENTITY</th>'
       + '<th>PSS / SSS</th><th>BROADCAST</th></tr></thead>'
       + '<tbody id="nr-rows"></tbody></table></div>'
-      + '<div style="flex:0 0 300px;overflow:auto">'
+      + '<div style="flex:0 0 340px;overflow:auto">'
       + '<div class="label" id="nr-which">no cell yet</div>'
       + '<table><tbody id="nr-facts"></tbody></table></div></div>',
     render(msg) {

@@ -216,26 +216,32 @@ static void test_the_rest_of_a_cell(void) {
     mib->frame_number = 1023;
     mib->second_half = 1;
     mib->block_index = 7;
+    mib->first_dmrs_symbol = 2;
     mib->common_spacing_khz = 30;
     mib->control_set = 12;
     mib->search_space = 5;
     check_str("when", fact(NR_FACT_FRAME), "1023, second half");
-    check_str("which beam", fact(NR_FACT_BEAM), "7");
+    check_str("which direction", fact(NR_FACT_BLOCK_INDEX), "7");
+    check_str("where its block is", fact(NR_FACT_BLOCK_OFFSET), "4 x 15 kHz");
+    check_str("how SIB1 is sent", fact(NR_FACT_SIB1_CHANNEL),
+              "30 kHz, DMRS symbol 2");
     check_str("where SIB1's control is", fact(NR_FACT_SIB1_CONTROL),
               "set 12, search 5");
     check_str("open to all", fact(NR_FACT_BARRED), "no");
-    mib->barred = 1;
-    check_str("barred with its neighbours", fact(NR_FACT_BARRED),
-              "yes, neighbours too");
-    mib->same_frequency_allowed = 1;
-    check_str("or alone", fact(NR_FACT_BARRED), "yes, neighbours allowed");
+    check_str("what it would say if not", fact(NR_FACT_NEIGHBOURS),
+              "not allowed");
+    mib->barred = mib->same_frequency_allowed = 1;
+    check_str("barred", fact(NR_FACT_BARRED), "yes");
+    check_str("with leave to try the others", fact(NR_FACT_NEIGHBOURS),
+              "allowed");
     check_str("no band without SIB1", fact(NR_FACT_BAND), "--");
     found->sib1.plmn_count = 1;
     found->sib1.band = 78;
     check_str("the band it names", fact(NR_FACT_BAND), "78");
 
     mib->subcarrier_offset = 24;
-    check_str("a cell without SIB1", fact(NR_FACT_SIB1_SPACING), "no SIB1");
+    check_str("a cell without SIB1", fact(NR_FACT_SIB1_CHANNEL), "no SIB1");
+    check_str("has no offset", fact(NR_FACT_BLOCK_OFFSET), "--");
     check_str("does not say where one is", fact(NR_FACT_SIB1_CONTROL), "--");
 }
 

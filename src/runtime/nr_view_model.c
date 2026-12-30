@@ -48,45 +48,38 @@ static void say_operators(const struct nr_found_cell *found, int scanning,
     }
 }
 
+/* `each` is a value for each of `count` networks: one if they are all the same,
+   and otherwise all of them in the networks' order. */
+static void say_each(char each[][12], int count, char *out, size_t cap) {
+    size_t used = 0;
+    int same = 1, k;
+
+    for (k = 1; k < count; k++)
+        same &= !strcmp(each[k], each[0]);
+    for (k = 0; k < (same ? 1 : count) && used < cap; k++)
+        used += (size_t)snprintf(out + used, cap - used, "%s%s",
+                                 k ? ", " : "", each[k]);
+}
+
 /* The cell's place in its networks. They may each have their own. */
 static void say_place(const struct nr_sib1_message *sib1,
                       struct nr_view_cell *out) {
-    char *areas = out->tracking_areas, *identities = out->cell_identities;
-    size_t area_cap = sizeof(out->tracking_areas), area_used = 0;
-    size_t identity_cap = sizeof(out->cell_identities), identity_used = 0;
-    int areas_shared = 1, identities_shared = 1, k;
+    char areas[NR_PLMN_MAX][12] = { "--" };
+    char identities[NR_PLMN_MAX][12] = { "--" };
+    int count = sib1->plmn_count, k;
 
-    if (!sib1->plmn_count) {
-        snprintf(areas, area_cap, "--");
-        snprintf(identities, identity_cap, "--");
-        return;
+    for (k = 0; k < count; k++) {
+        if (sib1->plmn[k].tracking_area < 0)
+            snprintf(areas[k], sizeof(areas[k]), "none");
+        else
+            snprintf(areas[k], sizeof(areas[k]), "%d",
+                     sib1->plmn[k].tracking_area);
+        snprintf(identities[k], sizeof(identities[k]), "%" PRIu64,
+                 sib1->plmn[k].cell_identity);
     }
-    for (k = 1; k < sib1->plmn_count; k++) {
-        areas_shared &= sib1->plmn[k].tracking_area ==
-                        sib1->plmn[0].tracking_area;
-        identities_shared &= sib1->plmn[k].cell_identity ==
-                             sib1->plmn[0].cell_identity;
-    }
-    for (k = 0; k < sib1->plmn_count; k++) {
-        const struct nr_plmn *plmn = &sib1->plmn[k];
-        const char *comma = k ? ", " : "";
-
-        if (!k || !areas_shared) {
-            if (plmn->tracking_area < 0)
-                area_used += (size_t)snprintf(areas + area_used,
-                                              area_cap - area_used, "%snone",
-                                              comma);
-            else
-                area_used += (size_t)snprintf(areas + area_used,
-                                              area_cap - area_used, "%s%d",
-                                              comma, plmn->tracking_area);
-        }
-        if (!k || !identities_shared)
-            identity_used += (size_t)snprintf(identities + identity_used,
-                                              identity_cap - identity_used,
-                                              "%s%" PRIu64, comma,
-                                              plmn->cell_identity);
-    }
+    say_each(areas, count, out->tracking_areas, sizeof(out->tracking_areas));
+    say_each(identities, count, out->cell_identities,
+             sizeof(out->cell_identities));
 }
 
 #define FACT(which) out->fact[which], sizeof(out->fact[which])
@@ -109,22 +102,21 @@ static void say_facts(const struct nr_found_cell *found,
     snprintf(FACT(NR_FACT_READS), "%d", cell->reads);
     if (!cell->reads)
         return;
-    snprintf(FACT(NR_FACT_BARRED), "%s",
-             !mib->barred                  ? "no"
-             : mib->same_frequency_allowed ? "yes, neighbours allowed"
-                                           : "yes, neighbours too");
+    snprintf(FACT(NR_FACT_BARRED), "%s", mib->barred ? "yes" : "no");
+    snprintf(FACT(NR_FACT_NEIGHBOURS), "%s",
+             mib->same_frequency_allowed ? "allowed" : "not allowed");
     snprintf(FACT(NR_FACT_FRAME), "%d, %s half", mib->frame_number,
              mib->second_half ? "second" : "first");
-    snprintf(FACT(NR_FACT_BEAM), "%d", mib->block_index);
-    snprintf(FACT(NR_FACT_REFERENCE_SYMBOL), "%d", mib->first_dmrs_symbol);
-    snprintf(FACT(NR_FACT_BLOCK_OFFSET), "%d subcarriers",
-             mib->subcarrier_offset);
+    snprintf(FACT(NR_FACT_BLOCK_INDEX), "%d", mib->block_index);
     if (!nr_mib_has_sib1(mib)) {
-        /* What these fields would say is where it is. */
-        snprintf(FACT(NR_FACT_SIB1_SPACING), "no SIB1");
+        /* What the other fields would say is where it is. */
+        snprintf(FACT(NR_FACT_SIB1_CHANNEL), "no SIB1");
         return;
     }
-    snprintf(FACT(NR_FACT_SIB1_SPACING), "%d kHz", mib->common_spacing_khz);
+    snprintf(FACT(NR_FACT_BLOCK_OFFSET), "%d x 15 kHz",
+             mib->subcarrier_offset);
+    snprintf(FACT(NR_FACT_SIB1_CHANNEL), "%d kHz, DMRS symbol %d",
+             mib->common_spacing_khz, mib->first_dmrs_symbol);
     snprintf(FACT(NR_FACT_SIB1_CONTROL), "set %d, search %d",
              mib->control_set, mib->search_space);
 }

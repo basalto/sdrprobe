@@ -27,16 +27,10 @@ static void gsm_cell_remember(struct gsm_cell *cell, const struct gsm_si *si) {
         cell->have_cell_id = 1;
         cell->cell_id = si->cell_id;
     }
-    if (si->channel_count > 0) {
-        cell->channel_count = si->channel_count;
-        memcpy(cell->channels, si->channels,
-               (size_t)si->channel_count * sizeof(*si->channels));
-    }
-    if (si->neighbour_count > 0) {
-        cell->neighbour_count = si->neighbour_count;
-        memcpy(cell->neighbours, si->neighbours,
-               (size_t)si->neighbour_count * sizeof(*si->neighbours));
-    }
+    if (si->channels.state != GSM_LIST_UNHEARD)
+        cell->channels = si->channels;
+    if (si->neighbours.state != GSM_LIST_UNHEARD)
+        cell->neighbours = si->neighbours;
 }
 
 /*

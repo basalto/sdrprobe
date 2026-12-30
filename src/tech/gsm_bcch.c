@@ -280,10 +280,13 @@ static void parse_lai(const uint8_t *p, struct gsm_si *out) {
  * bitmap-of-0 format is read here -- the range formats are a different
  * encoding each, and reporting a wrong ARFCN is worse than reporting none.
  */
-static void parse_frequency_bitmap(const uint8_t *p, int *arfcns,
-                                   int *count) {
-    if ((p[0] & 0xC0) != 0x00)
-        return; /* a range or variable-bitmap format, not read */
+static void parse_frequency_bitmap(const uint8_t *p,
+                                   struct gsm_arfcn_list *out) {
+    if ((p[0] & 0xC0) != 0x00) {
+        out->state = GSM_LIST_UNREADABLE; /* a range or variable bitmap */
+        return;
+    }
+    out->state = GSM_LIST_READ;
     /*
      * Sixteen octets, 128 bits. The first four are the format and spare, and
      * the remaining 124 are ARFCN 124 down to 1 -- so ARFCN 124 is bit 3 of
@@ -296,10 +299,8 @@ static void parse_frequency_bitmap(const uint8_t *p, int *arfcns,
         int octet = offset / 8;
         int shift = 7 - (offset % 8);
 
-        if (!((p[octet] >> shift) & 1))
-            continue;
-        if (*count < GSM_SI_MAX_ARFCNS)
-            arfcns[(*count)++] = arfcn;
+        if ((p[octet] >> shift) & 1)
+            out->arfcn[out->count++] = arfcn;
     }
 }
 
@@ -329,13 +330,11 @@ int gsm_si_parse(const uint8_t octets[GSM_BCCH_INFO_OCTETS],
     switch (out->type) {
     case GSM_SI_TYPE_1:
         /* Cell Channel Description, 16 octets from octet 3. */
-        parse_frequency_bitmap(&octets[3], out->channels,
-                               &out->channel_count);
+        parse_frequency_bitmap(&octets[3], &out->channels);
         break;
     case GSM_SI_TYPE_2:
         /* Neighbour Cell Description, 16 octets from octet 3. */
-        parse_frequency_bitmap(&octets[3], out->neighbours,
-                               &out->neighbour_count);
+        parse_frequency_bitmap(&octets[3], &out->neighbours);
         break;
     case GSM_SI_TYPE_3:
         /* Cell Identity, then the Location Area Identification. */

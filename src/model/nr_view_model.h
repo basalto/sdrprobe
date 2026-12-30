@@ -36,12 +36,12 @@ struct nr_view_context {
 enum nr_view_fact {
     NR_FACT_BAND,
     NR_FACT_BARRED,
+    NR_FACT_NEIGHBOURS,
     NR_FACT_READS,
     NR_FACT_FRAME,
-    NR_FACT_BEAM,
-    NR_FACT_SIB1_SPACING,
+    NR_FACT_BLOCK_INDEX,
+    NR_FACT_SIB1_CHANNEL,
     NR_FACT_SIB1_CONTROL,
-    NR_FACT_REFERENCE_SYMBOL,
     NR_FACT_BLOCK_OFFSET,
     NR_FACT_SEQUENCES,
     NR_FACT_NEXT_SSS,
@@ -53,12 +53,12 @@ static inline const char *nr_view_fact_name(enum nr_view_fact fact) {
     switch (fact) {
     case NR_FACT_BAND:             return "Band the cell names";
     case NR_FACT_BARRED:           return "Cell barred";
+    case NR_FACT_NEIGHBOURS:       return "If barred, neighbours";
     case NR_FACT_READS:            return "Broadcasts read";
     case NR_FACT_FRAME:            return "Frame number then";
-    case NR_FACT_BEAM:             return "Beam";
-    case NR_FACT_SIB1_SPACING:     return "SIB1 subcarriers";
+    case NR_FACT_BLOCK_INDEX:      return "Block index";
+    case NR_FACT_SIB1_CHANNEL:     return "SIB1 channel";
     case NR_FACT_SIB1_CONTROL:     return "SIB1 control";
-    case NR_FACT_REFERENCE_SYMBOL: return "First DMRS symbol";
     case NR_FACT_BLOCK_OFFSET:     return "Block offset";
     case NR_FACT_SEQUENCES:        return "N_ID_1 / N_ID_2";
     case NR_FACT_NEXT_SSS:         return "Next best SSS";
