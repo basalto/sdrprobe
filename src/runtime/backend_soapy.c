@@ -127,11 +127,15 @@ static int soapy_open(struct device_session *s, int index,
             snprintf(serial, sizeof(serial), "%s", ser);
     }
 
-    /* UHD keeps 16 USB buffers of 8 kB unless told otherwise, 1 ms at
-       30.72 MS/s, and handing a block on takes longer than that some of the
-       time. 512 are 34 ms, and 4 MB of the 16 the kernel lets USB have. Another
-       driver ignores it. */
-    if (SoapySDRKwargs_set(&found[index], "num_recv_frames", "512") != 0) {
+    /* UHD's B200 driver keeps 16 USB buffers of 8 kB unless told otherwise,
+       1 ms at 30.72 MS/s, and the reader was measured away for 6 to 18 ms at a
+       time while it recorded. 1024 are 68 ms, and 8 MB of the 16 the kernel
+       lets USB have. It overrides a uhd.conf.
+
+       At 2 MS/s they are a second, which is more than a retune waits out, but
+       only what the reader is behind by is ever in them, and the wait is
+       165 ms there. */
+    if (SoapySDRKwargs_set(&found[index], "num_recv_frames", "1024") != 0) {
         SoapySDRKwargsList_clear(found, count);
         return -1;
     }

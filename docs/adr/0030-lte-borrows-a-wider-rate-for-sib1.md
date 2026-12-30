@@ -61,6 +61,9 @@ again only when the cell changes or somebody asks.
   this site are read live at this rate, in bands 3 and 7
   (`.scratch/lte-sib1/issues/08-*`). An earlier version of this said none had
   been found here, and nobody had looked: the scan refused those bands.
+  *Amended 2026-12-30:* those losses were ours and not the bus's. With 1024 USB
+  buffers instead of UHD's 16, five recordings in a row lost nothing
+  (`.scratch/nr-cell-search/issues/05-*`). The figures above are from before.
 - **The time limit is 4 s**, measured over 729 live reads
   (`.scratch/lte-sib1/issues/06-borrowing-the-rate.md`). With nothing borrowed
   it is 4 s of signal, since a recording can be read at any speed.

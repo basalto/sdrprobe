@@ -138,3 +138,6 @@ of a wide cell. 1700 was not in it.
 - An extended-cyclic-prefix cell gave no reason for having no answer.
 - The stop above has a check: `src/runtime/stream_gate.h`,
   `check-device-backend`.
+
+**2026-12-30 - a 30.72 MS/s recording can be unbroken now**, since 0.83.1 asks
+for more USB buffers, so one could test the adding up after all. Not done.
