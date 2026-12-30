@@ -467,6 +467,31 @@ static void test_from_samples(void) {
     check_int("said so", (int)out.status, LTE_SIB1_NO_SUBFRAME);
 }
 
+/*
+ * How far out the offset given may be. It is one block's measurement, and on a
+ * cell at 2.6 GHz one in ten was more than 1.1 kHz out: the turn between slots
+ * then wraps and every later block was read 2 kHz from the cell.
+ */
+static void test_an_offset_past_the_wrap(void) {
+    static const double out_by[] = { -1500.0, -1100.0, 1100.0, 1500.0 };
+    struct lte_control_config cfg = {300, 50, 2, 6, 0};
+    struct message m = plain_message();
+    static struct lte_sib1_block out;
+    const double rate = 8 * LTE_SAMPLE_RATE_HZ, offset = 250.0;
+    size_t i;
+
+    write_subframe(&cfg, 10, &m);
+    add_sync(&cfg, 1);
+    quiet_air(3.0);
+    add_to_air(&cfg, 8, 51003, offset);
+    for (i = 0; i < sizeof(out_by) / sizeof(out_by[0]); i++) {
+        check_int("read", find_in_air(AIR_PAIRS, rate, &cfg,
+                                      offset + out_by[i], &out), 1);
+        check_close("at the cell's own offset", out.frequency_offset_hz,
+                    offset, 30.0);
+    }
+}
+
 /* The three ways of finding nothing are three different answers. */
 static void test_what_nothing_means(void) {
     struct lte_control_config cfg = {300, 50, 2, 6, 0};
@@ -715,5 +740,6 @@ int main(void) {
     test_a_false_assignment_gives_way();
     test_a_louder_neighbour();
     test_blocks_that_follow_on();
+    test_an_offset_past_the_wrap();
     return check_report("LTE SIB1: a subframe 5 to a transport block");
 }

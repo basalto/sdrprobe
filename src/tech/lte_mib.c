@@ -321,8 +321,13 @@ int lte_mib_same_cell(const struct lte_mib *a, const struct lte_mib *b) {
 
 int lte_mib_decode(const float soft[LTE_MIB_QUARTER_BITS], int pci,
                    struct lte_mib *mib) {
-    int quarter;
+    int quarter, silent = 1, n;
 
+    /* Zeros decode to zeros, and those pass a parity that is all zeros. */
+    for (n = 0; n < LTE_MIB_QUARTER_BITS && silent; n++)
+        silent = soft[n] == 0.0f;
+    if (silent)
+        return 0;
     for (quarter = 0; quarter < LTE_MIB_QUARTERS; quarter++) {
         float attempt[LTE_MIB_QUARTER_BITS];
         float whole[LTE_MIB_RATE_MATCHED_BITS];
