@@ -91,7 +91,7 @@ one that needs a person to click cannot be checked (ADR-0012):
 ./sdrprobe headless --file testfiles/gsm_arfcn_69.bin --arfcn 69 --decode --once
 # Walk every LTE identity on one carrier, not only the strongest
 ./sdrprobe headless --lte-chain --earfcn 3475 --lte-chain-seconds 30
-# Find cells across a band, or find and measure a calibration reference
+# Find cells across a band and whose they are, or find and measure a calibration reference
 ./sdrprobe headless --lte-scan 20
 # The 5G cells of band n78 and whose they are, on a receiver that samples at
 # 30.72 MS/s

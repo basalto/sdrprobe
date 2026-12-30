@@ -172,6 +172,7 @@ const LteView = (function () {
   const ROW_LABEL = '#849cac';     /* 132, 156, 172 */
   const ROW_VALUE = '#e2ecf3';     /* 226, 236, 243 */
   const ROW_MUTED = '#788c9b';     /* 120, 140, 155 */
+  const OPERATOR = '#ffca69';
   const WARNING = '#fabe4a';       /* 250, 190, 74 */
   const HEAD_COLOR = '#97aebc';    /* 151, 174, 188 */
 
@@ -288,8 +289,7 @@ const LteView = (function () {
     // Rebuilt only when the found cells change, so a click lands on a row that
     // is still there (the FM Band II lesson, one table over).
     const selected = (s.scan_selected === undefined) ? -1 : s.scan_selected;
-    const sig = selected + '|' + s.found.map((f) => f.earfcn + ':' + f.pci + ':'
-      + f.pss.toFixed(2)).join('|');
+    const sig = selected + JSON.stringify(s.found);
     if (sig !== scanSig) {
       scanSig = sig;
       renderRows(e.scanRows, s.found.map((f) => [
@@ -297,6 +297,12 @@ const LteView = (function () {
           + (f.hz / 1e6).toFixed(1) + '</td>',
         '<td style="color:' + ROW_LABEL + '">' + f.earfcn + '</td>',
         '<td style="color:' + ROW_VALUE + '">' + f.pci + '</td>',
+        '<td style="color:' + (f.operators_read ? OPERATOR : ROW_MUTED) + '">'
+          + escapeHtml(f.operators) + '</td>',
+        '<td style="color:' + ROW_VALUE + '">' + escapeHtml(f.tracking_area)
+          + '</td>',
+        '<td style="color:' + ROW_VALUE + '">' + escapeHtml(f.cell_identity)
+          + '</td>',
         '<td style="color:' + ROW_MUTED + '">' + f.pss.toFixed(2)
           + ' / ' + f.sss_margin.toFixed(2) + '</td>',
       // The row the receiver is parked on, highlighted the way the window
@@ -442,7 +448,7 @@ const LteView = (function () {
     },
     // Three panels across the bottom in the window's own order -- what a
     // scan found, what the synchronisation signals found, what the cell says
-    // -- with the middle one widest because it carries the statistics table.
+    // -- with the first widest because its rows say whose each cell is.
     // The waterfall keeps a share rather than the window's larger one: this
     // screen's substance is the numbers, and a browser column is taller than
     // it is wide.
@@ -482,12 +488,13 @@ const LteView = (function () {
       + '<div id="lte-funnel" style="font-size:12px;margin-bottom:6px;'
       + 'color:' + ROW_LABEL + '"></div>'
       + '<div style="display:flex;gap:10px;flex:3 1 0;min-height:0">'
-      + panel('Scan -- MHz, cell, PSS/margin',
+      + panel('Scan -- which cells there are, and whose',
               '<table><thead><tr><th>MHz</th><th>EARFCN</th><th>PCI</th>'
+              + '<th>OPERATOR</th><th>TAC</th><th>CELL IDENTITY</th>'
               + '<th>PSS / MARGIN</th></tr></thead>'
               + '<tbody id="lte-scan-rows"></tbody></table>'
               + '<div id="lte-scan-note" style="font-size:12px;'
-              + 'margin-top:6px;color:' + ROW_MUTED + '"></div>', 2)
+              + 'margin-top:6px;color:' + ROW_MUTED + '"></div>', 4)
       + panel('Cell search -- what PSS and SSS found',
               '<table style="table-layout:fixed;width:100%">' + COLS
               + '<tbody id="lte-cell-rows"></tbody></table>'

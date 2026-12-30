@@ -2135,7 +2135,7 @@ static int lte_stat_json(char *out, size_t cap, const char *name,
 void viewer_link_publish_lte_state(struct viewer_link *link,
                                    const struct lte_view_model *lvm,
                                    uint64_t now_ms) {
-    char json[16384];
+    char json[32768];
     char status[320];
     char sib1_note[320];
     char progress[192];
@@ -2258,15 +2258,20 @@ void viewer_link_publish_lte_state(struct viewer_link *link,
     }
     used += snprintf(json + used, sizeof(json) - (size_t)used, "],\"found\":[");
     for (i = 0; i < lvm->found_count; i++) {
-        const struct lte_found_cell *f = &lvm->found[i];
+        const struct lte_view_found *f = &lvm->found[i];
 
-        if (used > (int)sizeof(json) - 160)
+        if (used > (int)sizeof(json) - 512)
             break;
         used += snprintf(json + used, sizeof(json) - (size_t)used,
                          "%s{\"earfcn\":%u,\"hz\":%.0f,\"pci\":%d,"
-                         "\"pss\":%.2f,\"sss_margin\":%.2f}",
+                         "\"pss\":%.2f,\"sss_margin\":%.2f,"
+                         "\"operators\":\"%s\",\"operators_read\":%s,"
+                         "\"tracking_area\":\"%s\","
+                         "\"cell_identity\":\"%s\"}",
                          i ? "," : "", f->earfcn, (double)f->frequency_hz,
-                         f->pci, (double)f->pss, (double)f->sss_margin);
+                         f->pci, (double)f->pss, (double)f->sss_margin,
+                         f->operators, f->operators_read ? "true" : "false",
+                         f->tracking_area, f->cell_identity);
     }
     used += snprintf(json + used, sizeof(json) - (size_t)used, "]}");
 

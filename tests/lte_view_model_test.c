@@ -212,6 +212,57 @@ static void test_the_scan_rows_travel_clamped(void) {
     check_int("and a negative one carries nothing", m.found_count, 0);
 }
 
+/* Whose each cell is, or why that is not known. */
+static void test_a_row_says_whose_it_is(void) {
+    static const struct { enum lte_whose whose; const char *said; } why[] = {
+        { LTE_WHOSE_NO_BROADCAST, "its broadcast did not read" },
+        { LTE_WHOSE_UNREAD, "SIB1 did not read" },
+        { LTE_WHOSE_OUT_OF_REACH, "the receiver samples too slowly" },
+        { LTE_WHOSE_REFUSED, "the receiver would not move" },
+    };
+    struct lte_found_cell *cell = &lte.scan.found[0];
+    struct lte_view_model m;
+    size_t i;
+
+    blank();
+    lte.scan.found_count = 2;
+    m = build(796000000u);
+    check_str("a scan that asks nobody", m.found[0].operators, "--");
+    lte.scan.want_whose = 1;
+    m = build(796000000u);
+    check_str("one that was stopped", m.found[0].operators, "not asked");
+    lte.scan.running = lte.scan.asking_whose = 1;
+    lte.scan.whose_index = 1;
+    m = build(796000000u);
+    check_str("one under way", m.found[0].operators, "still to be asked");
+    check_str("and how far it is", m.scan_progress,
+              "asking whose each cell is: 2 of 2");
+    for (i = 0; i < sizeof(why) / sizeof(why[0]); i++) {
+        cell->whose = why[i].whose;
+        m = build(796000000u);
+        check_str("why not", m.found[0].operators, why[i].said);
+        check_true("and nothing beside it", !m.found[0].operators_read &&
+                   !strcmp(m.found[0].tracking_area, "--") &&
+                   !strcmp(m.found[0].cell_identity, "--"));
+    }
+
+    cell->whose = LTE_WHOSE_READ;
+    cell->sib1.plmn_count = 2;
+    strcpy(cell->sib1.plmn[0].mcc, "001");
+    strcpy(cell->sib1.plmn[0].mnc, "01");
+    strcpy(cell->sib1.plmn[1].mcc, "001");
+    strcpy(cell->sib1.plmn[1].mnc, "02");
+    cell->sib1.plmn[1].reserved = 1;
+    cell->sib1.tracking_area = 7;
+    cell->sib1.cell_identity = 268435455u;
+    m = build(796000000u);
+    check_true("read", m.found[0].operators_read);
+    check_str("the operators", m.found[0].operators,
+              "001-01, 001-02 (reserved)");
+    check_str("the tracking area", m.found[0].tracking_area, "7");
+    check_str("the cell identity", m.found[0].cell_identity, "268435455");
+}
+
 /*
  * Four things produce an empty scan table and they are not the same answer.
  * A reader seeing no rows and no sentence cannot tell "nobody pressed Scan"
@@ -485,6 +536,7 @@ int main(void) {
     test_the_broadcast_reports_what_is_transmitted();
     test_findings_come_already_worded();
     test_the_scan_rows_travel_clamped();
+    test_a_row_says_whose_it_is();
     test_an_empty_table_says_why();
     test_an_operator_belongs_to_its_cell();
     return check_report("what the LTE screen says, decided without a screen");

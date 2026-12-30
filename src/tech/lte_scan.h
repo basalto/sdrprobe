@@ -2,6 +2,7 @@
 #define LTE_SCAN_H
 
 #include "tech/lte_dsp.h"
+#include "tech/lte_sib1_session.h"
 
 /*
  * The LTE band scan's arithmetic: which channels to try, and in what order.
@@ -99,6 +100,36 @@
 #define LTE_SCAN_CONFIRM_LOOKS 5
 #define LTE_SCAN_CONFIRM_AGREE 2
 
+/*
+ * The last pass, for the entries that kept their place: whose each cell is.
+ *
+ * A cell's own broadcast has to read first, because it says how wide the cell
+ * is, and then System Information Block 1 at that rate. Most broadcasts read at
+ * the first look, but the search can pass a cell by for a dozen blocks in a
+ * row, so it gets more looks than the confirmation gives. The rest of the time
+ * is the read's own limit.
+ */
+#define LTE_SCAN_WHOSE_LOOKS 20
+#define LTE_SCAN_WHOSE_SECONDS \
+    (LTE_SCAN_WHOSE_LOOKS * LTE_SCAN_PROBE_SECONDS + 1.0 + \
+     LTE_SIB1_LIMIT_SECONDS + LTE_SIB1_GRACE_SECONDS)
+
+/*
+ * Whether a tuning's samples may be believed yet. Those arriving before were
+ * taken while the tuner was still moving, or before it moved at all: the
+ * pipeline holds the previous channel's. `started` becomes the moment it
+ * settled.
+ */
+static inline int lte_scan_settled(int *settled, double *started, double now) {
+    if (*settled)
+        return 1;
+    if (now - *started >= LTE_SCAN_SETTLE_SECONDS) {
+        *settled = 1;
+        *started = now;
+    }
+    return 0;
+}
+
 /* Whether a revisited entry keeps its place. */
 static inline int lte_scan_confirmed(int agreements) {
     return agreements >= LTE_SCAN_CONFIRM_AGREE;
@@ -136,6 +167,58 @@ static inline int lte_scan_same_carrier(double a_hz, double b_hz) {
    the list is what the reader picks from, not a database. */
 #define LTE_SCAN_MAX_FOUND 24
 
+/* What came of asking whose a cell is. */
+enum lte_whose {
+    LTE_WHOSE_UNASKED,
+    LTE_WHOSE_READ,
+    LTE_WHOSE_NO_BROADCAST,     /* so how wide it is was not known */
+    LTE_WHOSE_UNREAD,           /* SIB1 did not pass its parity in time */
+    LTE_WHOSE_OUT_OF_REACH,     /* the receiver cannot sample all of it */
+    LTE_WHOSE_REFUSED           /* it can, and would not move */
+};
+
+/* As one word, for a report a script reads. */
+static inline const char *lte_whose_name(enum lte_whose whose) {
+    switch (whose) {
+    case LTE_WHOSE_UNASKED: return "unasked";
+    case LTE_WHOSE_READ: return "read";
+    case LTE_WHOSE_NO_BROADCAST: return "no-broadcast";
+    case LTE_WHOSE_UNREAD: return "unread";
+    case LTE_WHOSE_OUT_OF_REACH: return "out-of-reach";
+    case LTE_WHOSE_REFUSED: return "refused";
+    }
+    return "?";
+}
+
+/*
+ * What there is to say of a cell so far; LTE_WHOSE_UNASKED while the answer
+ * may still come. `cell` is the read's own account, NULL until the broadcast
+ * has read, and `late` that the entry has had all its time. `said` is filled
+ * when the message has read.
+ */
+static inline enum lte_whose lte_scan_whose(const struct lte_sib1_cell *cell,
+                                            int extended_cp, int looks,
+                                            int late,
+                                            struct lte_sib1_message *said) {
+    if (!cell) {
+        /* The broadcast read, and the message after it cannot be. */
+        if (extended_cp)
+            return LTE_WHOSE_UNREAD;
+        return looks >= LTE_SCAN_WHOSE_LOOKS || (late && looks)
+                   ? LTE_WHOSE_NO_BROADCAST : LTE_WHOSE_UNASKED;
+    }
+    switch (cell->outcome) {
+    case LTE_SIB1_WAITING: break;
+    case LTE_SIB1_ANSWERED:
+        *said = cell->message;
+        return LTE_WHOSE_READ;
+    case LTE_SIB1_OUT_OF_REACH: return LTE_WHOSE_OUT_OF_REACH;
+    case LTE_SIB1_REFUSED: return LTE_WHOSE_REFUSED;
+    case LTE_SIB1_TIMED_OUT: return LTE_WHOSE_UNREAD;
+    }
+    return LTE_WHOSE_UNASKED;
+}
+
 /*
  * One entry in that list: where it was found, what it said, and how well.
  *
@@ -151,6 +234,8 @@ struct lte_found_cell {
     float pss;
     float sss_margin;
     int read;                   /* its own broadcast has been read */
+    enum lte_whose whose;
+    struct lte_sib1_message sib1;   /* when that is LTE_WHOSE_READ */
 };
 
 /* Whether `a` is the better account of a carrier than `b`. A broadcast that

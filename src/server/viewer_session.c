@@ -399,7 +399,7 @@ static int viewer_session_handle_command(void *ctx, const struct viewer_command 
             /* scan_start() returns -1 without a receiver or without a band
                picked; `app->lte.scan.status` is not a thing, so the message is
                this layer's. */
-            if (scan_start(app, now) < 0) {
+            if (scan_start(app, 1, now) < 0) {
                 snprintf(error, error_cap, "%s",
                          "an LTE band scan needs a live receiver and a band");
                 return -1;

@@ -15,6 +15,42 @@
  * application's state and a contract may not (ADR-0028).
  */
 
+/* A row of the scan's list, and whose cell it is or why that is not known. */
+static void say_found(const struct lte_found_cell *cell,
+                      const struct lte_band_scan *scan,
+                      struct lte_view_found *out) {
+    const char *why = "--";
+
+    out->earfcn = cell->earfcn;
+    out->frequency_hz = cell->frequency_hz;
+    out->pci = cell->pci;
+    out->pss = cell->pss;
+    out->sss_margin = cell->sss_margin;
+    snprintf(out->tracking_area, sizeof(out->tracking_area), "--");
+    snprintf(out->cell_identity, sizeof(out->cell_identity), "--");
+    switch (cell->whose) {
+    case LTE_WHOSE_READ:
+        out->operators_read = 1;
+        lte_sib1_operators(&cell->sib1, "", "-", out->operators,
+                           sizeof(out->operators));
+        snprintf(out->tracking_area, sizeof(out->tracking_area), "%d",
+                 cell->sib1.tracking_area);
+        snprintf(out->cell_identity, sizeof(out->cell_identity), "%u",
+                 (unsigned int)cell->sib1.cell_identity);
+        return;
+    case LTE_WHOSE_UNASKED:
+        /* A calibration's scan asks nobody. */
+        if (scan->want_whose)
+            why = scan->running ? "still to be asked" : "not asked";
+        break;
+    case LTE_WHOSE_NO_BROADCAST: why = "its broadcast did not read"; break;
+    case LTE_WHOSE_UNREAD:       why = "SIB1 did not read"; break;
+    case LTE_WHOSE_OUT_OF_REACH: why = "the receiver samples too slowly"; break;
+    case LTE_WHOSE_REFUSED:      why = "the receiver would not move"; break;
+    }
+    snprintf(out->operators, sizeof(out->operators), "%s", why);
+}
+
 void lte_view_model_build(const struct lte_view *lte,
                           const struct lte_view_context *ctx,
                           struct lte_view_model *out) {
@@ -165,7 +201,7 @@ void lte_view_model_build(const struct lte_view *lte,
     if (out->found_count < 0)
         out->found_count = 0;
     for (i = 0; i < out->found_count; i++)
-        out->found[i] = scan->found[i];
+        say_found(&scan->found[i], scan, &out->found[i]);
     out->scan_selected = (scan->selected >= 0 && scan->selected < out->found_count)
                              ? scan->selected : -1;
 
@@ -173,9 +209,13 @@ void lte_view_model_build(const struct lte_view *lte,
      * How far along the pass is. The confirmation pass gets its own line
      * because the sweep's would sit at 100% and stop moving, which reads as
      * a scan that has hung rather than one spending its most useful four
-     * seconds.
+     * seconds. So does the pass that asks whose each cell is.
      */
-    if (scan->running && scan->confirming)
+    if (scan->running && scan->asking_whose)
+        snprintf(out->scan_progress, sizeof(out->scan_progress),
+                 "asking whose each cell is: %d of %d",
+                 scan->whose_index + 1, scan->found_count);
+    else if (scan->running && scan->confirming)
         snprintf(out->scan_progress, sizeof(out->scan_progress),
                  "confirming %d of %d   %d dropped",
                  scan->confirm_index + scan->confirm_dropped + 1,

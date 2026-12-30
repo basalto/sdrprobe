@@ -36,7 +36,7 @@
 
 /* The band scan's rows travel too, as GSM's channel scan does: a scan needs
    a live receiver, and a live receiver is exactly who watches from
-   elsewhere. 24 rows of five numbers is nothing. */
+   elsewhere. */
 #define LTE_VIEW_MODEL_FOUND LTE_SCAN_MAX_FOUND
 
 /*
@@ -76,6 +76,20 @@ struct lte_view_context {
 
 /* Six networks, the most a cell may list, each "268 / 001 (reserved), ". */
 #define LTE_VIEW_MODEL_OPERATORS 160
+
+/* A row of the scan's list. The last three are "--" until the cell has said
+   whose it is, and `operators` is then why it has not. */
+struct lte_view_found {
+    unsigned int earfcn;
+    uint32_t frequency_hz;
+    int pci;
+    float pss;
+    float sss_margin;
+    int operators_read;
+    char operators[LTE_VIEW_MODEL_OPERATORS];
+    char tracking_area[12];
+    char cell_identity[12];
+};
 
 struct lte_view_model {
     /* Where the receiver is, in the terms this screen uses. `earfcn` is 0
@@ -167,7 +181,7 @@ struct lte_view_model {
        button. */
     int receiver_scan_possible;
     int found_count;
-    struct lte_found_cell found[LTE_VIEW_MODEL_FOUND];
+    struct lte_view_found found[LTE_VIEW_MODEL_FOUND];
     /* Which found row the receiver is parked on, which the panel highlights --
        -1 when none, as `scan_select()` leaves it until a row is chosen. */
     int scan_selected;

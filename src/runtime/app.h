@@ -562,6 +562,14 @@ struct lte_band_scan {
     int confirm_index;
     int confirm_total;
     int confirm_dropped;
+    /*
+     * The last pass, which asks whose each cell is (lte_whose_runtime.c).
+     * `want_whose` is whether this scan has one: a calibration wants only a
+     * carrier to measure against.
+     */
+    int want_whose;
+    int asking_whose;
+    int whose_index;
 };
 
 struct lte_view {

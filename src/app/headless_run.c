@@ -117,6 +117,23 @@ static void print_sib1(const struct app *app)
            said->barred ? "barred" : "not barred");
 }
 
+/* And for --lte-scan, under each cell. Its tracking area and cell identity are
+   left out: they name a mast, and a list of a band's gets pasted. */
+static void print_scan_sib1(const struct lte_found_cell *found)
+{
+    const struct lte_sib1_message *said = &found->sib1;
+    int n;
+
+    printf("sib1 %u %d %s", found->earfcn, found->pci,
+           lte_whose_name(found->whose));
+    if (found->whose == LTE_WHOSE_READ) {
+        printf(" band %d operator", said->band);
+        for (n = 0; n < said->plmn_count; n++)
+            printf(" %s-%s", said->plmn[n].mcc, said->plmn[n].mnc);
+    }
+    printf("\n");
+}
+
 /* The same for --lte-chain, a field to a word. */
 static void print_chain_sib1(const struct app *app)
 {
@@ -615,7 +632,7 @@ int run_headless(struct app *app) {
         for (i = 0; i < lte_band_count(); i++)
             if (lte_band_at(i)->band == app->options.lte_scan_band)
                 band = lte_band_at(i);
-        if (!band || lte_scan_begin(app, app->options.lte_scan_band,
+        if (!band || lte_scan_begin(app, app->options.lte_scan_band, 1,
                                     monotonic_seconds() - began) < 0) {
             fprintf(stderr, band ? "This receiver does not reach all of LTE "
                                    "band %d.\n"
@@ -629,7 +646,9 @@ int run_headless(struct app *app) {
                 band->band, band->name, lte_scan_count(band),
                 lte_scan_seconds(band));
         printf("# cell <earfcn> <frequency_hz> <pci> <n_id_1> <n_id_2>"
-               " <pss> <sss_margin> <read|unread>\n");
+               " <pss> <sss_margin> <read|unread>\n"
+               "# sib1 <earfcn> <pci> <read|unread|no-broadcast|out-of-reach|"
+               "refused|unasked> band <n> operator <mcc-mnc>...\n");
         while (lte_scan_running(app) && !stop_requested()) {
             struct timespec tick = { 0, 5 * 1000000L };
             struct slot_snapshot snapshot;
@@ -653,6 +672,7 @@ int run_headless(struct app *app) {
                    found->pci % 3, (double)found->pss,
                    (double)found->sss_margin,
                    found->read ? "read" : "unread");
+            print_scan_sib1(found);
         }
         /* `found` is what survived; `dropped` is what the confirmation pass
            took away. Reporting only the survivors would hide the difference
@@ -708,7 +728,7 @@ int run_headless(struct app *app) {
             if (retune_receiver_at_rate(app, app->applied.frequency_hz,
                                         LTE_SAMPLE_RATE_HZ,
                                         app->applied.ppm) < 0 ||
-                lte_scan_begin(app, app->options.lte_chain_band,
+                lte_scan_begin(app, app->options.lte_chain_band, 0,
                                monotonic_seconds()) != 0) {
                 fprintf(stderr, "Could not start the band scan\n");
                 return -1;
@@ -1054,7 +1074,7 @@ int run_headless(struct app *app) {
             if (retune_receiver_at_rate(app, app->applied.frequency_hz,
                                         LTE_SAMPLE_RATE_HZ,
                                         app->applied.ppm) < 0 ||
-                lte_scan_begin(app, app->options.calibrate_band,
+                lte_scan_begin(app, app->options.calibrate_band, 0,
                                monotonic_seconds()) != 0) {
                 fprintf(stderr, "Could not start the band scan\n");
                 return -1;
