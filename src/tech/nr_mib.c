@@ -8,7 +8,7 @@
 /*
  * The table below was read out of three implementations that share no
  * code -- srsRAN, OpenAirInterface and py3gpp -- and they agree. What says it
- * is right is on air: a frame number that advances (check-pipelines).
+ * is right is on air, in make probe-nr: a frame number two higher every 20 ms.
  */
 
 #define BLOCK NR_MIB_BLOCK_BITS

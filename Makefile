@@ -673,7 +673,8 @@ NR_SIB1_HDR=$(SRC)/tech/nr_sib1.h $(SRC)/tech/nr_control.h \
 	$(SRC)/core/sdr_dsp.h
 
 check-nr-sib1: $(TESTS)/nr_sib1_test.c $(TESTS)/check.h $(NR_SIB1_SRC) \
-		$(NR_SIB1_HDR) $(SRC)/core/capture_sidecar.h
+		$(NR_SIB1_HDR) $(SRC)/core/capture_sidecar.h \
+		$(SRC)/core/device_profile.h
 	@mkdir -p $(BUILD)
 	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/nr_sib1_test \
 		$(TESTS)/nr_sib1_test.c $(NR_SIB1_SRC) -lm

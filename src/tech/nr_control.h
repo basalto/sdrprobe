@@ -48,6 +48,7 @@ int nr_control_time_from(int search_space, int block_index,
  * over the set by the cell's identity.
  */
 #define NR_ELEMENT_BITS 108
+#define NR_ELEMENT_BLOCKS 6        /* resource blocks times symbols */
 #define NR_CONTROL_SOFT_MAX (16 * NR_ELEMENT_BITS)
 
 struct nr_control_candidate {
@@ -87,14 +88,14 @@ struct nr_assignment {
 
 /* Message to soft bits, +1 for a 0, for a check. */
 void nr_assignment_encode(const struct nr_assignment *assignment,
-                     const struct nr_control_set *set, int pci,
-                     const struct nr_control_candidate *candidate,
-                     float *soft);
+                          const struct nr_control_set *set, int pci,
+                          const struct nr_control_candidate *candidate,
+                          float *soft);
 
 /* Returns 1 when the parity passes under system information's own address and
    the blocks named fit, and `out` is filled only then. */
 int nr_assignment_decode(const float *soft, const struct nr_control_set *set,
-                    int pci, const struct nr_control_candidate *candidate,
-                    struct nr_assignment *out);
+                         int pci, const struct nr_control_candidate *candidate,
+                         struct nr_assignment *out);
 
 #endif

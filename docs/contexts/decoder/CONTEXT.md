@@ -264,10 +264,10 @@ is masked with the identity it is addressed to.
 _Avoid_: DCI packet, grant, scheduling header
 
 **System Information Block 1**:
-The LTE broadcast message that says whose cell this is: its operators, tracking
-area code and LTE cell identity, and whether handsets may camp on it. Unlike
-the Master Information Block it has to be located through downlink control
-information first.
+The broadcast message, in LTE and in 5G, that says whose cell this is: its
+operators, tracking area code and cell identity, and whether handsets may camp
+on it. Unlike the Master Information Block it has to be located through downlink
+control information first.
 _Avoid_: SIB, System Information message, MIB extension
 
 **Tracking area code**:

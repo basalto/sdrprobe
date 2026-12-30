@@ -5,6 +5,7 @@
 #include <stdint.h>
 
 #include "tech/lte_control.h"
+#include "tech/lte_dsp.h"
 
 /*
  * Finding System Information Block 1 in one sample block: samples in, the
@@ -22,7 +23,7 @@
  * a fault, and the status says which kind of nothing it was.
  */
 
-#define LTE_MAX_RATE_FACTOR 16
+#define LTE_MAX_RATE_FACTOR LTE_DECIMATE_MAX
 #define LTE_SIB1_MAX_BITS 2216
 
 /* 1, 2, 4, 8 or 16 times 1.92 MS/s: the smallest that covers `prb` blocks.

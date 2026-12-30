@@ -2507,8 +2507,9 @@ size_t lte_decimate(const float *i_samples, const float *q_samples,
                     size_t pair_count, int factor, float *i_out, float *q_out,
                     size_t max) {
     /* A windowed sinc cut at half the new rate. What folds back from
-       just past the edge lands just inside it, where neither an LTE cell nor
-       a 5G synchronisation block is. */
+       just past the edge lands just inside it: clear of an LTE cell in the
+       middle, but on the edge of a 5G block at the furthest places a look
+       covers. */
     float taps[8 * LTE_DECIMATE_MAX + 1];
     int half = 4 * factor, t;
     size_t n, count = factor > 0 ? pair_count / (size_t)factor : 0;

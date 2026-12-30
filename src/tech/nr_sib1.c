@@ -24,6 +24,8 @@
 #define DMRS_STEP 4
 #define DMRS_FIRST 1
 #define DMRS_BLOCK 3
+/* A cell in this band sends in up to eight directions. */
+#define DIRECTIONS 8
 /* Subcarriers either side that a channel estimate is made from. */
 #define CHANNEL_REACH 14
 
@@ -90,7 +92,8 @@ static float read_candidate(const struct symbol *symbols,
                             const struct nr_control_candidate *candidate,
                             float *soft) {
     uint8_t in_use[NR_CONTROL_BLOCKS_MAX];
-    int run = 6 / set->symbols * DMRS_BLOCK;      /* reference signals */
+    /* Reference signals in a run. */
+    int run = NR_ELEMENT_BLOCKS / set->symbols * DMRS_BLOCK;
     double sum_re = 0.0, sum_im = 0.0, energy = 0.0, slope;
     int l, n, k, j, out = 0;
 
@@ -138,16 +141,16 @@ static float read_candidate(const struct symbol *symbols,
 }
 
 static void look_at(const float *i_samples, const float *q_samples,
-                    const struct nr_control_set *set, int first_symbol,
-                    int pci, double hz, struct nr_control_look *look) {
+                    const struct nr_control_set *set, int pci, double hz,
+                    struct nr_control_look *look) {
     struct symbol symbols[NR_CONTROL_SYMBOLS_MAX];
     struct nr_control_candidate candidates[NR_CONTROL_CANDIDATES_MAX];
     int count = nr_control_candidates(set, candidates), l, k;
 
     for (l = 0; l < set->symbols; l++)
         read_symbol(i_samples, q_samples,
-                    look->at + symbol_at(first_symbol + l), hz, set, pci,
-                    look->slot, first_symbol + l, &symbols[l]);
+                    look->at + symbol_at(look->symbol + l), hz, set, pci,
+                    look->slot, look->symbol + l, &symbols[l]);
     for (k = 0; k < count && !look->read; k++) {
         float soft[NR_CONTROL_SOFT_MAX];
         float fit = read_candidate(symbols, set, pci, &candidates[k], soft);
@@ -164,21 +167,55 @@ static void look_at(const float *i_samples, const float *q_samples,
     }
 }
 
+struct occasion {
+    int slot;                  /* from the start of an even frame, 0 to 39 */
+    int symbol;
+};
+
+/* A cell sends the message once in each direction it transmits in, and which
+   of them was read says nothing about which is heard here. So this is every
+   one of them, in order of time and each once. Returns how many. */
+static int occasions(const struct nr_control_set *set, int search_space,
+                     struct occasion out[2 * DIRECTIONS]) {
+    int count = 0, k, n;
+
+    /* Each may be in the slot named or the one after it. */
+    for (k = 0; k < 2 * DIRECTIONS; k++) {
+        struct nr_control_time when;
+        struct occasion o;
+
+        if (nr_control_time_from(search_space, k / 2, set, &when) < 0)
+            return 0;
+        o.slot = when.slot + when.odd_frame * NR_FRAME_SLOTS + k % 2;
+        o.symbol = when.symbol;
+        for (n = count; n > 0 && (out[n - 1].slot > o.slot ||
+                                  (out[n - 1].slot == o.slot &&
+                                   out[n - 1].symbol > o.symbol)); n--)
+            ;
+        if (n > 0 && out[n - 1].slot == o.slot &&
+            out[n - 1].symbol == o.symbol)
+            continue;
+        memmove(&out[n + 1], &out[n], (size_t)(count - n) * sizeof(*out));
+        out[n] = o;
+        count++;
+    }
+    return count;
+}
+
 int nr_control_find(const float *i_samples, const float *q_samples,
                     size_t pair_count, const struct nr_cell *cell,
                     struct nr_control_look *out, int max) {
     const struct nr_mib *mib = &cell->mib;
     struct nr_control_set set;
-    struct nr_control_time when;
+    struct occasion times[2 * DIRECTIONS];
     double hz, half;
     long frame;
-    int number, count = 0;
+    int number, each, count = 0;
 
     if (!cell->reads || !nr_mib_has_sib1(mib) ||
         mib->common_spacing_khz != 30 ||
         nr_control_set_from(mib->control_set, &set) < 0 ||
-        nr_control_time_from(mib->search_space, mib->block_index, &set,
-                             &when) < 0)
+        !(each = occasions(&set, mib->search_space, times)))
         return -1;
     /* The offset is counted in subcarriers of 15 kHz, up from the resource
        block that the synchronisation block's first subcarrier is in. */
@@ -191,7 +228,7 @@ int nr_control_find(const float *i_samples, const float *q_samples,
 
     frame = frame_at(cell);
     number = mib->frame_number;
-    if (number % 2 != when.odd_frame) {
+    if (number % 2) {
         frame += FRAME;
         number++;
     }
@@ -202,20 +239,18 @@ int nr_control_find(const float *i_samples, const float *q_samples,
     for (; frame < (long)pair_count; frame += 2 * FRAME, number += 2) {
         int k;
 
-        /* The slot named and the one after it, which may be the next
-           frame's. */
-        for (k = 0; k < 2 && count < max; k++) {
-            long at = frame + (when.slot + k) * SLOT;
+        for (k = 0; k < each && count < max; k++) {
+            long at = frame + (long)times[k].slot * SLOT;
 
             if (at < 0 || (size_t)at + SLOT > pair_count)
                 continue;
             memset(&out[count], 0, sizeof(out[count]));
             out[count].at = (size_t)at;
             out[count].frame_number =
-                (number + (when.slot + k) / NR_FRAME_SLOTS + 1024) % 1024;
-            out[count].slot = (when.slot + k) % NR_FRAME_SLOTS;
-            look_at(i_samples, q_samples, &set, when.symbol, cell->pci, hz,
-                    &out[count++]);
+                (number + times[k].slot / NR_FRAME_SLOTS + 1024) % 1024;
+            out[count].slot = times[k].slot % NR_FRAME_SLOTS;
+            out[count].symbol = times[k].symbol;
+            look_at(i_samples, q_samples, &set, cell->pci, hz, &out[count++]);
         }
     }
     return count;

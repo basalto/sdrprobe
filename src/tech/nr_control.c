@@ -8,8 +8,6 @@
 
 /* The address that system information is sent to. */
 #define SYSTEM_INFORMATION 0xffff
-/* Subcarriers of an element, and blocks by symbols. */
-#define ELEMENT_BLOCKS 6
 #define ASSIGNMENT_BITS_MAX 39
 
 int nr_control_set_from(int control_set, struct nr_control_set *out) {
@@ -57,7 +55,7 @@ int nr_control_time_from(int search_space, int block_index,
 }
 
 static int elements_of(const struct nr_control_set *set) {
-    return set->blocks * set->symbols / ELEMENT_BLOCKS;
+    return set->blocks * set->symbols / NR_ELEMENT_BLOCKS;
 }
 
 int nr_control_candidates(const struct nr_control_set *set,
@@ -85,7 +83,7 @@ int nr_control_candidates(const struct nr_control_set *set,
 void nr_control_blocks(const struct nr_control_set *set, int pci,
                        const struct nr_control_candidate *candidate,
                        uint8_t in_use[NR_CONTROL_BLOCKS_MAX]) {
-    int total = elements_of(set), wide = ELEMENT_BLOCKS / set->symbols, k, n;
+    int total = elements_of(set), wide = NR_ELEMENT_BLOCKS / set->symbols, k, n;
 
     /* Written by rows of two and read by columns, and turned round by the
        cell's identity: 38.211 section 7.3.2.2. */
@@ -179,9 +177,9 @@ static int assignment_code(const struct nr_control_set *set,
 }
 
 void nr_assignment_encode(const struct nr_assignment *g,
-                     const struct nr_control_set *set, int pci,
-                     const struct nr_control_candidate *candidate,
-                     float *soft) {
+                          const struct nr_control_set *set, int pci,
+                          const struct nr_control_candidate *candidate,
+                          float *soft) {
     uint8_t block[ASSIGNMENT_BITS_MAX + NR_PARITY_BITS];
     uint8_t sent[NR_CONTROL_SOFT_MAX], c[NR_CONTROL_SOFT_MAX];
     struct nr_polar polar;
@@ -205,8 +203,8 @@ void nr_assignment_encode(const struct nr_assignment *g,
 }
 
 int nr_assignment_decode(const float *soft, const struct nr_control_set *set,
-                    int pci, const struct nr_control_candidate *candidate,
-                    struct nr_assignment *out) {
+                         int pci, const struct nr_control_candidate *candidate,
+                         struct nr_assignment *out) {
     uint8_t block[NR_POLAR_BLOCK_MAX], c[NR_CONTROL_SOFT_MAX];
     float mine[NR_CONTROL_SOFT_MAX];
     struct nr_assignment g;

@@ -15,7 +15,7 @@
 #include "tech/nr_scan.h"
 #include "tech/nr_sib1.h"
 
-#define LOOKS 32
+#define LOOKS 80
 
 int main(int argc, char **argv) {
     static struct nr_cell cells[16];
@@ -28,7 +28,8 @@ int main(int argc, char **argv) {
     int part, count;
 
     if (argc < 3 || !(centre = atof(argv[2]))) {
-        fprintf(stderr, "usage: nr_sib1_probe capture.bin centre_hz\n");
+        fprintf(stderr, "usage: nr_sib1_probe capture.bin centre_hz "
+                "(band n78)\n");
         return 2;
     }
     file = probe_capture_open(argv[1], NR_WIDE_RATE_HZ, &device);
@@ -58,12 +59,15 @@ int main(int argc, char **argv) {
                 const struct nr_control_look *l = &looks[k];
                 const struct nr_assignment *g = &l->assignment;
 
-                printf("    frame %d slot %d elements %d first %d fit %.2f ",
-                       l->frame_number, l->slot, l->candidate.elements,
-                       l->candidate.first, (double)l->fit);
+                printf("    frame %d slot %d symbol %d elements %d first %d "
+                       "fit %.2f ",
+                       l->frame_number, l->slot, l->symbol,
+                       l->candidate.elements, l->candidate.first,
+                       (double)l->fit);
                 if (l->read)
                     printf("blocks %d+%d time %d interleaved %d mcs %d "
-                           "version %d other %d reserved %d\n", g->first_block,
+                           "version %d other %d reserved %d\n",
+                           g->first_block,
                            g->blocks, g->time_allocation, g->interleaved,
                            g->modulation_coding, g->redundancy_version,
                            g->other_information, g->reserved);

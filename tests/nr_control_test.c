@@ -157,8 +157,8 @@ static void test_every_assignment(void) {
         struct nr_control_set set;
 
         nr_control_set_from(number, &set);
-        for (blocks = 1; blocks <= set.blocks; blocks += 5)
-            for (first = 0; first + blocks <= set.blocks; first += 3) {
+        for (blocks = 1; blocks <= set.blocks; blocks++)
+            for (first = 0; first + blocks <= set.blocks; first++) {
                 int odd = first & 1;
                 struct nr_assignment got, sent = {
                     first, blocks, odd ? 15 : 0, !odd, odd ? 31 : 0,

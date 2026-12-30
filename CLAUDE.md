@@ -873,9 +873,9 @@ and period by period, frame numbers included. It needs 15.36 MS/s, so an
 RTL-SDR is refused.
 
 `make probe-nr-sib1` goes one step on, from a recording at **30.72 MS/s**: the
-control message that says how SIB1 is sent (`src/tech/nr_control.c`,
-`nr_sib1.c`). The message itself is not read, since it needs a decoder nothing
-here has. The program does not use any of this yet.
+downlink control information that says how SIB1 is sent
+(`src/tech/nr_control.c`, `nr_sib1.c`). SIB1 itself is not read, since it needs
+a decoder nothing here has. The program does not use any of this yet.
 
 Reading a band survey without a browser — the only way an agent can see what
 the survey found, since a sweep is otherwise reached by clicking:
@@ -2156,9 +2156,9 @@ share the header -- which is exactly what makes it hard to notice.
   and does not read it: it must read when asked again, and must say `unasked`
   rather than vanish when the capture is cut to one look.
   `nr_n78_control.bin` is 80 ms at **30.72 MS/s** and 3619 MHz in which cells
-  190, 191 and 402 each say once how SIB1 is sent. `check-nr-sib1` holds the
-  frame, slot and blocks of each: the only check there that the reader's tables
-  did not also write.
+  190, 191 and 402 say how SIB1 is sent, seven messages in all. `check-nr-sib1`
+  holds the frame, slot and blocks of each cell's strongest: the only check
+  there that the reader's tables did not also write.
   `carrier_75000_bare.bin` is not a technology and that is the point: 2 s of
   the 75.0005 MHz clock artifact -- the first member of a 75 MHz x 2^n family
   clocked with this receiver, recorded here as 25 MHz x 3 until 175 and 225

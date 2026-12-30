@@ -17,12 +17,13 @@
 #define PAIRS (2 * NR_SCAN_LOOK_PAIRS)      /* 80 ms */
 #define FRAME 307200L
 #define SLOT 15360L
-#define LOOKS 32
+#define LOOKS 80
 
 static float *air_i, *air_q;
 static struct nr_control_look looks[LOOKS];
 
-/* One slot's control symbols, written from the standard's description. `at` is
+/* One slot's control symbols, laid out and coded by the reader's own tables, so
+   it shows where they were looked for and not that they are 5G's. `at` is
    the first sample of the slot and `middle_hz` the middle of the set. */
 static void plant(const struct nr_assignment *assignment, int control_set,
                   int pci, int slot, int first_symbol,
@@ -113,15 +114,17 @@ static void quiet(void) {
 }
 
 static void test_a_planted_message(void) {
-    /* One symbol, two and three; an even block and an odd one that comes after
-       it, or that has a slot of its own. */
+    /* One symbol, two and three. `index` is the direction the block was read
+       in, and only the last case's message was sent in the same one. `looks`
+       is how many different times the eight directions come to. */
     static const struct {
-        int control_set, search_space, index, slot, symbol;
+        int control_set, search_space, index, slot, symbol, looks;
         struct nr_control_candidate at;
     } cases[] = {
-        { 12, 5, 1, 10, 1, { 4, 4 } },
-        { 14, 2, 3, 7, 0, { 16, 0 } },
-        { 5, 5, 5, 12, 3, { 8, 0 } },
+        { 12, 5, 0, 10, 1, 10, { 4, 4 } },
+        { 12, 5, 7, 11, 0, 10, { 4, 0 } },
+        { 14, 2, 0, 7, 0, 9, { 16, 0 } },
+        { 5, 5, 5, 12, 3, 10, { 8, 0 } },
     };
     struct nr_assignment sent = { 3, 20, 1, 0, 2, 1, 0, 0 };
     size_t c;
@@ -139,13 +142,19 @@ static void test_a_planted_message(void) {
               &cases[c].at, frame + 2 * FRAME + cases[c].slot * SLOT,
               middle_of(&cell));
         count = look_for(&cell);
-        check_int("two looks to each of four frames", count, 8);
+        check_int("every time in each of four frames", count,
+                  4 * cases[c].looks);
         for (k = 0; k < count; k++) {
+            check_true("in order, and none twice",
+                       !k || looks[k].at > looks[k - 1].at ||
+                           (looks[k].at == looks[k - 1].at &&
+                            looks[k].symbol > looks[k - 1].symbol));
             if (!looks[k].read)
                 continue;
             read++;
             check_int("frame", looks[k].frame_number, 0);
             check_int("slot", looks[k].slot, cases[c].slot);
+            check_int("symbol", looks[k].symbol, cases[c].symbol);
             check_int("place", (int)looks[k].at,
                       (int)(frame + 2 * FRAME + cases[c].slot * SLOT));
             check_int("elements", looks[k].candidate.elements,
@@ -158,20 +167,18 @@ static void test_a_planted_message(void) {
     }
 }
 
-/* From the last slot of a frame the look after is in the next. */
+/* This search space runs from slot 14 on into the frame after. */
 static void test_a_slot_past_the_frame(void) {
     struct nr_cell cell = cell_with(12, 6, 5, 100000, 40);
-    int count;
 
     quiet();
-    count = look_for(&cell);
-    check_true("looks", count >= 2);
-    check_int("the last slot", looks[0].slot, 19);
-    check_int("of the frame", looks[0].frame_number, 40);
-    check_int("then the first", looks[1].slot, 0);
-    check_int("of the next", looks[1].frame_number, 41);
+    check_int("nine times in each of four frames", look_for(&cell), 36);
+    check_int("the last slot", looks[5].slot, 19);
+    check_int("of the frame", looks[5].frame_number, 40);
+    check_int("then the first", looks[6].slot, 0);
+    check_int("of the next", looks[6].frame_number, 41);
     check_int("half a millisecond on",
-              (int)(looks[1].at - looks[0].at), (int)SLOT);
+              (int)(looks[6].at - looks[5].at), (int)SLOT);
 }
 
 /* A block sent in odd frames, and a control channel in even ones. */
@@ -181,12 +188,14 @@ static void test_a_block_in_odd_frames(void) {
 
     quiet();
     count = look_for(&cell);
-    check_true("looks", count >= 6);
-    for (k = 0; k < count; k++)
+    check_true("looks", count >= 30);
+    for (k = 0; k < count; k++) {
+        long even = (long)looks[k].at - looks[k].slot * SLOT;
+
         check_int("in even frames", looks[k].frame_number % 2, 0);
-    check_int("a frame on, or back", (int)((looks[0].at + 2 * FRAME - 100000) %
-                                           (2 * FRAME)),
-              (int)(FRAME + 10 * SLOT));
+        check_int("where they are", (int)(even - (100000 - FRAME)),
+                  (int)((looks[k].frame_number - 40) * FRAME));
+    }
 }
 
 static void test_what_it_will_not_look_for(void) {
@@ -207,15 +216,17 @@ static void test_what_it_will_not_look_for(void) {
     check_int("past the edge", look_for(&cell), -1);
 }
 
-/* 80 ms in which each of three cells says it once. The frames, the slots and
-   the parity are the network's own, and nothing here is shared with it. */
+/* 80 ms with the message of three cells in it. The frames, the slots and the
+   parity are the network's own, and nothing here is shared with it. The
+   strongest of each cell is held to what it said; weaker ones, sent in other
+   directions, only to being the same kind of message in a frame it is due. */
 static void test_on_air(void) {
     static const struct {
-        int pci, frame, slot, first_block, blocks, time;
+        int pci, frame, slot, symbol, first_block, blocks, time;
     } said[] = {
-        { 190, 432, 10, 0, 30, 0 },
-        { 191, 434, 12, 12, 30, 0 },
-        { 402, 434, 10, 0, 42, 1 },
+        { 190, 432, 10, 0, 0, 30, 0 },
+        { 191, 434, 12, 1, 12, 30, 0 },
+        { 402, 434, 10, 1, 0, 42, 1 },
     };
     const char *path = "testfiles/nr_n78_control.bin";
     double references[NR_SCAN_PER_TUNING];
@@ -262,17 +273,22 @@ static void test_on_air(void) {
 
             if (!looks[k].read)
                 continue;
-            read++;
-            check_int("frame", looks[k].frame_number, said[c].frame);
-            check_int("slot", looks[k].slot, said[c].slot);
-            check_int("first block", g->first_block, said[c].first_block);
-            check_int("blocks", g->blocks, said[c].blocks);
+            check_int("how many blocks", g->blocks, said[c].blocks);
             check_int("when", g->time_allocation, said[c].time);
+            check_int("even directions, then odd",
+                      looks[k].frame_number, looks[k].symbol ? 434 : 432);
+            if (looks[k].slot == said[c].slot &&
+                looks[k].symbol == said[c].symbol) {
+                read++;
+                check_int("in its frame", looks[k].frame_number,
+                          said[c].frame);
+                check_int("first block", g->first_block, said[c].first_block);
+            }
             check_int("how coded", g->modulation_coding, 1);
             check_int("it is SIB1", g->other_information, 0);
             check_int("nothing in the spare bits", g->reserved, 0);
         }
-        check_int("said once", read, 1);
+        check_int("the strongest is read", read, 1);
     }
     free(raw);
     free(ni);
