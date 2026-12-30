@@ -649,6 +649,29 @@ static inline double device_tuning_landed_on(double asked_hz, double ppm) {
 }
 
 /*
+ * How far from the wanted frequency to park a direct-conversion tuner's
+ * oscillator, with the device shifting digitally by the difference.
+ *
+ * Such a tuner is noisy around its own oscillator. On the B210 that is not
+ * the DC offset, which its chip already removes: it is low-frequency noise
+ * tens of kilohertz wide, 7 dB over the floor at 100 MHz and 17 to 23 at
+ * 3.6 GHz, so no DC filter reaches it and a survey listed one candidate per
+ * step. One sample rate away puts it half a span outside what is received.
+ *
+ * 0 when there is no room: the shifted span has to stay inside the middle
+ * 80% of what the converter sees, whose edges roll off.
+ */
+#define DEVICE_CONVERTER_USABLE 0.8
+static inline double device_oscillator_offset(double sample_rate_hz,
+                                              double converter_rate_hz) {
+    if (!(sample_rate_hz > 0.0) ||
+        sample_rate_hz * 1.5 >
+            converter_rate_hz * DEVICE_CONVERTER_USABLE / 2.0)
+        return 0.0;
+    return sample_rate_hz;
+}
+
+/*
  * librtlsdr takes a whole number and applies it to the tuning and the sample
  * clock alike. It is given that much, and the rest is made in the tuning.
  */

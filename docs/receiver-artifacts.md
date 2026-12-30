@@ -346,6 +346,12 @@ would flag every DVB-T channel centre in the band — 8 MHz is exactly five
 steps. Even when set, something real may be underneath: what the flag says is
 that the measurement at this frequency has the receiver's offset added to it.
 
+**The filter removes an offset and not a tuner's noise.** A B210's is noisy for
+tens of kilohertz around its own oscillator, which no DC filter reaches and
+which put one candidate on every step. Its backend parks the oscillator outside
+the span instead (`device_oscillator_offset()`); at rates too wide for that,
+15.36 MS/s among them, the noise is still at the centre.
+
 The confirmation pass leaves this test out entirely
 (`survey_suspect_confirmed()` passes `dc_filtered = 1`): a confirmation look
 is tuned *to* the candidate, so every candidate is at its centre and the test

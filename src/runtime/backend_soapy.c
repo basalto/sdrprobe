@@ -179,13 +179,32 @@ static double tuning_ppm(const struct soapy_handle *h) {
     return h->own_ppm ? 0.0 : h->ppm;
 }
 
+/*
+ * The oscillator is parked beside the span rather than in it, which
+ * `device_oscillator_offset()` explains. SoapyUHD takes the distance as
+ * OFFSET, and the frequency read back is the one received, not the
+ * oscillator's. A driver that does not know the argument ignores it.
+ */
 static int soapy_set_frequency(struct device_session *s, uint32_t hz) {
     struct soapy_handle *h = s ? s->handle : NULL;
+    SoapySDRKwargs args = { 0 };
+    char offset[32];
+    int result;
+
     if (!h)
         return -1;
-    if (SoapySDRDevice_setFrequency(
-            h->dev, SOAPY_SDR_RX, SOAPY_RX_CHANNEL,
-            device_tuning_to_ask_for((double)hz, tuning_ppm(h)), NULL) != 0)
+    snprintf(offset, sizeof(offset), "%.0f",
+             device_oscillator_offset(
+                 SoapySDRDevice_getSampleRate(h->dev, SOAPY_SDR_RX,
+                                              SOAPY_RX_CHANNEL),
+                 SoapySDRDevice_getMasterClockRate(h->dev)));
+    if (SoapySDRKwargs_set(&args, "OFFSET", offset) != 0)
+        return -1;
+    result = SoapySDRDevice_setFrequency(
+        h->dev, SOAPY_SDR_RX, SOAPY_RX_CHANNEL,
+        device_tuning_to_ask_for((double)hz, tuning_ppm(h)), &args);
+    SoapySDRKwargs_clear(&args);
+    if (result != 0)
         return -1;
     h->tuned_hz = hz;
     return 0;
@@ -203,12 +222,16 @@ static int soapy_frequency(struct device_session *s, uint32_t *out) {
     return 0;
 }
 
+/* The tuning is made again because where the oscillator is parked depends on
+   the rate, and a new rate can change the converter's as well. */
 static int soapy_set_sample_rate(struct device_session *s, uint32_t hz) {
     struct soapy_handle *h = s ? s->handle : NULL;
     if (!h)
         return -1;
-    return SoapySDRDevice_setSampleRate(h->dev, SOAPY_SDR_RX, SOAPY_RX_CHANNEL,
-                                        (double)hz) != 0 ? -1 : 0;
+    if (SoapySDRDevice_setSampleRate(h->dev, SOAPY_SDR_RX, SOAPY_RX_CHANNEL,
+                                     (double)hz) != 0)
+        return -1;
+    return h->tuned_hz ? soapy_set_frequency(s, h->tuned_hz) : 0;
 }
 
 static int soapy_sample_rate(struct device_session *s, uint32_t *out) {
