@@ -116,6 +116,13 @@ are the evidence for 158 as the weaker one.
 A block costs about 75 ms in place of 36, more than the 68 it lasts, which is why
 nothing that runs on every block does this.
 
+A fourth scan at 22:20, after the review, listed 59 with PCI 157 beside it and
+not 158. Two recordings made just after say 158 could not be received then: it
+read in none of 88 blocks, asked for by name with 59 and 157 both taken out,
+where 157 read in 87 under 59. 157's SIB1 did not read, in the scan or in a wide
+recording. The scan also left 191's unread; in two wide recordings of it the
+code before the review and after it both read it in 18 looks of 18.
+
 **What it cannot do.** What the stronger cell sends to its own users stays. In
 a pair made with `check-lte-sib1`'s writer, swept once by hand, the weaker read
 14 dB down when the other was otherwise idle, and only to about 6 dB down when
