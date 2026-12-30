@@ -3,8 +3,11 @@
 
 #include <math.h>
 #include <stddef.h>
+#include <string.h>
 
 #include "tech/nr_dsp.h"
+#include "tech/nr_sib1.h"
+#include "tech/nr_sib1_message.h"
 
 /*
  * The 5G band scan's arithmetic: where a synchronisation block may be, which
@@ -110,12 +113,18 @@ static inline enum nr_look_step nr_look_step(int broken, double kept_seconds,
     return ended ? NR_LOOK_NO_MORE : late ? NR_LOOK_LATE : NR_LOOK_WAIT;
 }
 
-/* Whether a capture is what its command line and this scan take it for: at
-   this rate, and tuned where it was said to be. 0 is a sidecar that does not
-   say. A block is searched for within 15 kHz or so of its reference. */
+/* The rates a capture may be at: the search's, or the one that has room for
+   SIB1 as well. */
+static inline int nr_scan_rate_ok(double rate_hz) {
+    return rate_hz == NR_SAMPLE_RATE_HZ || rate_hz == NR_WIDE_RATE_HZ;
+}
+
+/* Whether a capture is what its command line takes it for: at that rate, and
+   tuned where it was said to be. 0 is a sidecar that does not say. A block is
+   searched for within 15 kHz or so of its reference. */
 #define NR_CAPTURE_TOLERANCE_HZ 10e3
-static inline int nr_capture_rate_ok(double recorded_hz) {
-    return recorded_hz <= 0.0 || recorded_hz == NR_SAMPLE_RATE_HZ;
+static inline int nr_capture_rate_ok(double recorded_hz, double said_hz) {
+    return recorded_hz <= 0.0 || recorded_hz == said_hz;
 }
 static inline int nr_capture_tuning_ok(double recorded_hz, double said_hz) {
     return recorded_hz <= 0.0 ||
@@ -144,6 +153,9 @@ struct nr_found_cell {
                                 reads and the last message */
     int asked;               /* how often its frequency was asked again */
     int agreed;              /* and how many of those found it */
+    int sib1_looks;          /* looks wide enough for SIB1, up to the one
+                                that read */
+    struct nr_sib1_message sib1;     /* with no operator until one reads */
 };
 
 struct nr_scan_list {
@@ -198,7 +210,8 @@ static inline struct nr_found_cell *nr_scan_add(struct nr_scan_list *list,
     added = &list->found[list->count++];
     added->gscn = gscn;
     added->cell = *cell;
-    added->asked = added->agreed = 0;
+    added->asked = added->agreed = added->sib1_looks = 0;
+    memset(&added->sib1, 0, sizeof(added->sib1));
     return added;
 }
 
@@ -266,8 +279,86 @@ static inline void nr_scan_settle(struct nr_scan_list *list) {
     for (i = 0; i < list->count; i++)
         if (nr_scan_standing(&list->found[i]) != NR_CELL_GONE)
             list->found[kept++] = list->found[i];
-    list->dropped = list->count - kept;
+    list->dropped += list->count - kept;
     list->count = kept;
+}
+
+/*
+ * Whose cell each is, once the list is settled. SIB1 takes twice the rate, so
+ * every frequency with a cell that read is looked at again. The slowest cells
+ * met so far send it every 160 ms and a look is half of that, so one look in
+ * two has none to read, and eight in a row have none for one cell in 256.
+ */
+#define NR_SCAN_SIB1_LOOKS 8
+
+enum nr_sib1_standing {
+    NR_SIB1_ABSENT,          /* the cell says that it sends none */
+    NR_SIB1_UNASKED,
+    NR_SIB1_UNREAD,
+    NR_SIB1_READ
+};
+
+static inline enum nr_sib1_standing
+nr_scan_sib1_standing(const struct nr_found_cell *found) {
+    if (found->sib1.plmn_count)
+        return NR_SIB1_READ;
+    if (found->cell.reads && !nr_mib_has_sib1(&found->cell.mib))
+        return NR_SIB1_ABSENT;
+    return found->sib1_looks ? NR_SIB1_UNREAD : NR_SIB1_UNASKED;
+}
+
+static inline const char *nr_sib1_standing_name(enum nr_sib1_standing s) {
+    static const char *const names[] = { "absent", "unasked", "unread",
+                                         "read" };
+
+    return names[s];
+}
+
+/* The frequency to look at next for SIB1, the least looked at first, or -1. */
+static inline int nr_scan_next_sib1(const struct nr_scan_list *list) {
+    int i, fewest = NR_SCAN_SIB1_LOOKS, gscn = -1;
+
+    for (i = 0; i < list->count; i++) {
+        const struct nr_found_cell *found = &list->found[i];
+        enum nr_sib1_standing standing = nr_scan_sib1_standing(found);
+
+        if (found->cell.reads && standing != NR_SIB1_READ &&
+            standing != NR_SIB1_ABSENT && found->sib1_looks < fewest) {
+            fewest = found->sib1_looks;
+            gscn = found->gscn;
+        }
+    }
+    return gscn;
+}
+
+/* A look wide enough for SIB1 was taken at `gscn`. It counts for every cell
+   there still to be read, found in it or not, so that the looks come to an
+   end. */
+static inline void nr_scan_sib1_looked(struct nr_scan_list *list, int gscn) {
+    int i;
+
+    for (i = 0; i < list->count; i++)
+        if (list->found[i].gscn == gscn && !list->found[i].sib1.plmn_count)
+            list->found[i].sib1_looks++;
+}
+
+/* The entry of a cell whose broadcast read in such a look, listed now if it
+   was not. NULL when it did not read, or there is no room. */
+static inline struct nr_found_cell *
+nr_scan_sib1_cell(struct nr_scan_list *list, int gscn,
+                  const struct nr_cell *cell) {
+    struct nr_found_cell *known = nr_scan_find(list, gscn, cell->pci);
+
+    if (!cell->reads)
+        return NULL;
+    if (!known) {
+        known = nr_scan_add(list, gscn, cell);
+        if (known)
+            known->sib1_looks = 1;
+    } else if (!known->cell.reads) {
+        known->cell = *cell;
+    }
+    return known;
 }
 
 #endif

@@ -373,20 +373,22 @@ C sources and headers live in `src/`; hardware-free DSP test sources live in
   carried. 30 kHz spacing only.
 - `src/tech/nr_sib1.h` / `src/tech/nr_sib1.c` — that message out of samples at
   30.72 MS/s, for a cell whose Master Information Block has been read, and then
-  SIB1's bits out of the shared channel it points to. Only `make
-  probe-nr-sib1` and the checks call it so far.
+  SIB1's bits out of the shared channel it points to. `--nr-scan` and `make
+  probe-nr-sib1` call it.
 - `src/tech/packed_bits.h` — the bit reader LTE's and 5G's SIB1 messages share.
 - `src/tech/nr_ldpc.h` / `src/tech/nr_ldpc.c` — 5G's low-density parity-check
   code, base graph 2 and one code block, which is all system information uses.
 - `src/tech/nr_shared.h` / `src/tech/nr_shared.c` — the shared channel with no
-  sample in it: which symbols, how many bits, the scrambling and the parity.
+  sample in it: which symbols, how many bits, the scrambling and the parity,
+  and a cell's repeats added up.
   Two bits to a symbol, blocks not scattered.
 - `src/tech/nr_sib1_message.h` / `src/tech/nr_sib1_message.c` — SIB1's bits to
   its operators, tracking areas and cell identities, and the band it names.
 - `src/tech/nr_scan.h` — the 5G band scan's arithmetic: the 1.44 MHz raster,
   seven references to a tuning, and a cell staying when its broadcast reads or
-  it comes back in two of three more looks. `src/runtime/nr_runtime.c` moves the receiver and
-  takes each look's 80 ms from the sample ring.
+  it comes back in two of three more looks; then up to eight looks at 30.72 MS/s
+  for whose each one is. `src/runtime/nr_runtime.c` moves the receiver and takes
+  each look's 80 ms from the sample ring.
 - `src/tech/lte_hold.h` / `src/tech/lte_hold.c` — the cells of a carrier whose
   broadcast has been read, found again in later blocks at the place they
   have to be; and the rule for believing a message, one per identity.

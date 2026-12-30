@@ -42,7 +42,7 @@ make check-nr-control # 5G's polar code, and how SIB1's control is laid out
 make check-nr-shared  # 5G's shared channel: its code, and where SIB1 is in it
 make check-nr-sib1    # 5G's SIB1 and where it is, planted and on air
 make check-nr-sib1-message # whose cell 5G's SIB1 says it is
-make check-nr-scan    # the 5G raster, its tunings, and which cells stay
+make check-nr-scan    # the 5G raster, its tunings, which cells stay, and whose
 make check-lte-transport # CRC-24A, the fillers, and the circular buffer
 make check-lte-control # the LTE control region, laid out and read
 make check-lte-sib1   # a subframe 5 to a transport block, every arrangement
@@ -859,32 +859,40 @@ And a 5G band, which a survey cannot show: a synchronisation block is up for a
 fraction of a millisecond in every twenty.
 
 ```sh
-./sdrprobe headless --nr-scan 78           # 3.3-3.8 GHz, about 25 s, B210 only
+./sdrprobe headless --nr-scan 78           # 3.3-3.8 GHz, about 35 s, B210 only
 ./sdrprobe headless --nr-scan 78 --file captures/x.bin --frequency 3619M
 ```
 
 One `cell` line per identity, ending `read`, `unread` or `unasked` (the scan was
-stopped, or the capture ended, before it could be settled), a `mib` line under
-each that read, then a summary. **There is no operator in it**: that is in SIB1, and
-the 5G Master Information Block says only whether the cell sends one (`sib1`)
-and where its control channel is. A cell that reads stays. Any other is asked
-about again in other samples and stays if it then reads or comes back twice in
-three, since chance passes the search in about one look of 25 at noise but names
-a different identity each time. `make probe-nr` prints a recording look by look
-and period by period, frame numbers included. It needs 15.36 MS/s, so an
-RTL-SDR is refused.
+stopped, or the capture ended, before it could be settled), a `mib` line and a
+`sib1` line under each that read, then a summary. **The operator is in the
+`sib1` line**, from a last pass that looks at each frequency again at 30.72 MS/s:
+`read` with the band and operators, `unread` after eight looks or more,
+`unasked` when nothing was wide enough (a capture at 15.36), or `absent` when the
+cell sends none. A capture at 30.72 needs `--sample-rate 30720000`.
 
-`make probe-nr-sib1` reads **whose cell it is**, from a recording at
-**30.72 MS/s**: the downlink control information in control resource set 0
-(`src/tech/nr_control.c`), the shared channel it points to (`nr_shared.c`, with
-the LDPC code in `nr_ldpc.c`), and SIB1 (`nr_sib1_message.c`). All three cells
-at 3620.64 MHz say MCC 268 MNC 03 and band 78. The tracking area and cell
-identity are printed only with `SHOW_SIB1=identity`: they name a mast, so do not
-commit them. The program does not use any of this yet, only the probe does.
+A cell that reads stays. Any other is asked about again in other samples and
+stays if it then reads or comes back twice in three, since chance passes the
+search in about one look of 25 at noise but names a different identity each
+time. `make probe-nr` prints a recording look by look and period by period,
+frame numbers included. The search needs 15.36 MS/s, so an RTL-SDR is refused.
+
+`make probe-nr-sib1` prints how **whose cell it is** gets read, place by place,
+from a recording at **30.72 MS/s**: the downlink control information in control
+resource set 0 (`src/tech/nr_control.c`), the shared channel it points to
+(`nr_shared.c`, with the LDPC code in `nr_ldpc.c`), and SIB1
+(`nr_sib1_message.c`). The cells at 3620.64 MHz say 268-03 and those at 3727.20
+say 268-06, all in band 78. The tracking area and cell identity are printed only
+with `SHOW_SIB1=identity`: they name a mast, so do not commit them. `--nr-scan`
+never prints them.
+
+**A cell's repeats are added up** (`struct nr_shared_sum`), and have to be: at
+3727.20 MHz each one is a different part of the code, and alone 1 block of 66
+reads where added 62 do.
 
 Carrying the channel from one symbol to the next needs the tuned frequency
 (`centre_hz`), because a 5G cell restarts its carrier's phase at every symbol.
-With it 15 MHz out, 13 of 73 blocks read where 57 do.
+With it 15 MHz out, 13 of 73 blocks read alone where 57 do.
 
 Reading a band survey without a browser — the only way an agent can see what
 the survey found, since a sweep is otherwise reached by clicking:
@@ -2169,6 +2177,8 @@ share the header -- which is exactly what makes it hard to notice.
   holds the frame, slot and blocks of each cell's strongest, and that its SIB1
   says MCC 268 MNC 03 and band 78: the only check there that the reader's
   tables did not also write.
+  `nr_n78_repeats.bin` is the same length and rate at 3727.2 MHz: cells **703**
+  and **981** must say 268-06, which takes adding their transmissions up.
   `carrier_75000_bare.bin` is not a technology and that is the point: 2 s of
   the 75.0005 MHz clock artifact -- the first member of a 75 MHz x 2^n family
   clocked with this receiver, recorded here as 25 MHz x 3 until 175 and 225

@@ -261,6 +261,48 @@ check_nr() {
         fi
     fi
 
+    checked
+    if printf '%s\n' "$out" | grep -q "^sib1 7930 190 unasked looks 0$"; then
+        report "nr_n78_three_cells.bin" "too narrow to say whose they are"
+    else
+        fail "nr_n78_three_cells.bin did not say its operators were unasked"
+    fi
+
+    # Twice the rate has room for SIB1, and so for whose cell each is.
+    wide=testfiles/nr_n78_control.bin
+    if have "$wide" "${wide%.bin}.json"; then
+        checked
+        out=$(run headless --nr-scan 78 --file "$wide" --frequency 3619M \
+                  --sample-rate 30720000)
+        said=$(printf '%s\n' "$out" |
+               grep -c "^sib1 7930 [0-9]* read looks 1 band 78 operator 268-03$")
+        if [ "$said" -eq 3 ]; then
+            report "nr_n78_control.bin" "all three cells are 268-03's"
+        else
+            fail "nr_n78_control.bin: $said of 3 cells said whose they are"
+        fi
+        checked
+        if run headless --nr-scan 78 --file "$wide" --frequency 3619M >/dev/null 2>&1; then
+            fail "nr_n78_control.bin was taken for half its rate"
+        else
+            report "nr_n78_control.bin" "refused at half its rate"
+        fi
+    fi
+
+    # Neither cell here reads from one transmission of its message.
+    repeats=testfiles/nr_n78_repeats.bin
+    if have "$repeats" "${repeats%.bin}.json"; then
+        checked
+        said=$(run headless --nr-scan 78 --file "$repeats" --frequency 3727.2M \
+                   --sample-rate 30720000 |
+               grep -c "^sib1 8004 \(703\|981\) read looks 1 band 78 operator 268-06$")
+        if [ "$said" -eq 2 ]; then
+            report "nr_n78_repeats.bin" "cells 703 and 981 are 268-06's, added up"
+        else
+            fail "nr_n78_repeats.bin: $said of 2 cells said whose they are"
+        fi
+    fi
+
     # A cell the sweep finds and does not read, so it has to be asked again.
     weak=testfiles/nr_n78_weak_cell.bin
     have "$weak" "${weak%.bin}.json" || return 0

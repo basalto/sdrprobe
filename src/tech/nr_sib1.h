@@ -54,12 +54,13 @@ struct nr_sib1_block {
 };
 
 /* What a look that read points to. `centre_hz` is where the receiver was
-   tuned. Returns 1 when the parity passes, 0 when it does not, and -1 when
-   there is nothing to read or its arrangement is one this does not cover. */
+   tuned; `sum`, which may be NULL, is nr_shared_decode()'s. Returns 1 when the
+   parity passes, 0 when it does not, and -1 when there is nothing to read or
+   its arrangement is one this does not cover. */
 int nr_sib1_read(const float *i_samples, const float *q_samples,
                  size_t pair_count, double centre_hz,
                  const struct nr_cell *cell,
-                 const struct nr_control_look *look,
+                 const struct nr_control_look *look, struct nr_shared_sum *sum,
                  struct nr_sib1_block *out);
 
 #endif

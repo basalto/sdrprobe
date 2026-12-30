@@ -319,6 +319,12 @@ static void test_implications(void) {
         expect(options.play_once == 1,
                "--nr-scan would read the same samples of a capture twice");
     }
+    if (parse_line("headless --nr-scan 78 --file x.bin --frequency 3564M"
+                   " --sample-rate 30720000", &options) < 0)
+        fail("--nr-scan was rejected for a capture with room for SIB1");
+    else
+        expect(options.sample_rate == 30720000U,
+               "--nr-scan did not keep a capture's wider rate");
 
     if (parse_line("--technology lte", &options) < 0) {
         fail("--technology lte was rejected");

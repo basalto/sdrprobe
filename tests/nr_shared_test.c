@@ -173,11 +173,11 @@ static void test_a_message(void) {
             s.version = coding < 6 ? version : 0;
             make_message(&s, message);
             nr_shared_encode(&s, 402, message, soft);
-            check_int("reads", nr_shared_decode(&s, 402, soft, got), 1);
+            check_int("reads", nr_shared_decode(&s, 402, soft, NULL, got), 1);
             check_true("what was sent",
                        !memcmp(got, message, (size_t)s.bits));
             check_int("not another cell's",
-                      nr_shared_decode(&s, 403, soft, got), 0);
+                      nr_shared_decode(&s, 403, soft, NULL, got), 0);
         }
 }
 
@@ -196,8 +196,53 @@ static void test_how_loud(void) {
         for (n = 0; n < s.soft_bits; n++)
             heard[n] = times[k] * (0.708f * sent[n] + noise());   /* -3 dB */
         check_int("reads at any level",
-                  nr_shared_decode(&s, 190, heard, got), 1);
+                  nr_shared_decode(&s, 190, heard, NULL, got), 1);
     }
+}
+
+/* A cell sends SIB1 as versions 0, 2, 3 and 1, over and over. At this level
+   one alone does not read. */
+static void test_adding_repeats(void) {
+    static const int order[4] = { 0, 2, 3, 1 };
+    static uint8_t message[NR_SHARED_BITS_MAX], got[NR_SHARED_BITS_MAX];
+    static float sent[NR_SHARED_SOFT_MAX], heard[NR_SHARED_SOFT_MAX];
+    static struct nr_shared_sum sum;
+    struct nr_shared s = shared_for(1, 13, 8, 3);
+    int round, k, n, alone = 0, added = 0, wrong = 0;
+
+    check_int("as cell 981 sends it", s.bits, 1128);
+    seed = 21;
+    make_message(&s, message);
+    for (round = 0; round < 20; round++) {
+        int read = 0;
+
+        memset(&sum, 0, sizeof(sum));
+        for (k = 0; k < 4; k++) {
+            s.version = order[k];
+            nr_shared_encode(&s, 981, message, sent);
+            for (n = 0; n < s.soft_bits; n++)
+                heard[n] = 0.708f * sent[n] + noise();       /* -3 dB */
+            alone += nr_shared_decode(&s, 981, heard, NULL, got);
+            if (nr_shared_decode(&s, 981, heard, &sum, got)) {
+                read = 1;
+                wrong += memcmp(got, message, (size_t)s.bits) != 0;
+            }
+        }
+        added += read;
+    }
+    check_int("none alone", alone, 0);
+    check_int("every four together", added, 20);
+    check_int("and as sent", wrong, 0);
+
+    /* What another cell said is no help, and is not kept. */
+    s.version = 0;
+    nr_shared_encode(&s, 703, message, sent);
+    check_int("reads alone", nr_shared_decode(&s, 703, sent, &sum, got), 1);
+    check_int("and adds nothing", sum.pci, 981);
+    for (n = 0; n < s.soft_bits; n++)
+        heard[n] = noise();
+    nr_shared_decode(&s, 703, heard, &sum, got);
+    check_int("starts over", sum.count, 1);
 }
 
 /* By hand over 200 of each: all read at -4 dB, 59 at -5 and none at -6. */
@@ -213,7 +258,7 @@ static void test_under_noise(void) {
     for (k = 0; k < 40; k++) {
         for (n = 0; n < s.soft_bits; n++)
             heard[n] = 0.631f * sent[n] + noise();   /* -4 dB */
-        if (!nr_shared_decode(&s, 190, heard, got))
+        if (!nr_shared_decode(&s, 190, heard, NULL, got))
             continue;
         read++;
         wrong += memcmp(got, message, (size_t)s.bits) != 0;
@@ -223,11 +268,11 @@ static void test_under_noise(void) {
     for (k = 0; k < 40; k++) {
         for (n = 0; n < s.soft_bits; n++)
             heard[n] = noise();
-        chance += nr_shared_decode(&s, k, heard, got);
+        chance += nr_shared_decode(&s, k, heard, NULL, got);
     }
     check_int("nothing in noise", chance, 0);
     memset(heard, 0, sizeof(heard));
-    check_int("nor in silence", nr_shared_decode(&s, 190, heard, got), 0);
+    check_int("nor in silence", nr_shared_decode(&s, 190, heard, NULL, got), 0);
 }
 
 int main(void) {
@@ -236,6 +281,7 @@ int main(void) {
     test_where_and_how_much();
     test_a_message();
     test_how_loud();
+    test_adding_repeats();
     test_under_noise();
     return check_report(
         "5G's shared channel: its code, and where SIB1 is in it");

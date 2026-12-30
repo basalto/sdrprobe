@@ -394,7 +394,7 @@ static void measure_channel(struct shared_slot *s,
 int nr_sib1_read(const float *i_samples, const float *q_samples,
                  size_t pair_count, double centre_hz,
                  const struct nr_cell *cell,
-                 const struct nr_control_look *look,
+                 const struct nr_control_look *look, struct nr_shared_sum *sum,
                  struct nr_sib1_block *out) {
     static _Thread_local struct shared_slot s;
     static _Thread_local float soft[NR_SHARED_SOFT_MAX];
@@ -436,5 +436,5 @@ int nr_sib1_read(const float *i_samples, const float *q_samples,
             soft[bit++] = im * h_re - re * h_im;
         }
     }
-    return nr_shared_decode(&shared, cell->pci, soft, out->bits);
+    return nr_shared_decode(&shared, cell->pci, soft, sum, out->bits);
 }

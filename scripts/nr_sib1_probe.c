@@ -6,7 +6,9 @@
  *
  * The recording is at 30.72 MS/s, tuned where the second argument says in
  * hertz. Every place where a cell may say it gets a line, read or not, with
- * how much its reference signals look like themselves.
+ * how much its reference signals look like themselves. A block that does not
+ * read alone is added to those of its cell that did not either, and one that
+ * reads so says how many went before it.
  *
  * The tracking area and the cell identity name a mast, so they are printed
  * only with SHOW_SIB1=identity: this output gets pasted into tickets.
@@ -25,10 +27,13 @@
 
 static void print_sib1(const float *i, const float *q, size_t pairs,
                        double centre, const struct nr_cell *cell,
-                       const struct nr_control_look *look, int identity) {
+                       const struct nr_control_look *look,
+                       struct nr_shared_sum *sum, int identity) {
     static struct nr_sib1_block block;
     struct nr_sib1_message m;
-    int result = nr_sib1_read(i, q, pairs, centre, cell, look, &block), n;
+    int before = sum->count;
+    int result = nr_sib1_read(i, q, pairs, centre, cell, look, sum,
+                              &block), n;
 
     printf("      sib1 ");
     if (result < 0) {
@@ -44,6 +49,8 @@ static void print_sib1(const float *i, const float *q, size_t pairs,
         printf("not a message this reads\n");
         return;
     }
+    if (sum->count > before)
+        printf("with %d before it ", before);
     printf("band %d operator", m.band);
     for (n = 0; n < m.plmn_count; n++) {
         printf(" %s-%s", m.plmn[n].mcc, m.plmn[n].mnc);
@@ -60,6 +67,7 @@ int main(int argc, char **argv) {
     const size_t narrow = NR_SCAN_LOOK_PAIRS, pairs = 2 * narrow;
     double references[NR_SCAN_PER_TUNING], centre = 0.0;
     struct device_profile device;
+    struct nr_shared_sum *sums;
     float *i, *q, *ni, *nq;
     FILE *file;
     int part, count;
@@ -75,7 +83,8 @@ int main(int argc, char **argv) {
     q = malloc(pairs * sizeof(*q));
     ni = malloc(narrow * sizeof(*ni));
     nq = malloc(narrow * sizeof(*nq));
-    if (!file || !i || !q || !ni || !nq)
+    sums = calloc(1008, sizeof(*sums));
+    if (!file || !i || !q || !ni || !nq || !sums)
         return 1;
     count = nr_scan_references(nr_band_for_number(78), centre, references);
     for (part = 0; probe_capture_read(file, &device, i, q, NULL, pairs) ==
@@ -109,7 +118,8 @@ int main(int argc, char **argv) {
                            g->blocks, g->time_allocation, g->interleaved,
                            g->modulation_coding, g->redundancy_version,
                            g->other_information, g->reserved);
-                    print_sib1(i, q, pairs, centre, &cells[n], l, argc == 4);
+                    print_sib1(i, q, pairs, centre, &cells[n], l,
+                               &sums[cells[n].pci], argc == 4);
                 } else {
                     printf("no parity\n");
                 }
