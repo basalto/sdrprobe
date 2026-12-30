@@ -263,6 +263,9 @@ void acquisition_set_lossless(struct acquisition *acq, int lossless);
 void publish_block(struct acquisition *acq, const unsigned char *data,
                    uint32_t len);
 int consume_latest(struct acquisition *acq, struct slot_snapshot *snapshot);
+/* Where the next block will begin, as `raw_first_pair` counts it. Two readings
+   ACQUISITION_BREAK_PAIRS or more apart have a break between them. */
+uint64_t acquisition_stream_position(struct acquisition *acq);
 void *receiver_worker(void *arg);
 void *file_worker(void *arg);
 void receiver_callback(void *ctx, const uint8_t *buffer, uint32_t len);

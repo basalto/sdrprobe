@@ -1,0 +1,90 @@
+#ifndef NR_DSP_H
+#define NR_DSP_H
+
+#include <stddef.h>
+
+#include "tech/nr_mib.h"
+
+/*
+ * 5G NR cell search: the synchronisation block, down to a physical cell
+ * identity, and the soft bits of the broadcast channel around it, which
+ * nr_mib.c reads.
+ *
+ * Only the 30 kHz grid, which is the one band n78 uses. A block is four
+ * symbols of 240 subcarriers; the primary sequence is in the first and the
+ * secondary in the third, each on the 127 subcarriers around the block's
+ * reference frequency. It lasts 143 microseconds and a direction is sent
+ * once every 20 ms, which is why a survey does not see it.
+ *
+ * The sequences are 38.211 section 7.4.2, checked against srsRAN's
+ * `pss_nr.c` and `sss_nr.c`.
+ */
+
+/* 512 subcarriers of 30 kHz. */
+#define NR_SAMPLE_RATE_HZ 15360000
+#define NR_SUBCARRIER_HZ 30000.0
+#define NR_SYMBOL_SAMPLES 512
+/* From the start of the primary symbol to the start of the secondary: two
+   symbols, each with its 36-sample prefix. */
+#define NR_PSS_TO_SSS 1096
+#define NR_SEQUENCE_LENGTH 127
+#define NR_PERIOD_SAMPLES 307200
+#define NR_PCI_COUNT 1008
+
+/* How many 20 ms periods are added up. Fewer are used if fewer are handed in;
+   more than this are left alone. */
+#define NR_MAX_PERIODS 5
+
+struct nr_cell {
+    int pci;
+    double reference_hz;   /* where its block is, from the tuned centre */
+    double offset_hz;      /* how far off that the block really was: good to
+                              about 450 Hz for a cell as strong as the noise,
+                              and to a few kilohertz for a weak one */
+    double at_seconds;     /* into a 20 ms period, from the first sample */
+    float pss;             /* 0 to 1: how much of the symbol is the sequence */
+    float sss;             /* the same for the identity's own sequence */
+    float sss_next;        /* and for the best of the other 335 */
+    int periods;           /* how many were added up */
+    int reads;             /* of those, how many had their broadcast read */
+    struct nr_mib mib;     /* and what the last of them said */
+};
+
+/* Either sequence, as +1 and -1, lowest subcarrier first. */
+void nr_pss_sequence(int n_id_2, float *values);
+void nr_sss_sequence(int n_id_1, int n_id_2, float *values);
+
+/* Whether the best identity stands clear of the next. */
+int nr_identity_stands(const struct nr_cell *cell);
+
+/*
+ * The broadcast channel of the cell's block in one period, as soft bits.
+ * Returns the block's index, which its demodulation reference signal
+ * carries, or -1 when it runs past the samples. `fit` is told how alike the
+ * channel is from one of those to the next, 0 to 1: about 0.1 when there is no
+ * block here.
+ */
+int nr_broadcast_soft(const float *i_samples, const float *q_samples,
+                      size_t pair_count, const struct nr_cell *cell,
+                      int period, float soft[NR_MIB_SOFT_BITS], float *fit);
+
+/* Read the broadcast of every period the cell was found in, into its `reads`
+   and `mib`. Returns `reads`. */
+int nr_broadcast_read(const float *i_samples, const float *q_samples,
+                      size_t pair_count, struct nr_cell *cell);
+
+/*
+ * Every cell with a synchronisation block at one of `reference_hz`, which are
+ * offsets from the tuned centre. Samples are at NR_SAMPLE_RATE_HZ and unbroken.
+ * Strongest first; returns how many, or -1 for less than one period or no
+ * memory.
+ *
+ * `refused`, when it is not NULL, is told about the best identity that did not
+ * stand, which is what a threshold is chosen from.
+ */
+int nr_cell_search(const float *i_samples, const float *q_samples,
+                   size_t pair_count, const double *reference_hz,
+                   int reference_count, struct nr_cell *out, int max,
+                   struct nr_cell *refused);
+
+#endif

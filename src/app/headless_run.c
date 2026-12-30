@@ -472,6 +472,47 @@ static int calibrate_on_gps(struct app *app) {
     return stop_acquisition(app) < 0 ? -1 : 0;
 }
 
+/* `--nr-scan`: the walk, then what it found. Takes the worker running. */
+static int nr_scan_report(struct app *app) {
+    static struct nr_scan_list list;
+    const struct nr_band *band = nr_band_for_number(app->options.nr_scan_band);
+    int i, looks = 0, result;
+
+    result = nr_scan_run(app, band, &list, &looks);
+    if (looks) {
+        /* unasked: the scan ended before it could be asked about again. */
+        printf("# cell <gscn> <frequency_hz> <pci> <n_id_1> <n_id_2> <pss>"
+               " <sss> <sss_next> <offset_hz> <read|unread|unasked>\n");
+        printf("# mib <gscn> <pci> block <0-7> offset <k_ssb> spacing <khz>"
+               " dmrs <symbol> control <0-15> search <0-15> sib1 <0|1>"
+               " barred <0|1>\n");
+        for (i = 0; i < list.count; i++) {
+            const struct nr_found_cell *found = &list.found[i];
+            const struct nr_cell *cell = &found->cell;
+            const struct nr_mib *mib = &cell->mib;
+            enum nr_standing standing = nr_scan_standing(found);
+
+            printf("cell %d %.0f %d %d %d %.3f %.3f %.3f %.0f %s\n",
+                   found->gscn, nr_gscn_hz(found->gscn), cell->pci,
+                   cell->pci / 3, cell->pci % 3, (double)cell->pss,
+                   (double)cell->sss, (double)cell->sss_next, cell->offset_hz,
+                   nr_standing_name(standing));
+            if (standing == NR_CELL_READ)
+                printf("mib %d %d block %d offset %d spacing %d dmrs %d "
+                       "control %d search %d sib1 %d barred %d\n",
+                       found->gscn, cell->pci, mib->block_index,
+                       mib->subcarrier_offset, mib->common_spacing_khz,
+                       mib->first_dmrs_symbol, mib->control_set,
+                       mib->search_space, nr_mib_has_sib1(mib), mib->barred);
+        }
+        printf("nr-scan band %d tunings %d searched %d found %d dropped %d\n",
+               band->band, app->receiver_mode ? nr_scan_tunings(band) : 1,
+               looks, list.count, list.dropped);
+        fflush(stdout);
+    }
+    return stop_acquisition(app) < 0 ? -1 : result;
+}
+
 int run_headless(struct app *app) {
     const char *basename;
     const char *technology;
@@ -577,6 +618,9 @@ int run_headless(struct app *app) {
             return -1;
         return 0;
     }
+
+    if (app->options.nr_scan_band)
+        return nr_scan_report(app);
 
     /*
      * Walking the LTE chain over a live cell.

@@ -239,6 +239,9 @@ struct options {
        the same reason -- the scan is otherwise a button. 0 = not asked for,
        otherwise the band number. */
     int lte_scan_band;
+    /* headless: the same for a 5G band, on a receiver that samples fast
+       enough or a capture taken by one. */
+    int nr_scan_band;
     int play_once;            /* stop at the end of a capture, do not loop */
     /* ADR-0018: a correction from before calibrations named a receiver is
        held unassigned. This is the operator's explicit claim of one. */

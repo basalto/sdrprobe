@@ -635,6 +635,16 @@ int lte_crs_subcarriers(int pci, int slot, int symbol, int port, int *indices);
 #define LTE_FFT_MAX 2048
 void lte_fft(float *re, float *im, int size, int inverse);
 
+/* The same with its turning factors kept, for a caller that makes thousands of
+   one size. */
+struct lte_fft_plan {
+    int size;
+    float turn_re[LTE_FFT_MAX], turn_im[LTE_FFT_MAX];
+};
+void lte_fft_plan_make(struct lte_fft_plan *plan, int size);
+void lte_fft_planned(const struct lte_fft_plan *plan, float *re, float *im,
+                     int inverse);
+
 void lte_symbol_fft(const float *i_samples, const float *q_samples,
                     float *real_out, float *imag_out);
 /* The FFT bin a physical subcarrier lands in. DC (0) is unused by LTE, so

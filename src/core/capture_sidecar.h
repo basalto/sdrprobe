@@ -29,6 +29,9 @@ struct capture_sidecar {
        wants to warn needs to tell those apart. */
     int format_stated;
     int full_scale_stated;
+    /* 0 when it does not say. */
+    double sample_rate_hz;
+    double center_frequency_hz;
 };
 
 /* The number that follows `"key":`, or `fallback` when the key is absent or
@@ -121,10 +124,15 @@ static inline int capture_sidecar_parse(const char *text,
     out->full_scale = device_default_full_scale(SAMPLE_FORMAT_U8);
     out->format_stated = 0;
     out->full_scale_stated = 0;
+    out->sample_rate_hz = out->center_frequency_hz = 0.0;
     if (!text)
         return 0;
 
     int found = 0;
+    out->sample_rate_hz =
+        capture_sidecar_number(text, "sample_rate_hz", 0.0, NULL);
+    out->center_frequency_hz =
+        capture_sidecar_number(text, "center_frequency_hz", 0.0, NULL);
     double width = capture_sidecar_number(text, "bytes_per_pair", 0.0, &found);
     if (found && width > 0.0) {
         out->format_stated = 1;

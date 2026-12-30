@@ -5,6 +5,7 @@
 
 #include "runtime/app.h"
 #include "tech/lte_scan.h"
+#include "tech/nr_scan.h"
 #include "runtime/survey_record.h"
 #include "runtime/survey_session.h"
 #include "core/reading_origin.h"
@@ -199,6 +200,16 @@ void update_lte_scan(struct app *app, double now, int have_block);
    Shared with the headless scan (ADR-0012). */
 int lte_scan_begin(struct app *app, int band_number, double now);
 int lte_scan_running(const struct app *app);
+
+/* Begin the kept samples again, at the tuning in force. */
+void ring_follow_tuning(struct app *app);
+
+/* Walk a 5G band and fill `list` with the cells that read, or came back when
+   asked again, or could not be. `looks` is how many tunings were looked at,
+   and a capture is one tuning. Returns 0, or -1 having said why on stderr;
+   `list` then has what was found before that. */
+int nr_scan_run(struct app *app, const struct nr_band *band,
+                struct nr_scan_list *list, int *looks);
 /* Whether the receiver is on LTE's 1.92 MS/s grid, which is the one thing
    that has to be true before any of it works (ADR-0014). */
 int lte_on_grid(const struct app *app);

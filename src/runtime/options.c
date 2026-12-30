@@ -3,6 +3,7 @@
 #include "core/sdr_dsp.h"
 
 #include "tech/gsm_dsp.h"
+#include "tech/nr_scan.h"
 
 #include <arpa/inet.h>
 #include <errno.h>
@@ -40,6 +41,7 @@ void usage(const char *program) {
             "          [--debug-log FILE|-] [--survey-select n] [--fft points]\n"
             "          [--antenna name] [--site name]\n"
             "          [--arfcn 1-124] [--earfcn n] [--lte-scan band]\n"
+            "          [--nr-scan band]\n"
             "          [--gsm-features list]\n"
             "          [--dc-filter on|off]\n"
             "          [--survey-range low:high] [--survey-dwell seconds]\n"
@@ -88,6 +90,11 @@ void usage(const char *program) {
             "  --lte-scan        headless: walk an LTE band's channels and\n"
             "                    print the cells found (band 1, 3, 7, 8, 20 or\n"
             "                    28, as far as the receiver reaches)\n"
+            "  --nr-scan         headless: walk a 5G band and print the cells\n"
+            "                    found and what their broadcast says (band\n"
+            "                    78, 3.3-3.8 GHz). Needs a receiver\n"
+            "                    that samples at 15.36 MS/s, or a --file at\n"
+            "                    that rate with its --frequency\n"
             "  --gsm-features    SCH decoder refinements to enable: any of\n"
             "                    filter,finecfo,trellis, or none (default all)\n"
             "  --dc-filter       spectrum/waterfall DC-spike removal\n"
@@ -474,6 +481,11 @@ int parse_options(int argc, char **argv, struct options *options) {
             /* Which bands can be scanned is the receiver's to say, and it is
                not open yet; lte_scan_begin() refuses one it cannot reach. */
             if (options->lte_scan_band < 1 || options->lte_scan_band > 100)
+                return -1;
+        } else if (strcmp(option, "--nr-scan") == 0) {
+            if (options->nr_scan_band || i + 1 >= argc ||
+                parse_int(argv[++i], &options->nr_scan_band) < 0 ||
+                !nr_band_for_number(options->nr_scan_band))
                 return -1;
         } else if (strcmp(option, "--earfcn") == 0) {
             /* The range is every band the module knows, checked properly
@@ -892,6 +904,26 @@ int parse_options(int argc, char **argv, struct options *options) {
         return -1;
     if (options->lte_scan_band && (options->earfcn || frequency_seen))
         return -1;
+    /* A run of its own too. A capture will do, being one tuning of the band. */
+    if (options->nr_scan_band) {
+        if (!headless || options->decode || options->survey_report ||
+            options->lte_scan_band || options->lte_chain ||
+            options->calibrate || options->earfcn || options->arfcn ||
+            options->technology || options->record_seconds > 0.0)
+            return -1;
+        /* It sets a receiver's tuning and rate itself. */
+        if (!options->file_path && (frequency_seen || sample_rate_seen))
+            return -1;
+        if (options->file_path && !frequency_seen)
+            return -1;
+        if (sample_rate_seen && options->sample_rate != NR_SAMPLE_RATE_HZ)
+            return -1;
+        if (options->file_path) {
+            options->sample_rate = NR_SAMPLE_RATE_HZ;
+            /* Asking again has to be of other samples. */
+            options->play_once = 1;
+        }
+    }
     /* Sweeping a receiver needs to be told what to sweep -- the whole tuner
        takes four minutes and is nobody's intended default. A capture holds one
        tuning, so its own span is the only range there is. */

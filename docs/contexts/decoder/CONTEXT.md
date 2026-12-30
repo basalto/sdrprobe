@@ -207,12 +207,32 @@ The known symbols a cell transmits on every sixth subcarrier of certain
 symbols, from which the channel is measured before anything is demodulated.
 _Avoid_: Pilot tone, training sequence, sync signal
 
+**Demodulation reference signal**:
+The known symbols on every fourth subcarrier of a 5G synchronisation block's
+broadcast channel, from which that channel is measured. Which of eight
+sequences they are gives the block index.
+_Avoid_: Pilot, pilot tone, training sequence
+
 **Master Information Block**:
 The 24-bit message the broadcast channel carries: downlink bandwidth, PHICH
 configuration, and the eight high bits of the system frame number. The lowest
 two bits of that frame number are not in the message -- they are which quarter
 of the 40 ms period the transmission occupied.
 _Avoid_: MIB packet, System Information, broadcast block
+
+**5G Master Information Block**:
+The 5G broadcast channel's message: the frame number and half frame, and where
+to find SIB1's control channel, or that there is no SIB1. It is in every
+synchronisation block, names no operator, and shares nothing with LTE's but the
+name.
+_Avoid_: MIB packet, NR SIB, broadcast block
+
+**Synchronisation block**:
+Four symbols of 240 subcarriers in which a 5G cell sends its two
+synchronisation signals and its broadcast channel together. A cell repeats it
+every 20 ms, once for each direction it transmits in, and the **block index**
+says which direction.
+_Avoid_: SSB burst, beacon, beam packet
 
 **Antenna-port count**:
 Whether a cell transmits on one, two or four ports, recovered from which of

@@ -44,6 +44,11 @@ static void test_a_generated_sidecar_reads_whole(void) {
     check_close("full scale is the corpus's 2040", c.full_scale, 2040.0, 1e-6);
     check_true("and it was stated, not assumed", c.full_scale_stated != 0);
     check_true("as was the format", c.format_stated != 0);
+    check_close("its rate", c.sample_rate_hz, 2e6, 0.0);
+    check_close("its tuning", c.center_frequency_hz, 948.4e6, 0.0);
+    check_int("nothing at all parses", capture_sidecar_parse("{}", &c), 0);
+    check_true("and states neither",
+               c.sample_rate_hz == 0.0 && c.center_frequency_hz == 0.0);
 }
 
 /*

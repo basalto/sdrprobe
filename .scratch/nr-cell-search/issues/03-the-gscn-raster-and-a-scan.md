@@ -1,6 +1,6 @@
 # 03 — The GSCN raster, and walking it without a window
 
-Status: wontfix
+Status: done
 Blocked by: 02
 
 `src/nr_scan.h`, the analogue of `lte_scan.h`: plain arithmetic, no receiver
@@ -33,3 +33,11 @@ for a raster walk to find if no point on it can be detected. The observation
 about the economics stands and is worth keeping -- 25 GSCN points against 300
 EARFCNs is a different design from `lte_scan.h` -- if the hardware ever
 changes.
+
+**2026-12-30 - done.** Reopened by 04: built as `src/tech/nr_scan.h` and `--nr-scan 78`, above 3 GHz only. The raster and band n78's range are 38.104 tables 5.4.3.1-1 and 5.4.3.3-1.
+
+Two rules above were not carried over as written, on purpose. **A silent point
+gets one look of 80 ms**, not several: every cell that ever read was found in
+every look, and the one that was not (983, 2 looks of 12, never read) was found
+in 2 of 6 looks twice as long. **A cell whose broadcast read is not revisited**,
+since 24 bits of parity say more than a second sighting would.
