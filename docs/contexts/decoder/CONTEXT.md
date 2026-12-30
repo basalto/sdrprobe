@@ -207,6 +207,12 @@ The known symbols a cell transmits on every sixth subcarrier of certain
 symbols, from which the channel is measured before anything is demodulated.
 _Avoid_: Pilot tone, training sequence, sync signal
 
+**Demodulation reference signal**:
+The known symbols on every fourth subcarrier of a 5G synchronisation block's
+broadcast channel, from which that channel is measured. Which of eight
+sequences they are gives the block index.
+_Avoid_: Pilot, pilot tone, training sequence
+
 **Master Information Block**:
 The 24-bit message the broadcast channel carries: downlink bandwidth, PHICH
 configuration, and the eight high bits of the system frame number. The lowest

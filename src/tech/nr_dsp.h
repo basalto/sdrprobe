@@ -28,7 +28,6 @@
    symbols, each with its 36-sample prefix. */
 #define NR_PSS_TO_SSS 1096
 #define NR_SEQUENCE_LENGTH 127
-#define NR_PERIOD_SECONDS 0.020
 #define NR_PERIOD_SAMPLES 307200
 #define NR_PCI_COUNT 1008
 
@@ -60,9 +59,10 @@ int nr_identity_stands(const struct nr_cell *cell);
 
 /*
  * The broadcast channel of the cell's block in one period, as soft bits.
- * Returns the block's index, which its pilots carry, or -1 when it runs past
- * the samples. `fit` is told how alike neighbouring pilots are, 0 to 1: about
- * 0.1 when there is no block here.
+ * Returns the block's index, which its demodulation reference signal
+ * carries, or -1 when it runs past the samples. `fit` is told how alike the
+ * channel is from one of those to the next, 0 to 1: about 0.1 when there is no
+ * block here.
  */
 int nr_broadcast_soft(const float *i_samples, const float *q_samples,
                       size_t pair_count, const struct nr_cell *cell,

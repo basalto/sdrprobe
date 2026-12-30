@@ -4,6 +4,8 @@
  * What this cannot say is that the sequences are 5G's: the cells are planted
  * with the search's own. check-pipelines says that, over a recording.
  */
+#include <string.h>
+
 #include "check.h"
 #include "tech/lte_dsp.h"
 #include "tech/lte_gold.h"
@@ -193,9 +195,10 @@ static void test_two_on_one_frequency(void) {
 }
 
 /*
- * A whole block, pilots and message, planted half a sample late so the channel
- * turns across it, and read back from the samples. The pilots are written out
- * here a second time, from the standard, rather than taken from the search.
+ * A whole block, reference signal and message, planted half a sample late so
+ * the channel turns across it, and read back from the samples. The reference
+ * signal is written out here a second time, from the standard, rather than
+ * taken from the search.
  */
 static void plant_grid(float grid_re[4][240], float grid_im[4][240], long start,
                        double hz, float level) {
@@ -233,7 +236,7 @@ static void plant_block(const struct nr_mib *mib, int pci, long start,
     float pss[NR_SEQUENCE_LENGTH], sss[NR_SEQUENCE_LENGTH];
     float soft[NR_MIB_SOFT_BITS];
     uint8_t c[288];
-    int symbol, k, bit = 0, pilot = 0;
+    int symbol, k, bit = 0, dmrs = 0;
     uint32_t seed = 2048u * (uint32_t)(mib->block_index + 1) *
                         (uint32_t)(pci / 4 + 1) +
                     64u * (uint32_t)(mib->block_index + 1) +
@@ -252,9 +255,9 @@ static void plant_block(const struct nr_mib *mib, int pci, long start,
             if (symbol == 2 && k >= 48 && k < 192)
                 continue;
             if (k % 4 == pci % 4) {
-                re[symbol][k] = (c[pilot] ? -1.0f : 1.0f) * 0.70711f;
-                im[symbol][k] = (c[pilot + 1] ? -1.0f : 1.0f) * 0.70711f;
-                pilot += 2;
+                re[symbol][k] = (c[dmrs] ? -1.0f : 1.0f) * 0.70711f;
+                im[symbol][k] = (c[dmrs + 1] ? -1.0f : 1.0f) * 0.70711f;
+                dmrs += 2;
             } else {
                 re[symbol][k] = soft[bit] * 0.70711f;
                 im[symbol][k] = soft[bit + 1] * 0.70711f;
@@ -283,7 +286,8 @@ static void test_the_broadcast_reads(void) {
         return;
     check_int("read in every period",
               nr_broadcast_read(air_i, air_q, PAIRS, &cells[0]), 4);
-    check_true("saying what was sent", nr_mib_same_cell(&cells[0].mib, &said));
+    check_true("saying what was sent last",
+               !memcmp(&cells[0].mib, &said, sizeof(said)));
     check_int("the last frame", cells[0].mib.frame_number, 2);
     check_int("the block's index", cells[0].mib.block_index, 5);
     check_int("the half", cells[0].mib.second_half, 1);

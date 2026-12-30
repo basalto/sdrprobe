@@ -66,11 +66,11 @@ int main(int argc, char **argv) {
                     continue;
                 printf("    period %d index %d fit %.2f ", p, index, fit);
                 if (nr_mib_decode(soft, cells[n].pci, index, &mib))
-                    printf("frame %d half %d offset %d spacing %d pilot %d "
+                    printf("frame %d half %d offset %d spacing %d dmrs %d "
                            "control %d search %d barred %d same %d\n",
                            mib.frame_number, mib.second_half,
                            mib.subcarrier_offset, mib.common_spacing_khz,
-                           mib.first_pilot_symbol, mib.control_set,
+                           mib.first_dmrs_symbol, mib.control_set,
                            mib.search_space, mib.barred,
                            mib.same_frequency_allowed);
                 else

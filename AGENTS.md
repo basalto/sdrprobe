@@ -360,7 +360,8 @@ C sources and headers live in `src/`; hardware-free DSP test sources live in
 - `src/tech/nr_dsp.h` / `src/tech/nr_dsp.c` — the 5G NR cell search, primary
   and secondary sequences to a physical cell identity, at 30 kHz spacing and
   15.36 MS/s only; and the block's broadcast channel to soft bits, from its
-  pilots, which also say which of its eight directions it is.
+  demodulation reference signal, which also says which of its eight directions
+  it is.
 - `src/tech/nr_mib.h` / `src/tech/nr_mib.c` — those 864 soft bits to the 5G
   Master Information Block: two scramblings, a polar code decoded with a list
   of eight, 24 bits of parity. It names no operator; SIB1 would.

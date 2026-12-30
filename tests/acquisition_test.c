@@ -132,6 +132,9 @@ static void test_where_a_block_sits(void) {
     take(&snap);
     check_true("a retune is a break",
                acq.raw_first_pair - first >= ACQUISITION_BREAK_PAIRS);
+    check_size("the stream is at the block's end",
+               (size_t)acquisition_stream_position(&acq),
+               (size_t)acq.raw_first_pair + sizeof(block) / 2);
 
     receiver_callback(&acq, block, sizeof(block));
     take(&snap);

@@ -205,8 +205,9 @@ int lte_scan_running(const struct app *app);
 void ring_follow_tuning(struct app *app);
 
 /* Walk a 5G band and fill `list` with the cells that read, or came back when
-   asked again. `looks` is how many tunings were looked at. A capture is one tuning.
-   Returns 0, or -1 having said why on stderr. */
+   asked again, or could not be. `looks` is how many tunings were looked at,
+   and a capture is one tuning. Returns 0, or -1 having said why on stderr;
+   `list` then has what was found before that. */
 int nr_scan_run(struct app *app, const struct nr_band *band,
                 struct nr_scan_list *list, int *looks);
 /* Whether the receiver is on LTE's 1.92 MS/s grid, which is the one thing

@@ -859,8 +859,9 @@ fraction of a millisecond in every twenty.
 ./sdrprobe headless --nr-scan 78 --file captures/x.bin --frequency 3619M
 ```
 
-One `cell` line per identity, ending `read` or `unread`, a `mib` line under each
-that read, then a summary. **There is no operator in it**: that is in SIB1, and
+One `cell` line per identity, ending `read`, `unread` or `unasked` (the scan was
+stopped, or the capture ended, before it could be settled), a `mib` line under
+each that read, then a summary. **There is no operator in it**: that is in SIB1, and
 the 5G Master Information Block says only whether the cell sends one (`sib1`)
 and where its control channel is. A cell that reads stays. Any other is asked
 about again in other samples and stays if it then reads or comes back twice in
@@ -2144,6 +2145,9 @@ share the header -- which is exactly what makes it hard to notice.
   primary sequence, and all three broadcasts with `offset 4`, `control 12` and
   `search 5`. The unit suites plant their cells with the reader's own sequences
   and tables, so this is what says they are 5G's.
+  `nr_n78_weak_cell.bin` is 0.4 s at 3729 MHz whose first look finds cell **652**
+  and does not read it: it must read when asked again, and must say `unasked`
+  rather than vanish when the capture is cut to one look.
   `carrier_75000_bare.bin` is not a technology and that is the point: 2 s of
   the 75.0005 MHz clock artifact -- the first member of a 75 MHz x 2^n family
   clocked with this receiver, recorded here as 25 MHz x 3 until 175 and 225

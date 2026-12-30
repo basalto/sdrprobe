@@ -238,12 +238,58 @@ check_nr() {
     fi
     # One carrier, so three messages that say the same.
     checked
-    said=$(printf '%s\n' "$out" | grep -c "^mib 7930 [0-9]* block [0-9] offset 4 spacing 30 pilot 2 control 12 search 5 sib1 1 barred 0$")
+    said=$(printf '%s\n' "$out" | grep -c "^mib 7930 [0-9]* block [0-9] offset 4 spacing 30 dmrs 2 control 12 search 5 sib1 1 barred 0$")
     if [ "$said" -eq 3 ]; then
         report "nr_n78_three_cells.bin" "all three broadcasts read, and agree"
     else
         fail "nr_n78_three_cells.bin: $said of 3 broadcasts read as they should"
     fi
+    # Neither at another tuning, nor at another rate.
+    checked
+    if run headless --nr-scan 78 --file "$nr" --frequency 3564M >/dev/null 2>&1; then
+        fail "nr_n78_three_cells.bin was taken for a tuning it does not have"
+    else
+        report "nr_n78_three_cells.bin" "refused at another tuning"
+    fi
+    lte=testfiles/lte_b20_pci28.bin
+    if have "$lte" "${lte%.bin}.json"; then
+        checked
+        if run headless --nr-scan 78 --file "$lte" --frequency 3564M >/dev/null 2>&1; then
+            fail "lte_b20_pci28.bin was scanned for 5G at 1.92 MS/s"
+        else
+            report "lte_b20_pci28.bin" "refused, at 1.92 MS/s"
+        fi
+    fi
+
+    # A cell the sweep finds and does not read, so it has to be asked again.
+    weak=testfiles/nr_n78_weak_cell.bin
+    have "$weak" "${weak%.bin}.json" || return 0
+    checked
+    out=$(run headless --nr-scan 78 --file "$weak" --frequency 3729M)
+    if printf '%s\n' "$out" | grep -q '^cell 8004 3727200000 652 .* read$'; then
+        report "nr_n78_weak_cell.bin" "cell 652 read when asked again"
+    else
+        fail "nr_n78_weak_cell.bin: cell 652 did not read"
+    fi
+    # The same with samples for the sweep and no more: in question, not gone.
+    checked
+    cut=$(mktemp -d)
+    head -c 5242880 "$weak" >"$cut/cut.bin"
+    cp "${weak%.bin}.json" "$cut/cut.json"
+    out=$(run headless --nr-scan 78 --file "$cut/cut.bin" --frequency 3729M)
+    if printf '%s\n' "$out" | grep -q '^cell 8004 3727200000 652 .* unasked$'; then
+        report "nr_n78_weak_cell.bin" "and is unasked, not dropped, cut short"
+    else
+        fail "nr_n78_weak_cell.bin cut short lost cell 652"
+    fi
+    checked
+    head -c 1048576 "$weak" >"$cut/cut.bin"
+    if run headless --nr-scan 78 --file "$cut/cut.bin" --frequency 3729M >/dev/null 2>&1; then
+        fail "a capture too short for a look was reported as searched"
+    else
+        report "nr_n78_weak_cell.bin" "refused when shorter than a look"
+    fi
+    rm -rf "$cut"
 }
 check_nr
 

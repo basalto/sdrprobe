@@ -223,23 +223,33 @@ static void score_places(struct nr_search *s, const float *i_samples,
     }
 }
 
-/* One symbol's 127 values, with `hz` taken out. The rotation is measured from
-   `origin`, so two symbols of a block keep the phase between them. */
-static void read_symbol(const struct nr_search *s, const float *i_samples,
-                        const float *q_samples, size_t start, size_t origin,
-                        double hz, float *re_out, float *im_out) {
-    float re[NR_SYMBOL_SAMPLES], im[NR_SYMBOL_SAMPLES];
+/* A symbol's samples from `start` with `hz` taken out. The rotation is measured
+   from `origin`, so two symbols of a block keep the phase between them. */
+static void take_out(const float *i_samples, const float *q_samples,
+                     size_t start, size_t origin, double hz,
+                     float re[NR_SYMBOL_SAMPLES], float im[NR_SYMBOL_SAMPLES]) {
     double step = -2.0 * M_PI * hz / NR_SAMPLE_RATE_HZ;
     int n;
 
     for (n = 0; n < NR_SYMBOL_SAMPLES; n++) {
-        double phase = step * (double)(start - origin + (size_t)n);
+        size_t at = start + (size_t)n;
+        double phase = step * (double)(at - origin);
         float c = (float)cos(phase), t = (float)sin(phase);
-        float i = i_samples[start + (size_t)n], q = q_samples[start + (size_t)n];
+        float i = i_samples[at], q = q_samples[at];
 
         re[n] = i * c - q * t;
         im[n] = i * t + q * c;
     }
+}
+
+/* One symbol's 127 values. */
+static void read_symbol(const struct nr_search *s, const float *i_samples,
+                        const float *q_samples, size_t start, size_t origin,
+                        double hz, float *re_out, float *im_out) {
+    float re[NR_SYMBOL_SAMPLES], im[NR_SYMBOL_SAMPLES];
+    int n;
+
+    take_out(i_samples, q_samples, start, origin, hz, re, im);
     lte_fft_planned(&s->symbol, re, im, 0);
     for (n = 0; n < NR_SEQUENCE_LENGTH; n++) {
         int bin = wrap(subcarrier_of(n), NR_SYMBOL_SAMPLES);
@@ -254,23 +264,20 @@ static void read_symbol(const struct nr_search *s, const float *i_samples,
 static double block_offset(const struct nr_search *s, const float *i_samples,
                            const float *q_samples, size_t place, int periods,
                            int root, double hz) {
-    double step = -2.0 * M_PI * hz / NR_SAMPLE_RATE_HZ;
     double turn_re = 0.0, turn_im = 0.0;
     int p, n;
 
     for (p = 0; p < periods; p++) {
         size_t start = place + (size_t)p * NR_PERIOD_SAMPLES;
+        float x[NR_SYMBOL_SAMPLES], y[NR_SYMBOL_SAMPLES];
         double re[2] = { 0, 0 }, im[2] = { 0, 0 };
 
+        take_out(i_samples, q_samples, start, start, hz, x, y);
         for (n = 0; n < NR_SYMBOL_SAMPLES; n++) {
             int half = n >= NR_SYMBOL_SAMPLES / 2;
-            double c = cos(step * n), t = sin(step * n);
-            double i = i_samples[start + (size_t)n];
-            double q = q_samples[start + (size_t)n];
-            double ir = i * c - q * t, qr = i * t + q * c;
 
-            re[half] += ir * s->time_re[root][n] + qr * s->time_im[root][n];
-            im[half] += qr * s->time_re[root][n] - ir * s->time_im[root][n];
+            re[half] += x[n] * s->time_re[root][n] + y[n] * s->time_im[root][n];
+            im[half] += y[n] * s->time_re[root][n] - x[n] * s->time_im[root][n];
         }
         turn_re += re[1] * re[0] + im[1] * im[0];
         turn_im += im[1] * re[0] - re[1] * im[0];
@@ -455,9 +462,10 @@ int nr_cell_search(const float *i_samples, const float *q_samples,
 #define BLOCK_SUBCARRIERS 240
 #define BLOCK_SYMBOLS 4
 #define SYMBOL_STEP (NR_PSS_TO_SSS / 2)
-#define PILOTS 144
-/* Pilots are on one subcarrier in four. */
-#define PILOT_STEP 4
+/* The demodulation reference signal: one subcarrier in four. */
+#define DMRS_STEP 4
+#define DMRS_COUNT 144
+#define DMRS_A_SYMBOL (BLOCK_SUBCARRIERS / DMRS_STEP)
 /* Begin a symbol this far into its prefix, so that a place found late by a few
    samples does not run into the next. */
 #define EARLY 8
@@ -468,16 +476,16 @@ static int in_broadcast(int symbol, int k) {
     return symbol != 2 || k < 48 || k >= BLOCK_SUBCARRIERS - 48;
 }
 
-/* What the pilots are for a cell and block index (38.211 section 7.4.1.4). */
-static void pilot_values(int pci, int block_index, float *re, float *im) {
-    uint8_t c[2 * PILOTS];
+/* What it is for a cell and block index (38.211 section 7.4.1.4). */
+static void dmrs_values(int pci, int block_index, float *re, float *im) {
+    uint8_t c[2 * DMRS_COUNT];
     uint32_t seed = ((uint32_t)(block_index + 1) *
                      (uint32_t)(pci / 4 + 1) << 11) +
                     ((uint32_t)(block_index + 1) << 6) + (uint32_t)(pci % 4);
     int m;
 
-    lte_gold_sequence(seed, 2 * PILOTS, c);
-    for (m = 0; m < PILOTS; m++) {
+    lte_gold_sequence(seed, 2 * DMRS_COUNT, c);
+    for (m = 0; m < DMRS_COUNT; m++) {
         re[m] = (1.0f - 2.0f * c[2 * m]) * (float)M_SQRT1_2;
         im[m] = (1.0f - 2.0f * c[2 * m + 1]) * (float)M_SQRT1_2;
     }
@@ -486,139 +494,152 @@ static void pilot_values(int pci, int block_index, float *re, float *im) {
 /* Subcarriers either side that a channel estimate is made from. */
 #define CHANNEL_REACH 14
 
+/* The block's subcarriers, by symbol. The first symbol has no broadcast. */
+struct grid {
+    float re[BLOCK_SYMBOLS][BLOCK_SUBCARRIERS];
+    float im[BLOCK_SYMBOLS][BLOCK_SUBCARRIERS];
+};
+
+/* The channel at each reference signal, which is what is left when the signal
+   is taken out. Zero where the symbol has none. */
+struct heard {
+    float re[BLOCK_SYMBOLS][DMRS_A_SYMBOL];
+    float im[BLOCK_SYMBOLS][DMRS_A_SYMBOL];
+};
+
+static void read_grid(const float *i_samples, const float *q_samples,
+                      size_t start, double hz, struct grid *g) {
+    struct lte_fft_plan plan;
+    int symbol, k;
+
+    lte_fft_plan_make(&plan, NR_SYMBOL_SAMPLES);
+    for (symbol = 1; symbol < BLOCK_SYMBOLS; symbol++) {
+        float x[NR_SYMBOL_SAMPLES], y[NR_SYMBOL_SAMPLES];
+
+        take_out(i_samples, q_samples, start + (size_t)symbol * SYMBOL_STEP,
+                 start, hz, x, y);
+        lte_fft_planned(&plan, x, y, 0);
+        for (k = 0; k < BLOCK_SUBCARRIERS; k++) {
+            int bin = wrap(k - BLOCK_SUBCARRIERS / 2, NR_SYMBOL_SAMPLES);
+
+            g->re[symbol][k] = x[bin];
+            g->im[symbol][k] = y[bin];
+        }
+    }
+}
+
+static void hear_dmrs(const struct grid *g, int pci, int block_index,
+                      struct heard *h) {
+    float re[DMRS_COUNT], im[DMRS_COUNT];
+    int symbol, j, m = 0;
+
+    memset(h, 0, sizeof(*h));
+    dmrs_values(pci, block_index, re, im);
+    for (symbol = 1; symbol < BLOCK_SYMBOLS; symbol++)
+        for (j = 0; j < DMRS_A_SYMBOL; j++) {
+            int k = pci % DMRS_STEP + j * DMRS_STEP;
+            float a = g->re[symbol][k], b = g->im[symbol][k];
+
+            if (!in_broadcast(symbol, k))
+                continue;
+            h->re[symbol][j] = a * re[m] + b * im[m];
+            h->im[symbol][j] = b * re[m] - a * im[m];
+            m++;
+        }
+}
+
+/*
+ * Which of the eight blocks it is. Heard with the right reference signal the
+ * channel is nearly the same four subcarriers on; with a wrong one it is
+ * noise. How it turns from one to the next is the delay, into `slope`.
+ */
+static int block_index_of(const struct grid *g, int pci, double *slope,
+                          float *fit) {
+    int index, best = 0;
+
+    *fit = -1.0f;
+    for (index = 0; index < NR_MIB_BLOCKS; index++) {
+        double sum_re = 0.0, sum_im = 0.0, energy = 0.0;
+        struct heard h;
+        float alike;
+        int symbol, j;
+
+        hear_dmrs(g, pci, index, &h);
+        for (symbol = 1; symbol < BLOCK_SYMBOLS; symbol++)
+            for (j = 0; j < DMRS_A_SYMBOL; j++) {
+                float a = h.re[symbol][j], b = h.im[symbol][j];
+
+                energy += a * a + b * b;
+                if (!j)
+                    continue;
+                sum_re += a * h.re[symbol][j - 1] + b * h.im[symbol][j - 1];
+                sum_im += b * h.re[symbol][j - 1] - a * h.im[symbol][j - 1];
+            }
+        alike = energy > 0.0 ? (float)(hypot(sum_re, sum_im) / energy) : 0.0f;
+        if (alike > *fit) {
+            *fit = alike;
+            best = index;
+            *slope = atan2(sum_im, sum_re) / DMRS_STEP;
+        }
+    }
+    return best;
+}
+
+/* The channel at subcarrier `k`, from the reference signals within reach. */
+static void channel_at(const struct heard *h, int symbol, int first, int k,
+                       float *re, float *im) {
+    int j;
+
+    *re = *im = 0.0f;
+    for (j = 0; j < DMRS_A_SYMBOL; j++)
+        if (abs(first + j * DMRS_STEP - k) <= CHANNEL_REACH) {
+            *re += h->re[symbol][j];
+            *im += h->im[symbol][j];
+        }
+}
+
 int nr_broadcast_soft(const float *i_samples, const float *q_samples,
                       size_t pair_count, const struct nr_cell *cell,
                       int period, float soft[NR_MIB_SOFT_BITS], float *fit) {
-    float re[BLOCK_SYMBOLS][BLOCK_SUBCARRIERS];
-    float im[BLOCK_SYMBOLS][BLOCK_SUBCARRIERS];
-    float h_re[BLOCK_SYMBOLS][BLOCK_SUBCARRIERS] = { { 0 } };
-    float h_im[BLOCK_SYMBOLS][BLOCK_SUBCARRIERS] = { { 0 } };
-    double hz = cell->reference_hz + cell->offset_hz;
-    double step = -2.0 * M_PI * hz / NR_SAMPLE_RATE_HZ, slope = 0.0;
     size_t start = (size_t)lround(cell->at_seconds * NR_SAMPLE_RATE_HZ) +
                    (size_t)period * NR_PERIOD_SAMPLES;
-    int first = cell->pci % PILOT_STEP;
-    int symbol, k, n, index, best = 0, out = 0;
-    struct lte_fft_plan plan;
+    int first = cell->pci % DMRS_STEP;
+    int symbol, k, index, out = 0;
+    double slope = 0.0;
+    float alike;
+    struct grid g;
+    struct heard h;
 
     if (fit)
         *fit = 0.0f;
     if (start < EARLY ||
         start + 3 * SYMBOL_STEP + NR_SYMBOL_SAMPLES > pair_count)
         return -1;
-    start -= EARLY;
-    lte_fft_plan_make(&plan, NR_SYMBOL_SAMPLES);
-    for (symbol = 1; symbol < BLOCK_SYMBOLS; symbol++) {
-        float x[NR_SYMBOL_SAMPLES], y[NR_SYMBOL_SAMPLES];
-
-        for (n = 0; n < NR_SYMBOL_SAMPLES; n++) {
-            size_t at = (size_t)(symbol * SYMBOL_STEP + n);
-            float c = (float)cos(step * (double)at);
-            float t = (float)sin(step * (double)at);
-            float i = i_samples[start + at], q = q_samples[start + at];
-
-            x[n] = i * c - q * t;
-            y[n] = i * t + q * c;
-        }
-        lte_fft_planned(&plan, x, y, 0);
-        for (k = 0; k < BLOCK_SUBCARRIERS; k++) {
-            int bin = wrap(k - BLOCK_SUBCARRIERS / 2, NR_SYMBOL_SAMPLES);
-
-            re[symbol][k] = x[bin];
-            im[symbol][k] = y[bin];
-        }
-    }
-
-    /*
-     * Which of the eight it is. With the right pilots taken out what is left
-     * is the channel, which is nearly the same four subcarriers on; with the
-     * wrong ones it is noise. How it turns from one to the next is the delay.
-     */
-    {
-        float best_fit = -1.0f;
-
-        for (index = 0; index < 8; index++) {
-            float p_re[PILOTS], p_im[PILOTS];
-            double sum_re = 0.0, sum_im = 0.0, energy = 0.0;
-            float alike;
-            int m = 0;
-
-            pilot_values(cell->pci, index, p_re, p_im);
-            for (symbol = 1; symbol < BLOCK_SYMBOLS; symbol++) {
-                float was_re = 0.0f, was_im = 0.0f;
-                int was = -PILOT_STEP;
-
-                for (k = first; k < BLOCK_SUBCARRIERS; k += PILOT_STEP) {
-                    float a, b;
-
-                    if (!in_broadcast(symbol, k))
-                        continue;
-                    a = re[symbol][k] * p_re[m] + im[symbol][k] * p_im[m];
-                    b = im[symbol][k] * p_re[m] - re[symbol][k] * p_im[m];
-                    m++;
-                    if (was == k - PILOT_STEP && was >= 0) {
-                        sum_re += a * was_re + b * was_im;
-                        sum_im += b * was_re - a * was_im;
-                    }
-                    energy += a * a + b * b;
-                    was_re = a;
-                    was_im = b;
-                    was = k;
-                }
-            }
-            alike = energy > 0.0 ? (float)(hypot(sum_re, sum_im) / energy)
-                                 : 0.0f;
-            if (alike > best_fit) {
-                best_fit = alike;
-                best = index;
-                slope = atan2(sum_im, sum_re) / PILOT_STEP;
-            }
-        }
-        if (fit)
-            *fit = best_fit;
-    }
-
-    /* The channel, from the pilots within reach once the delay is out. */
-    {
-        float p_re[PILOTS], p_im[PILOTS];
-        int m = 0;
-
-        pilot_values(cell->pci, best, p_re, p_im);
-        for (symbol = 1; symbol < BLOCK_SYMBOLS; symbol++) {
-            for (k = 0; k < BLOCK_SUBCARRIERS; k++) {
-                float c = (float)cos(-slope * k), t = (float)sin(-slope * k);
-                float a = re[symbol][k], b = im[symbol][k];
-
-                re[symbol][k] = a * c - b * t;
-                im[symbol][k] = a * t + b * c;
-            }
-            for (k = first; k < BLOCK_SUBCARRIERS; k += PILOT_STEP) {
-                float a, b;
-
-                if (!in_broadcast(symbol, k))
-                    continue;
-                a = re[symbol][k] * p_re[m] + im[symbol][k] * p_im[m];
-                b = im[symbol][k] * p_re[m] - re[symbol][k] * p_im[m];
-                m++;
-                for (n = k - CHANNEL_REACH; n <= k + CHANNEL_REACH; n++) {
-                    if (n < 0 || n >= BLOCK_SUBCARRIERS)
-                        continue;
-                    h_re[symbol][n] += a;
-                    h_im[symbol][n] += b;
-                }
-            }
-        }
-    }
+    read_grid(i_samples, q_samples, start - EARLY,
+              cell->reference_hz + cell->offset_hz, &g);
+    index = block_index_of(&g, cell->pci, &slope, &alike);
+    if (fit)
+        *fit = alike;
     for (symbol = 1; symbol < BLOCK_SYMBOLS; symbol++)
         for (k = 0; k < BLOCK_SUBCARRIERS; k++) {
-            if (!in_broadcast(symbol, k) || k % PILOT_STEP == first)
-                continue;
-            soft[out++] = re[symbol][k] * h_re[symbol][k] +
-                          im[symbol][k] * h_im[symbol][k];
-            soft[out++] = im[symbol][k] * h_re[symbol][k] -
-                          re[symbol][k] * h_im[symbol][k];
+            float c = (float)cos(-slope * k), t = (float)sin(-slope * k);
+            float a = g.re[symbol][k], b = g.im[symbol][k];
+
+            g.re[symbol][k] = a * c - b * t;
+            g.im[symbol][k] = a * t + b * c;
         }
-    return best;
+    hear_dmrs(&g, cell->pci, index, &h);
+    for (symbol = 1; symbol < BLOCK_SYMBOLS; symbol++)
+        for (k = 0; k < BLOCK_SUBCARRIERS; k++) {
+            float re, im;
+
+            if (!in_broadcast(symbol, k) || k % DMRS_STEP == first)
+                continue;
+            channel_at(&h, symbol, first, k, &re, &im);
+            soft[out++] = g.re[symbol][k] * re + g.im[symbol][k] * im;
+            soft[out++] = g.im[symbol][k] * re - g.re[symbol][k] * im;
+        }
+    return index;
 }
 
 int nr_broadcast_read(const float *i_samples, const float *q_samples,

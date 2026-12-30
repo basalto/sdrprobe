@@ -2,7 +2,7 @@
 
 Status: done
 
-`src/tech/nr_mib.c`, with the pilots and the channel in `nr_dsp.c`. Built
+`src/tech/nr_mib.c`, with the reference signal and the channel in `nr_dsp.c`. Built
 2026-12-30 and reported by `--nr-scan` as a `mib` line per cell.
 
 Periods read, over one second of each recording:
@@ -20,8 +20,10 @@ Periods read, over one second of each recording:
 | 3727 room | 703 | 42 of 48 |
 | 3727 room | 983 | 0 of 8 |
 
-Against noise of its own making it reads 184 of 200 at -9 dB and all at -7,
-with no wrong message, and nothing in 4000 blocks of noise alone.
+Against noise of its own making, in one run by hand, it read 184 of 200 at
+-9 dB and all at -7, with no wrong message, and nothing in 4000 blocks of noise
+alone. `check-nr-mib` repeats a smaller version: 100 at -9 dB and 300 of noise.
+The gate reads cuts of two of these recordings; the table was made by hand.
 
 ## What says it is right
 

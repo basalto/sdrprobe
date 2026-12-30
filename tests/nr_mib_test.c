@@ -4,6 +4,8 @@
  * What this cannot say is that the tables are 5G's, since both directions
  * share them. check-pipelines says that, over a recording.
  */
+#include <string.h>
+
 #include "check.h"
 #include "tech/nr_mib.h"
 
@@ -22,14 +24,15 @@ static float noise(void) {
 }
 
 static void check_message(const struct nr_mib *got, const struct nr_mib *sent) {
-    check_true("the same cell", nr_mib_same_cell(got, sent));
+    /* All ints, so there is nothing between the fields to differ. */
+    check_true("every field", !memcmp(got, sent, sizeof(*got)));
     check_int("frame", got->frame_number, sent->frame_number);
     check_int("half", got->second_half, sent->second_half);
     check_int("block", got->block_index, sent->block_index);
 }
 
-/* Every field at both its ends, and every frame number's low bits, which
-   choose the scrambling of everything else. */
+/* Every field at both its ends. The frame number goes through all its low bits
+   as well, since two of them choose the scrambling of everything else. */
 static void test_round_trip(void) {
     static const int cells[] = { 0, 3, 402, 1007 };
     float soft[NR_MIB_SOFT_BITS];
@@ -38,17 +41,17 @@ static void test_round_trip(void) {
     int k;
 
     for (c = 0; c < sizeof(cells) / sizeof(cells[0]); c++)
-        for (k = 0; k < 16; k++) {
+        for (k = 0; k < 32; k++) {
             struct nr_mib sent = { 0 };
 
-            sent.frame_number = 1008 + k;
+            sent.frame_number = k < 16 ? k : 992 + k;
             sent.second_half = k & 1;
             sent.block_index = k & 7;
             sent.subcarrier_offset = 31 - k;
             sent.common_spacing_khz = k & 1 ? 30 : 15;
-            sent.first_pilot_symbol = k & 2 ? 3 : 2;
-            sent.control_set = k;
-            sent.search_space = 15 - k;
+            sent.first_dmrs_symbol = k & 2 ? 3 : 2;
+            sent.control_set = k & 15;
+            sent.search_space = 15 - (k & 15);
             sent.barred = (k >> 2) & 1;
             sent.same_frequency_allowed = (k >> 3) & 1;
             nr_mib_encode(&sent, cells[c], soft);

@@ -40,15 +40,16 @@ static const uint8_t runs[32] = {
 };
 
 /* Where each bit of the payload goes: table 7.1.1-1. The frame number takes
-   the first ten, the half frame the next, then three for the block, and the
-   rest of the message what is left. */
+   the first ten, the half frame the next, then three that below 6 GHz are
+   the offset's top bit and two spare, and the rest of the message what is
+   left. */
 static const uint8_t place[PAYLOAD] = {
     16, 23, 18, 17, 8, 30, 10, 6, 24, 7, 0, 5, 3, 2, 1, 4,
     9, 11, 12, 13, 14, 15, 19, 20, 21, 22, 25, 26, 27, 28, 29, 31
 };
 #define PLACE_FRAME 0
 #define PLACE_HALF 10
-#define PLACE_BLOCK 11
+#define PLACE_OFFSET_TOP 11
 #define PLACE_REST 14
 /* The frame number's third and second bits from the bottom, which say which
    stretch of the scrambling sequence is in force and so are not scrambled. */
@@ -123,7 +124,7 @@ static void payload_pack(const struct nr_mib *mib, uint8_t out[PAYLOAD]) {
     put(rest, &at, 1, 0);
     put(rest, &at, 1, mib->common_spacing_khz == 30);
     put(rest, &at, 4, mib->subcarrier_offset & 15);
-    put(rest, &at, 1, mib->first_pilot_symbol == 3);
+    put(rest, &at, 1, mib->first_dmrs_symbol == 3);
     put(rest, &at, 4, mib->control_set);
     put(rest, &at, 4, mib->search_space);
     put(rest, &at, 1, !mib->barred);
@@ -154,22 +155,14 @@ static int payload_unpack(const uint8_t in[PAYLOAD], struct nr_mib *mib) {
     if (take(rest, &at, 1))
         return 0;
     mib->common_spacing_khz = take(rest, &at, 1) ? 30 : 15;
-    mib->subcarrier_offset = take(rest, &at, 4) + 16 * in[place[PLACE_BLOCK]];
-    mib->first_pilot_symbol = take(rest, &at, 1) ? 3 : 2;
+    mib->subcarrier_offset = take(rest, &at, 4) +
+                             16 * in[place[PLACE_OFFSET_TOP]];
+    mib->first_dmrs_symbol = take(rest, &at, 1) ? 3 : 2;
     mib->control_set = take(rest, &at, 4);
     mib->search_space = take(rest, &at, 4);
     mib->barred = !take(rest, &at, 1);
     mib->same_frequency_allowed = !take(rest, &at, 1);
     return 1;
-}
-
-int nr_mib_same_cell(const struct nr_mib *a, const struct nr_mib *b) {
-    return a->subcarrier_offset == b->subcarrier_offset &&
-           a->common_spacing_khz == b->common_spacing_khz &&
-           a->first_pilot_symbol == b->first_pilot_symbol &&
-           a->control_set == b->control_set &&
-           a->search_space == b->search_space && a->barred == b->barred &&
-           a->same_frequency_allowed == b->same_frequency_allowed;
 }
 
 void nr_mib_encode(const struct nr_mib *mib, int pci,

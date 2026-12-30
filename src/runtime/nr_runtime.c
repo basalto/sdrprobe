@@ -17,11 +17,11 @@
 
 #include "core/iq_ring.h"
 #include "core/sdr_dsp.h"
+#include "core/capture_sidecar.h"
 #include "runtime/app.h"
 #include "runtime/debug_log.h"
 #include "runtime/runtime.h"
 
-#define LOOK_SECONDS ((double)NR_SCAN_LOOK_PAIRS / NR_SAMPLE_RATE_HZ)
 /* A look that has not arrived by now is not going to. */
 #define LOOK_LIMIT_SECONDS 3.0
 #define CELLS_A_LOOK 16
@@ -66,32 +66,38 @@ static int look_take(struct app *app, struct look *look) {
             return -1;
         }
         at = acquisition_stream_position(&app->acq);
-        if (at - began >= ACQUISITION_BREAK_PAIRS) {
+        switch (nr_look_step(at - began >= ACQUISITION_BREAK_PAIRS,
+                             iq_ring_available_seconds(&app->acq.ring),
+                             snapshot.worker_done,
+                             monotonic_seconds() > limit)) {
+        case NR_LOOK_AFRESH:
             began = at;
             ring_follow_tuning(app);
-        }
-        if (iq_ring_available_seconds(&app->acq.ring) < LOOK_SECONDS) {
-            if (snapshot.worker_done)
-                return 0;
-            if (monotonic_seconds() > limit) {
-                fprintf(stderr, "The receiver gave no unbroken %.0f ms in "
-                                "%.0f s; is it on a USB 3 port?\n",
-                        LOOK_SECONDS * 1e3, LOOK_LIMIT_SECONDS);
-                return -1;
-            }
+            continue;
+        case NR_LOOK_WAIT:
             nanosleep(&tick, NULL);
             continue;
+        case NR_LOOK_NO_MORE:
+            return 0;
+        case NR_LOOK_LATE:
+            fprintf(stderr, "The receiver gave no unbroken %.0f ms in "
+                            "%.0f s; is it on a USB 3 port?\n",
+                    NR_SCAN_LOOK_SECONDS * 1e3, LOOK_LIMIT_SECONDS);
+            return -1;
+        case NR_LOOK_READY:
+            break;
         }
-        held = iq_ring_extract_snapshot(&app->acq.ring, 0.0, LOOK_SECONDS);
+        held = iq_ring_extract_snapshot(&app->acq.ring, 0.0,
+                                        NR_SCAN_LOOK_SECONDS);
         /* A break since the test above may be in what was just taken. */
         if (acquisition_stream_position(&app->acq) - began >=
             ACQUISITION_BREAK_PAIRS) {
             iq_snapshot_free(held);
             continue;
         }
-        got = held ? sdr_dsp_convert_iq(&app->device, held->data, held->byte_count,
-                                        look->i, look->q, look->magnitude,
-                                        NR_SCAN_LOOK_PAIRS)
+        got = held ? sdr_dsp_convert_iq(&app->device, held->data,
+                                        held->byte_count, look->i, look->q,
+                                        look->magnitude, NR_SCAN_LOOK_PAIRS)
                    : 0;
         iq_snapshot_free(held);
         if (got == NR_SCAN_LOOK_PAIRS)
@@ -138,12 +144,36 @@ static int tune(struct app *app, double hz) {
     return 0;
 }
 
+/* What the capture's sidecar says against the scan, if anything. */
+static int capture_fits(const struct app *app) {
+    struct capture_sidecar said;
+
+    if (capture_sidecar_read(app->options.file_path, &said) < 0)
+        return 0;
+    if (!nr_capture_rate_ok(said.sample_rate_hz)) {
+        fprintf(stderr, "This capture is at %.3f MS/s, and a 5G cell takes "
+                        "%.2f.\n", said.sample_rate_hz / 1e6,
+                NR_SAMPLE_RATE_HZ / 1e6);
+        return 0;
+    }
+    if (!nr_capture_tuning_ok(said.center_frequency_hz,
+                              app->applied.frequency_hz)) {
+        fprintf(stderr, "This capture was tuned to %.3f MHz and not %.3f.\n",
+                said.center_frequency_hz / 1e6,
+                app->applied.frequency_hz / 1e6);
+        return 0;
+    }
+    return 1;
+}
+
 static int in_reach(const struct app *app, const struct nr_band *band) {
     const struct device_profile *device = &app->device;
 
     if (!app->receiver_mode) {
         double references[NR_SCAN_PER_TUNING];
 
+        if (!capture_fits(app))
+            return 0;
         if (nr_scan_references(band, app->applied.frequency_hz, references))
             return 1;
         fprintf(stderr, "%.3f MHz is not in 5G band %d.\n",
@@ -160,31 +190,25 @@ static int in_reach(const struct app *app, const struct nr_band *band) {
     return 0;
 }
 
-/* Ask again about every frequency with something not yet read. */
+/* Ask again about every frequency with something not yet read. Returns -1
+   having said why, and 0 otherwise, asked or not. */
 static int confirm(struct app *app, struct look *look,
                    struct nr_scan_list *list) {
-    int asked[NR_SCAN_MAX_FOUND], count = 0, i, k;
+    int gscn;
 
-    for (i = 0; i < list->count; i++) {
-        for (k = 0; k < count && asked[k] != list->found[i].gscn; k++)
-            ;
-        if (k == count)
-            asked[count++] = list->found[i].gscn;
-    }
-    for (k = 0; k < count && !stop_requested(); k++) {
-        if (tune(app, nr_gscn_hz(asked[k])) < 0)
+    while (!stop_requested() && (gscn = nr_scan_next(list)) >= 0) {
+        struct nr_cell cells[CELLS_A_LOOK];
+        double reference;
+        int found;
+
+        if (tune(app, nr_gscn_hz(gscn)) < 0)
             return -1;
-        for (i = 0; i < NR_SCAN_CONFIRM_LOOKS &&
-                    !nr_scan_answered(list, asked[k]); i++) {
-            struct nr_cell cells[CELLS_A_LOOK];
-            double reference = nr_gscn_hz(asked[k]) - app->applied.frequency_hz;
-            int found = look_take(app, look);
-
-            if (found <= 0)
-                return found;
-            found = look_search(look, &reference, 1, cells);
-            nr_scan_ask_again(list, asked[k], cells, found);
-        }
+        reference = nr_gscn_hz(gscn) - app->applied.frequency_hz;
+        found = look_take(app, look);
+        if (found <= 0)
+            return found;
+        found = look_search(look, &reference, 1, cells);
+        nr_scan_ask_again(list, gscn, cells, found);
     }
     return 0;
 }
@@ -225,13 +249,18 @@ int nr_scan_run(struct app *app, const struct nr_band *band,
         nr_scan_take(list, centre, cells, found);
         (*looks)++;
     }
-    if (confirm(app, &look, list) < 0)
+    if (!*looks && !stop_requested()) {
+        fprintf(stderr, "This capture is shorter than the %.0f ms a look "
+                        "takes.\n", NR_SCAN_LOOK_SECONDS * 1e3);
         goto done;
-    nr_scan_settle(list);
-    debug_log_write("nr-scan", "end, %d found, %d dropped", list->count,
-                    list->dropped);
-    result = 0;
+    }
+    result = confirm(app, &look, list);
+    if (stop_requested())
+        fprintf(stderr, "Stopped before the end.\n");
 done:
+    nr_scan_settle(list);
+    debug_log_write("nr-scan", "end, %d found, %d dropped, result %d",
+                    list->count, list->dropped, result);
     look_free(&look);
     return result;
 }

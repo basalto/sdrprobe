@@ -52,8 +52,10 @@ static inline int nr_band_reachable(const struct nr_band *band,
 
 /*
  * The references one tuning looks at, three either side of the middle one. The
- * furthest sequence then ends 6.2 MHz out, inside the 80% of the span that the
- * receiver's filters leave flat.
+ * furthest sequence then ends 6.24 MHz out, of 7.68 received, and a cell there
+ * was found as often as one in the middle. Its broadcast is wider and ends at
+ * 7.92, so that far out some of it is lost. A receiver is tuned to a cell
+ * before it is asked again; a capture cannot be.
  */
 #define NR_SCAN_EACH_SIDE 3
 #define NR_SCAN_PER_TUNING (2 * NR_SCAN_EACH_SIDE + 1)
@@ -87,12 +89,49 @@ static inline int nr_scan_references(const struct nr_band *band,
 /* One look: this many periods, unbroken. */
 #define NR_SCAN_PERIODS 4
 #define NR_SCAN_LOOK_PAIRS ((size_t)NR_SCAN_PERIODS * NR_PERIOD_SAMPLES)
+#define NR_SCAN_LOOK_SECONDS ((double)NR_SCAN_LOOK_PAIRS / NR_SAMPLE_RATE_HZ)
+
+/* What to do about a look not yet taken, given the seconds of unbroken samples
+   kept so far. */
+enum nr_look_step {
+    NR_LOOK_WAIT,
+    NR_LOOK_AFRESH,          /* the samples broke: keep from here on */
+    NR_LOOK_READY,
+    NR_LOOK_NO_MORE,         /* the capture has ended */
+    NR_LOOK_LATE
+};
+
+static inline enum nr_look_step nr_look_step(int broken, double kept_seconds,
+                                             int ended, int late) {
+    if (broken)
+        return NR_LOOK_AFRESH;
+    if (kept_seconds >= NR_SCAN_LOOK_SECONDS)
+        return NR_LOOK_READY;
+    return ended ? NR_LOOK_NO_MORE : late ? NR_LOOK_LATE : NR_LOOK_WAIT;
+}
+
+/* Whether a capture is what its command line and this scan take it for: at
+   this rate, and tuned where it was said to be. 0 is a sidecar that does not
+   say. A block is searched for within 15 kHz or so of its reference. */
+#define NR_CAPTURE_TOLERANCE_HZ 10e3
+static inline int nr_capture_rate_ok(double recorded_hz) {
+    return recorded_hz <= 0.0 || recorded_hz == NR_SAMPLE_RATE_HZ;
+}
+static inline int nr_capture_tuning_ok(double recorded_hz, double said_hz) {
+    return recorded_hz <= 0.0 ||
+           fabs(recorded_hz - said_hz) <= NR_CAPTURE_TOLERANCE_HZ;
+}
 
 /*
  * A look that finds a cell is not yet a cell. One whose broadcast read is:
  * chance does not pass 24 bits of parity. Everything else is asked about again
  * at the end, in samples of its own, and stays if it then reads, or is found
  * in NR_SCAN_CONFIRM_AGREE of NR_SCAN_CONFIRM_LOOKS.
+ *
+ * What the sweep does not see at all is not asked about: one look is all a
+ * silent frequency gets. The weakest cell met so far was seen in 2 looks of 12
+ * and never read, and looks twice as long saw it in 2 of 6, so there is
+ * nothing to be had by looking longer.
  */
 #define NR_SCAN_CONFIRM_LOOKS 3
 #define NR_SCAN_CONFIRM_AGREE 2
@@ -103,14 +142,40 @@ struct nr_found_cell {
     int gscn;
     struct nr_cell cell;     /* the strongest look at it, with every look's
                                 reads and the last message */
-    int agreed;              /* of the looks that asked again */
+    int asked;               /* how often its frequency was asked again */
+    int agreed;              /* and how many of those found it */
 };
 
 struct nr_scan_list {
     struct nr_found_cell found[NR_SCAN_MAX_FOUND];
     int count;
-    int dropped;             /* found once and not again */
+    int dropped;             /* asked about again and not there */
 };
+
+enum nr_standing {
+    NR_CELL_GONE,            /* neither read nor came back */
+    NR_CELL_UNASKED,         /* the scan ended before it could be settled */
+    NR_CELL_UNREAD,          /* came back, and never read */
+    NR_CELL_READ
+};
+
+static inline enum nr_standing
+nr_scan_standing(const struct nr_found_cell *found) {
+    int left = NR_SCAN_CONFIRM_LOOKS - found->asked;
+
+    if (found->cell.reads)
+        return NR_CELL_READ;
+    if (found->agreed >= NR_SCAN_CONFIRM_AGREE)
+        return NR_CELL_UNREAD;
+    return left > 0 && found->agreed + left >= NR_SCAN_CONFIRM_AGREE
+               ? NR_CELL_UNASKED : NR_CELL_GONE;
+}
+
+static inline const char *nr_standing_name(enum nr_standing standing) {
+    static const char *const names[] = { "gone", "unasked", "unread", "read" };
+
+    return names[standing];
+}
 
 static inline struct nr_found_cell *nr_scan_find(struct nr_scan_list *list,
                                                  int gscn, int pci) {
@@ -122,6 +187,21 @@ static inline struct nr_found_cell *nr_scan_find(struct nr_scan_list *list,
     return NULL;
 }
 
+/* List a cell not listed yet. NULL when there is no room. */
+static inline struct nr_found_cell *nr_scan_add(struct nr_scan_list *list,
+                                                int gscn,
+                                                const struct nr_cell *cell) {
+    struct nr_found_cell *added;
+
+    if (list->count >= NR_SCAN_MAX_FOUND)
+        return NULL;
+    added = &list->found[list->count++];
+    added->gscn = gscn;
+    added->cell = *cell;
+    added->asked = added->agreed = 0;
+    return added;
+}
+
 /* What the sweep found in one tuning. */
 static inline void nr_scan_take(struct nr_scan_list *list, double centre_hz,
                                 const struct nr_cell *cells, int count) {
@@ -130,21 +210,20 @@ static inline void nr_scan_take(struct nr_scan_list *list, double centre_hz,
     for (i = 0; i < count; i++) {
         int gscn = nr_gscn_at(centre_hz + cells[i].reference_hz);
 
-        if (nr_scan_find(list, gscn, cells[i].pci) ||
-            list->count >= NR_SCAN_MAX_FOUND)
-            continue;
-        list->found[list->count].gscn = gscn;
-        list->found[list->count].cell = cells[i];
-        list->found[list->count++].agreed = 0;
+        if (!nr_scan_find(list, gscn, cells[i].pci))
+            nr_scan_add(list, gscn, &cells[i]);
     }
 }
 
-/* What a second look at `gscn` found. A cell the sweep missed is taken as
-   well, and has then been seen once. */
+/* What another look at `gscn` found. A cell the sweep missed is listed as
+   well, and this look counts for it as for any other. */
 static inline void nr_scan_ask_again(struct nr_scan_list *list, int gscn,
                                      const struct nr_cell *cells, int count) {
-    int i;
+    int i, asked = 0;
 
+    for (i = 0; i < list->count; i++)
+        if (list->found[i].gscn == gscn)
+            asked = ++list->found[i].asked;
     for (i = 0; i < count; i++) {
         struct nr_found_cell *known = nr_scan_find(list, gscn, cells[i].pci);
 
@@ -153,35 +232,39 @@ static inline void nr_scan_ask_again(struct nr_scan_list *list, int gscn,
             struct nr_mib mib = cells[i].reads ? cells[i].mib
                                                : known->cell.mib;
 
-            known->agreed++;
             if (cells[i].pss > known->cell.pss)
                 known->cell = cells[i];
             known->cell.reads = reads;
             known->cell.mib = mib;
+        } else if ((known = nr_scan_add(list, gscn, &cells[i]))) {
+            known->asked = asked;
         } else {
-            nr_scan_take(list, nr_gscn_hz(gscn) - cells[i].reference_hz,
-                         &cells[i], 1);
+            continue;
         }
+        known->agreed++;
     }
 }
 
-/* Nothing more to ask at `gscn`: everything found there has been read. */
-static inline int nr_scan_answered(const struct nr_scan_list *list, int gscn) {
-    int i;
+/* The frequency to ask about next: one with something not read and looks left,
+   and of those the least asked, so that a capture's end is shared out. -1 when
+   there is nothing to ask. */
+static inline int nr_scan_next(const struct nr_scan_list *list) {
+    int i, fewest = NR_SCAN_CONFIRM_LOOKS, gscn = -1;
 
     for (i = 0; i < list->count; i++)
-        if (list->found[i].gscn == gscn && !list->found[i].cell.reads)
-            return 0;
-    return 1;
+        if (!list->found[i].cell.reads && list->found[i].asked < fewest) {
+            fewest = list->found[i].asked;
+            gscn = list->found[i].gscn;
+        }
+    return gscn;
 }
 
-/* Drop what neither read nor came back. */
+/* Drop what was asked about and is not there. */
 static inline void nr_scan_settle(struct nr_scan_list *list) {
     int i, kept = 0;
 
     for (i = 0; i < list->count; i++)
-        if (list->found[i].cell.reads ||
-            list->found[i].agreed >= NR_SCAN_CONFIRM_AGREE)
+        if (nr_scan_standing(&list->found[i]) != NR_CELL_GONE)
             list->found[kept++] = list->found[i];
     list->dropped = list->count - kept;
     list->count = kept;
