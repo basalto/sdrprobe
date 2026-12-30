@@ -502,7 +502,8 @@ static int nr_scan_report(struct app *app) {
         printf("# mib <gscn> <pci> block <0-7> offset <k_ssb> spacing <khz>"
                " dmrs <symbol> control <0-15> search <0-15> sib1 <0|1>"
                " barred <0|1>\n");
-        /* unread: looked for and not read. unasked: no look wide enough. */
+        /* unread: not in all its looks. unasked: the scan ended before them,
+           or a capture is too narrow for any. */
         printf("# sib1 <gscn> <pci> <read|unread|unasked|absent> looks <n>"
                " [band <n> operator <mcc>-<mnc> ...]\n");
         for (i = 0; i < list.count; i++) {

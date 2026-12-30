@@ -867,9 +867,9 @@ One `cell` line per identity, ending `read`, `unread` or `unasked` (the scan was
 stopped, or the capture ended, before it could be settled), a `mib` line and a
 `sib1` line under each that read, then a summary. **The operator is in the
 `sib1` line**, from a last pass that looks at each frequency again at 30.72 MS/s:
-`read` with the band and operators, `unread` after eight looks or more,
-`unasked` when nothing was wide enough (a capture at 15.36), or `absent` when the
-cell sends none. A capture at 30.72 needs `--sample-rate 30720000`.
+`read` with the band and operators, `unread` after eight looks, `unasked` when
+the scan ended before that or a capture at 15.36 is too narrow for any, or
+`absent` when the cell sends none. A capture at 30.72 needs `--sample-rate 30720000`.
 
 A cell that reads stays. Any other is asked about again in other samples and
 stays if it then reads or comes back twice in three, since chance passes the
@@ -881,14 +881,14 @@ frame numbers included. The search needs 15.36 MS/s, so an RTL-SDR is refused.
 from a recording at **30.72 MS/s**: the downlink control information in control
 resource set 0 (`src/tech/nr_control.c`), the shared channel it points to
 (`nr_shared.c`, with the LDPC code in `nr_ldpc.c`), and SIB1
-(`nr_sib1_message.c`). The cells at 3620.64 MHz say 268-03 and those at 3727.20
-say 268-06, all in band 78. The tracking area and cell identity are printed only
+(`nr_sib1_message.c`). Here 3564.48 MHz is 268-01's, 3620.64 is 268-03's and
+3727.20 is 268-06's, all in band 78. The tracking area and cell identity are printed only
 with `SHOW_SIB1=identity`: they name a mast, so do not commit them. `--nr-scan`
 never prints them.
 
 **A cell's repeats are added up** (`struct nr_shared_sum`), and have to be: at
-3727.20 MHz each one is a different part of the code, and alone 1 block of 66
-reads where added 62 do.
+3727.20 MHz they go through four different parts of the code, and alone 1 block
+of 66 reads where added 62 do.
 
 Carrying the channel from one symbol to the next needs the tuned frequency
 (`centre_hz`), because a 5G cell restarts its carrier's phase at every symbol.

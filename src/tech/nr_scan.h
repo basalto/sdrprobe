@@ -119,6 +119,14 @@ static inline int nr_scan_rate_ok(double rate_hz) {
     return rate_hz == NR_SAMPLE_RATE_HZ || rate_hz == NR_WIDE_RATE_HZ;
 }
 
+/* Whether SIB1 can be asked for: a receiver goes to the wider rate for it, and
+   a capture has to be at that rate already. */
+static inline int nr_scan_can_ask_sib1(int receiver, double rate_max_hz,
+                                       double rate_hz) {
+    return receiver ? rate_max_hz >= NR_WIDE_RATE_HZ
+                    : rate_hz == NR_WIDE_RATE_HZ;
+}
+
 /* Whether a capture is what its command line takes it for: at that rate, and
    tuned where it was said to be. 0 is a sidecar that does not say. A block is
    searched for within 15 kHz or so of its reference. */
@@ -153,8 +161,9 @@ struct nr_found_cell {
                                 reads and the last message */
     int asked;               /* how often its frequency was asked again */
     int agreed;              /* and how many of those found it */
-    int sib1_looks;          /* looks wide enough for SIB1, up to the one
-                                that read */
+    int sib1_looks;          /* looks wide enough for SIB1 since it first
+                                read, up to the one that had it */
+    struct nr_shared_sum heard;      /* of SIB1, while it does not read */
     struct nr_sib1_message sib1;     /* with no operator until one reads */
 };
 
@@ -208,10 +217,9 @@ static inline struct nr_found_cell *nr_scan_add(struct nr_scan_list *list,
     if (list->count >= NR_SCAN_MAX_FOUND)
         return NULL;
     added = &list->found[list->count++];
+    memset(added, 0, sizeof(*added));
     added->gscn = gscn;
     added->cell = *cell;
-    added->asked = added->agreed = added->sib1_looks = 0;
-    memset(&added->sib1, 0, sizeof(added->sib1));
     return added;
 }
 
@@ -293,8 +301,8 @@ static inline void nr_scan_settle(struct nr_scan_list *list) {
 
 enum nr_sib1_standing {
     NR_SIB1_ABSENT,          /* the cell says that it sends none */
-    NR_SIB1_UNASKED,
-    NR_SIB1_UNREAD,
+    NR_SIB1_UNASKED,         /* its looks are not over */
+    NR_SIB1_UNREAD,          /* they are, and it did not read */
     NR_SIB1_READ
 };
 
@@ -304,7 +312,8 @@ nr_scan_sib1_standing(const struct nr_found_cell *found) {
         return NR_SIB1_READ;
     if (found->cell.reads && !nr_mib_has_sib1(&found->cell.mib))
         return NR_SIB1_ABSENT;
-    return found->sib1_looks ? NR_SIB1_UNREAD : NR_SIB1_UNASKED;
+    return found->sib1_looks >= NR_SCAN_SIB1_LOOKS ? NR_SIB1_UNREAD
+                                                   : NR_SIB1_UNASKED;
 }
 
 static inline const char *nr_sib1_standing_name(enum nr_sib1_standing s) {
@@ -320,10 +329,10 @@ static inline int nr_scan_next_sib1(const struct nr_scan_list *list) {
 
     for (i = 0; i < list->count; i++) {
         const struct nr_found_cell *found = &list->found[i];
-        enum nr_sib1_standing standing = nr_scan_sib1_standing(found);
 
-        if (found->cell.reads && standing != NR_SIB1_READ &&
-            standing != NR_SIB1_ABSENT && found->sib1_looks < fewest) {
+        if (found->cell.reads &&
+            nr_scan_sib1_standing(found) == NR_SIB1_UNASKED &&
+            found->sib1_looks < fewest) {
             fewest = found->sib1_looks;
             gscn = found->gscn;
         }
@@ -332,13 +341,14 @@ static inline int nr_scan_next_sib1(const struct nr_scan_list *list) {
 }
 
 /* A look wide enough for SIB1 was taken at `gscn`. It counts for every cell
-   there still to be read, found in it or not, so that the looks come to an
-   end. */
+   there that has read and whose SIB1 has not, found in it or not, so that the
+   looks come to an end. */
 static inline void nr_scan_sib1_looked(struct nr_scan_list *list, int gscn) {
     int i;
 
     for (i = 0; i < list->count; i++)
-        if (list->found[i].gscn == gscn && !list->found[i].sib1.plmn_count)
+        if (list->found[i].gscn == gscn && list->found[i].cell.reads &&
+            !list->found[i].sib1.plmn_count)
             list->found[i].sib1_looks++;
 }
 
@@ -351,13 +361,14 @@ nr_scan_sib1_cell(struct nr_scan_list *list, int gscn,
 
     if (!cell->reads)
         return NULL;
-    if (!known) {
-        known = nr_scan_add(list, gscn, cell);
-        if (known)
-            known->sib1_looks = 1;
-    } else if (!known->cell.reads) {
+    if (known && known->cell.reads)
+        return known;
+    if (known)
         known->cell = *cell;
-    }
+    else
+        known = nr_scan_add(list, gscn, cell);
+    if (known)
+        known->sib1_looks = 1;
     return known;
 }
 

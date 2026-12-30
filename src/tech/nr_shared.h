@@ -44,9 +44,9 @@ void nr_shared_encode(const struct nr_shared *shared, int pci,
                       const uint8_t *message, float *soft);
 
 /*
- * Transmissions of one message, added up. A cell repeats SIB1 with a different
- * part of the code each time, and two of the four parts are not meant to be
- * read alone. Zeroed to begin with; one of another cell or another size starts
+ * Transmissions of one message, added up. A cell may send SIB1 again from
+ * another place in the code, and what begins at two of the four places is not
+ * meant to be read alone. Zeroed to begin with; one of another cell or another size starts
  * it over.
  */
 struct nr_shared_sum {

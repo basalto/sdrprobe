@@ -21,13 +21,16 @@ Cell 85 read as 268-06 in a recording of one second. In the scans that missed
 703, its broadcast did not read in most looks, and nothing can be asked of a
 look without it.
 
-Nothing was found at 3564.48 MHz, where four scans on 2026-12-30 had cell 59.
-The version before this one, run in turn with it, did not find it either.
+Nothing was found at 3564.48 MHz in those four, where scans earlier the same day
+had cell 59. The version before this one, run in turn with it, did not find it
+either. It was back within the hour: three more scans read it in one look each,
+as **268-01**. So each of the three carriers here is another operator's.
 
 ## Repeats have to be added
 
-The cells at 3727.20 send SIB1 every 20 ms as versions 0, 2, 3 and 1 of the
-code, at a higher rate than those at 3620.64, which send version 0 every 160 ms.
+The cells at 3727.20 go through versions 0, 2, 3 and 1 of the code, 40 ms each.
+Cell 981 is heard every 20 ms, in one direction and then another, and 703 every
+40. Those at 3620.64 send version 0 every 160 ms, with more of the code in it.
 Blocks read, of those pointed to, over one second there and two seconds of
 `captures/nr_n78_3619M_30M72_20261230_sala.bin`:
 

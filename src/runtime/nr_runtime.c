@@ -39,9 +39,6 @@ struct look {
     size_t pairs;
     float *half_i, *half_q;
     const float *search_i, *search_q;
-    /* What each listed cell has said of SIB1 without its reading yet, in the
-       list's order. */
-    struct nr_shared_sum *sums;
 };
 
 static void look_free(struct look *look) {
@@ -50,7 +47,6 @@ static void look_free(struct look *look) {
     free(look->magnitude);
     free(look->half_i);
     free(look->half_q);
-    free(look->sums);
 }
 
 static int look_make(struct look *look) {
@@ -59,9 +55,8 @@ static int look_make(struct look *look) {
     look->magnitude = malloc(WIDE_LOOK_PAIRS * sizeof(float));
     look->half_i = malloc(NR_SCAN_LOOK_PAIRS * sizeof(float));
     look->half_q = malloc(NR_SCAN_LOOK_PAIRS * sizeof(float));
-    look->sums = calloc(NR_SCAN_MAX_FOUND, sizeof(*look->sums));
     return look->i && look->q && look->magnitude && look->half_i &&
-           look->half_q && look->sums ? 0 : -1;
+           look->half_q ? 0 : -1;
 }
 
 static int look_is_wide(const struct look *look) {
@@ -79,7 +74,10 @@ static int look_take(struct app *app, struct look *look) {
 
     look->pairs = app->applied.sample_rate_hz == NR_WIDE_RATE_HZ
                       ? WIDE_LOOK_PAIRS : NR_SCAN_LOOK_PAIRS;
-    ring_follow_tuning(app);
+    /* A capture's worker is reading before the scan begins, and what it has
+       kept by now is the start of the file. */
+    if (app->receiver_mode)
+        ring_follow_tuning(app);
     while (!stop_requested()) {
         struct slot_snapshot snapshot;
         struct iq_snapshot *held;
@@ -127,6 +125,9 @@ static int look_take(struct app *app, struct look *look) {
                                         look->magnitude, look->pairs)
                    : 0;
         iq_snapshot_free(held);
+        /* The next look is at other samples. */
+        if (!app->receiver_mode)
+            ring_follow_tuning(app);
         if (got == look->pairs) {
             look->search_i = look->i;
             look->search_q = look->q;
@@ -207,9 +208,9 @@ static void look_ask_whose(const struct look *look, double centre_hz,
         struct nr_found_cell *known = nr_scan_sib1_cell(list, gscn, &cells[k]);
         struct nr_sib1_message said;
 
-        if (known && nr_scan_sib1_standing(known) == NR_SIB1_UNREAD &&
-            read_sib1(look, centre_hz, &cells[k],
-                      &look->sums[known - list->found], &said))
+        if (known && !known->sib1.plmn_count &&
+            nr_mib_has_sib1(&known->cell.mib) &&
+            read_sib1(look, centre_hz, &cells[k], &known->heard, &said))
             known->sib1 = said;
     }
 }
@@ -311,8 +312,8 @@ static int ask_whose(struct app *app, struct look *look,
                      struct nr_scan_list *list) {
     int gscn;
 
-    if (app->receiver_mode ? app->device.rate_max_hz < NR_WIDE_RATE_HZ
-                           : app->applied.sample_rate_hz != NR_WIDE_RATE_HZ)
+    if (!nr_scan_can_ask_sib1(app->receiver_mode, app->device.rate_max_hz,
+                              app->applied.sample_rate_hz))
         return 0;
     while (!stop_requested() && (gscn = nr_scan_next_sib1(list)) >= 0) {
         struct nr_cell cells[CELLS_A_LOOK];
@@ -377,8 +378,6 @@ int nr_scan_run(struct app *app, const struct nr_band *band,
     }
     result = confirm(app, &look, list);
     nr_scan_settle(list);
-    /* The list has moved. */
-    memset(look.sums, 0, NR_SCAN_MAX_FOUND * sizeof(*look.sums));
     if (!result)
         result = ask_whose(app, &look, list);
     if (stop_requested())

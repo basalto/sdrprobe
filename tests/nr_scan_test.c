@@ -172,6 +172,13 @@ static void test_which_captures(void) {
     check_true("the search's rate", nr_scan_rate_ok(15.36e6));
     check_true("and the one for SIB1", nr_scan_rate_ok(30.72e6));
     check_true("and no other", !nr_scan_rate_ok(1.92e6));
+    check_true("a B210 can go wider",
+               nr_scan_can_ask_sib1(1, 61.44e6, 15.36e6));
+    check_true("a receiver at its limit cannot",
+               !nr_scan_can_ask_sib1(1, 20e6, 15.36e6));
+    check_true("a wide capture can", nr_scan_can_ask_sib1(0, 30.72e6, 30.72e6));
+    check_true("a narrow one cannot",
+               !nr_scan_can_ask_sib1(0, 61.44e6, 15.36e6));
     check_true("tuned as said", nr_capture_tuning_ok(3619e6, 3619e6));
     check_true("saying nothing", nr_capture_tuning_ok(0.0, 3619e6));
     check_true("tuned elsewhere", !nr_capture_tuning_ok(3619e6, 3564e6));
@@ -227,8 +234,8 @@ static void test_whose_each_is(void) {
     check_int("one frequency", nr_scan_next_sib1(&list), here);
     nr_scan_sib1_looked(&list, here);
     check_int("then the other", nr_scan_next_sib1(&list), there);
-    check_int("looked for", nr_scan_sib1_standing(&list.found[0]),
-              NR_SIB1_UNREAD);
+    check_int("a scan stopped here has not settled it",
+              nr_scan_sib1_standing(&list.found[0]), NR_SIB1_UNASKED);
 
     known = nr_scan_sib1_cell(&list, there, &second);
     check_true("the entry of that cell", known == &list.found[1]);
@@ -240,6 +247,8 @@ static void test_whose_each_is(void) {
         nr_scan_sib1_looked(&list, here);
     }
     check_int("until its looks run out", nr_scan_next_sib1(&list), -1);
+    check_int("and only then", nr_scan_sib1_standing(&list.found[0]),
+              NR_SIB1_UNREAD);
     nr_scan_sib1_looked(&list, there);
     check_int("one that read counts no more", known->sib1_looks, 0);
 }
@@ -252,15 +261,38 @@ static void test_a_wide_look_finds_more(void) {
     int gscn = nr_gscn_at(3727.20e6);
 
     nr_scan_take(&list, 3727.20e6, &weak, 1);
+    nr_scan_sib1_looked(&list, gscn);
+    nr_scan_sib1_looked(&list, gscn);
+    check_int("no look counts before it reads", list.found[0].sib1_looks, 0);
     check_true("not by being found", !nr_scan_sib1_cell(&list, gscn, &chance));
     check_int("and it is not listed", list.count, 1);
     check_true("one that reads now",
                nr_scan_sib1_cell(&list, gscn, &read) == &list.found[0]);
+    check_int("and this look does", list.found[0].sib1_looks, 1);
     check_int("is read from now on", nr_scan_standing(&list.found[0]),
               NR_CELL_READ);
     check_true("one the sweep missed",
                nr_scan_sib1_cell(&list, gscn, &missed) == &list.found[1]);
     check_int("has had this look", list.found[1].sib1_looks, 1);
+}
+
+/* What was heard of a cell stays its own when others are dropped. */
+static void test_what_was_heard_is_kept(void) {
+    static struct nr_scan_list list;
+    struct nr_cell chance = cell_of(12, 0.1f), real = reading(981);
+    int gscn = nr_gscn_at(3727.20e6), k;
+
+    nr_scan_take(&list, 3727.20e6, &chance, 1);
+    nr_scan_take(&list, 3727.20e6, &real, 1);
+    list.found[1].heard.pci = 981;
+    list.found[1].heard.count = 6;
+    for (k = 0; k < NR_SCAN_CONFIRM_LOOKS; k++)
+        nr_scan_ask_again(&list, gscn, NULL, 0);
+    nr_scan_settle(&list);
+    check_int("one is left", list.count, 1);
+    check_int("with what it had", list.found[0].heard.count, 6);
+    nr_scan_add(&list, gscn, &chance);
+    check_int("and the next begins with none", list.found[1].heard.count, 0);
 }
 
 int main(void) {
@@ -276,6 +308,7 @@ int main(void) {
     test_a_read_settles_it();
     test_whose_each_is();
     test_a_wide_look_finds_more();
+    test_what_was_heard_is_kept();
     return check_report("the 5G raster, "
                         "its tunings, which cells stay, and whose");
 }

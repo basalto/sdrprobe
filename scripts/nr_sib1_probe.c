@@ -83,7 +83,7 @@ int main(int argc, char **argv) {
     q = malloc(pairs * sizeof(*q));
     ni = malloc(narrow * sizeof(*ni));
     nq = malloc(narrow * sizeof(*nq));
-    sums = calloc(1008, sizeof(*sums));
+    sums = calloc(NR_PCI_COUNT, sizeof(*sums));
     if (!file || !i || !q || !ni || !nq || !sums)
         return 1;
     count = nr_scan_references(nr_band_for_number(78), centre, references);
