@@ -121,7 +121,7 @@ static int scan_tune(struct app *app, unsigned int earfcn, double now) {
         return -1;
     if (retune_receiver(app, hz, app->applied.ppm) < 0)
         return -1;
-    app->lte.scan.step_started = now;
+    app->lte.scan.step_started = app->lte.scan.last_ran = now;
     app->lte.scan.settled = 0;
     lte_scan_looks_clear(&app->lte.scan.looks);
     return 0;
@@ -282,6 +282,31 @@ static void scan_finish(struct app *app) {
         scan_select(app, 0);
 }
 
+/* The other cells of the carrier just confirmed, entry `index`, whose
+   broadcast read as well. They need no pass of their own. */
+static void scan_list_beside(struct app *app, int index) {
+    struct lte_band_scan *scan = &app->lte.scan;
+    int i;
+
+    for (i = 0; i < scan->looks.count; i++) {
+        struct lte_found_cell beside;
+        int before = scan->found_count;
+
+        if (scan->looks.identity[i].read < LTE_SCAN_BESIDE_READS ||
+            !found_cell(scan->found[index].earfcn,
+                        &scan->looks.identity[i].cell, 1, &beside))
+            continue;
+        scan->found_count = lte_scan_add_beside(scan->found, before, index,
+                                                &beside);
+        if (scan->found_count == before)
+            continue;
+        scan->confirm_index++;
+        scan->confirm_total++;
+        if (scan->selected > index)
+            scan->selected++;
+    }
+}
+
 /*
  * The confirmation pass: revisit one listed cell and ask it again.
  *
@@ -295,36 +320,42 @@ static void scan_finish(struct app *app) {
  * the sweep there are a handful of entries rather than three hundred
  * channels, so each can afford five more looks -- and an entry that cannot
  * produce the identity it was listed under twice in five, or its broadcast
- * once, loses its place. lte_scan_confirm() is the rule.
+ * once, loses its place. lte_scan_confirm() is the rule. A scan that says whose
+ * each cell is goes on to twenty, for what else is on the carrier.
  */
 static void scan_confirm_step(struct app *app, double now, int have_block) {
     struct lte_band_scan *scan = &app->lte.scan;
     struct lte_found_cell *entry = &scan->found[scan->confirm_index];
-    enum lte_scan_verdict verdict = LTE_SCAN_DROP;
+    int beside = scan->purpose == LTE_SCAN_FOR_OPERATORS;
+    int looks = beside ? LTE_SCAN_BESIDE_LOOKS : LTE_SCAN_CONFIRM_LOOKS;
+    int looked = have_block && app->frame.pair_count >=
+                                   LTE_HALF_FRAME_SAMPLES + LTE_FFT_SIZE;
+    enum lte_scan_verdict verdict;
     int other = 0;
 
     if (!lte_scan_settled(&scan->settled, &scan->step_started, now))
         return;
-
-    if (have_block &&
-        app->frame.pair_count >= LTE_HALF_FRAME_SAMPLES + LTE_FFT_SIZE) {
+    if (looked)
         scan_look(app);
-        /* Stop early once it has answered: the remaining looks would be spent
-           on a question already settled, and this pass is worth having
-           because it is cheap. */
-        verdict = lte_scan_confirm(&scan->looks, entry, &other);
-        if (verdict == LTE_SCAN_ASK_AGAIN)
-            return;
-    } else if (now - scan->step_started <
-               LTE_SCAN_CONFIRM_LOOKS * LTE_SCAN_PROBE_SECONDS + 1.0) {
+    else if (now - scan->step_started < looks * LTE_SCAN_PROBE_SECONDS + 1.0)
         return;   /* still waiting for a block worth looking at */
-    }
 
+    /* Asked at every look: an entry kept because it repeats still gives way
+       when another cell reads. */
+    verdict = lte_scan_confirm(&scan->looks, entry, &other);
     if (verdict == LTE_SCAN_REPLACE)
-        found_cell(entry->earfcn, &scan->looks.identity[other].cell, 1,
-                   entry);
+        found_cell(entry->earfcn, &scan->looks.identity[other].cell, 1, entry);
+    if (looked && (verdict == LTE_SCAN_ASK_AGAIN ||
+                   (beside && verdict != LTE_SCAN_DROP &&
+                    scan->looks.taken < looks)))
+        return;
+    if (verdict == LTE_SCAN_ASK_AGAIN)
+        verdict = LTE_SCAN_DROP;
+
     if (verdict != LTE_SCAN_DROP) {
         scan->confirm_index++;
+        if (beside)
+            scan_list_beside(app, scan->confirm_index - 1);
     } else {
         scan->found_count = lte_scan_remove(scan->found, scan->found_count,
                                             scan->confirm_index);
@@ -347,8 +378,7 @@ static void scan_confirm_step(struct app *app, double now, int have_block) {
         /* What was read or replaced here may belong higher now, and a scan
            stopped in the last pass keeps the order it has. */
         lte_scan_sort(scan->found, scan->found_count);
-        if (scan->purpose != LTE_SCAN_FOR_OPERATORS ||
-            lte_whose_begin(app, now) < 0)
+        if (!beside || lte_whose_begin(app, now) < 0)
             scan_finish(app);
         return;
     }
@@ -370,6 +400,16 @@ void update_lte_scan(struct app *app, double now, int have_block) {
             scan_finish(app);
         return;
     }
+    /* Held still, and perhaps moved: this channel begins again. */
+    if (now - scan->last_ran >= LTE_SCAN_PAUSE_SECONDS) {
+        if (scan_tune(app, scan->confirming
+                               ? scan->found[scan->confirm_index].earfcn
+                               : lte_scan_candidate(band, scan->candidate),
+                      now) < 0)
+            scan->running = scan->confirming = 0;
+        return;
+    }
+    scan->last_ran = now;
     if (scan->confirming) {
         scan_confirm_step(app, now, have_block);
         return;
@@ -398,8 +438,8 @@ void update_lte_scan(struct app *app, double now, int have_block) {
     scan->candidate++;
     if (scan->candidate >= scan->total) {
         /* The band is walked. Now ask the few it listed to say it again --
-           four seconds against the two minutes already spent, and the only
-           part of the scan that can take an entry away. */
+           seconds against the minutes already spent, and the only part of the
+           scan that can take an entry away. */
         if (scan->found_count > 0) {
             scan->confirming = 1;
             scan->confirm_index = 0;

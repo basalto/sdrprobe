@@ -1383,6 +1383,55 @@ static void test_two_cells_on_one_carrier(void) {
 }
 
 /*
+ * Two cells with one primary sequence between them, sent at the same instant:
+ * PCI 59 and 158 at 2640 MHz here, which both said 268-01. Each was the
+ * runner-up that spoiled the other, and 59 was named in 56 blocks of 264 where
+ * its broadcast could be read in 255.
+ */
+static void test_two_cells_under_one_peak(void) {
+    static const float level[] = { 1.0f, 0.8f };
+    struct lte_cell cells[LTE_MAX_CELLS_PER_CARRIER], one;
+    size_t l;
+    int s, n;
+
+    for (l = 0; l < sizeof(level) / sizeof(level[0]); l++) {
+        int both = 0, wrong = 0, single = 0;
+
+        for (s = 0; s < TWO_CELL_SEEDS; s++) {
+            int found, k, seen = 0;
+
+            build_buffer(158, 2, 0.0, 0.004, 161u + 2 * (uint32_t)s);
+            for (n = 0; n < BUFFER_SAMPLES; n++) {
+                other_i[n] = buffer_i[n] * level[l];
+                other_q[n] = buffer_q[n] * level[l];
+            }
+            build_buffer(59, 2, 0.0, 0.004, 162u + 2 * (uint32_t)s);
+            for (n = 0; n < BUFFER_SAMPLES; n++) {
+                buffer_i[n] += other_i[n];
+                buffer_q[n] += other_q[n];
+            }
+            found = lte_cell_search_all(buffer_i, buffer_q, BUFFER_SAMPLES,
+                                        LTE_SAMPLE_RATE_HZ,
+                                        g_probe_device.full_scale, cells,
+                                        LTE_MAX_CELLS_PER_CARRIER, NULL);
+            for (k = 0; k < found; k++) {
+                seen |= cells[k].pci == 59 ? 1 : cells[k].pci == 158 ? 2 : 0;
+                wrong += cells[k].pci != 59 && cells[k].pci != 158;
+            }
+            both += seen == 3;
+            single += lte_cell_search(buffer_i, buffer_q, BUFFER_SAMPLES,
+                                      LTE_SAMPLE_RATE_HZ, &one, NULL) == 1 &&
+                      (one.pci == 59 || one.pci == 158);
+        }
+        check_msg(both >= 12, "at %.1f both are named on %d carriers of %d\n",
+                  (double)level[l], both, TWO_CELL_SEEDS);
+        check_int("and nobody else", wrong, 0);
+        check_msg(single >= 12, "the single-cell search names one on %d\n",
+                  single);
+    }
+}
+
+/*
  * Where it stops working, pinned so a change that claims to improve it has a
  * number to move.
  *
@@ -1639,6 +1688,7 @@ int main(void) {
     test_channel_shape();
     test_port_coherence();
     test_two_cells_on_one_carrier();
+    test_two_cells_under_one_peak();
     test_two_cells_needs_similar_levels();
     test_one_cell_stays_one();
     test_broadcast_channel_refuses();

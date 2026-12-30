@@ -515,9 +515,13 @@ int lte_cell_search(const float *i_samples, const float *q_samples,
  *
  * Each root is put through the same gates the single-cell path uses, at its
  * own alignment, so a cell reported here has cleared exactly what a cell
- * reported there clears. **Two cells sharing a root at different frame
- * timings are not found**: that needs the peak of the first suppressed and
- * the search re-run, and no such pair has been measured here.
+ * reported there clears. A root's one peak can hold two cells, and does at
+ * 2640 MHz, where PCI 59 and 158 send the same primary sequence at the same
+ * instant: LTE_CELLS_PER_ROOT come back, the second read in what is left of the
+ * secondary sequence with the first one's part removed. **Two cells sharing a
+ * root at different frame timings are not found**: that needs the peak of the
+ * first suppressed and the search re-run, and no such pair has been measured
+ * here.
  *
  * Ordering is by reference-signal power, which is the measurement that
  * separated 190 from 402 (-33.3 against -35.0 dBFS) -- a correlation score
@@ -532,8 +536,8 @@ int lte_cell_search(const float *i_samples, const float *q_samples,
  * and no amount of integration removes an interferer. Measured on synthetic
  * carriers: both cells come back at 1.4 dB apart and only the stronger at
  * 6.9 dB, which check-lte-dsp pins at both ends. The real pair differ by
- * 1.7 dB. Reaching further would mean subtracting the stronger cell before
- * searching again, which this does not do.
+ * 1.7 dB. Reaching further would mean subtracting all the stronger cell sends
+ * before searching again, which this does not do.
  *
  * An identity reported here has also had to predict its own reference
  * signals. That gate is not decoration: the secondary sequences of different
@@ -546,7 +550,8 @@ int lte_cell_search(const float *i_samples, const float *q_samples,
  * lte_cell_search() would give, which is always among them. When there are none
  * the first entry says what the strongest root measured to, as that does.
  */
-#define LTE_MAX_CELLS_PER_CARRIER LTE_N_ID_2_COUNT
+#define LTE_CELLS_PER_ROOT 2
+#define LTE_MAX_CELLS_PER_CARRIER (LTE_N_ID_2_COUNT * LTE_CELLS_PER_ROOT)
 
 /* What cells on one carrier are ranked by: the two sequences together. */
 static inline float lte_cell_strength(const struct lte_cell *cell) {

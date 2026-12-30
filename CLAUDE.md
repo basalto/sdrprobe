@@ -854,9 +854,11 @@ cell's broadcast reads, or when one identity is seen twice in its three to five
 looks, each identity counted on its own. A confirmation pass then revisits each
 entry: it stays if it reads or is seen twice in five, gives way to another cell
 that reads there if it never has or does not come back, and is otherwise
-dropped, which the summary counts. The line ends in `read` or `unread`, and before that carries the PSS
-correlation and the SSS margin, so a weak survivor can still be told from a
-solid one.
+dropped, which the summary counts. **A second cell of a
+carrier is listed too when its broadcast reads twice** in the twenty looks the
+pass goes on for, which the weaker of two on one primary sequence may not. The line ends in `read` or `unread`, and before that carries
+the PSS correlation and the SSS margin, so a weak survivor can still be told
+from a solid one.
 
 **A last pass asks each cell left whose it is** (`src/runtime/lte_whose_runtime.c`):
 it finds the cell again, borrows the whole-cell rate for its SIB1 and gives it
@@ -1424,6 +1426,11 @@ Tabs are presentation only, not the boundary (ADR-0010, ADR-0021).
   slides the sequence by a third of a sample in every half-frame. The identity
   has to beat the other 335 by a **factor**, which is stricter the fewer
   symbols were added; a score alone refused real cells among neighbours.
+  **The runner-up is not always what it has to beat**: at 2640 MHz PCI 59 and 158
+  send one primary sequence at the same instant and each was the other's
+  runner-up, and a cell with next to no noise is refused by its own.
+  `sss_try()` can take the winner's part out and look at what is left, so one
+  root can give two cells.
   Two measurements sit beside the identity rather than after it.
   `lte_reference_power()` is 36.214's RSRP, carrier RSSI and RSRQ over the six
   central resource blocks -- **RSRP in dBFS and not dBm**, so it compares cells
@@ -1848,8 +1855,8 @@ often and never read" is its own answer and a weak real cell lands there too.
 **The antenna-port coherence gate that suppresses those false identities is a
 gate on the *neighbours*, not on the cell the carrier is about**, and it was
 applied to both until 2026-09-09. `lte_cell_search` admits the strongest
-root's cell on the primary and secondary sequences alone -- no coherence
-anywhere -- and every other caller takes that answer, so gating it again here
+root's cell on the primary and secondary sequences, asking for coherence only
+where the second is in doubt, and every other caller takes that answer, so gating it again here
 made `lte_cell_search_all` able to report **fewer** cells than the path it
 generalises: `lte_b8_pci330_4port.bin` came back empty on 1 of its 6 blocks
 where the single-cell search returns cell 330, because two co-channel cells
@@ -2157,6 +2164,8 @@ share the header -- which is exactly what makes it hard to notice.
   its blocks** — that identity is the check a conjugated PSS cannot pass. It was
   29 until 2026-12-29, with block 25 reading a primary sequence at 0.80 and no
   secondary one, because the search looked at one half-frame of the thirteen.
+  `lte_b7_two_cells.bin` is 2640 MHz, where 59 and 158 share a primary sequence:
+  59 must be named and read in all 22 blocks and 158 in some.
   `lte_b8_three_cells.bin` is a carrier
   where cells 330, 394 and 395 share a frame boundary; 330 must be
   named in all 16 and read in at least 14, which takes adding the copies up.

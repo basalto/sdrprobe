@@ -54,9 +54,10 @@ With both fixed, SIB1 read in all 233 of the passes whose broadcast had read.
 
 ## Not done
 
-- **PCI 59 at 2640 MHz sometimes goes unread**, 7 passes of 60 in one run and 24
-  in another. The search settles on a shadow about 30 kHz away for a run of
-  blocks, or finds the primary sequence at 0.99 and refuses the secondary. That
-  is `lte_cell_search_all()`, and the view's search does it too.
-- One cell is listed for each carrier, as before, so a second cell sharing the
-  channel is not asked.
+Both of these were done next, in `.scratch/lte-more-per-carrier/issues/06`:
+
+- **PCI 59 at 2640 MHz sometimes went unread**, 7 passes of 60 in one run and 24
+  in another. This ticket blamed a shadow about 30 kHz away, and that was wrong:
+  a second real cell, PCI 158, sends the same primary sequence.
+- One cell was listed for each carrier, so a second cell sharing the channel was
+  not asked.

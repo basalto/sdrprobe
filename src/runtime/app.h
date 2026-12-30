@@ -551,6 +551,9 @@ struct lte_band_scan {
     int candidate;              /* how far along the order */
     int total;
     double step_started;
+    /* When the scan last ran. Calibration, and any other tab, holds it still
+       for as long as it is open. */
+    double last_ran;
     int settled;                /* past the tuner's settling time */
     struct lte_scan_looks looks;    /* what this one has said so far */
     struct lte_found_cell found[LTE_SCAN_MAX_FOUND];
@@ -561,9 +564,10 @@ struct lte_band_scan {
      * every entry above is revisited and asked again, and one that does not
      * repeat its identity is dropped. `confirming` says the pass is under
      * way, `confirm_index` which entry is being revisited, and
-     * `confirm_total` how many there were when it began -- the list shortens
-     * as entries fail, so it cannot be recovered afterwards, and the caption
-     * needs it to say how far along the pass is.
+     * `confirm_total` how many there were when it began, and any listed beside
+     * them since -- the list shortens as entries fail, so it cannot be
+     * recovered afterwards, and the caption needs it to say how far along the
+     * pass is.
      */
     int confirming;
     int confirm_index;
@@ -571,13 +575,11 @@ struct lte_band_scan {
     int confirm_dropped;
     /*
      * The last pass, which asks whose each cell is (lte_whose_runtime.c), when
-     * that is the purpose. `whose_stepped` is when it last ran: Calibration
-     * holds a scan still for as long as it is open.
+     * that is the purpose.
      */
     enum lte_scan_purpose purpose;
     int asking_whose;
     int whose_index;
-    double whose_stepped;
 };
 
 struct lte_view {

@@ -281,6 +281,27 @@ static int looks_at(const struct walk *w, int pci, int *decodes) {
     return 0;
 }
 
+/*
+ * Two cells with one primary sequence, sent at the same instant. One identity
+ * was kept for each root, and it had to beat its runner-up: 59 was named in 12
+ * blocks of these 22, and 158 in none.
+ */
+static void test_two_cells_under_one_peak(void) {
+    struct walk w;
+    int looks, read;
+
+    if (!walk_capture("testfiles/lte_b7_two_cells.bin", &w))
+        return;
+    check_int("twenty-two whole blocks", w.blocks_read, 22);
+    check_int("a cell in every one", w.refused, 0);
+    looks = looks_at(&w, 59, &read);
+    check_int("59 is named in all", looks, 22);
+    check_int("and read in all", read, 22);
+    looks = looks_at(&w, 158, &read);
+    check_true("158 beside it in ten or more", looks >= 10);
+    check_true("and read in eight or more", read >= 8);
+}
+
 /* And found in the blocks where the search names nobody. */
 static void test_a_known_cell_is_found_again(void) {
     struct walk alone, held;
@@ -460,6 +481,7 @@ static void test_the_refusals(void) {
 
 int main(void) {
     test_a_crowded_carrier_reads_by_adding_copies();
+    test_two_cells_under_one_peak();
     test_a_known_cell_is_found_again();
     test_band_20_reads_cell_28();
     test_band_8_reads_cell_330_on_four_ports();

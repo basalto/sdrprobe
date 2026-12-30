@@ -356,7 +356,8 @@ C sources and headers live in `src/`; hardware-free DSP test sources live in
   because the primary sequence is found by a time-domain correlation that a
   frequency error of more than a few kilohertz destroys. It also decides what a
   channel's looks add up to, `struct lte_scan_looks`, for the band scan and
-  Auto calibration both.
+  Auto calibration both, and which other cells of a carrier are listed beside
+  the one a scan confirmed, `lte_scan_add_beside()`.
 - `src/tech/nr_dsp.h` / `src/tech/nr_dsp.c` — the 5G NR cell search, primary
   and secondary sequences to a physical cell identity, at 30 kHz spacing and
   15.36 MS/s only; and the block's broadcast channel to soft bits, from its
