@@ -506,7 +506,7 @@ int stop_acquisition(struct app *app) {
 
 /* The kept samples start again at each tuning, under its frequency. Asked for
    after every retune, since a live one never restarts the worker. */
-static void ring_follow_tuning(struct app *app) {
+void ring_follow_tuning(struct app *app) {
     iq_ring_configure(&app->acq.ring, app->applied.sample_rate_hz,
                       app->device.format, app->device.full_scale,
                       app->applied.frequency_hz, app->applied_gain_tenths,

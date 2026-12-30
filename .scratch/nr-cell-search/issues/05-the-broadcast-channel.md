@@ -1,0 +1,45 @@
+# The 5G broadcast channel, to a Master Information Block
+
+Status: done
+
+`src/tech/nr_mib.c`, with the pilots and the channel in `nr_dsp.c`. Built
+2026-12-30 and reported by `--nr-scan` as a `mib` line per cell.
+
+Periods read, over one second of each recording:
+
+| Recording | Cell | Read |
+|---|---|---|
+| 3564 outside | 158 | 48 of 48 |
+| 3564 room | 59 | 48 of 48 |
+| 3620 outside | 402, 191 | 48 of 48 each |
+| 3620 room | 402, 190 | 48 of 48 each |
+| 3620 room | 191 | 40 of 41 |
+| 3727 outside | 126, 981 | 48 of 48 each |
+| 3727 outside | 652 | 11 of 48 |
+| 3727 room | 981 | 48 of 48 |
+| 3727 room | 703 | 42 of 48 |
+| 3727 room | 983 | 0 of 8 |
+
+Against noise of its own making it reads 184 of 200 at -9 dB and all at -7,
+with no wrong message, and nothing in 4000 blocks of noise alone.
+
+## What says it is right
+
+The tables came from srsRAN, OpenAirInterface and py3gpp, which agree. On air,
+beyond the parity:
+
+- The frame number goes up by exactly 2 every 20 ms through every recording,
+  but for one jump in the 3620 MHz one from the room, where samples were lost.
+- Cells on one frequency give the same settings and the same frame number.
+- The block index agrees with when the block came: 402 at index 1 and 191 at
+  index 5 are two slots apart in the standard and 1.0 ms apart in the samples.
+
+## What it says
+
+Every cell here is `sib1 1`, not barred, with 30 kHz for SIB1. So each sends
+the message with its operator in it. None is an LTE-only add-on that hides it.
+
+`control 12` is 48 resource blocks in 38.213's table 13-4: 17.28 MHz. That does
+not fit 15.36 MS/s, so reading SIB1 takes 30.72, which the B210 has not been
+tried at here, then a control channel (polar again) and a shared channel (LDPC,
+which nothing here has).

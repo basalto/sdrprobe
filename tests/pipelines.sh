@@ -221,6 +221,32 @@ fi
 }
 check_lte
 
+# A 5G band scan over a capture: one tuning, three cells sharing one frequency
+# and each on a different primary sequence. The sequences are what this checks:
+# the unit suite plants its cells with the search's own.
+check_nr() {
+    nr=testfiles/nr_n78_three_cells.bin
+    have "$nr" "${nr%.bin}.json" || return 0
+    checked
+    out=$(run headless --nr-scan 78 --file "$nr" --frequency 3619M)
+    cells=$(printf '%s\n' "$out" | sed -n 's/^cell [0-9]* \([0-9]*\) \([0-9]*\) .*/\1:\2/p' |
+            sort | tr '\n' ' ')
+    if [ "$cells" = "3620640000:190 3620640000:191 3620640000:402 " ]; then
+        report "nr_n78_three_cells.bin" "cells 190, 191 and 402 at 3620.64 MHz"
+    else
+        fail "nr_n78_three_cells.bin read '$cells'"
+    fi
+    # One carrier, so three messages that say the same.
+    checked
+    said=$(printf '%s\n' "$out" | grep -c "^mib 7930 [0-9]* block [0-9] offset 4 spacing 30 pilot 2 control 12 search 5 sib1 1 barred 0$")
+    if [ "$said" -eq 3 ]; then
+        report "nr_n78_three_cells.bin" "all three broadcasts read, and agree"
+    else
+        fail "nr_n78_three_cells.bin: $said of 3 broadcasts read as they should"
+    fi
+}
+check_nr
+
 # The whole of a cell, and the message only a recording of the whole can hold.
 # It is the only thing here that tells a misplaced control channel from a right
 # one: the unit suites write a subframe with the reader's own layout.

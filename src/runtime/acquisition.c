@@ -459,6 +459,15 @@ void *file_worker(void *arg) {
     return NULL;
 }
 
+uint64_t acquisition_stream_position(struct acquisition *acq) {
+    uint64_t at;
+
+    pthread_mutex_lock(&acq->latest.mutex);
+    at = acq->stream_pairs;
+    pthread_mutex_unlock(&acq->latest.mutex);
+    return at;
+}
+
 int consume_latest(struct acquisition *acq, struct slot_snapshot *snapshot) {
     struct latest_block *latest = &acq->latest;
     int have_new = 0;

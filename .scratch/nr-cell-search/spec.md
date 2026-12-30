@@ -1,5 +1,9 @@
 # 5G NR cell search on n28
 
+**Reopened 2026-12-29 for another band and receiver:** a B210 reads band n78,
+and the detector and the scan exist (issues 02 to 04). What follows is about
+band n28 and an RTL-SDR, and still holds there.
+
 **Closed 2026-09-02: the occupant is NR, it runs at 30 kHz, and an RTL-SDR
 cannot capture its synchronisation block. See issue 01 for the measurements.**
 The question this effort was opened to answer -- what is transmitting in

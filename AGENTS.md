@@ -357,6 +357,17 @@ C sources and headers live in `src/`; hardware-free DSP test sources live in
   frequency error of more than a few kilohertz destroys. It also decides what a
   channel's looks add up to, `struct lte_scan_looks`, for the band scan and
   Auto calibration both.
+- `src/tech/nr_dsp.h` / `src/tech/nr_dsp.c` — the 5G NR cell search, primary
+  and secondary sequences to a physical cell identity, at 30 kHz spacing and
+  15.36 MS/s only; and the block's broadcast channel to soft bits, from its
+  pilots, which also say which of its eight directions it is.
+- `src/tech/nr_mib.h` / `src/tech/nr_mib.c` — those 864 soft bits to the 5G
+  Master Information Block: two scramblings, a polar code decoded with a list
+  of eight, 24 bits of parity. It names no operator; SIB1 would.
+- `src/tech/nr_scan.h` — the 5G band scan's arithmetic: the 1.44 MHz raster,
+  seven references to a tuning, and a cell staying when its broadcast reads or
+  it comes back in two of three more looks. `src/runtime/nr_runtime.c` moves the receiver and
+  takes each look's 80 ms from the sample ring.
 - `src/tech/lte_hold.h` / `src/tech/lte_hold.c` — the cells of a carrier whose
   broadcast has been read, found again in later blocks at the place they
   have to be; and the rule for believing a message, one per identity.

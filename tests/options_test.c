@@ -196,6 +196,20 @@ static void test_conflicting_flags(void) {
     rejects("headless --lte-scan 0");
     rejects("headless --lte-scan 101");
     rejects("headless --lte-scan 20 --technology gsm");
+    /* A 5G scan is a run of its own as well. A capture is one tuning of the
+       band and has to say which; a receiver is moved, so may not. */
+    rejects("--nr-scan 78");
+    rejects("headless --nr-scan 77");
+    rejects("headless --nr-scan 78 --lte-scan 20");
+    rejects("headless --nr-scan 78 --decode --technology lte");
+    rejects("headless --nr-scan 78 --technology lte");
+    rejects("headless --nr-scan 78 --earfcn 6200");
+    rejects("headless --nr-scan 78 --survey --survey-range 791M:821M");
+    rejects("headless --nr-scan 78 --frequency 3564M");
+    rejects("headless --nr-scan 78 --sample-rate 15360000");
+    rejects("headless --nr-scan 78 --file x.bin");
+    rejects("headless --nr-scan 78 --file x.bin --frequency 3564M"
+            " --sample-rate 1920000");
     rejects("--arfcn 73 --technology adsb");
     rejects("--arfcn 0");
     rejects("--arfcn 125");
@@ -243,6 +257,7 @@ static void test_conflicting_flags(void) {
             "--file testfiles/lte_b20_pci28.bin");
     accepts("--earfcn 6200 --sample-rate 1920000");
     accepts("headless --lte-scan 20");
+    accepts("headless --nr-scan 78");
     accepts("headless --lte-scan 3");        /* the receiver says, later */
     accepts("--view spectrum --duration 5");
     accepts("headless --lte-scan 28 --gain max");
@@ -292,6 +307,17 @@ static void test_implications(void) {
                "--lte-scan did not imply the LTE technology label");
         expect(options.sample_rate == 1920000U,
                "--lte-scan did not set LTE's sample grid");
+    }
+
+    if (parse_line("headless --nr-scan 78 --file x.bin --frequency 3564M",
+                   &options) < 0) {
+        fail("--nr-scan was rejected for a capture");
+    } else {
+        expect(options.nr_scan_band == 78, "--nr-scan did not record a band");
+        expect(options.sample_rate == 15360000U,
+               "--nr-scan did not set 5G's sample grid for a capture");
+        expect(options.play_once == 1,
+               "--nr-scan would read the same samples of a capture twice");
     }
 
     if (parse_line("--technology lte", &options) < 0) {

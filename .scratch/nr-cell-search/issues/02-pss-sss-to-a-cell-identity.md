@@ -1,6 +1,6 @@
 # 02 — Primary and secondary signals to a physical cell identity
 
-Status: wontfix
+Status: done
 Blocked by: 01
 
 `src/nr_dsp.{c,h}`, a plugin beside `lte_dsp.c` (ADR-0001), reusing the FFT and
@@ -50,3 +50,6 @@ There is no version of this detector the hardware can run. Reopen only if the
 receiver changes, or if a longer capture overturns 01's measurement -- which
 would need a prefix-length correlation window and many more synchronisation
 blocks than three seconds holds.
+
+**2026-12-30 - done.** Reopened by 04: built as `src/tech/nr_dsp.c`, for the B210. The sequences agree with srsRAN's `pss_nr.c` and `sss_nr.c`, and with nine cells on air.
+The broadcast channel, out of scope above, is issue 05.

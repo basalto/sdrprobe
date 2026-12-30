@@ -1,6 +1,6 @@
 # 03 — The GSCN raster, and walking it without a window
 
-Status: wontfix
+Status: done
 Blocked by: 02
 
 `src/nr_scan.h`, the analogue of `lte_scan.h`: plain arithmetic, no receiver
@@ -33,3 +33,5 @@ for a raster walk to find if no point on it can be detected. The observation
 about the economics stands and is worth keeping -- 25 GSCN points against 300
 EARFCNs is a different design from `lte_scan.h` -- if the hardware ever
 changes.
+
+**2026-12-30 - done.** Reopened by 04: built as `src/tech/nr_scan.h` and `--nr-scan 78`, above 3 GHz only. The raster and band n78's range are 38.104 tables 5.4.3.1-1 and 5.4.3.3-1.

@@ -93,6 +93,8 @@ one that needs a person to click cannot be checked (ADR-0012):
 ./sdrprobe headless --lte-chain --earfcn 3475 --lte-chain-seconds 30
 # Find cells across a band, or find and measure a calibration reference
 ./sdrprobe headless --lte-scan 20
+# The 5G cells of band n78, on a receiver that samples at 15.36 MS/s
+./sdrprobe headless --nr-scan 78
 ./sdrprobe headless --calibrate auto --site home
 ```
 
@@ -106,7 +108,7 @@ people's work can break against, not against C symbols nobody links to:
 
 - **the command line** — flag names, their values, what they refuse;
 - **the headless reports** other programs parse — `--decode`, `--survey`,
-  `--lte-scan`, `--lte-chain`, `--calibrate`, and the `candidate` and `survey`
+  `--lte-scan`, `--nr-scan`, `--lte-chain`, `--calibrate`, and the `candidate` and `survey`
   record lines behind `scripts/survey_tool.py`;
 - **the files kept between runs** — `~/.config/sdrprobe/config`, the survey
   JSON under `surveys/`,
@@ -160,6 +162,7 @@ last tag that has it.
            [--record-seconds n] [--technology fm|adsb|gsm|lte|tetra|srd|raw]
            [--antenna name] [--site name]
            [--arfcn 1-124] [--earfcn n] [--lte-scan band]
+           [--nr-scan band]
            [--survey-range low:high] [--survey-dwell seconds]
            [--duration n] [--once] [--decode]
 ```

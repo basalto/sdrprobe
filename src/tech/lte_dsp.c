@@ -111,18 +111,30 @@ static void fft_run(float *re, float *im, int size,
     }
 }
 
-void lte_fft(float *re, float *im, int size, int inverse) {
-    float turn_re[LTE_FFT_MAX], turn_im[LTE_FFT_MAX];
+void lte_fft_plan_make(struct lte_fft_plan *plan, int size) {
+    plan->size = size >= 4 && size <= LTE_FFT_MAX ? size : 0;
+    fft_turns(plan->size, plan->turn_re, plan->turn_im);
+}
+
+void lte_fft_planned(const struct lte_fft_plan *plan, float *re, float *im,
+                     int inverse) {
     int i;
 
-    if (size < 4 || size > LTE_FFT_MAX)
+    if (!plan->size)
         return;
-    fft_turns(size, turn_re, turn_im);
-    fft_run(inverse ? im : re, inverse ? re : im, size, turn_re, turn_im);
-    for (i = 0; inverse && i < size; i++) {
-        re[i] /= (float)size;
-        im[i] /= (float)size;
+    fft_run(inverse ? im : re, inverse ? re : im, plan->size, plan->turn_re,
+            plan->turn_im);
+    for (i = 0; inverse && i < plan->size; i++) {
+        re[i] /= (float)plan->size;
+        im[i] /= (float)plan->size;
     }
+}
+
+void lte_fft(float *re, float *im, int size, int inverse) {
+    struct lte_fft_plan plan;
+
+    lte_fft_plan_make(&plan, size);
+    lte_fft_planned(&plan, re, im, inverse);
 }
 
 int lte_subcarrier_bin(int subcarrier) {

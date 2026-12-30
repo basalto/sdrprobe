@@ -36,6 +36,9 @@ make check-scan       # the band scan's coverage and the channel it chooses
 make check-adsb-analysis # trace latching, the message log, the funnel
 make check-gsm-continuity # whether consecutive SCH decodes hang together
 make check-gsm-bcch   # four bursts to a System Information message
+make check-nr-dsp     # 5G cells from samples: the sequences and the search
+make check-nr-mib     # 5G's Master Information Block, coded and read
+make check-nr-scan    # the 5G raster, its tunings, and which cells stay
 make check-lte-transport # CRC-24A, the fillers, and the circular buffer
 make check-lte-control # the LTE control region, laid out and read
 make check-lte-sib1   # a subframe 5 to a transport block, every arrangement
@@ -847,6 +850,24 @@ that reads there if it never has or does not come back, and is otherwise
 dropped, which the summary counts. The line ends in `read` or `unread`, and before that carries the PSS
 correlation and the SSS margin, so a weak survivor can still be told from a
 solid one.
+
+And a 5G band, which a survey cannot show: a synchronisation block is up for a
+fraction of a millisecond in every twenty.
+
+```sh
+./sdrprobe headless --nr-scan 78           # 3.3-3.8 GHz, about 25 s, B210 only
+./sdrprobe headless --nr-scan 78 --file captures/x.bin --frequency 3619M
+```
+
+One `cell` line per identity, ending `read` or `unread`, a `mib` line under each
+that read, then a summary. **There is no operator in it**: that is in SIB1, and
+the 5G Master Information Block says only whether the cell sends one (`sib1`)
+and where its control channel is. A cell that reads stays. Any other is asked
+about again in other samples and stays if it then reads or comes back twice in
+three, since chance passes the search in about one look of 25 at noise but names
+a different identity each time. `make probe-nr` prints a recording look by look
+and period by period, frame numbers included. It needs 15.36 MS/s, so an
+RTL-SDR is refused.
 
 Reading a band survey without a browser — the only way an agent can see what
 the survey found, since a sweep is otherwise reached by clicking:
@@ -2118,6 +2139,11 @@ share the header -- which is exactly what makes it hard to notice.
   estimator pinned at the edge of its range and half the blocks failed — and
   since TETRA channels are 25 kHz apart, a search wide enough to cover that is
   wide enough to select the neighbour.
+  `nr_n78_three_cells.bin` is 0.36 s of 5G at 15.36 MS/s, tuned to 3619 MHz.
+  It must keep reading cells **190, 191 and 402** at 3620.64 MHz, one on each
+  primary sequence, and all three broadcasts with `offset 4`, `control 12` and
+  `search 5`. The unit suites plant their cells with the reader's own sequences
+  and tables, so this is what says they are 5G's.
   `carrier_75000_bare.bin` is not a technology and that is the point: 2 s of
   the 75.0005 MHz clock artifact -- the first member of a 75 MHz x 2^n family
   clocked with this receiver, recorded here as 25 MHz x 3 until 175 and 225
