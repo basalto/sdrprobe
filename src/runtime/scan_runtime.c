@@ -108,12 +108,14 @@ void update_scan(struct app *app) {
 
 /* Starting a scan, and giving the receiver back. */
 int start_scan(struct app *app) {
+    uint32_t rate = gsm_measuring_rate(app->applied.sample_rate_hz);
+
     if (!app->receiver_mode) {
         snprintf(app->receiver_error, sizeof(app->receiver_error),
                  "Channel scan requires a live receiver");
         return -1;
     }
-    if (scan_plan_make((double)app->applied.sample_rate_hz, &app->bandscan.plan) !=
+    if (scan_plan_make((double)rate, &app->bandscan.plan) !=
         SCAN_PLAN_OK) {
         snprintf(app->receiver_error, sizeof(app->receiver_error),
                  "Channel scan requires a sample rate of at least 1 MS/s");
@@ -133,13 +135,13 @@ int start_scan(struct app *app) {
      * held keeps it: where the scan should return to has not changed.
      */
     if (receiver_lease_token_active(&app->bandscan.lease_token)) {
-        if (retune_receiver(app,
-                            (uint32_t)llround(app->bandscan.plan.first_center_hz),
-                            app->applied.ppm) < 0)
+        if (retune_receiver_at_rate(
+                app, (uint32_t)llround(app->bandscan.plan.first_center_hz),
+                rate, app->applied.ppm) < 0)
             return -1;
     } else if (receiver_borrow_at(app, &app->bandscan.lease_token,
                                   (uint32_t)llround(app->bandscan.plan.first_center_hz),
-                                  0) < 0) {
+                                  rate) < 0) {
         return -1;
     }
     app->bandscan.step_started_at = monotonic_seconds();

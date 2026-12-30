@@ -113,9 +113,12 @@ static void test_whose_a_cell_is(void) {
               "the scan ended first");
     scan.phase = NR_SCAN_WHOSE;
     check_str("yet", build()->cell[0].operators, "still to be asked");
-    ctx.can_ask_sib1 = 0;
+    ctx.can_ask_sib1 = ctx.receiver_mode = 0;
     check_str("by a narrow recording", build()->cell[0].operators,
               "the recording is too narrow");
+    ctx.receiver_mode = 1;
+    check_str("or by a slow receiver", build()->cell[0].operators,
+              "the receiver samples too slowly");
     ctx.can_ask_sib1 = 1;
     found->sib1_looks = NR_SCAN_SIB1_LOOKS;
     check_str("asked", build()->cell[0].operators, "not read in 8 looks");
@@ -128,6 +131,11 @@ static void test_whose_a_cell_is(void) {
     strcpy(found->sib1.plmn[1].mnc, "001");
     check_str("both", build()->cell[0].operators, "268-03, 001-001");
     check_int("are", said.cell[0].operators_read, 1);
+    for (found->sib1.plmn_count = 2; found->sib1.plmn_count < NR_PLMN_MAX;)
+        found->sib1.plmn[found->sib1.plmn_count++] = found->sib1.plmn[1];
+    check_size("and as many as there can be",
+               strlen(build()->cell[0].operators),
+               strlen("268-03") + 11 * strlen(", 001-001"));
 }
 
 static void test_the_order_and_the_marks(void) {

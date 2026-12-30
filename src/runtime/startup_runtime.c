@@ -57,7 +57,8 @@ int startup_begin(struct app *app, int cross_check) {
         return -1;
     }
     if (startup_session_begin(&s->session,
-                              (double)app->applied.sample_rate_hz,
+                              (double)gsm_measuring_rate(
+                                  app->applied.sample_rate_hz),
                               app->applied.ppm, gsm_reachable(app),
                               fallback_band(app), monotonic_seconds(),
                               &ev) < 0) {
@@ -109,7 +110,10 @@ void update_startup(struct app *app, int have_block) {
                                          s->pending_rate_hz,
                                          app->applied.ppm) == 0;
         else
-            ok = retune_receiver(app, s->pending_hz, app->applied.ppm) == 0;
+            ok = retune_receiver_at_rate(
+                     app, s->pending_hz,
+                     gsm_measuring_rate(app->applied.sample_rate_hz),
+                     app->applied.ppm) == 0;
         if (ok)
             startup_session_retuned(&s->session, monotonic_seconds());
         else

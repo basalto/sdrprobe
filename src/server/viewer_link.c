@@ -2301,7 +2301,7 @@ void viewer_link_publish_lte_state(struct viewer_link *link,
 void viewer_link_publish_nr_state(struct viewer_link *link,
                                   const struct nr_view_model *nvm,
                                   uint64_t now_ms) {
-    char json[16384];
+    char json[24576];
     char note[sizeof(nvm->note) * 2];
     int used, i;
 

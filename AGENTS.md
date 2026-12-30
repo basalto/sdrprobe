@@ -384,7 +384,7 @@ C sources and headers live in `src/`; hardware-free DSP test sources live in
   Two bits to a symbol, blocks not scattered.
 - `src/tech/nr_sib1_message.h` / `src/tech/nr_sib1_message.c` — SIB1's bits to
   its operators, tracking areas and cell identities, and the band it names.
-- `src/tech/nr_scan.h` — the 5G band scan's arithmetic: the 1.44 MHz raster,
+- `src/tech/nr_scan.h` — the 5G band scan's arithmetic and its state: the 1.44 MHz raster,
   seven references to a tuning, and a cell staying when its broadcast reads or
   it comes back in two of three more looks; then up to eight looks at 30.72 MS/s
   for whose each one is. `src/runtime/nr_runtime.c` moves the receiver and takes

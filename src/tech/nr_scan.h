@@ -4,6 +4,7 @@
 #include <math.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <string.h>
 
 #include "tech/nr_dsp.h"
@@ -201,16 +202,21 @@ struct nr_band_scan {
     int looks;               /* tunings looked at */
     int gscn;                /* the frequency asked about after the sweep */
     int stopped;             /* ended by a stop, not by running out of work */
+    int moved;               /* ended by something else tuning the receiver */
     char problem[200];       /* why it could not start, or go on */
-    /* The look under way. */
-    struct nr_look *look;    /* its samples, held while a scan runs */
-    int looking;
-    uint64_t look_began;     /* the stream's position then */
-    double look_limit;
-    uint32_t tuned_hz, tuned_rate_hz;
+    struct nr_look *look;    /* nr_runtime.c's, held while a scan runs */
     uint64_t began;          /* the stream's position when the scan started */
     struct nr_scan_list list;
 };
+
+/* Why a receiver that does not reach `band` cannot scan it. */
+static inline void nr_scan_say_unreachable(const struct nr_band *band,
+                                           char *out, size_t cap) {
+    snprintf(out, cap, "This receiver cannot scan 5G band %d: that takes %.0f "
+                       "to %.0f MHz at %.2f MS/s.", band->band,
+             nr_gscn_hz(band->gscn_low) / 1e6,
+             nr_gscn_hz(band->gscn_high) / 1e6, NR_SAMPLE_RATE_HZ / 1e6);
+}
 
 /* The strongest cell on the list, or -1. */
 static inline int nr_scan_strongest(const struct nr_scan_list *list) {

@@ -259,7 +259,7 @@ it says whether the command arrived and what came of it.
 `make screens NAMES="gsm lte"` photographs those tabs of the browser Viewer
 over captures -- no receiver, about ten seconds each -- into `build/screens/`,
 and the Read tool displays a PNG. Look at the ones your change touched, and at
-their neighbours; bare `make screens` takes all nineteen and two minutes, which
+their neighbours; bare `make screens` takes all twenty and two minutes, which
 is the wrong tool for a change that moved one panel.
 
 `src/tech/lte_findings.h` turns those numbers into sentences, in the broadcast

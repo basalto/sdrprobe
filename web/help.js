@@ -256,7 +256,7 @@ const HELP = {
         + 'again.'],
       ['Marks on the waterfall', 'the cells at that frequency, the strongest '
         + 'first. When a scan ends the receiver is left on the strongest '
-        + 'cell.'],
+        + 'cell, unless you moved it.'],
     ]], HELP_FREQUENCY, HELP_WATERFALL],
 
   settings: [

@@ -584,12 +584,15 @@ void viewer_link_publish_srd_state(struct viewer_link *link,
    the band scan's rows. The largest of these objects by some way -- eight
    findings of 120 characters and 24 scan rows -- so its buffer is sized for
    both rather than for the usual case. */
-void viewer_link_publish_nr_state(struct viewer_link *link,
-                                  const struct nr_view_model *nvm,
-                                  uint64_t now_ms);
 void viewer_link_publish_lte_state(struct viewer_link *link,
                                    const struct lte_view_model *lvm,
                                    uint64_t now_ms);
+
+/* The 5G screen: the band scan and the cells it has found. No tracking area or
+   cell identity: they name a mast. */
+void viewer_link_publish_nr_state(struct viewer_link *link,
+                                  const struct nr_view_model *nvm,
+                                  uint64_t now_ms);
 
 /* The Settings panel: the staged set, what is applied, whether the two
    differ, and the panel's own failure line. Paced **on time** rather than on

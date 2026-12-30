@@ -126,6 +126,40 @@ static void test_fcch_detection(void) {
  * sits somewhere else at every tuning. Here a neighbour at a tenth of the
  * tone's amplitude, fixed on the air, is heard from both.
  */
+/* The same tone, 20 dB over the noise in its own 200 kHz, at the rate a 5G
+   scan leaves the receiver at and at the one it is measured at instead. */
+static int tone_heard(uint32_t rate) {
+    enum { COUNT = 131072 };
+    static float i[COUNT], q[COUNT];
+    double noise = sqrt(0.01 * rate / 200e3);
+    struct gsm_fcch_result result;
+    unsigned seed = 1;
+    int n, k;
+
+    for (n = 0; n < COUNT; n++) {
+        double turn = 2.0 * M_PI * 467708.0 * n / rate, sum[2] = { 0.0, 0.0 };
+
+        /* Twelve uniform draws a side: near enough Gaussian, variance 1. */
+        for (k = 0; k < 24; k++) {
+            seed = seed * 1103515245u + 12345u;
+            sum[k & 1] += (double)(seed >> 16 & 0x7fff) / 32768.0 - 0.5;
+        }
+        i[n] = (float)(cos(turn) + noise * sum[0] * M_SQRT1_2);
+        q[n] = (float)(sin(turn) + noise * sum[1] * M_SQRT1_2);
+    }
+    return gsm_fcch_detect(i, q, COUNT, rate, 467708.0,
+                           GSM_FCCH_SEARCH_HALF_HZ, &result);
+}
+
+static void test_measuring_rate(void) {
+    check_int("a wide span hides the tone", tone_heard(15360000), 0);
+    check_int("the rate it is brought to does not",
+              tone_heard(gsm_measuring_rate(15360000)), 1);
+    check_int("an RTL-SDR's rate is left alone",
+              (int)gsm_measuring_rate(2048000), 2048000);
+    check_int("and its fastest", (int)gsm_measuring_rate(3200000), 3200000);
+}
+
 static void test_fcch_beside_a_neighbour(void) {
     enum { COUNT = 8192 };
     static float i[COUNT], q[COUNT];
@@ -454,6 +488,7 @@ int main(void) {
     g_probe_device = device_profile_rtlsdr("check", DEVICE_TUNER_R820T, NULL, 0);
     test_cellular_calibration();
     test_fcch_detection();
+    test_measuring_rate();
     test_fcch_beside_a_neighbour();
     test_sch_decode();
     test_sch_synthetic_channel();

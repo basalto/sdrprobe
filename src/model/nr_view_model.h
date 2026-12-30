@@ -23,8 +23,8 @@ struct nr_view_context {
     int can_ask_sib1;            /* nr_scan_can_ask_sib1() */
 };
 
-/* Six networks, the most a cell may list, each "268-001, ". */
-#define NR_VIEW_MODEL_OPERATORS 64
+/* Each network a cell may list is "268-001, ". */
+#define NR_VIEW_MODEL_OPERATORS (NR_PLMN_MAX * 9 + 1)
 /* As many as one tuning has room for. */
 #define NR_VIEW_MODEL_MARKS NR_SCAN_PER_TUNING
 

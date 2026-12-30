@@ -9,7 +9,8 @@
 #define SCAN_SECONDS_A_TUNING 0.6
 
 static void say_operators(const struct nr_found_cell *found, int scanning,
-                          int can_ask, struct nr_view_cell *out) {
+                          const struct nr_view_context *ctx,
+                          struct nr_view_cell *out) {
     const struct nr_sib1_message *sib1 = &found->sib1;
     size_t cap = sizeof(out->operators), used = 0;
     int k;
@@ -35,9 +36,11 @@ static void say_operators(const struct nr_found_cell *found, int scanning,
         break;
     case NR_SIB1_UNASKED:
         snprintf(out->operators, cap, "%s",
-                 !can_ask ? "the recording is too narrow"
-                 : scanning ? "still to be asked"
-                            : "the scan ended first");
+                 !ctx->can_ask_sib1
+                     ? ctx->receiver_mode ? "the receiver samples too slowly"
+                                          : "the recording is too narrow"
+                     : scanning ? "still to be asked"
+                                : "the scan ended first");
         break;
     }
 }
@@ -60,7 +63,8 @@ static int goes_first(const struct nr_view_cell *a,
     return a->hz != b->hz ? a->hz < b->hz : a->pss > b->pss;
 }
 
-static void list_cells(const struct nr_band_scan *scan, int can_ask,
+static void list_cells(const struct nr_band_scan *scan,
+                       const struct nr_view_context *ctx,
                        struct nr_view_model *out) {
     int i, k;
 
@@ -75,7 +79,7 @@ static void list_cells(const struct nr_band_scan *scan, int can_ask,
         cell.sss = (double)found->cell.sss;
         snprintf(cell.broadcast, sizeof(cell.broadcast), "%s",
                  say_broadcast(found, out->scanning));
-        say_operators(found, out->scanning, can_ask, &cell);
+        say_operators(found, out->scanning, ctx, &cell);
         for (k = out->cell_count++;
              k > 0 && goes_first(&cell, &out->cell[k - 1]); k--)
             out->cell[k] = out->cell[k - 1];
@@ -149,13 +153,11 @@ static void say_note(const struct nr_band_scan *scan,
     if (scan->problem[0]) {
         out->ended_badly = 1;
         snprintf(note, cap, "%s", scan->problem);
+    } else if (!ctx->can_start && ctx->receiver_mode) {
+        nr_scan_say_unreachable(ctx->band, note, cap);
     } else if (!ctx->can_start) {
-        snprintf(note, cap,
-                 ctx->receiver_mode
-                     ? "This receiver cannot scan 5G band %d: that takes %.0f "
-                       "to %.0f MHz at %.2f MS/s."
-                     : "5G band %d is %.0f to %.0f MHz, and a recording of it "
-                       "has to be at %.2f MS/s or twice that.",
+        snprintf(note, cap, "5G band %d is %.0f to %.0f MHz, and a recording "
+                            "of it has to be at %.2f MS/s or twice that.",
                  out->band, out->lower_hz / 1e6, out->upper_hz / 1e6,
                  NR_SAMPLE_RATE_HZ / 1e6);
     } else if (!scan->band) {
@@ -182,7 +184,7 @@ void nr_view_model_build(const struct nr_band_scan *scan,
     out->upper_hz = nr_gscn_hz(ctx->band->gscn_high);
     out->can_start = ctx->can_start;
     out->scanning = scan->phase != NR_SCAN_IDLE;
-    list_cells(scan, ctx->can_ask_sib1, out);
+    list_cells(scan, ctx, out);
     mark_cells(ctx->centre_hz, out);
     say_note(scan, ctx, out);
 }

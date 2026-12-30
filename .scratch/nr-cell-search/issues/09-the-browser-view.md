@@ -28,5 +28,12 @@ refuses the same two.
 - The arrangement is the other decode views': the button, the waterfall, the
   list. The list has about ten rows here, so the waterfall is the larger.
 - The receiver is left on the strongest cell when a scan ends or is stopped.
-- If something else moves the receiver, the scan ends and says so.
+- If something else moves the receiver, the scan ends and says so. The receiver
+  stays where it was put, back at 15.36 MS/s.
+- A served recording is gone through once in a scan, and a look has no join in
+  it. So one of 80 ms, as `nr_n78_control.bin` is, is too short to scan from
+  the page. `--nr-scan` reads it.
+- GSM is measured at 2 MS/s whatever rate the receiver was at
+  (`gsm_measuring_rate()`). Its tone is judged against the whole span, and from
+  the 5G tab's rate a calibration missed one 20 dB over the noise.
 - The tracking area and cell identity are not sent to the page.

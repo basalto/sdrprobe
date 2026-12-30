@@ -48,10 +48,10 @@ enum viewer_command_type {
     /*
      * `scan fm` starts the FM band-II walk, `scan lte` the LTE band walk,
      * `scan nr` the 5G one, and `scan stop` ends whichever is running -- the
-     * "Scan band" button: the FM
-     * Band II table (and its station marks) and the LTE scan list stay empty
-     * until a scan has run, and a scan takes a live receiver
-     * (`fm_scan_begin()`/`scan_start()` say so when there is none). Unlike
+     * "Scan band" button: the FM Band II table (and its station marks) and
+     * the LTE and 5G cell lists stay empty until a scan has run. FM's and
+     * LTE's take a live receiver and say so when there is none; 5G's also
+     * looks at a recording's one tuning. Unlike
      * `calibrate`, a scan applies nothing and takes no standing decision -- it
      * only fills a list -- so it needs no second deliberate act to be safe.
      */

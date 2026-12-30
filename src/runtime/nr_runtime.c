@@ -33,9 +33,15 @@
 #define CONTROL_LOOKS 80
 #define WIDE_LOOK_PAIRS (2 * NR_SCAN_LOOK_PAIRS)
 
-/* As received, at either rate, and as searched, which is the same samples or
-   a copy at half the rate. */
 struct nr_look {
+    int waiting;                 /* for its samples */
+    /* The stream's position when the ring was last emptied: a break since is
+       in what the ring holds. */
+    uint64_t kept_from;
+    double limit;
+    uint32_t tuned_hz, tuned_rate_hz;
+    /* As received, at either rate, and as searched, which is the same samples
+       or a copy at half the rate. */
     float *i, *q, *magnitude;
     size_t pairs;
     float *half_i, *half_q;
@@ -73,51 +79,57 @@ static int look_is_wide(const struct nr_look *look) {
     return look->pairs == WIDE_LOOK_PAIRS;
 }
 
-static void look_start(struct app *app) {
-    struct nr_band_scan *scan = &app->nr.scan;
-
-    scan->look->pairs = app->applied.sample_rate_hz == NR_WIDE_RATE_HZ
-                            ? WIDE_LOOK_PAIRS : NR_SCAN_LOOK_PAIRS;
-    scan->look_limit = monotonic_seconds() + LOOK_LIMIT_SECONDS;
-    scan->look_began = acquisition_stream_position(&app->acq);
-    scan->looking = 1;
-    /* A capture's worker is reading before the scan begins, and what it has
-       kept by now is the start of the file. */
-    if (app->receiver_mode)
-        ring_follow_tuning(app);
+/* Keep samples from here on. */
+static void keep_afresh(struct app *app) {
+    app->nr.scan.look->kept_from = acquisition_stream_position(&app->acq);
+    ring_follow_tuning(app);
 }
 
-/* Whether a recording has been gone through once. One being served goes round
-   again, and asking again has to be of other samples. */
+static void look_start(struct app *app) {
+    struct nr_look *look = app->nr.scan.look;
+
+    look->pairs = app->applied.sample_rate_hz == NR_WIDE_RATE_HZ
+                      ? WIDE_LOOK_PAIRS : NR_SCAN_LOOK_PAIRS;
+    look->limit = monotonic_seconds() + LOOK_LIMIT_SECONDS;
+    look->waiting = 1;
+    /* A capture has only so many samples, and those that came during the last
+       search are as good as any. */
+    if (app->receiver_mode)
+        keep_afresh(app);
+}
+
+/* Whether a served recording has gone round to where the scan began: what is
+   newest has then been heard before. */
 static int recording_heard(struct app *app) {
     uint64_t heard = acquisition_stream_position(&app->acq) -
                      app->nr.scan.began;
 
-    if (app->receiver_mode || !app->acq.bytes_per_pair)
+    if (app->receiver_mode || !app->acq.capture_loop ||
+        !app->acq.bytes_per_pair)
         return 0;
-    return heard % ACQUISITION_BREAK_PAIRS >=
+    return heard % ACQUISITION_BREAK_PAIRS >
            app->acq.capture_bytes / app->acq.bytes_per_pair;
 }
 
 /*
- * 80 ms from look_start() on, into the look. Returns 1 with them, 0 while they
- * are still coming, and -1 when they are not going to, with `problem` set
- * unless that is only a capture's end.
+ * The newest 80 ms, once the ring holds that much, into the look. Returns 1
+ * with them, 0 while they are still coming, and -1 when they are not going to,
+ * with `problem` set unless that is only a capture's end.
  */
 static int look_take(struct app *app, int ended) {
     struct nr_band_scan *scan = &app->nr.scan;
     struct nr_look *look = scan->look;
     struct iq_snapshot *held;
     uint64_t at = acquisition_stream_position(&app->acq);
+    int heard = recording_heard(app);
     size_t got;
 
-    switch (nr_look_step(at - scan->look_began >= ACQUISITION_BREAK_PAIRS,
-                         iq_ring_available_seconds(&app->acq.ring),
-                         ended || recording_heard(app),
-                         monotonic_seconds() > scan->look_limit)) {
+    switch (nr_look_step(at - look->kept_from >= ACQUISITION_BREAK_PAIRS,
+                         heard ? 0.0
+                               : iq_ring_available_seconds(&app->acq.ring),
+                         ended || heard, monotonic_seconds() > look->limit)) {
     case NR_LOOK_AFRESH:
-        scan->look_began = at;
-        ring_follow_tuning(app);
+        keep_afresh(app);
         return 0;
     case NR_LOOK_WAIT:
         return 0;
@@ -136,7 +148,7 @@ static int look_take(struct app *app, int ended) {
     }
     held = iq_ring_extract_snapshot(&app->acq.ring, 0.0, NR_SCAN_LOOK_SECONDS);
     /* A break since the test above may be in what was just taken. */
-    if (acquisition_stream_position(&app->acq) - scan->look_began >=
+    if (acquisition_stream_position(&app->acq) - look->kept_from >=
         ACQUISITION_BREAK_PAIRS) {
         iq_snapshot_free(held);
         return 0;
@@ -148,7 +160,7 @@ static int look_take(struct app *app, int ended) {
     iq_snapshot_free(held);
     /* The next look is at other samples. */
     if (!app->receiver_mode)
-        ring_follow_tuning(app);
+        keep_afresh(app);
     if (got != look->pairs) {
         snprintf(scan->problem, sizeof(scan->problem),
                  "Could not read the kept samples.");
@@ -235,28 +247,25 @@ static void look_ask_whose(const struct nr_look *look, double centre_hz,
     }
 }
 
-/* Tune for the next look. `problem` is set when it does not go. */
+/* Tune, for the next look or after the last. `problem` is set when it does not
+   go, unless it already says why the scan ended. */
 static int tune(struct app *app, double hz, uint32_t rate_hz) {
     struct nr_band_scan *scan = &app->nr.scan;
+    char why[sizeof(scan->problem)] = "";
 
     if (app->receiver_mode) {
         if (retune_receiver_at_rate(app, (uint32_t)lround(hz), rate_hz,
-                                    app->applied.ppm) < 0) {
-            snprintf(scan->problem, sizeof(scan->problem),
+                                    app->applied.ppm) < 0)
+            snprintf(why, sizeof(why),
                      "Could not tune %.3f MHz at %.2f MS/s: %.120s", hz / 1e6,
                      rate_hz / 1e6, app->receiver_error);
-            return -1;
-        }
-        if (app->applied.sample_rate_hz != rate_hz) {
-            snprintf(scan->problem, sizeof(scan->problem),
-                     "The receiver samples at %u and not %u.",
+        else if (app->applied.sample_rate_hz != rate_hz)
+            snprintf(why, sizeof(why), "The receiver samples at %u and not %u.",
                      app->applied.sample_rate_hz, rate_hz);
-            return -1;
-        }
     }
-    scan->tuned_hz = app->applied.frequency_hz;
-    scan->tuned_rate_hz = app->applied.sample_rate_hz;
-    return 0;
+    if (why[0] && !scan->problem[0])
+        memcpy(scan->problem, why, sizeof(why));
+    return why[0] ? -1 : 0;
 }
 
 /* What the capture's sidecar says against the scan, if anything. */
@@ -303,10 +312,7 @@ static int in_reach(struct app *app, const struct nr_band *band) {
     if (app->receiver_mode) {
         if (receiver_reaches(app, band))
             return 1;
-        snprintf(why, cap, "This receiver cannot scan 5G band %d: that takes "
-                           "%.0f to %.0f MHz at %.2f MS/s.", band->band,
-                 nr_gscn_hz(band->gscn_low) / 1e6,
-                 nr_gscn_hz(band->gscn_high) / 1e6, NR_SAMPLE_RATE_HZ / 1e6);
+        nr_scan_say_unreachable(band, why, cap);
         return 0;
     }
     if (!nr_scan_references(band, app->applied.frequency_hz, references)) {
@@ -343,7 +349,6 @@ static void finish(struct app *app) {
                     scan->problem[0] ? ", failed" : "");
     look_free(scan->look);
     scan->look = NULL;
-    scan->looking = 0;
     scan->phase = NR_SCAN_IDLE;
 }
 
@@ -368,6 +373,11 @@ int nr_scan_begin(struct app *app, const struct nr_band *band) {
     scan->tunings = app->receiver_mode ? nr_scan_tunings(band) : 1;
     scan->phase = NR_SCAN_SWEEP;
     scan->began = acquisition_stream_position(&app->acq);
+    scan->look->kept_from = scan->began;
+    /* What a served recording has kept may have its end and start in it. One
+       read from a script is at its start still. */
+    if (!app->receiver_mode && app->acq.capture_loop)
+        keep_afresh(app);
     debug_log_write("nr-scan", "begin band %d, %d tunings", band->band,
                     scan->tunings);
     return 0;
@@ -410,6 +420,8 @@ static int next_look(struct app *app) {
     }
     if (tune(app, nr_gscn_hz(scan->gscn), rate) < 0)
         return 0;
+    scan->look->tuned_hz = app->applied.frequency_hz;
+    scan->look->tuned_rate_hz = app->applied.sample_rate_hz;
     look_start(app);
     return 1;
 }
@@ -444,13 +456,14 @@ int nr_scan_step(struct app *app, int ended) {
 
     if (!nr_scan_running(app))
         return 0;
-    if (!scan->looking) {
+    if (!scan->look->waiting) {
         if (!next_look(app))
             finish(app);
         return 1;
     }
-    if (app->applied.frequency_hz != scan->tuned_hz ||
-        app->applied.sample_rate_hz != scan->tuned_rate_hz) {
+    if (app->applied.frequency_hz != scan->look->tuned_hz ||
+        app->applied.sample_rate_hz != scan->look->tuned_rate_hz) {
+        scan->moved = 1;
         snprintf(scan->problem, sizeof(scan->problem),
                  "The scan ended because the receiver was moved.");
         finish(app);
@@ -459,14 +472,14 @@ int nr_scan_step(struct app *app, int ended) {
     taken = look_take(app, ended);
     if (!taken)
         return 0;
-    scan->looking = 0;
+    scan->look->waiting = 0;
     if (taken > 0) {
         look_done(app);
         return 1;
     }
     if (!scan->looks && !scan->problem[0])
         snprintf(scan->problem, sizeof(scan->problem),
-                 "This capture is shorter than the %.0f ms a look takes.",
+                 "This capture is too short: a look takes %.0f ms unbroken.",
                  NR_SCAN_LOOK_SECONDS * 1e3);
     finish(app);
     return 1;
@@ -476,7 +489,8 @@ int nr_scan_step(struct app *app, int ended) {
 
 /*
  * Leave the receiver at the search's rate, on the strongest cell there is, or
- * else in the band. It is what the waterfall then shows.
+ * else in the band. It is what the waterfall then shows. Where somebody else
+ * put it is where it stays, and only the wider rate is taken back.
  */
 static void park(struct app *app, const struct nr_band *band) {
     const struct nr_band_scan *scan = &app->nr.scan;
@@ -485,6 +499,11 @@ static void park(struct app *app, const struct nr_band *band) {
 
     if (!app->receiver_mode || !receiver_reaches(app, band))
         return;
+    if (scan->moved) {
+        if (app->applied.sample_rate_hz == NR_WIDE_RATE_HZ)
+            tune(app, hz, NR_SAMPLE_RATE_HZ);
+        return;
+    }
     if (best >= 0)
         hz = nr_gscn_hz(scan->list.found[best].gscn);
     else if (hz < nr_gscn_hz(band->gscn_low) ||
@@ -500,6 +519,7 @@ const struct nr_band *nr_view_band(void) {
 void enter_nr(struct app *app) {
     if (receiver_borrow(app, &app->nr.lease_token) < 0)
         return;
+    app->nr.scan.moved = 0;
     park(app, nr_view_band());
 }
 
@@ -519,6 +539,6 @@ void update_nr(struct app *app, int ended) {
     if (!nr_scan_running(app))
         return;
     nr_scan_step(app, ended);
-    if (!nr_scan_running(app) && !app->nr.scan.problem[0])
+    if (!nr_scan_running(app))
         park(app, app->nr.scan.band);
 }

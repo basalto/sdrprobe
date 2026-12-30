@@ -296,6 +296,50 @@ static void test_a_scan_that_cannot_go_on(void) {
                strstr(app.nr.scan.problem, "no such tune") != NULL);
 }
 
+/* Ended while asking whose, which is at the wider rate. */
+static void to_the_wide_pass(void) {
+    begin();
+    enter_nr(&app);
+    on_air(GSCN, 190, 4, 0, 0);
+    start();
+    while (app.applied.sample_rate_hz != NR_WIDE_RATE_HZ) {
+        hear(20);
+        update_nr(&app, 0);
+    }
+}
+
+static void test_the_wider_rate_is_given_back(void) {
+    to_the_wide_pass();
+    app.applied.frequency_hz = 3700000000u;
+    update_nr(&app, 0);
+    check_int("moved, it ends", nr_scan_running(&app), 0);
+    check_int("at the search's rate", app.applied.sample_rate_hz,
+              NR_SAMPLE_RATE_HZ);
+    check_size("where it was moved to", app.applied.frequency_hz, 3700000000u);
+    check_true("and says so", strstr(app.nr.scan.problem, "moved") != NULL);
+
+    to_the_wide_pass();
+    clock_now += 4.0;
+    update_nr(&app, 0);
+    check_int("without samples too", app.applied.sample_rate_hz,
+              NR_SAMPLE_RATE_HZ);
+    check_int("on the strongest cell", nr_gscn_at(app.applied.frequency_hz),
+              GSCN);
+    check_true("which hides nothing",
+               strstr(app.nr.scan.problem, "USB 3") != NULL);
+
+    to_the_wide_pass();
+    refuse = 1;
+    clock_now += 4.0;
+    update_nr(&app, 0);
+    check_true("nor does a refusal then",
+               strstr(app.nr.scan.problem, "USB 3") != NULL);
+    refuse = 0;
+    leave_nr(&app);
+    check_int("and leaving gives all of it back", app.applied.sample_rate_hz,
+              HOME_RATE);
+}
+
 static void test_stopping(void) {
     begin();
     enter_nr(&app);
@@ -338,6 +382,7 @@ static void test_a_recording_is_heard_once(void) {
     begin();
     app.receiver_mode = 0;
     app.options.file_path = "no-such-capture.bin";
+    app.acq.capture_loop = 1;
     app.applied.frequency_hz = 3619000000u;
     app.applied.sample_rate_hz = NR_SAMPLE_RATE_HZ;
     app.acq.capture_bytes = (uint64_t)(0.2 * NR_SAMPLE_RATE_HZ) *
@@ -352,6 +397,26 @@ static void test_a_recording_is_heard_once(void) {
               nr_scan_standing(&app.nr.scan.list.found[0]), NR_CELL_UNASKED);
     check_int("nothing was tuned", retunes, 0);
 
+    /* 90 ms were kept before the scan, and may have the recording's end and
+       start in them. */
+    hear(90);
+    searches = 0;
+    start();
+    nr_scan_step(&app, 0);
+    nr_scan_step(&app, 0);
+    check_int("what was kept before the scan is not a look", searches, 0);
+    nr_scan_stop(&app);
+
+    /* 80 ms may come while a search runs, and are heard again once the
+       recording has gone round. */
+    start();
+    nr_scan_step(&app, 0);
+    hear(90);
+    nr_scan_step(&app, 0);
+    hear(130);
+    run_out();
+    check_int("nor is what is heard a second time", searches, 1);
+
     app.applied.sample_rate_hz = HOME_RATE;
     check_int("not at another rate", start(), -1);
     app.applied.sample_rate_hz = NR_SAMPLE_RATE_HZ;
@@ -365,6 +430,7 @@ int main(void) {
     test_what_does_not_come_back_is_dropped();
     test_a_look_waits_for_its_samples();
     test_a_scan_that_cannot_go_on();
+    test_the_wider_rate_is_given_back();
     test_stopping();
     test_a_receiver_that_cannot();
     test_a_recording_is_heard_once();

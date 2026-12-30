@@ -563,6 +563,17 @@ static void test_a_recheck_waits_for_a_walk(void) {
     update_drift_check(&app, 0);
     check_int("and then starts", (int)app.applied.frequency_hz, 957200000);
 
+    begin();
+    clock_now = 1000.0;
+    app.applied.sample_rate_hz = 15360000;
+    a_recheck_is_due();
+    update_drift_check(&app, 0);
+    check_int("from a wide rate it measures at GSM's",
+              (int)app.applied.sample_rate_hz, GSM_MEASURING_RATE_HZ);
+    drift_check_end(&app);
+    check_int("and gives the wide one back", (int)app.applied.sample_rate_hz,
+              15360000);
+
     begin_watching();
     ss->watching = 0;
     a_recheck_is_due();
