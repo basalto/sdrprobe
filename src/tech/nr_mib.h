@@ -21,7 +21,6 @@
  */
 
 #define NR_MIB_SOFT_BITS 864
-#define NR_MIB_CODE_BITS 512
 #define NR_MIB_BLOCK_BITS 56
 #define NR_MIB_PAYLOAD_BITS 32
 #define NR_MIB_BLOCKS 8            /* a period, below 6 GHz */

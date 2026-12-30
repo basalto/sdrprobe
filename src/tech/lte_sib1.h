@@ -5,6 +5,7 @@
 #include <stdint.h>
 
 #include "tech/lte_control.h"
+#include "tech/lte_dsp.h"
 
 /*
  * Finding System Information Block 1 in one sample block: samples in, the
@@ -22,7 +23,7 @@
  * a fault, and the status says which kind of nothing it was.
  */
 
-#define LTE_MAX_RATE_FACTOR 16
+#define LTE_MAX_RATE_FACTOR LTE_DECIMATE_MAX
 #define LTE_SIB1_MAX_BITS 2216
 
 /* 1, 2, 4, 8 or 16 times 1.92 MS/s: the smallest that covers `prb` blocks.
@@ -145,15 +146,6 @@ struct lte_narrow_run {
 /* Returns how many samples are ready in the run, or 0 for not enough yet. */
 size_t lte_narrow_add(struct lte_narrow_run *run,
                       const struct lte_sib1_samples *in);
-
-/*
- * A whole-cell recording down to the 1.92 MS/s grid, so the narrow chain can
- * read it. Output sample n is centred on input sample n * factor. Returns how
- * many were written.
- */
-size_t lte_decimate(const float *i_samples, const float *q_samples,
-                    size_t pair_count, int factor, float *i_out, float *q_out,
-                    size_t max);
 
 /* lte_crs_sequence() across the cell's whole width: 2 * prb values, the first
    on subcarrier *first and one every six after it. Returns how many, 0 when

@@ -40,48 +40,6 @@ int lte_rate_multiple(double sample_rate) {
     return 0;
 }
 
-size_t lte_decimate(const float *i_samples, const float *q_samples,
-                    size_t pair_count, int factor, float *i_out, float *q_out,
-                    size_t max) {
-    /* A windowed sinc cut at half the new rate. Only the middle 1.08 MHz is
-       used, so what folds back from past the edge lands outside it. */
-    float taps[8 * LTE_MAX_RATE_FACTOR + 1];
-    int half = 4 * factor, t;
-    size_t n, count = pair_count / (size_t)factor;
-    double sum = 0.0;
-
-    if (count > max)
-        count = max;
-    if (factor == 1) {
-        memcpy(i_out, i_samples, count * sizeof(*i_out));
-        memcpy(q_out, q_samples, count * sizeof(*q_out));
-        return count;
-    }
-    for (t = -half; t <= half; t++) {
-        double x = M_PI * t / factor;
-        double tap = (t ? sin(x) / x : 1.0) *
-                     (0.54 + 0.46 * cos(M_PI * t / (half + 1)));
-        taps[t + half] = (float)tap;
-        sum += tap;
-    }
-    for (t = 0; t <= 2 * half; t++)
-        taps[t] = (float)(taps[t] / sum);
-    for (n = 0; n < count; n++) {
-        long centre = (long)n * factor;
-        float si = 0.0f, sq = 0.0f;
-        for (t = -half; t <= half; t++) {
-            long at = centre + t;
-            if (at < 0 || (size_t)at >= pair_count)
-                continue;
-            si += taps[t + half] * i_samples[at];
-            sq += taps[t + half] * q_samples[at];
-        }
-        i_out[n] = si;
-        q_out[n] = sq;
-    }
-    return count;
-}
-
 /* Where a symbol's useful part begins, in a subframe `factor` times as dense
    as the narrow grid. */
 static size_t useful_offset(int symbol, int factor) {

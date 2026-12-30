@@ -251,17 +251,23 @@ The number, from one to three, of symbols at the start of a subframe that
 carry control rather than data, sent across the cell's whole width.
 _Avoid_: PCFICH value, control region size, header length
 
+**Control resource set 0**:
+The 5G counterpart of the control region for system information: a run of
+resource blocks and one to three symbols that the 5G Master Information Block
+points to, apart from the synchronisation block and wider than it.
+_Avoid_: CORESET, PDCCH region, control region
+
 **Downlink control information**:
-The short message in a subframe's control region that says which resource
-blocks carry a transmission and how it is coded. Its parity is masked with the
-identity it is addressed to.
+The short message in LTE's control region, or a 5G control resource set, that
+says which resource blocks carry a transmission and how it is coded. Its parity
+is masked with the identity it is addressed to.
 _Avoid_: DCI packet, grant, scheduling header
 
 **System Information Block 1**:
-The LTE broadcast message that says whose cell this is: its operators, tracking
-area code and LTE cell identity, and whether handsets may camp on it. Unlike
-the Master Information Block it has to be located through downlink control
-information first.
+The broadcast message, in LTE and in 5G, that says whose cell this is: its
+operators, tracking area code and cell identity, and whether handsets may camp
+on it. Unlike the Master Information Block it has to be located through downlink
+control information first.
 _Avoid_: SIB, System Information message, MIB extension
 
 **Tracking area code**:

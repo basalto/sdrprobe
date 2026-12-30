@@ -2502,3 +2502,49 @@ int lte_pbch_soft_bits(const float *i_samples, const float *q_samples,
     }
     return out;
 }
+
+size_t lte_decimate(const float *i_samples, const float *q_samples,
+                    size_t pair_count, int factor, float *i_out, float *q_out,
+                    size_t max) {
+    /* A windowed sinc cut at half the new rate. What folds back from
+       just past the edge lands just inside it: clear of an LTE cell in the
+       middle, but on the edge of a 5G block at the furthest places a look
+       covers. */
+    float taps[8 * LTE_DECIMATE_MAX + 1];
+    int half = 4 * factor, t;
+    size_t n, count = factor > 0 ? pair_count / (size_t)factor : 0;
+    double sum = 0.0;
+
+    if (factor < 1 || factor > LTE_DECIMATE_MAX)
+        return 0;
+    if (count > max)
+        count = max;
+    if (factor == 1) {
+        memcpy(i_out, i_samples, count * sizeof(*i_out));
+        memcpy(q_out, q_samples, count * sizeof(*q_out));
+        return count;
+    }
+    for (t = -half; t <= half; t++) {
+        double x = M_PI * t / factor;
+        double tap = (t ? sin(x) / x : 1.0) *
+                     (0.54 + 0.46 * cos(M_PI * t / (half + 1)));
+        taps[t + half] = (float)tap;
+        sum += tap;
+    }
+    for (t = 0; t <= 2 * half; t++)
+        taps[t] = (float)(taps[t] / sum);
+    for (n = 0; n < count; n++) {
+        long centre = (long)n * factor;
+        float si = 0.0f, sq = 0.0f;
+        for (t = -half; t <= half; t++) {
+            long at = centre + t;
+            if (at < 0 || (size_t)at >= pair_count)
+                continue;
+            si += taps[t + half] * i_samples[at];
+            sq += taps[t + half] * q_samples[at];
+        }
+        i_out[n] = si;
+        q_out[n] = sq;
+    }
+    return count;
+}

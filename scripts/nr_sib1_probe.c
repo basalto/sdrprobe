@@ -1,0 +1,81 @@
+/*
+ * What the 5G control channel says in a recording, look by look.
+ *
+ *     make probe-nr-sib1 FILE_NR=captures/x.bin FREQ_NR=3619000000
+ *
+ * The recording is at 30.72 MS/s, tuned where the second argument says in
+ * hertz. Every place where a cell may say how its SIB1 is sent gets a line,
+ * read or not, with how much its reference signals look like themselves.
+ */
+#include <stdio.h>
+#include <stdlib.h>
+
+#include "probe_capture.h"
+#include "tech/lte_dsp.h"
+#include "tech/nr_scan.h"
+#include "tech/nr_sib1.h"
+
+#define LOOKS 80
+
+int main(int argc, char **argv) {
+    static struct nr_cell cells[16];
+    static struct nr_control_look looks[LOOKS];
+    const size_t narrow = NR_SCAN_LOOK_PAIRS, pairs = 2 * narrow;
+    double references[NR_SCAN_PER_TUNING], centre = 0.0;
+    struct device_profile device;
+    float *i, *q, *ni, *nq;
+    FILE *file;
+    int part, count;
+
+    if (argc < 3 || !(centre = atof(argv[2]))) {
+        fprintf(stderr, "usage: nr_sib1_probe capture.bin centre_hz "
+                "(band n78)\n");
+        return 2;
+    }
+    file = probe_capture_open(argv[1], NR_WIDE_RATE_HZ, &device);
+    i = malloc(pairs * sizeof(*i));
+    q = malloc(pairs * sizeof(*q));
+    ni = malloc(narrow * sizeof(*ni));
+    nq = malloc(narrow * sizeof(*nq));
+    if (!file || !i || !q || !ni || !nq)
+        return 1;
+    count = nr_scan_references(nr_band_for_number(78), centre, references);
+    for (part = 0; probe_capture_read(file, &device, i, q, NULL, pairs) ==
+                   pairs; part++) {
+        int n, found;
+
+        lte_decimate(i, q, pairs, 2, ni, nq, narrow);
+        found = nr_cell_search(ni, nq, narrow, references, count, cells, 16,
+                               NULL);
+        printf("part %d found %d\n", part, found);
+        for (n = 0; n < found; n++) {
+            int k, taken;
+
+            nr_broadcast_read(ni, nq, narrow, &cells[n]);
+            taken = nr_control_find(i, q, pairs, &cells[n], looks, LOOKS);
+            printf("  cell %d reads %d block %d looks %d\n", cells[n].pci,
+                   cells[n].reads, cells[n].mib.block_index, taken);
+            for (k = 0; k < taken; k++) {
+                const struct nr_control_look *l = &looks[k];
+                const struct nr_assignment *g = &l->assignment;
+
+                printf("    frame %d slot %d symbol %d elements %d first %d "
+                       "fit %.2f ",
+                       l->frame_number, l->slot, l->symbol,
+                       l->candidate.elements, l->candidate.first,
+                       (double)l->fit);
+                if (l->read)
+                    printf("blocks %d+%d time %d interleaved %d mcs %d "
+                           "version %d other %d reserved %d\n",
+                           g->first_block,
+                           g->blocks, g->time_allocation, g->interleaved,
+                           g->modulation_coding, g->redundancy_version,
+                           g->other_information, g->reserved);
+                else
+                    printf("no parity\n");
+            }
+        }
+    }
+    fclose(file);
+    return 0;
+}

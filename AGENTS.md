@@ -365,6 +365,15 @@ C sources and headers live in `src/`; hardware-free DSP test sources live in
 - `src/tech/nr_mib.h` / `src/tech/nr_mib.c` — those 864 soft bits to the 5G
   Master Information Block: two scramblings, a polar code decoded with a list
   of eight, 24 bits of parity. It names no operator; SIB1 would.
+- `src/tech/nr_polar.h` / `src/tech/nr_polar.c` — 5G's 512-bit polar code with
+  its parity, for the Master Information Block and the control channel.
+- `src/tech/nr_control.h` / `src/tech/nr_control.c` — control resource set 0
+  with no sample in it: how wide it is and when it is sent, where in it a
+  message may be, and the downlink control information that says how SIB1 is
+  carried. 30 kHz spacing only.
+- `src/tech/nr_sib1.h` / `src/tech/nr_sib1.c` — that message out of samples at
+  30.72 MS/s, for a cell whose Master Information Block has been read. Only
+  `make probe-nr-sib1` and its check call it so far.
 - `src/tech/nr_scan.h` — the 5G band scan's arithmetic: the 1.44 MHz raster,
   seven references to a tuning, and a cell staying when its broadcast reads or
   it comes back in two of three more looks. `src/runtime/nr_runtime.c` moves the receiver and

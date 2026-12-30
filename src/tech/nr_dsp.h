@@ -48,11 +48,19 @@ struct nr_cell {
     int periods;           /* how many were added up */
     int reads;             /* of those, how many had their broadcast read */
     struct nr_mib mib;     /* and what the last of them said */
+    int mib_period;        /* which period that was, from 0 */
 };
 
 /* Either sequence, as +1 and -1, lowest subcarrier first. */
 void nr_pss_sequence(int n_id_2, float *values);
 void nr_sss_sequence(int n_id_1, int n_id_2, float *values);
+
+/* A symbol's samples from `start` with a frequency taken out. The rotation is
+   measured from `origin`, so two symbols of a block keep the phase between
+   them. */
+void nr_take_out(const float *i_samples, const float *q_samples, size_t start,
+                 size_t origin, double cycles_a_sample, float *re, float *im,
+                 int count);
 
 /* Whether the best identity stands clear of the next. */
 int nr_identity_stands(const struct nr_cell *cell);

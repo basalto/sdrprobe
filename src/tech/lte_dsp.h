@@ -651,4 +651,14 @@ void lte_symbol_fft(const float *i_samples, const float *q_samples,
    subcarrier +1 is bin 1 and subcarrier -1 is bin LTE_FFT_SIZE - 1. */
 int lte_subcarrier_bin(int subcarrier);
 
+/*
+ * Samples at a whole multiple of a rate down to that rate, so a wide recording
+ * can be searched for a cell. Output sample n is centred on input sample
+ * n * factor. Returns how many were written, 0 for a factor past the largest.
+ */
+#define LTE_DECIMATE_MAX 16
+size_t lte_decimate(const float *i_samples, const float *q_samples,
+                    size_t pair_count, int factor, float *i_out, float *q_out,
+                    size_t max);
+
 #endif
