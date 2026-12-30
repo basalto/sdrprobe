@@ -174,7 +174,7 @@ CORE_HDR=$(SRC)/core/ppm.h $(SRC)/runtime/options.h $(SRC)/runtime/config.h $(SR
 	$(SRC)/runtime/version.h $(SRC)/tech/lte_stats.h $(SRC)/tech/lte_confirm.h \
 	$(SRC)/tech/lte_findings.h $(SRC)/tech/fm_scan.h $(SRC)/core/iq_ring.h \
 	$(SRC)/core/survey_bands.h $(SRC)/model/survey_mark.h $(SRC)/runtime/acquisition.h
-DSP_HDR=$(SRC)/tech/lte_sib1_session.h $(SRC)/tech/lte_sib1_message.h \
+DSP_HDR=$(SRC)/tech/packed_bits.h $(SRC)/tech/lte_sib1_session.h $(SRC)/tech/lte_sib1_message.h \
 	$(SRC)/tech/lte_sib1.h $(SRC)/tech/lte_control.h \
 	$(SRC)/tech/lte_transport.h $(SRC)/tech/lte_turbo.h \
 	$(SRC)/tech/gsm_session.h $(SRC)/tech/tetra_session.h $(SRC)/tech/lte_session.h $(SRC)/tech/lte_hold.h $(SRC)/tech/adsb_session.h $(SRC)/tech/fm_session.h $(SRC)/core/device_profile.h $(SRC)/core/signal_probe.h $(SRC)/core/signal_findings.h $(SRC)/core/sdr_dsp.h $(SRC)/tech/gsm_dsp.h $(SRC)/tech/gsm_bcch.h $(SRC)/tech/adsb_dsp.h \
@@ -669,7 +669,8 @@ check-nr-control: $(TESTS)/nr_control_test.c $(TESTS)/check.h \
 check-nr-shared: $(TESTS)/nr_shared_test.c $(TESTS)/check.h \
 		$(SRC)/tech/nr_shared.c $(SRC)/tech/nr_shared.h \
 		$(SRC)/tech/nr_ldpc.c $(SRC)/tech/nr_ldpc.h \
-		$(SRC)/tech/nr_control.h $(SRC)/tech/lte_gold.h
+		$(SRC)/tech/nr_control.h $(SRC)/tech/lte_gold.h \
+		$(SRC)/tech/lte_convolutional.h
 	@mkdir -p $(BUILD)
 	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/nr_shared_test \
 		$(TESTS)/nr_shared_test.c $(SRC)/tech/nr_shared.c \
@@ -677,7 +678,8 @@ check-nr-shared: $(TESTS)/nr_shared_test.c $(TESTS)/check.h \
 	$(Q)./$(BUILD)/nr_shared_test
 
 check-nr-sib1-message: $(TESTS)/nr_sib1_message_test.c $(TESTS)/check.h \
-		$(SRC)/tech/nr_sib1_message.c $(SRC)/tech/nr_sib1_message.h
+		$(SRC)/tech/nr_sib1_message.c $(SRC)/tech/nr_sib1_message.h \
+		$(SRC)/tech/packed_bits.h
 	@mkdir -p $(BUILD)
 	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/nr_sib1_message_test \
 		$(TESTS)/nr_sib1_message_test.c $(SRC)/tech/nr_sib1_message.c
@@ -689,6 +691,7 @@ NR_SIB1_SRC=$(SRC)/tech/nr_sib1.c $(SRC)/tech/nr_control.c \
 	$(SRC)/tech/lte_dsp.c $(SRC)/core/sdr_dsp.c
 NR_SIB1_HDR=$(SRC)/tech/nr_sib1.h $(SRC)/tech/nr_control.h \
 	$(SRC)/tech/nr_shared.h $(SRC)/tech/nr_ldpc.h $(SRC)/tech/nr_sib1_message.h \
+	$(SRC)/tech/packed_bits.h $(SRC)/tech/lte_convolutional.h \
 	$(SRC)/tech/nr_dsp.h $(SRC)/tech/nr_mib.h $(SRC)/tech/nr_polar.h \
 	$(SRC)/tech/nr_scan.h $(SRC)/tech/lte_dsp.h $(SRC)/tech/lte_gold.h \
 	$(SRC)/core/sdr_dsp.h
@@ -1529,7 +1532,8 @@ check-lte-sib1: $(TESTS)/lte_sib1_test.c $(TESTS)/check.h $(LTE_SIB1_SRC) \
 	$(Q)./$(BUILD)/lte_sib1_test
 
 check-lte-sib1-message: $(TESTS)/lte_sib1_message_test.c $(TESTS)/check.h \
-		$(SRC)/tech/lte_sib1_message.c $(SRC)/tech/lte_sib1_message.h
+		$(SRC)/tech/lte_sib1_message.c $(SRC)/tech/lte_sib1_message.h \
+		$(SRC)/tech/packed_bits.h
 	@mkdir -p $(BUILD)
 	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/lte_sib1_message_test \
 		$(TESTS)/lte_sib1_message_test.c $(SRC)/tech/lte_sib1_message.c
@@ -1600,7 +1604,7 @@ RATE_SIB1 ?= 15360000
 probe-lte-sib1: scripts/lte_sib1_probe.c $(PROBE_HDR) $(LTE_SIB1_SRC) \
 		$(LTE_SIB1_HDR) $(SRC)/tech/lte_mib.c $(SRC)/tech/lte_mib.h \
 		$(SRC)/tech/lte_sib1_message.c $(SRC)/tech/lte_sib1_message.h \
-		$(SRC)/core/sdr_dsp.c
+		$(SRC)/tech/packed_bits.h $(SRC)/core/sdr_dsp.c
 	@mkdir -p $(BUILD)
 	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/lte_sib1_probe \
 		scripts/lte_sib1_probe.c $(LTE_SIB1_SRC) $(SRC)/tech/lte_mib.c \

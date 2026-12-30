@@ -114,6 +114,8 @@ static void test_where_and_how_much(void) {
     s = shared_for(0, 30, 1, 3);
     check_int("moves with the reference signal", s.first_symbol, 3);
     check_int("and ends where it did", s.symbols, 11);
+    s = shared_for(13, 48, 0, 3);
+    check_int("but for the shortest", s.first_symbol, 2);
     s = shared_for(3, 48, 0, 2);
     check_int("nine symbols in, one more", s.dmrs[1], 7);
     s = shared_for(4, 48, 0, 2);
@@ -179,7 +181,26 @@ static void test_a_message(void) {
         }
 }
 
-/* By hand over 200 of each: all read at -4 dB, 63 at -5 and none at -6. */
+/* Soft bits are in no unit: a recording at full scale has them past 1e12. */
+static void test_how_loud(void) {
+    static const float times[] = { 1e-9f, 1.0f, 1e14f };
+    static uint8_t message[NR_SHARED_BITS_MAX], got[NR_SHARED_BITS_MAX];
+    static float sent[NR_SHARED_SOFT_MAX], heard[NR_SHARED_SOFT_MAX];
+    struct nr_shared s = shared_for(0, 30, 1, 2);
+    int k, n;
+
+    for (k = 0; k < 3; k++) {
+        seed = 13;
+        make_message(&s, message);
+        nr_shared_encode(&s, 190, message, sent);
+        for (n = 0; n < s.soft_bits; n++)
+            heard[n] = times[k] * (0.708f * sent[n] + noise());   /* -3 dB */
+        check_int("reads at any level",
+                  nr_shared_decode(&s, 190, heard, got), 1);
+    }
+}
+
+/* By hand over 200 of each: all read at -4 dB, 59 at -5 and none at -6. */
 static void test_under_noise(void) {
     static uint8_t message[NR_SHARED_BITS_MAX], got[NR_SHARED_BITS_MAX];
     static float sent[NR_SHARED_SOFT_MAX], heard[NR_SHARED_SOFT_MAX];
@@ -214,6 +235,7 @@ int main(void) {
     test_the_code();
     test_where_and_how_much();
     test_a_message();
+    test_how_loud();
     test_under_noise();
     return check_report(
         "5G's shared channel: its code, and where SIB1 is in it");

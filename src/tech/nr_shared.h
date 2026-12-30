@@ -28,7 +28,8 @@ struct nr_shared {
 
 /* `first_dmrs_symbol` is the Master Information Block's. Returns 0, or -1 for
    an arrangement this does not cover: scattered blocks, more than two bits to
-   a symbol, or a transmission of a few symbols late in the slot. */
+   a symbol, or reference signals placed by where the transmission begins, which
+   38.214 calls mapping type B. */
 int nr_shared_from(const struct nr_assignment *assignment,
                    int first_dmrs_symbol, struct nr_shared *out);
 

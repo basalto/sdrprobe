@@ -275,8 +275,9 @@ int nr_control_find(const float *i_samples, const float *q_samples,
     return count;
 }
 
-/* Reference signals to a pair of blocks, which is the most that are sure to be
-   sent alike, and subcarriers from one to the next. */
+/* Reference signals to a pair of blocks, counted from the first of the control
+   resource set, which is the most that are sure to be sent alike: 38.214
+   section 5.1.2.3. And subcarriers from one to the next. */
 #define PAIR_DMRS 12
 #define SHARED_STEP 2
 #define SHARED_DMRS (6 * NR_CONTROL_BLOCKS_MAX)
@@ -327,6 +328,69 @@ static void add_against(double sum[2], float a_re, float a_im, float b_re,
     sum[1] += a_im * b_re - a_re * b_im;
 }
 
+/* The channel over the whole transmission: one value to a pair of blocks, as it
+   would be on the transmission's first subcarrier in the slot's first symbol,
+   and how it turns from there. */
+struct shared_channel {
+    double by_subcarrier, by_symbol;          /* radians */
+    float re[SHARED_DMRS / PAIR_DMRS], im[SHARED_DMRS / PAIR_DMRS];
+    float fit;
+};
+
+static void measure_channel(struct shared_slot *s,
+                            const struct nr_shared *shared, int pci, int slot,
+                            struct shared_channel *channel) {
+    double across[2] = { 0 }, along[2] = { 0 }, energy = 0.0;
+    int from = shared->first_block * NR_BLOCK_SUBCARRIERS;
+    int first = 6 * shared->first_block;
+    int count = 6 * shared->blocks, last = shared->dmrs_count - 1, d, n;
+
+    memset(channel, 0, sizeof(*channel));
+    for (d = 0; d <= last; d++) {
+        float p_re[SHARED_DMRS], p_im[SHARED_DMRS];
+        float *h_re = s->h_re[d], *h_im = s->h_im[d];
+        int l = shared->dmrs[d];
+
+        nr_shared_dmrs(shared, pci, slot, l, p_re, p_im);
+        for (n = 0; n < count; n++) {
+            float re = s->re[l][from + n * SHARED_STEP];
+            float im = s->im[l][from + n * SHARED_STEP];
+
+            h_re[n] = re * p_re[n] + im * p_im[n];
+            h_im[n] = im * p_re[n] - re * p_im[n];
+            if ((first + n) % PAIR_DMRS == 0)
+                continue;
+            add_against(across, h_re[n], h_im[n], h_re[n - 1], h_im[n - 1]);
+            energy += 0.5 * (h_re[n] * h_re[n] + h_im[n] * h_im[n] +
+                             h_re[n - 1] * h_re[n - 1] +
+                             h_im[n - 1] * h_im[n - 1]);
+        }
+    }
+    channel->fit = energy > 0.0
+                       ? (float)(hypot(across[0], across[1]) / energy)
+                       : 0.0f;
+    channel->by_subcarrier = atan2(across[1], across[0]) / SHARED_STEP;
+    if (last > 0) {
+        /* Between the last two, which are the fewest symbols apart. */
+        for (n = 0; n < count; n++)
+            add_against(along, s->h_re[last][n], s->h_im[last][n],
+                        s->h_re[last - 1][n], s->h_im[last - 1][n]);
+        channel->by_symbol = atan2(along[1], along[0]) /
+                             (shared->dmrs[last] - shared->dmrs[last - 1]);
+    }
+    for (d = 0; d <= last; d++)
+        for (n = 0; n < count; n++) {
+            double back = -channel->by_subcarrier * n * SHARED_STEP -
+                          channel->by_symbol * shared->dmrs[d];
+            float cosine = (float)cos(back), sine = (float)sin(back);
+
+            channel->re[(first + n) / PAIR_DMRS] +=
+                s->h_re[d][n] * cosine - s->h_im[d][n] * sine;
+            channel->im[(first + n) / PAIR_DMRS] +=
+                s->h_re[d][n] * sine + s->h_im[d][n] * cosine;
+        }
+}
+
 int nr_sib1_read(const float *i_samples, const float *q_samples,
                  size_t pair_count, double centre_hz,
                  const struct nr_cell *cell,
@@ -336,10 +400,8 @@ int nr_sib1_read(const float *i_samples, const float *q_samples,
     static _Thread_local float soft[NR_SHARED_SOFT_MAX];
     struct nr_control_set set;
     struct nr_shared shared;
-    double slope[2] = { 0 }, drift[2] = { 0 }, energy = 0.0, turn, delay;
-    float pair_re[SHARED_DMRS / PAIR_DMRS] = { 0 };
-    float pair_im[SHARED_DMRS / PAIR_DMRS] = { 0 };
-    int from, count, d, n, k, l, bit = 0, next = 0;
+    struct shared_channel channel;
+    int from, k, l, bit = 0, next = 0;
 
     memset(out, 0, sizeof(*out));
     if (!look->read || look->assignment.other_information ||
@@ -350,69 +412,29 @@ int nr_sib1_read(const float *i_samples, const float *q_samples,
         return -1;
     read_slot(i_samples, q_samples, &shared, &set, look->at,
               middle_of(cell, &set), centre_hz, &s);
+    measure_channel(&s, &shared, cell->pci, look->slot, &channel);
+    out->fit = channel.fit;
+    out->turn = (float)channel.by_symbol;
+    out->count = shared.bits;
+
     from = shared.first_block * NR_BLOCK_SUBCARRIERS;
-    count = 6 * shared.blocks;
-    for (d = 0; d < shared.dmrs_count; d++) {
-        float p_re[SHARED_DMRS], p_im[SHARED_DMRS];
-
-        l = shared.dmrs[d];
-        nr_shared_dmrs(&shared, cell->pci, look->slot, l, p_re, p_im);
-        for (n = 0; n < count; n++) {
-            float re = s.re[l][from + n * SHARED_STEP];
-            float im = s.im[l][from + n * SHARED_STEP];
-
-            s.h_re[d][n] = re * p_re[n] + im * p_im[n];
-            s.h_im[d][n] = im * p_re[n] - re * p_im[n];
-            if (n % PAIR_DMRS) {
-                add_against(slope, s.h_re[d][n], s.h_im[d][n],
-                            s.h_re[d][n - 1], s.h_im[d][n - 1]);
-                energy += 0.5 * (s.h_re[d][n] * s.h_re[d][n] +
-                                 s.h_im[d][n] * s.h_im[d][n] +
-                                 s.h_re[d][n - 1] * s.h_re[d][n - 1] +
-                                 s.h_im[d][n - 1] * s.h_im[d][n - 1]);
-            }
-        }
-        /* Between the last two, which are the fewest symbols apart. */
-        if (d == shared.dmrs_count - 1 && d > 0)
-            for (n = 0; n < count; n++)
-                add_against(drift, s.h_re[d][n], s.h_im[d][n],
-                            s.h_re[d - 1][n], s.h_im[d - 1][n]);
-    }
-    out->fit = energy > 0.0 ? (float)(hypot(slope[0], slope[1]) / energy)
-                            : 0.0f;
-    delay = atan2(slope[1], slope[0]) / SHARED_STEP;
-    turn = d > 1 ? atan2(drift[1], drift[0]) /
-                       (shared.dmrs[d - 1] - shared.dmrs[d - 2])
-                 : 0.0;
-    out->turn = (float)turn;
-
-    /* Every reference signal of a pair of blocks, turned back to one place. */
-    for (d = 0; d < shared.dmrs_count; d++)
-        for (n = 0; n < count; n++) {
-            double by = -delay * n * SHARED_STEP - turn * shared.dmrs[d];
-            float c = (float)cos(by), t = (float)sin(by);
-
-            pair_re[n / PAIR_DMRS] += s.h_re[d][n] * c - s.h_im[d][n] * t;
-            pair_im[n / PAIR_DMRS] += s.h_re[d][n] * t + s.h_im[d][n] * c;
-        }
     for (l = shared.first_symbol; l < shared.first_symbol + shared.symbols;
          l++) {
         if (next < shared.dmrs_count && l == shared.dmrs[next]) {
             next++;
             continue;
         }
-        for (k = 0; k < 2 * count; k++) {
-            int pair = k / (PAIR_DMRS * SHARED_STEP);
-            double by = delay * k + turn * l;
-            float c = (float)cos(by), t = (float)sin(by);
-            float re = pair_re[pair] * c - pair_im[pair] * t;
-            float im = pair_re[pair] * t + pair_im[pair] * c;
-            float x = s.re[l][from + k], y = s.im[l][from + k];
+        for (k = 0; k < shared.blocks * NR_BLOCK_SUBCARRIERS; k++) {
+            int pair = (from + k) / (PAIR_DMRS * SHARED_STEP);
+            double on = channel.by_subcarrier * k + channel.by_symbol * l;
+            float cosine = (float)cos(on), sine = (float)sin(on);
+            float h_re = channel.re[pair] * cosine - channel.im[pair] * sine;
+            float h_im = channel.re[pair] * sine + channel.im[pair] * cosine;
+            float re = s.re[l][from + k], im = s.im[l][from + k];
 
-            soft[bit++] = x * re + y * im;
-            soft[bit++] = y * re - x * im;
+            soft[bit++] = re * h_re + im * h_im;
+            soft[bit++] = im * h_re - re * h_im;
         }
     }
-    out->count = shared.bits;
     return nr_shared_decode(&shared, cell->pci, soft, out->bits);
 }

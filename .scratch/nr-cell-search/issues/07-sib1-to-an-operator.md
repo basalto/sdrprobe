@@ -33,13 +33,23 @@ air, beyond the 16 bits of parity:
   78, where it was heard.
 
 Against noise of its own making, by hand, for the size cell 190 sends: 200 of
-200 at -4 dB, 63 at -5, none at -6, and nothing in 2000 blocks of noise alone.
+200 at -4 dB, 59 at -5, none at -6, and nothing in 2000 blocks of noise alone.
+
+Two things this recording cannot show were wrong at first and are held by
+planted signals: a loud one, whose soft bits ran past what stood for a known
+zero (9 of 73 read at 64 times this level, 57 now), and a transmission that
+begins on an odd block, whose pairs of blocks were counted from the wrong place.
+
+The 16 not read are weak: their soft bits agree with the message known from the
+others less than those of nearly every block that read. Adding repeats together
+would be the way to have them.
 
 ## What it does not cover
 
-More than two bits to a symbol, scattered resource blocks, and the short
-transmissions late in a slot (rows 6 to 11, 15 and 16 of 38.214's table
-5.1.2.1.1-2). None is on air here. Where a transmission ends after the tenth or
+More than two bits to a symbol, scattered resource blocks, and the rows of
+38.214's table 5.1.2.1.1-2 with mapping type B (6 to 11, 15 and 16), where the
+reference signal goes by where the transmission begins and not by the slot.
+None is on air here. Where a transmission ends after the tenth or
 eleventh symbol, srsRAN has two reference symbols where this has three; no cell
 here sends one, so nothing has settled it.
 

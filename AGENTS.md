@@ -372,9 +372,10 @@ C sources and headers live in `src/`; hardware-free DSP test sources live in
   message may be, and the downlink control information that says how SIB1 is
   carried. 30 kHz spacing only.
 - `src/tech/nr_sib1.h` / `src/tech/nr_sib1.c` — that message out of samples at
-  30.72 MS/s, for a cell whose Master Information Block has been read. Only
-  `make probe-nr-sib1` and its check call it so far. Then the shared channel
-  that message points to, to SIB1's bits.
+  30.72 MS/s, for a cell whose Master Information Block has been read, and then
+  SIB1's bits out of the shared channel it points to. Only `make
+  probe-nr-sib1` and the checks call it so far.
+- `src/tech/packed_bits.h` — the bit reader LTE's and 5G's SIB1 messages share.
 - `src/tech/nr_ldpc.h` / `src/tech/nr_ldpc.c` — 5G's low-density parity-check
   code, base graph 2 and one code block, which is all system information uses.
 - `src/tech/nr_shared.h` / `src/tech/nr_shared.c` — the shared channel with no

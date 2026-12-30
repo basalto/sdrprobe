@@ -169,7 +169,8 @@ static void test_a_planted_message(void) {
 }
 
 /* SIB1 itself, with the cell's carrier starting afresh at every symbol as 5G
-   has it, for a receiver tuned to `centre_hz`. */
+   has it, for a receiver tuned to `centre_hz`. Every pair of blocks of the
+   control resource set is sent with a phase of its own, as it may be. */
 static void plant_shared(const struct nr_shared *s, int pci, int slot, long at,
                          double middle_hz, double centre_hz,
                          const uint8_t *message) {
@@ -203,6 +204,16 @@ static void plant_shared(const struct nr_shared *s, int pci, int slot, long at,
                 im[bin] = soft[bit++] * 0.70711f;
             }
         }
+        for (k = from; k < from + 12 * s->blocks; k++) {
+            int bin = (k - 288 + 1024) % 1024;
+            /* Nearly opposite, so two pairs taken for one cancel. */
+            double phase = 3.0 * (k / 24);
+            float c = (float)cos(phase), t = (float)sin(phase);
+            float was = re[bin];
+
+            re[bin] = was * c - im[bin] * t;
+            im[bin] = was * t + im[bin] * c;
+        }
         lte_fft(re, im, 1024, 1);
         for (n = -72; n < 1024; n++) {
             double turn = begins + 2.0 * M_PI * middle_hz * n /
@@ -220,7 +231,8 @@ static void plant_shared(const struct nr_shared *s, int pci, int slot, long at,
 static void test_planted_sib1(void) {
     /* A time, and the symbol of the first reference signal. */
     static const struct { int time, dmrs; } cases[] = {
-        { 0, 2 }, { 0, 3 }, { 1, 2 }, { 3, 2 }, { 4, 3 }, { 11, 2 }, { 13, 2 }
+        { 0, 2 }, { 0, 3 }, { 1, 2 }, { 3, 2 }, { 4, 3 }, { 11, 2 }, { 13, 2 },
+        { 13, 3 }
     };
     static uint8_t message[NR_SHARED_BITS_MAX];
     static struct nr_sib1_block block;

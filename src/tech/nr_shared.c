@@ -3,6 +3,7 @@
 #include <math.h>
 #include <string.h>
 
+#include "tech/lte_convolutional.h"
 #include "tech/lte_gold.h"
 #include "tech/nr_ldpc.h"
 
@@ -12,8 +13,10 @@
 #define PARITY_BITS 16
 
 /* 38.214 table 5.1.2.1.1-2: when the first reference symbol is the slot's
-   third. When it is the fourth, one that begins at 2 begins at 3 and ends
-   where it did. The rows left at nothing are the short ones. */
+   third. When it is the fourth, those that begin at 2 begin at 3 and end
+   where they did, but for row 14. The rows left at nothing are those whose
+   reference signal goes by where the transmission begins and not by the
+   slot. */
 static const struct {
     uint8_t first, symbols;
 } times[16] = {
@@ -68,13 +71,10 @@ int nr_shared_from(const struct nr_assignment *a, int first_dmrs_symbol,
     out->version = a->redundancy_version;
     out->first_symbol = times[a->time_allocation].first;
     end = out->first_symbol + times[a->time_allocation].symbols;
-    /* The row of four symbols is the one that does not move with the
-       reference signal, and cannot be used when that comes fourth. */
-    if (first_dmrs_symbol == 3 && out->first_symbol == 2) {
-        if (a->time_allocation == 13)
-            return -1;
+    /* The row of four symbols is the one that does not move. */
+    if (first_dmrs_symbol == 3 && out->first_symbol == 2 &&
+        a->time_allocation != 13)
         out->first_symbol = 3;
-    }
     out->symbols = end - out->first_symbol;
     /* The first, and up to two more by where the transmission ends: 38.211
        table 7.4.1.1.2-3. */
@@ -111,17 +111,6 @@ void nr_shared_dmrs(const struct nr_shared *s, int pci, int slot, int symbol,
     }
 }
 
-static uint32_t parity_of(const uint8_t *bits, int count) {
-    uint32_t crc = 0;
-    int i;
-
-    for (i = 0; i < count; i++) {
-        crc ^= (uint32_t)bits[i] << 15;
-        crc = (crc << 1) ^ (crc & 0x8000u ? 0x11021u : 0u);
-    }
-    return crc & 0xffffu;
-}
-
 static uint32_t scrambling(int pci) {
     return (SYSTEM_INFORMATION << 15) + (uint32_t)pci;
 }
@@ -130,7 +119,7 @@ void nr_shared_encode(const struct nr_shared *s, int pci,
                       const uint8_t *message, float *soft) {
     uint8_t block[NR_SHARED_BITS_MAX + PARITY_BITS];
     uint8_t sent[NR_SHARED_SOFT_MAX], c[NR_SHARED_SOFT_MAX];
-    uint32_t parity = parity_of(message, s->bits);
+    unsigned int parity = lte_crc16(message, s->bits);
     struct nr_ldpc code;
     int i;
 
@@ -159,7 +148,7 @@ int nr_shared_decode(const struct nr_shared *s, int pci, const float *soft,
     memset(code, 0, sizeof(code));
     nr_ldpc_add(&ldpc, mine, s->soft_bits, s->version, code);
     if (!nr_ldpc_decode(&ldpc, code, block) ||
-        parity_of(block, s->bits + PARITY_BITS))
+        lte_crc16(block, s->bits + PARITY_BITS))
         return 0;
     /* Nothing but zeros has a good parity, and is what silence reads as. */
     for (i = 0; i < s->bits; i++)

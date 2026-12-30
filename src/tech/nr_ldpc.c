@@ -10,8 +10,8 @@
 #define UNSENT 2
 #define LIFT_MAX 384
 #define ENTRIES 197
-/* A bit known beforehand to be 0. */
-#define CERTAIN 1e12f
+/* A bit known beforehand to be 0, where the surest one heard is 1. */
+#define CERTAIN 1e20f
 /* What the smallest of several is worth as an estimate of them together. */
 #define TRUST 0.75f
 #define ROUNDS 30
@@ -354,9 +354,14 @@ static int all_satisfied(const struct nr_ldpc *p, const float *value) {
 int nr_ldpc_decode(const struct nr_ldpc *p, const float *code, uint8_t *block) {
     static _Thread_local float value[NR_LDPC_CODE_MAX];
     static _Thread_local float said[ENTRIES][LIFT_MAX];
+    float surest = 0.0f;
     int round, n;
 
-    memcpy(value, code, sizeof(value));
+    for (n = 0; n < COLUMNS * p->lift; n++)
+        if (fabsf(code[n]) > surest)
+            surest = fabsf(code[n]);
+    for (n = 0; n < COLUMNS * p->lift; n++)
+        value[n] = surest > 0.0f ? code[n] / surest : 0.0f;
     for (n = p->block_bits; n < BLOCK_COLUMNS * p->lift; n++)
         value[n] = CERTAIN;
     memset(said, 0, sizeof(said));

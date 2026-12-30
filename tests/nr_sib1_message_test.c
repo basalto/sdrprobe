@@ -85,7 +85,7 @@ static void test_the_usual_one(void) {
     put(5, 0);
     put(2, 1);
     put(5, 9);
-    put(4, 2);
+    put(4, 10);                         /* the longest window */
     serving(78);
 
     check_int("reads", nr_sib1_parse(bits, used, &m), 1);
