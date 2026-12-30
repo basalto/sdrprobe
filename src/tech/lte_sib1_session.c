@@ -143,10 +143,22 @@ void lte_sib1_session_refused(struct lte_sib1_session *s) {
         c->outcome = LTE_SIB1_REFUSED;
 }
 
+/* Every cell known on the carrier but the one being read. */
+static void others_known(const struct lte_sib1_session *s,
+                         struct lte_sib1_others *out) {
+    int i;
+
+    out->count = 0;
+    for (i = 0; i < s->count && out->count < LTE_SIB1_OTHERS; i++)
+        if (i != s->current)
+            out->cell[out->count++] = s->cells[i].cell;
+}
+
 int lte_sib1_session_feed(struct lte_sib1_session *s,
                           const struct lte_sib1_samples *in, double now,
                           struct lte_sib1_work *work) {
     struct lte_sib1_cell *c = current_cell(s);
+    struct lte_sib1_others others;
     struct lte_sib1_block block;
     int result;
 
@@ -154,7 +166,8 @@ int lte_sib1_session_feed(struct lte_sib1_session *s,
         return 0;
     if (s->borrowed)
         c->seconds = now - s->borrowed_at;
-    result = lte_sib1_find(in, &c->cell, s->frequency_offset_hz, work,
+    others_known(s, &others);
+    result = lte_sib1_find(in, &c->cell, &others, s->frequency_offset_hz, work,
                            &s->combine, &block);
     if (result >= 0) {
         c->blocks_tried++;

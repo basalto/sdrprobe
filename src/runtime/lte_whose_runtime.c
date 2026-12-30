@@ -45,33 +45,35 @@ int lte_whose_begin(struct app *app, double now) {
     return tune_to_entry(app, now);
 }
 
-/* Find the entry's cell in this block and read its broadcast, which says how
-   wide the cell is. */
+/*
+ * Find the entry's cell in this block and read its broadcast, which says how
+ * wide the cell is. The others that read go to the session too, and before it:
+ * a stronger one has to be known to be taken out of this one's message.
+ */
 static void look_for_broadcast(struct app *app, struct lte_found_cell *entry) {
     const struct signal_frame *frame = &app->frame;
-    double rate = (double)app->applied.sample_rate_hz;
-    struct lte_cell cells[LTE_MAX_CELLS_PER_CARRIER];
-    struct lte_mib mib;
-    int count, i;
+    struct lte_cell_read cells[LTE_CELLS_READ_MAX];
+    int count, i, wanted;
 
     if (frame->pair_count < LTE_HALF_FRAME_SAMPLES + LTE_FFT_SIZE)
         return;
     app->lte.scan.looks.taken++;
-    count = lte_cell_search_all(frame->i_samples, frame->q_samples,
-                                frame->pair_count, rate,
-                                app->device.full_scale, cells,
-                                LTE_MAX_CELLS_PER_CARRIER, NULL);
-    for (i = 0; i < count; i++) {
-        if (cells[i].pci != entry->pci ||
-            !lte_broadcast_read(frame->i_samples, frame->q_samples,
-                                frame->pair_count, rate, &cells[i], &mib, NULL,
-                                NULL))
-            continue;
-        entry->read = 1;
-        lte_sib1_session_observe(&app->lte.sib1, app->applied.frequency_hz,
-                                 &cells[i], &mib);
+    count = lte_cells_read(frame->i_samples, frame->q_samples,
+                           frame->pair_count,
+                           (double)app->applied.sample_rate_hz,
+                           app->device.full_scale, &app->lte.remainder, cells);
+    for (wanted = 0; wanted < count && (cells[wanted].cell.pci != entry->pci ||
+                                        !cells[wanted].read); wanted++)
+        ;
+    if (wanted == count)
         return;
-    }
+    entry->read = 1;
+    for (i = 0; i < count; i++)
+        if (i != wanted && cells[i].read)
+            lte_sib1_session_observe(&app->lte.sib1, app->applied.frequency_hz,
+                                     &cells[i].cell, &cells[i].mib);
+    lte_sib1_session_observe(&app->lte.sib1, app->applied.frequency_hz,
+                             &cells[wanted].cell, &cells[wanted].mib);
 }
 
 int lte_whose_step(struct app *app, double now, int have_block) {

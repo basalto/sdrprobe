@@ -1825,9 +1825,7 @@ int lte_crs_sequence(int pci, int slot, int symbol, int port, int extended_cp,
 /* The broadcast channel's resource elements.                          */
 /* ------------------------------------------------------------------ */
 
-/* The physical subcarrier a broadcast-channel index sits on: 36 either side
-   of DC, which is skipped. */
-static int pbch_subcarrier(int index) {
+int lte_pbch_subcarrier(int index) {
     return (index < 36) ? index - 36 : index - 35;
 }
 
@@ -1881,7 +1879,7 @@ static void read_symbol_at(const float *i_samples, const float *q_samples,
     symbol_fft_corrected(i_samples, q_samples, useful_start, 0, offset_hz,
                          sample_rate, full_re, full_im);
     for (index = 0; index < LTE_PBCH_SUBCARRIERS; index++) {
-        int bin = lte_subcarrier_bin(pbch_subcarrier(index));
+        int bin = lte_subcarrier_bin(lte_pbch_subcarrier(index));
         row_re[index] = full_re[bin];
         row_im[index] = full_im[bin];
     }
@@ -1897,7 +1895,7 @@ static void read_slot1_symbol(const float *i_samples, const float *q_samples,
                          subframe0_start + slot1_useful_offset(symbol), 0,
                          offset_hz, sample_rate, full_re, full_im);
     for (index = 0; index < LTE_PBCH_SUBCARRIERS; index++) {
-        int bin = lte_subcarrier_bin(pbch_subcarrier(index));
+        int bin = lte_subcarrier_bin(lte_pbch_subcarrier(index));
         row_re[index] = full_re[bin];
         row_im[index] = full_im[bin];
     }
@@ -2090,7 +2088,7 @@ int lte_reference_power(const float *i_samples, const float *q_samples,
                            cell->frequency_offset_hz, sample_rate, sync_re,
                            sync_im);
             for (k = 0; k < LTE_PBCH_SUBCARRIERS; k++) {
-                int sc = pbch_subcarrier(k);
+                int sc = lte_pbch_subcarrier(k);
                 if (sc < 0)
                     sc = -sc;
                 if (sc < LTE_SYNC_SUBCARRIERS / 2 + 1)

@@ -53,10 +53,11 @@ int lte_rate_factor(int prb) { (void)prb; return 8; }
 
 int lte_sib1_find(const struct lte_sib1_samples *in,
                   const struct lte_control_config *cfg,
+                  const struct lte_sib1_others *others,
                   double frequency_offset_hz, struct lte_sib1_work *work,
                   struct lte_sib1_combine *combine,
                   struct lte_sib1_block *out) {
-    (void)cfg; (void)frequency_offset_hz; (void)work; (void)combine;
+    (void)cfg; (void)others; (void)frequency_offset_hz; (void)work; (void)combine;
     memset(out, 0, sizeof(*out));
     return in->rate == WIDE ? answer : -1;
 }

@@ -126,7 +126,8 @@ int main(int argc, char **argv) {
            SAMPLE_BLOCK_PAIRS) {
         double began = seconds_now(), took;
         struct lte_sib1_samples in = {si, sq, got, rate, 0.0};
-        int result = lte_sib1_find(&in, &cfg, offset, &work, NULL, &block);
+        int result = lte_sib1_find(&in, &cfg, NULL, offset, &work, NULL,
+                                   &block);
         took = seconds_now() - began;
         spent += took;
         if (took > worst)

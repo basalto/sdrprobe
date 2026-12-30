@@ -46,6 +46,7 @@ make check-nr-scan    # the 5G raster, its tunings, which cells stay, and whose
 make check-nr-view    # the 5G scan step by step, and where it leaves the receiver
 make check-lte-transport # CRC-24A, the fillers, and the circular buffer
 make check-lte-control # the LTE control region, laid out and read
+make check-lte-remove # an LTE cell taken out, and the one under it
 make check-lte-sib1   # a subframe 5 to a transport block, every arrangement
 make check-lte-sib1-message # whose cell SIB1 says it is
 make check-lte-sib1-session # when to widen for SIB1, when to stop, whose it is
@@ -856,7 +857,8 @@ entry: it stays if it reads or is seen twice in five, gives way to another cell
 that reads there if it never has or does not come back, and is otherwise
 dropped, which the summary counts. **A second cell of a
 carrier is listed too when its broadcast reads twice** in the twenty looks the
-pass goes on for, which the weaker of two on one primary sequence may not. The line ends in `read` or `unread`, and before that carries
+pass goes on for. Those looks also search under the cells that read
+(`lte_cells_read()`). The line ends in `read` or `unread`, and before that carries
 the PSS correlation and the SSS margin, so a weak survivor can still be told
 from a solid one.
 
@@ -1504,6 +1506,15 @@ Tabs are presentation only, not the boundary (ADR-0010, ADR-0021).
   or when the receiver lost samples; `acq.raw_ended_at` is a clock and is not
   good to a sample. The band scan, calibration and a decimated wide capture do
   not use it.
+- `src/tech/lte_remove.{c,h}` — a cell whose broadcast has been read, taken out
+  of the block, and what is left searched again. It is how the weaker of two
+  cells that share a primary sequence **and** their reference positions is
+  found: at 2640 MHz PCI 158 was named beside 59 in none of 132 blocks and
+  reads in all of them this way. A cell found only there is reported **only if
+  it reads**. It doubles a block's search to about 75 ms, more than the 68 a
+  block lasts, so the scan's confirmation and whose-is-it passes use it and
+  nothing that runs on every block does. `lte_sib1_find()` does the same on the
+  wide grid with the `others` it is told of, their SIB1 included.
 - `src/tech/lte_control.{c,h}` and `src/tech/lte_sib1.{c,h}` — System
   Information Block 1 as far as a parity-checked transport block, from one
   sample block at the **whole-cell rate**, 1.92 x 2^n MS/s (ADR-0030).
@@ -2165,7 +2176,8 @@ share the header -- which is exactly what makes it hard to notice.
   29 until 2026-12-29, with block 25 reading a primary sequence at 0.80 and no
   secondary one, because the search looked at one half-frame of the thirteen.
   `lte_b7_two_cells.bin` is 2640 MHz, where 59 and 158 share a primary sequence:
-  59 must be named and read in all 22 blocks and 158 in some.
+  59 must be named and read in all 22 blocks, and 158 in some by the plain
+  search and in all 22 by `lte_cells_read()`.
   `lte_b8_three_cells.bin` is a carrier
   where cells 330, 394 and 395 share a frame boundary; 330 must be
   named in all 16 and read in at least 14, which takes adding the copies up.
