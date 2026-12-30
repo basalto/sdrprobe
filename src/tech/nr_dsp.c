@@ -223,15 +223,13 @@ static void score_places(struct nr_search *s, const float *i_samples,
     }
 }
 
-/* A symbol's samples from `start` with `hz` taken out. The rotation is measured
-   from `origin`, so two symbols of a block keep the phase between them. */
-static void take_out(const float *i_samples, const float *q_samples,
-                     size_t start, size_t origin, double hz,
-                     float re[NR_SYMBOL_SAMPLES], float im[NR_SYMBOL_SAMPLES]) {
-    double step = -2.0 * M_PI * hz / NR_SAMPLE_RATE_HZ;
+void nr_take_out(const float *i_samples, const float *q_samples, size_t start,
+                 size_t origin, double cycles_a_sample, float *re, float *im,
+                 int count) {
+    double step = -2.0 * M_PI * cycles_a_sample;
     int n;
 
-    for (n = 0; n < NR_SYMBOL_SAMPLES; n++) {
+    for (n = 0; n < count; n++) {
         size_t at = start + (size_t)n;
         double phase = step * (double)(at - origin);
         float c = (float)cos(phase), t = (float)sin(phase);
@@ -240,6 +238,13 @@ static void take_out(const float *i_samples, const float *q_samples,
         re[n] = i * c - q * t;
         im[n] = i * t + q * c;
     }
+}
+
+static void take_out(const float *i_samples, const float *q_samples,
+                     size_t start, size_t origin, double hz,
+                     float re[NR_SYMBOL_SAMPLES], float im[NR_SYMBOL_SAMPLES]) {
+    nr_take_out(i_samples, q_samples, start, origin, hz / NR_SAMPLE_RATE_HZ,
+                re, im, NR_SYMBOL_SAMPLES);
 }
 
 /* One symbol's 127 values. */
@@ -652,8 +657,10 @@ int nr_broadcast_read(const float *i_samples, const float *q_samples,
         int index = nr_broadcast_soft(i_samples, q_samples, pair_count, cell,
                                       period, soft, NULL);
 
-        if (index >= 0 && nr_mib_decode(soft, cell->pci, index, &cell->mib))
+        if (index >= 0 && nr_mib_decode(soft, cell->pci, index, &cell->mib)) {
             cell->reads++;
+            cell->mib_period = period;
+        }
     }
     return cell->reads;
 }
