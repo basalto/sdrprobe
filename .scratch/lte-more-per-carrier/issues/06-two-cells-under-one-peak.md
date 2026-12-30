@@ -67,9 +67,56 @@ both as 268-01 in two scans of three. Eight recordings made just after, with 158
 
 ## Not done
 
-- **The weaker of two on one peak is still missed in about four blocks of ten**
-  where its broadcast could be read, so a scan can leave it out, and its SIB1
-  often does not read beside the stronger one's.
+- The weaker of two on one peak, missed in about four blocks of ten and often
+  without its SIB1: done in 0.87.2, below.
 - Three cells on one primary sequence, or two at different instants.
 - The search still names a false identity now and then, 51 and 55 at 2640 MHz
   mostly. None ever reads, so no scan lists one.
+
+## The weaker of the two (0.87.2, 2026-12-30)
+
+59 and 158 share more than the primary sequence. Their identities are equal
+modulo 3, so with two antenna ports their reference signals are on the same
+subcarriers too, and both send SIB1 at the same time. When 158 is the weaker,
+its channel and its frequency are measured mostly from 59.
+
+**So 59 is read first and taken out.** Once its broadcast has been read, what it
+sends is known.
+
+- `lte_cells_read()` takes out the synchronisation signals, the reference signals
+  around the broadcast channel, and the broadcast, and searches again, once. A
+  cell found only there is reported only if it reads. The scan's twenty looks and
+  its last pass use it.
+- `lte_sib1_find()` is told which other cells are on the carrier. The strongest,
+  by the power of its references, is read and its format indicator, control
+  message, SIB1 and references go out of the grid.
+
+| | before | after |
+|---|---|---|
+| 158 read, three recordings with it far the weaker, blocks | 0 of 132 | 132 |
+| 158 read, `lte_b7_two_cells.bin`, blocks | 10 of 22 | 22 |
+| 158's SIB1, one-second looks in three wide recordings | 0 of 27 | 27 |
+| 59's SIB1, the same | 27 | 27 |
+
+158's SIB1 read in the first subframe tried each time, and its cell identity is
+not 59's. With 59's references alone taken out it was 20 of 27, and mostly after
+adding repeats up.
+
+Over 16 recordings at 2640 MHz, 484 blocks, both read in every block. On other
+carriers the same search reads PCI 402 under 190, and 156 under 59 at another
+frequency, in most blocks where the plain one read them in almost none.
+
+**Live**, three band 7 scans: the same seven cells in all three, each with its
+operator, 158 among them. The two were about level by then, so the recordings
+are the evidence for 158 as the weaker one.
+
+A block costs about 75 ms in place of 36, more than the 68 it lasts, which is why
+nothing that runs on every block does this.
+
+**What it cannot do.** What the stronger cell sends to its own users stays. In
+`check-lte-sib1`'s made-up pair the weaker reads 14 dB down when the other is
+otherwise idle, and only to about 6 dB down when it is full.
+
+Not done: the LTE view and `--lte-chain` still use the plain search. A strong
+cell does leave something behind: PCI 28 on EARFCN 6200, taken out of its own
+recording, still read in 1 block of 30.

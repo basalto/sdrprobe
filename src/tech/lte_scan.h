@@ -2,6 +2,7 @@
 #define LTE_SCAN_H
 
 #include "tech/lte_dsp.h"
+#include "tech/lte_remove.h"
 #include "tech/lte_sib1_session.h"
 
 /*
@@ -273,7 +274,7 @@ static inline int lte_scan_better(const struct lte_found_cell *a,
  * on one carrier could keep each other off the list for ever.
  */
 #define LTE_SCAN_IDENTITIES \
-    (LTE_SCAN_BESIDE_LOOKS * LTE_MAX_CELLS_PER_CARRIER)
+    (LTE_SCAN_BESIDE_LOOKS * LTE_CELLS_READ_MAX)
 struct lte_scan_looks {
     int taken;
     int count;

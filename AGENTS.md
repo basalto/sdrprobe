@@ -401,6 +401,10 @@ C sources and headers live in `src/`; hardware-free DSP test sources live in
   broadcast has been read, found again in later blocks at the place they
   have to be; and the rule for believing a message, one per identity.
   `--lte-chain` says `from hold` or `from search` on each cell's line.
+- `src/tech/lte_remove.h` / `src/tech/lte_remove.c` — a cell that has been read,
+  taken out of the samples, and the cells under it. For the band scan's second
+  looks. `src/tech/lte_diversity.h` is how two antenna ports send a pair of
+  symbols, which this and `lte_sib1.c` need to rebuild what a cell sent.
 - `src/tech/lte_mib.h` / `src/tech/lte_mib.c` — the LTE Master Information Block, the
   Decoder context's side of LTE and the analogue of `gsm_bcch.c`: 480 soft bits
   in, a message out. Descrambling against four candidate offsets (one

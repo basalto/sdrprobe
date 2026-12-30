@@ -231,26 +231,21 @@ static void scan_record(struct app *app, unsigned int earfcn,
 }
 
 /* One look at the channel tuned to: every cell the block holds, and whether
-   its broadcast reads. */
-static void scan_look(struct app *app) {
+   its broadcast reads. `under` is whether to look under those that do. */
+static void scan_look(struct app *app, int under) {
     const struct signal_frame *frame = &app->frame;
     struct lte_scan_looks *looks = &app->lte.scan.looks;
-    double rate = (double)app->applied.sample_rate_hz;
-    struct lte_cell cells[LTE_MAX_CELLS_PER_CARRIER];
-    struct lte_mib mib;
+    struct lte_cell_read cells[LTE_CELLS_READ_MAX];
     int count, i;
 
     looks->taken++;
-    count = lte_cell_search_all(frame->i_samples, frame->q_samples,
-                                frame->pair_count, rate,
-                                app->device.full_scale, cells,
-                                LTE_MAX_CELLS_PER_CARRIER, NULL);
+    count = lte_cells_read(frame->i_samples, frame->q_samples,
+                           frame->pair_count,
+                           (double)app->applied.sample_rate_hz,
+                           app->device.full_scale,
+                           under ? &app->lte.remainder : NULL, cells);
     for (i = 0; i < count; i++)
-        lte_scan_looks_saw(looks, &cells[i],
-                             lte_broadcast_read(frame->i_samples,
-                                                frame->q_samples,
-                                                frame->pair_count, rate,
-                                                &cells[i], &mib, NULL, NULL));
+        lte_scan_looks_saw(looks, &cells[i].cell, cells[i].read);
 }
 
 void scan_select(struct app *app, int row) {
@@ -336,7 +331,7 @@ static void scan_confirm_step(struct app *app, double now, int have_block) {
     if (!lte_scan_settled(&scan->settled, &scan->step_started, now))
         return;
     if (looked)
-        scan_look(app);
+        scan_look(app, beside);
     else if (now - scan->step_started < looks * LTE_SCAN_PROBE_SECONDS + 1.0)
         return;   /* still waiting for a block worth looking at */
 
@@ -422,7 +417,7 @@ void update_lte_scan(struct app *app, double now, int have_block) {
         app->frame.pair_count >= LTE_HALF_FRAME_SAMPLES + LTE_FFT_SIZE) {
         int best;
 
-        scan_look(app);
+        scan_look(app, 0);
         if (lte_scan_looks_want_more(&scan->looks))
             return;
         best = lte_scan_looks_best(&scan->looks);

@@ -37,7 +37,8 @@
 /* What the last block of a read is given beyond that. */
 #define LTE_SIB1_GRACE_SECONDS 1.0
 
-#define LTE_SIB1_CELLS 8
+/* The one being read, and the others there may be. */
+#define LTE_SIB1_CELLS (LTE_SIB1_OTHERS + 1)
 
 enum lte_sib1_outcome {
     LTE_SIB1_WAITING,        /* not answered yet */

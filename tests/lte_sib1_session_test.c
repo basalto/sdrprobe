@@ -22,13 +22,17 @@ int lte_rate_factor(int prb) { return prb == 50 ? 8 : prb == 6 ? 1 : 16; }
 
 static int pile_found;             /* copies there when asked */
 static double asked_seconds;
+static int others_seen, other_seen;    /* how many others, and the first */
 
 int lte_sib1_find(const struct lte_sib1_samples *in,
                   const struct lte_control_config *cfg,
+                  const struct lte_sib1_others *others,
                   double frequency_offset_hz, struct lte_sib1_work *work,
                   struct lte_sib1_combine *combine,
                   struct lte_sib1_block *out) {
     (void)work;
+    others_seen = others->count;
+    other_seen = others->count ? others->cell[0].pci : -1;
     asked++;
     asked_seconds = in->started_at;
     pile_found = combine->copies++;
@@ -147,6 +151,8 @@ static void test_two_cells_on_one_carrier(void) {
     check_int("which is wanted for itself", outcome(&s), LTE_SIB1_WAITING);
     check_int("and read", feed(&s, 0.0), 1);
     check_int("as itself", asked_cell.pci, 8);
+    check_int("knowing of one other", others_seen, 1);
+    check_int("which is the first", other_seen, 7);
     /* The search goes back and forth between them for as long as it runs. */
     observe(&s, 7, 0.0, 0);
     check_int("back to the first, still answered", outcome(&s),

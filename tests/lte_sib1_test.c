@@ -74,6 +74,7 @@ static void put_bits(const struct lte_control_config *cfg, int symbol,
 }
 
 struct message {
+    int quiet;              /* nobody else is being served */
     enum lte_dci_format format;
     int distributed, gap2, level, candidate, cfi, redundancy, mcs;
     int start, length;
@@ -114,7 +115,7 @@ static void write_subframe(const struct lte_control_config *cfg, int slot,
     memset(tx_im, 0, sizeof(tx_im));
     /* Everybody else's traffic, so that nothing decodes for want of
        interference. */
-    for (l = 0; l < LTE_SUBFRAME_SYMBOLS; l++) {
+    for (l = 0; l < LTE_SUBFRAME_SYMBOLS && !m->quiet; l++) {
         uint8_t noise[4];
         pair = 0;
         for (k = 0; k + 1 < width; k += 2) {
@@ -414,7 +415,7 @@ static int find_in_air(size_t count, double rate,
                        const struct lte_control_config *cfg, double offset_hz,
                        struct lte_sib1_block *out) {
     struct lte_sib1_samples in = {air_i, air_q, count, rate, 0.0};
-    return lte_sib1_find(&in, cfg, offset_hz, &work, NULL, out);
+    return lte_sib1_find(&in, cfg, NULL, offset_hz, &work, NULL, out);
 }
 
 static void test_from_samples(void) {
@@ -465,6 +466,65 @@ static void test_from_samples(void) {
               find_in_air(15359, rate, &cfg, offset,
                           &out), 0);
     check_int("said so", (int)out.status, LTE_SIB1_NO_SUBFRAME);
+}
+
+/*
+ * PCI 59 and 158 at 2640 MHz: one time, one bandwidth, reference signals on the
+ * same subcarriers and both messages in the same blocks, one 8 dB under the
+ * other. Read alone the weaker says nothing. The stronger serves nobody else:
+ * what it sends them cannot be taken out, and this far down would bury the
+ * control message.
+ */
+static void test_under_a_stronger_cell(void) {
+    static const int ports[3] = {1, 2, 4};
+    static struct lte_sib1_block out;
+    const double rate = 4 * LTE_SAMPLE_RATE_HZ;
+    const size_t count = 32768, start = 9001;
+    size_t n;
+    int p;
+
+    for (p = 0; p < 3; p++) {
+        struct lte_control_config strong = {59, 25, ports[p], 6, 0};
+        struct lte_control_config weak = {158, 25, ports[p], 6, 0};
+        struct lte_sib1_others others = {1, {strong}};
+        struct lte_sib1_samples in = {air_i, air_q, count, rate, 0.0};
+        struct message below = plain_message(), above = plain_message();
+
+        below.start = above.start = 8;
+        above.quiet = 1;
+        quiet_air(1.0);
+        write_subframe(&weak, 10, &below);
+        add_sync(&weak, 1);
+        add_to_air(&weak, 4, start, 310.0);
+        for (n = 0; n < count; n++) {
+            air_i[n] *= 0.4f;
+            air_q[n] *= 0.4f;
+        }
+        write_subframe(&strong, 10, &above);
+        add_sync(&strong, 1);
+        add_to_air(&strong, 4, start, 310.0);
+
+        check_int("the weaker does not read alone",
+                  lte_sib1_find(&in, &weak, NULL, 0.0, &work, NULL, &out), 0);
+        check_int("nor beside a cell that is not there",
+                  (others.cell[0].pci = 62,
+                   lte_sib1_find(&in, &weak, &others, 0.0, &work, NULL,
+                                 &out)), 0);
+        others.cell[0] = strong;
+        check_msg(lte_sib1_find(&in, &weak, &others, 0.0, &work, NULL,
+                                &out) == 1,
+                  "%d ports: not read with the stronger known", ports[p]);
+        check_true("its own bits", out.bit_count == below.bit_count &&
+                                       !memcmp(out.bits, below.bits,
+                                               (size_t)below.bit_count));
+        check_close("the offset", out.frequency_offset_hz, 310.0, 30.0);
+        others.cell[0] = weak;
+        check_int("and the stronger reads whoever is known",
+                  lte_sib1_find(&in, &strong, &others, 0.0, &work, NULL,
+                                &out), 1);
+        check_true("with its own", !memcmp(out.bits, above.bits,
+                                           (size_t)above.bit_count));
+    }
 }
 
 /*
@@ -734,6 +794,7 @@ int main(void) {
     test_wide_references();
     test_every_arrangement();
     test_from_samples();
+    test_under_a_stronger_cell();
     test_what_nothing_means();
     test_copies_add_up();
     test_a_copy_off_the_grid();
