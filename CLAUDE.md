@@ -39,7 +39,9 @@ make check-gsm-bcch   # four bursts to a System Information message
 make check-nr-dsp     # 5G cells from samples: the sequences and the search
 make check-nr-mib     # 5G's Master Information Block, coded and read
 make check-nr-control # 5G's polar code, and how SIB1's control is laid out
-make check-nr-sib1    # how a 5G cell says SIB1 is sent, planted and on air
+make check-nr-shared  # 5G's shared channel: its code, and where SIB1 is in it
+make check-nr-sib1    # 5G's SIB1 and where it is, planted and on air
+make check-nr-sib1-message # whose cell 5G's SIB1 says it is
 make check-nr-scan    # the 5G raster, its tunings, and which cells stay
 make check-lte-transport # CRC-24A, the fillers, and the circular buffer
 make check-lte-control # the LTE control region, laid out and read
@@ -872,10 +874,17 @@ a different identity each time. `make probe-nr` prints a recording look by look
 and period by period, frame numbers included. It needs 15.36 MS/s, so an
 RTL-SDR is refused.
 
-`make probe-nr-sib1` goes one step on, from a recording at **30.72 MS/s**: the
-downlink control information that says how SIB1 is sent
-(`src/tech/nr_control.c`, `nr_sib1.c`). SIB1 itself is not read, since it needs
-a decoder nothing here has. The program does not use any of this yet.
+`make probe-nr-sib1` reads **whose cell it is**, from a recording at
+**30.72 MS/s**: the downlink control information in control resource set 0
+(`src/tech/nr_control.c`), the shared channel it points to (`nr_shared.c`, with
+the LDPC code in `nr_ldpc.c`), and SIB1 (`nr_sib1_message.c`). All three cells
+at 3620.64 MHz say MCC 268 MNC 03 and band 78. The tracking area and cell
+identity are printed only with `SHOW_SIB1=identity`: they name a mast, so do not
+commit them. The program does not use any of this yet, only the probe does.
+
+Carrying the channel from one symbol to the next needs the tuned frequency
+(`centre_hz`), because a 5G cell restarts its carrier's phase at every symbol.
+With it 15 MHz out, 13 of 73 blocks read where 57 do.
 
 Reading a band survey without a browser — the only way an agent can see what
 the survey found, since a sweep is otherwise reached by clicking:
@@ -2157,8 +2166,9 @@ share the header -- which is exactly what makes it hard to notice.
   rather than vanish when the capture is cut to one look.
   `nr_n78_control.bin` is 80 ms at **30.72 MS/s** and 3619 MHz in which cells
   190, 191 and 402 say how SIB1 is sent, seven messages in all. `check-nr-sib1`
-  holds the frame, slot and blocks of each cell's strongest: the only check
-  there that the reader's tables did not also write.
+  holds the frame, slot and blocks of each cell's strongest, and that its SIB1
+  says MCC 268 MNC 03 and band 78: the only check there that the reader's
+  tables did not also write.
   `carrier_75000_bare.bin` is not a technology and that is the point: 2 s of
   the 75.0005 MHz clock artifact -- the first member of a 75 MHz x 2^n family
   clocked with this receiver, recorded here as 25 MHz x 3 until 175 and 225

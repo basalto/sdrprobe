@@ -4,6 +4,7 @@
 #include <string.h>
 
 #include "tech/lte_dsp.h"
+#include "tech/nr_shared.h"
 
 #ifndef M_PI
 #define M_PI 3.14159265358979323846
@@ -55,15 +56,13 @@ struct symbol {
     float h_im[DMRS_BLOCK * NR_CONTROL_BLOCKS_MAX];
 };
 
-/* `hz` is the middle of the set, from the tuned centre. */
-static void read_symbol(const float *i_samples, const float *q_samples,
-                        size_t start, double hz,
-                        const struct nr_control_set *set, int pci, int slot,
-                        int l, struct symbol *s) {
+/* One symbol's subcarriers, `width` of them about `hz` from the tuned
+   centre. */
+static void read_subcarriers(const float *i_samples, const float *q_samples,
+                             size_t start, double hz, int width, float *re,
+                             float *im) {
     float x[SYMBOL], y[SYMBOL];
-    float p_re[DMRS_BLOCK * NR_CONTROL_BLOCKS_MAX];
-    float p_im[DMRS_BLOCK * NR_CONTROL_BLOCKS_MAX];
-    int width = set->blocks * NR_BLOCK_SUBCARRIERS, k, n;
+    int k;
 
     nr_take_out(i_samples, q_samples, start - EARLY, start - EARLY,
                 hz / NR_WIDE_RATE_HZ, x, y, SYMBOL);
@@ -71,9 +70,22 @@ static void read_symbol(const float *i_samples, const float *q_samples,
     for (k = 0; k < width; k++) {
         int bin = (k - width / 2 + SYMBOL) % SYMBOL;
 
-        s->re[k] = x[bin];
-        s->im[k] = y[bin];
+        re[k] = x[bin];
+        im[k] = y[bin];
     }
+}
+
+/* `hz` is the middle of the set, from the tuned centre. */
+static void read_symbol(const float *i_samples, const float *q_samples,
+                        size_t start, double hz,
+                        const struct nr_control_set *set, int pci, int slot,
+                        int l, struct symbol *s) {
+    float p_re[DMRS_BLOCK * NR_CONTROL_BLOCKS_MAX];
+    float p_im[DMRS_BLOCK * NR_CONTROL_BLOCKS_MAX];
+    int k, n;
+
+    read_subcarriers(i_samples, q_samples, start, hz,
+                     set->blocks * NR_BLOCK_SUBCARRIERS, s->re, s->im);
     nr_control_dmrs(set, pci, slot, l, p_re, p_im);
     for (n = 0; n < DMRS_BLOCK * set->blocks; n++) {
         k = DMRS_FIRST + n * DMRS_STEP;
@@ -202,6 +214,17 @@ static int occasions(const struct nr_control_set *set, int search_space,
     return count;
 }
 
+/* The middle of the control resource set, from the tuned centre. */
+static double middle_of(const struct nr_cell *cell,
+                        const struct nr_control_set *set) {
+    /* The offset is counted in subcarriers of 15 kHz, up from the resource
+       block that the synchronisation block's first subcarrier is in. */
+    return cell->reference_hz + cell->offset_hz - 120 * NR_SUBCARRIER_HZ -
+           cell->mib.subcarrier_offset * NR_SUBCARRIER_HZ / 2 +
+           (set->blocks / 2 - set->below) * NR_BLOCK_SUBCARRIERS *
+               NR_SUBCARRIER_HZ;
+}
+
 int nr_control_find(const float *i_samples, const float *q_samples,
                     size_t pair_count, const struct nr_cell *cell,
                     struct nr_control_look *out, int max) {
@@ -217,12 +240,8 @@ int nr_control_find(const float *i_samples, const float *q_samples,
         nr_control_set_from(mib->control_set, &set) < 0 ||
         !(each = occasions(&set, mib->search_space, times)))
         return -1;
-    /* The offset is counted in subcarriers of 15 kHz, up from the resource
-       block that the synchronisation block's first subcarrier is in. */
     half = set.blocks * NR_BLOCK_SUBCARRIERS / 2 * NR_SUBCARRIER_HZ;
-    hz = cell->reference_hz + cell->offset_hz - 120 * NR_SUBCARRIER_HZ -
-         mib->subcarrier_offset * NR_SUBCARRIER_HZ / 2 -
-         set.below * NR_BLOCK_SUBCARRIERS * NR_SUBCARRIER_HZ + half;
+    hz = middle_of(cell, &set);
     if (fabs(hz) + half > NR_WIDE_RATE_HZ / 2)
         return -1;
 
@@ -254,4 +273,168 @@ int nr_control_find(const float *i_samples, const float *q_samples,
         }
     }
     return count;
+}
+
+/* Reference signals to a pair of blocks, counted from the first of the control
+   resource set, which is the most that are sure to be sent alike: 38.214
+   section 5.1.2.3. And subcarriers from one to the next. */
+#define PAIR_DMRS 12
+#define SHARED_STEP 2
+#define SHARED_DMRS (6 * NR_CONTROL_BLOCKS_MAX)
+
+struct shared_slot {
+    float re[NR_SLOT_SYMBOLS][SUBCARRIERS], im[NR_SLOT_SYMBOLS][SUBCARRIERS];
+    /* The channel at each reference signal, for each symbol that has them. */
+    float h_re[NR_SHARED_DMRS_MAX][SHARED_DMRS];
+    float h_im[NR_SHARED_DMRS_MAX][SHARED_DMRS];
+};
+
+/*
+ * A cell restarts its carrier's phase at every symbol (38.211 section 5.4),
+ * and the receiver does not restart its own. What is between one symbol and
+ * the next is how far the receiver's has turned meanwhile, and since one
+ * crystal runs that and the samples it comes to `centre_hz` over the rate
+ * however far out the crystal is.
+ */
+static void read_slot(const float *i_samples, const float *q_samples,
+                      const struct nr_shared *shared,
+                      const struct nr_control_set *set, size_t at, double hz,
+                      double centre_hz, struct shared_slot *s) {
+    double turns = fmod(centre_hz / NR_WIDE_RATE_HZ, 1.0);
+    int l, k, width = set->blocks * NR_BLOCK_SUBCARRIERS;
+    int last = shared->first_symbol + shared->symbols;
+
+    for (l = shared->dmrs[0] < shared->first_symbol ? shared->dmrs[0]
+                                                   : shared->first_symbol;
+         l < last; l++) {
+        double turn = 2.0 * M_PI * fmod(turns * (double)symbol_at(l), 1.0);
+        float c = (float)cos(turn), t = (float)sin(turn);
+
+        read_subcarriers(i_samples, q_samples, at + symbol_at(l), hz, width,
+                         s->re[l], s->im[l]);
+        for (k = 0; k < width; k++) {
+            float re = s->re[l][k], im = s->im[l][k];
+
+            s->re[l][k] = re * c - im * t;
+            s->im[l][k] = re * t + im * c;
+        }
+    }
+}
+
+/* a * conj(b), onto a sum. */
+static void add_against(double sum[2], float a_re, float a_im, float b_re,
+                        float b_im) {
+    sum[0] += a_re * b_re + a_im * b_im;
+    sum[1] += a_im * b_re - a_re * b_im;
+}
+
+/* The channel over the whole transmission: one value to a pair of blocks, as it
+   would be on the transmission's first subcarrier in the slot's first symbol,
+   and how it turns from there. */
+struct shared_channel {
+    double by_subcarrier, by_symbol;          /* radians */
+    float re[SHARED_DMRS / PAIR_DMRS], im[SHARED_DMRS / PAIR_DMRS];
+    float fit;
+};
+
+static void measure_channel(struct shared_slot *s,
+                            const struct nr_shared *shared, int pci, int slot,
+                            struct shared_channel *channel) {
+    double across[2] = { 0 }, along[2] = { 0 }, energy = 0.0;
+    int from = shared->first_block * NR_BLOCK_SUBCARRIERS;
+    int first = 6 * shared->first_block;
+    int count = 6 * shared->blocks, last = shared->dmrs_count - 1, d, n;
+
+    memset(channel, 0, sizeof(*channel));
+    for (d = 0; d <= last; d++) {
+        float p_re[SHARED_DMRS], p_im[SHARED_DMRS];
+        float *h_re = s->h_re[d], *h_im = s->h_im[d];
+        int l = shared->dmrs[d];
+
+        nr_shared_dmrs(shared, pci, slot, l, p_re, p_im);
+        for (n = 0; n < count; n++) {
+            float re = s->re[l][from + n * SHARED_STEP];
+            float im = s->im[l][from + n * SHARED_STEP];
+
+            h_re[n] = re * p_re[n] + im * p_im[n];
+            h_im[n] = im * p_re[n] - re * p_im[n];
+            if ((first + n) % PAIR_DMRS == 0)
+                continue;
+            add_against(across, h_re[n], h_im[n], h_re[n - 1], h_im[n - 1]);
+            energy += 0.5 * (h_re[n] * h_re[n] + h_im[n] * h_im[n] +
+                             h_re[n - 1] * h_re[n - 1] +
+                             h_im[n - 1] * h_im[n - 1]);
+        }
+    }
+    channel->fit = energy > 0.0
+                       ? (float)(hypot(across[0], across[1]) / energy)
+                       : 0.0f;
+    channel->by_subcarrier = atan2(across[1], across[0]) / SHARED_STEP;
+    if (last > 0) {
+        /* Between the last two, which are the fewest symbols apart. */
+        for (n = 0; n < count; n++)
+            add_against(along, s->h_re[last][n], s->h_im[last][n],
+                        s->h_re[last - 1][n], s->h_im[last - 1][n]);
+        channel->by_symbol = atan2(along[1], along[0]) /
+                             (shared->dmrs[last] - shared->dmrs[last - 1]);
+    }
+    for (d = 0; d <= last; d++)
+        for (n = 0; n < count; n++) {
+            double back = -channel->by_subcarrier * n * SHARED_STEP -
+                          channel->by_symbol * shared->dmrs[d];
+            float cosine = (float)cos(back), sine = (float)sin(back);
+
+            channel->re[(first + n) / PAIR_DMRS] +=
+                s->h_re[d][n] * cosine - s->h_im[d][n] * sine;
+            channel->im[(first + n) / PAIR_DMRS] +=
+                s->h_re[d][n] * sine + s->h_im[d][n] * cosine;
+        }
+}
+
+int nr_sib1_read(const float *i_samples, const float *q_samples,
+                 size_t pair_count, double centre_hz,
+                 const struct nr_cell *cell,
+                 const struct nr_control_look *look,
+                 struct nr_sib1_block *out) {
+    static _Thread_local struct shared_slot s;
+    static _Thread_local float soft[NR_SHARED_SOFT_MAX];
+    struct nr_control_set set;
+    struct nr_shared shared;
+    struct shared_channel channel;
+    int from, k, l, bit = 0, next = 0;
+
+    memset(out, 0, sizeof(*out));
+    if (!look->read || look->assignment.other_information ||
+        look->at + SLOT > pair_count ||
+        nr_control_set_from(cell->mib.control_set, &set) < 0 ||
+        nr_shared_from(&look->assignment, cell->mib.first_dmrs_symbol,
+                       &shared) < 0)
+        return -1;
+    read_slot(i_samples, q_samples, &shared, &set, look->at,
+              middle_of(cell, &set), centre_hz, &s);
+    measure_channel(&s, &shared, cell->pci, look->slot, &channel);
+    out->fit = channel.fit;
+    out->turn = (float)channel.by_symbol;
+    out->count = shared.bits;
+
+    from = shared.first_block * NR_BLOCK_SUBCARRIERS;
+    for (l = shared.first_symbol; l < shared.first_symbol + shared.symbols;
+         l++) {
+        if (next < shared.dmrs_count && l == shared.dmrs[next]) {
+            next++;
+            continue;
+        }
+        for (k = 0; k < shared.blocks * NR_BLOCK_SUBCARRIERS; k++) {
+            int pair = (from + k) / (PAIR_DMRS * SHARED_STEP);
+            double on = channel.by_subcarrier * k + channel.by_symbol * l;
+            float cosine = (float)cos(on), sine = (float)sin(on);
+            float h_re = channel.re[pair] * cosine - channel.im[pair] * sine;
+            float h_im = channel.re[pair] * sine + channel.im[pair] * cosine;
+            float re = s.re[l][from + k], im = s.im[l][from + k];
+
+            soft[bit++] = re * h_re + im * h_im;
+            soft[bit++] = im * h_re - re * h_im;
+        }
+    }
+    return nr_shared_decode(&shared, cell->pci, soft, out->bits);
 }

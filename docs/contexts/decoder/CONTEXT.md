@@ -208,9 +208,11 @@ symbols, from which the channel is measured before anything is demodulated.
 _Avoid_: Pilot tone, training sequence, sync signal
 
 **Demodulation reference signal**:
-The known symbols on every fourth subcarrier of a 5G synchronisation block's
-broadcast channel, from which that channel is measured. Which of eight
-sequences they are gives the block index.
+The known symbols a 5G cell sends among a channel's own, from which that channel
+is measured: on every fourth subcarrier of the broadcast channel and of a
+control resource set, and on every second in some symbols of the shared channel.
+In the broadcast channel, which of eight sequences they are gives the block
+index.
 _Avoid_: Pilot, pilot tone, training sequence
 
 **Master Information Block**:
@@ -271,8 +273,8 @@ control information first.
 _Avoid_: SIB, System Information message, MIB extension
 
 **Tracking area code**:
-The 16-bit number an LTE operator gives a group of cells within which a handset
-need not announce that it has moved.
+The number an operator gives a group of cells within which a handset need not
+announce that it has moved: 16 bits in LTE, 24 in 5G.
 _Avoid_: LAC, location area, TAC region
 
 **LTE cell identity**:
@@ -280,6 +282,16 @@ The 28-bit number that names one cell within its operator's network, carried in
 System Information Block 1. It names a mast; the physical cell identity is
 reused by many cells and names none.
 _Avoid_: Physical cell identity, PCI, CI, eNodeB number
+
+**5G cell identity**:
+The 36-bit counterpart of the LTE cell identity, in 5G's System Information
+Block 1. It names a mast as well.
+_Avoid_: Physical cell identity, PCI, NCI, gNodeB number
+
+**Shared channel**:
+The resource blocks that downlink control information points to, and what is sent
+in them. System Information Block 1 comes this way in LTE and in 5G.
+_Avoid_: PDSCH, data channel, traffic channel
 
 ## FM broadcast and RDS
 
