@@ -34,7 +34,7 @@ static int tune_to_entry(struct app *app, double now) {
     }
     lte_sib1_session_reset(&app->lte.sib1);
     lte_scan_looks_clear(&scan->looks);
-    scan->step_started = scan->whose_stepped = now;
+    scan->step_started = scan->last_ran = now;
     scan->settled = 0;
     return 0;
 }
@@ -81,10 +81,10 @@ int lte_whose_step(struct app *app, double now, int have_block) {
 
     /* Held still, and perhaps moved. The time it had left went by with nobody
        asking, so this cell begins again. */
-    if (now - scan->whose_stepped >= LTE_SCAN_WHOSE_PAUSE_SECONDS &&
+    if (now - scan->last_ran >= LTE_SCAN_PAUSE_SECONDS &&
         lte_sib1_give_back(app) == 0)
         return tune_to_entry(app, now) < 0;
-    scan->whose_stepped = now;
+    scan->last_ran = now;
     if (!lte_scan_settled(&scan->settled, &scan->step_started, now))
         return 0;
     if (!have_block) {

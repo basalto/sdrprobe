@@ -25,7 +25,7 @@
 
 /*
  * And past this there is little noise on it, which is when a cell can fail to
- * clear a runner-up that is only its own echo, or its twin's (sss_beside). At
+ * clear a runner-up that is only its own echo, or its twin's (sss_try). At
  * 2640 MHz, where that happens, it reads 0.8 to 1.0. Noise, and what one cell
  * leaves under another's root, reads 0.3 to 0.5.
  */
@@ -1013,6 +1013,31 @@ static void sss_read_symbols(const float *i_samples, const float *q_samples,
     }
 }
 
+/* One identity as the secondary sequence reads it: which, in which half of its
+   frame the block's first one is, and what it and the next best came to. */
+struct sss_pick {
+    int n_id_1;
+    int subframe5;
+    float score;
+    float runner_up;
+    int stands_clear;           /* of what it has to beat; the caller's */
+};
+
+/* Take one identity's part out of a differential reading. */
+static void sss_remove(struct sss_observation *seen, const float *theirs) {
+    float re = 0.0f, im = 0.0f;
+    int n;
+
+    for (n = 0; n < LTE_SSS_PAIRS; n++) {
+        re += seen->re[n] * theirs[n] / LTE_SSS_PAIRS;
+        im += seen->im[n] * theirs[n] / LTE_SSS_PAIRS;
+    }
+    for (n = 0; n < LTE_SSS_PAIRS; n++) {
+        seen->re[n] -= re * theirs[n];
+        seen->im[n] -= im * theirs[n];
+    }
+}
+
 /*
  * How well those symbols match each identity, moved by `integer` subcarriers.
  *
@@ -1021,16 +1046,26 @@ static void sss_read_symbols(const float *i_samples, const float *q_samples,
  * magnitude rather than coherently: milliseconds apart the channel and whatever
  * frequency error is left have turned the symbol by an unknown amount, and
  * adding those directly would cancel as often as it reinforced.
+ *
+ * With `count` of them in `without`, it is the best once their parts have been
+ * taken out. The runner-up is not always what an identity has to beat. Two
+ * cells can send the same primary sequence at the same instant, which is one
+ * peak with two secondary sequences under it, and then each is the other's
+ * runner-up. And a cell with next to no noise on it comes to 0.95 where its own
+ * runner-up, a sequence much like it, comes to 0.75. The differential reading
+ * of several cells is about the sum of theirs, so one can be measured and
+ * removed. Those removed are never the answer: a channel that is not flat
+ * leaves some of each.
  */
 static int sss_try(const struct sss_symbols *symbols, int integer,
-                   const struct sss_weights *weights, int *n_id_1,
-                   int *subframe5, float *score, float *runner_up,
-                   float *scores) {
+                   const struct sss_weights *weights,
+                   const struct sss_pick *without, int count,
+                   struct sss_pick *out, float *scores) {
     float total[2][LTE_N_ID_1_COUNT];
-    float best = -1.0f, second = -1.0f;
     double magnitude = 0.0;
-    int half, first, id, n;
+    int half, first, id, k, n;
 
+    memset(out, 0, sizeof(*out));
     memset(total, 0, sizeof(total));
     for (half = 0; half < symbols->count; half++) {
         struct sss_observation seen;
@@ -1038,6 +1073,9 @@ static int sss_try(const struct sss_symbols *symbols, int integer,
         for (n = 0; n < LTE_SSS_PAIRS; n++)
             magnitude += sqrt((double)seen.re[n] * seen.re[n] +
                               (double)seen.im[n] * seen.im[n]);
+        for (k = 0; k < count; k++)
+            sss_remove(&seen, weights->of[without[k].subframe5 ^ (half & 1)]
+                                         [without[k].n_id_1]);
         for (first = 0; first < 2; first++)
             for (id = 0; id < LTE_N_ID_1_COUNT; id++)
                 total[first][id] +=
@@ -1047,95 +1085,16 @@ static int sss_try(const struct sss_symbols *symbols, int integer,
         return -1;
 
     for (id = 0; id < LTE_N_ID_1_COUNT; id++) {
-        for (first = 0; first < 2; first++) {
-            float reached = (float)(total[first][id] / magnitude);
-            /* The chart wants one line, not two interleaved, so it gets the
-               better of the two at each identity. */
-            if (scores && (first == 0 || reached > scores[id]))
-                scores[id] = reached;
-            if (reached > best) {
-                second = best;
-                best = reached;
-                *n_id_1 = id;
-                *subframe5 = first;
-            } else if (reached > second) {
-                second = reached;
-            }
-        }
-    }
-    *score = best;
-    *runner_up = second < 0.0f ? 0.0f : second;
-    return 0;
-}
-
-/* One identity as the secondary sequence reads it: which, in which half of its
-   frame the block's first one is, and what it and the next best came to. */
-struct sss_pick {
-    int n_id_1;
-    int subframe5;
-    float score;
-    float runner_up;
-};
-
-/*
- * The best identity once the parts of `count` others have been taken out.
- *
- * The runner-up is not always what an identity has to beat. Two cells of one
- * operator can send the same primary sequence at the same instant, which is one
- * peak with two secondary sequences under it, and then each is the other's
- * runner-up. And a cell with next to no noise on it comes to 0.95 where its own
- * runner-up, a sequence much like it, comes to 0.75.
- *
- * The differential reading of several cells is the sum of theirs, so one can be
- * measured and removed. Those removed are never the answer: a channel that is
- * not flat leaves some of each.
- */
-static void sss_beside(const struct sss_symbols *symbols, int integer,
-                       const struct sss_weights *weights,
-                       const struct sss_pick *without, int count,
-                       struct sss_pick *out) {
-    float total[2][LTE_N_ID_1_COUNT];
-    double magnitude = 0.0;
-    int half, first, id, k, n;
-
-    memset(out, 0, sizeof(*out));
-    memset(total, 0, sizeof(total));
-    for (half = 0; half < symbols->count; half++) {
-        struct sss_observation seen;
-
-        sss_differential(symbols->re[half], symbols->im[half], integer, &seen);
-        for (n = 0; n < LTE_SSS_PAIRS; n++)
-            magnitude += sqrt((double)seen.re[n] * seen.re[n] +
-                              (double)seen.im[n] * seen.im[n]);
-        for (k = 0; k < count; k++) {
-            const float *theirs = weights->of[without[k].subframe5 ^ (half & 1)]
-                                             [without[k].n_id_1];
-            float re = 0.0f, im = 0.0f;
-
-            for (n = 0; n < LTE_SSS_PAIRS; n++) {
-                re += seen.re[n] * theirs[n] / LTE_SSS_PAIRS;
-                im += seen.im[n] * theirs[n] / LTE_SSS_PAIRS;
-            }
-            for (n = 0; n < LTE_SSS_PAIRS; n++) {
-                seen.re[n] -= re * theirs[n];
-                seen.im[n] -= im * theirs[n];
-            }
-        }
-        for (first = 0; first < 2; first++)
-            for (id = 0; id < LTE_N_ID_1_COUNT; id++)
-                total[first][id] +=
-                    sss_match(&seen, weights->of[first ^ (half & 1)][id]);
-    }
-    if (magnitude <= 0.0)
-        return;
-    for (id = 0; id < LTE_N_ID_1_COUNT; id++) {
         for (k = 0; k < count && id != without[k].n_id_1; k++)
             ;
         if (k < count)
             continue;
         for (first = 0; first < 2; first++) {
             float reached = (float)(total[first][id] / magnitude);
-
+            /* The chart wants one line, not two interleaved, so it gets the
+               better of the two at each identity. */
+            if (scores && (first == 0 || reached > scores[id]))
+                scores[id] = reached;
             if (reached > out->score) {
                 out->runner_up = out->score;
                 out->score = reached;
@@ -1146,6 +1105,7 @@ static void sss_beside(const struct sss_symbols *symbols, int integer,
             }
         }
     }
+    return 0;
 }
 
 /* One root's symbol with a known tuning error put on it. */
@@ -1270,6 +1230,72 @@ static double refine_offset(const float *i_samples, const float *q_samples,
                             size_t subframe0_start, double coarse);
 
 /*
+ * The cell one identity makes: where its frame begins, its own frequency
+ * offset, and which cyclic prefix. 0 when these samples do not hold its
+ * subframe 0, or when its reference signals were needed and are not there.
+ */
+static int cell_from_pick(const float *i_samples, const float *q_samples,
+                          size_t pair_count, double sample_rate,
+                          const struct lte_pss_result *pss,
+                          const struct sss_pick *pick, double offset,
+                          int extended_cp, int little_noise,
+                          struct lte_cell *out) {
+    struct lte_cell cell;
+    float coherence[LTE_PORT_COUNT];
+    /*
+     * The PSS found sits at a known offset into its subframe, and SSS has just
+     * said which subframe that was; a PSS from subframe 5 puts subframe 0 five
+     * subframes earlier, which may be before these samples started, in which
+     * case the next frame's is the one to report.
+     */
+    long start = (long)pss->useful_start - LTE_PSS_USEFUL_OFFSET -
+                 (pick->subframe5 ? LTE_HALF_FRAME_SAMPLES : 0);
+
+    while (start < 0)
+        start += LTE_FRAME_SAMPLES;
+    if ((size_t)start + LTE_SUBFRAME_SAMPLES > pair_count)
+        return 0;
+
+    memset(&cell, 0, sizeof(cell));
+    cell.detected = 1;
+    cell.n_id_1 = pick->n_id_1;
+    cell.n_id_2 = pss->n_id_2;
+    cell.pci = 3 * pick->n_id_1 + pss->n_id_2;
+    cell.half_frame = pick->subframe5;
+    cell.subframe0_start = (size_t)start;
+    cell.pss_correlation = pss->peak;
+    cell.pss_runner_up = pss->runner_up;
+    cell.sss_correlation = pick->score;
+    cell.sss_runner_up = pick->runner_up;
+    /* `offset` is the whole-subcarrier part the primary sequence could not see,
+       plus the fraction it could. Only together are they the tuning error, and
+       the reference signals say it more finely. */
+    cell.frequency_offset_hz =
+        refine_offset(i_samples, q_samples, sample_rate, cell.pci,
+                      cell.subframe0_start, offset);
+    /*
+     * One that is only clear of what is left without both may still be a cell:
+     * two level ones with little noise on them spoil each other's margin even
+     * with one removed. The reference signals are keyed on the whole identity,
+     * and one that is not there does not read them. They are also only where
+     * the normal prefix puts them, and with two cells on the peak the extended
+     * one can score a little more.
+     */
+    if ((!pick->stands_clear || extended_cp) &&
+        !(little_noise &&
+          lte_port_coherence(i_samples, q_samples, pair_count, sample_rate,
+                             &cell, coherence) &&
+          coherence[0] >= LTE_PORT_COHERENCE_PRESENT)) {
+        if (!pick->stands_clear)
+            return 0;
+        cell.extended_cp = 1;
+        cell.frequency_offset_hz = offset;
+    }
+    *out = cell;
+    return 1;
+}
+
+/*
  * Everything after the primary sequence, given one: the whole-subcarrier
  * sweep, both cyclic prefixes, the secondary sequence, the refined timing and
  * the frame boundary.
@@ -1291,28 +1317,29 @@ static int cell_from_pss(const float *i_samples, const float *q_samples,
                          struct lte_cell cells[LTE_CELLS_PER_ROOT],
                          struct lte_trace *trace) {
     struct lte_cell *cell = cells;
-    struct sss_pick picks[LTE_CELLS_PER_ROOT + 1];
-    float ratio;
-    int clear[LTE_CELLS_PER_ROOT], found = 0;
+    /* The strongest identity, the one beside it, and what is left without
+       either. */
+    struct sss_pick picks[LTE_CELLS_PER_ROOT], *best = &picks[0], rest;
+    float min_ratio;
+    int found = 0;
     struct sss_weights weights;
     struct sss_symbols symbols[2];
     float scores[2][LTE_N_ID_1_COUNT];
     float winning_scores[LTE_N_ID_1_COUNT];
     int leads[2] = { LTE_SSS_LEAD_NORMAL, LTE_SSS_LEAD_EXTENDED };
-    int best_index = -1, best_id = 0, best_half = 0, best_integer = 0;
-    float best_score = -2.0f, best_runner_up = 0.0f;
+    int best_index = -1, best_integer = 0;
     /* What each cyclic-prefix hypothesis reached, kept apart from the winner
        so a verdict of "normal" can be read beside the number that beat. */
     float cp_best[2] = { 0.0f, 0.0f };
     int cp_seen[2] = { 0, 0 }, shift;
     float sidelobe = 0.0f;
     /* As the first search scored it, before the offset was taken out. */
-    const float peak = pss.peak;
+    const int little_noise = pss.peak >= LTE_PSS_LITTLE_NOISE;
     double offset;
-    long start;
     int k, integer;
 
     memset(cells, 0, LTE_CELLS_PER_ROOT * sizeof(*cells));
+    memset(picks, 0, sizeof(picks));
     if (trace) {
         /* Everything but the profile, which the primary search has already
            drawn for this cell. Clearing that too left the chart of it empty
@@ -1349,33 +1376,29 @@ static int cell_from_pss(const float *i_samples, const float *q_samples,
      * none. On the captures here the answer is two, and finding it turns an
      * agreement of 36 of 61 into 52.
      */
-    for (k = 0; k < 2 && best_score < LTE_SSS_CONFIDENT; k++) {
+    for (k = 0; k < 2 && best->score < LTE_SSS_CONFIDENT; k++) {
         int step;
         /* Outward from zero -- 0, -1, +1, -2, +2 -- so the common answer is
            reached in a few hypotheses rather than after all eleven. */
         for (step = 0; step <= 2 * LTE_INTEGER_OFFSETS; step++) {
-            int n_id_1 = 0, subframe5 = 0;
-            float score = 0.0f, runner_up = 0.0f;
+            struct sss_pick here;
             integer = (step + 1) / 2;
             if (step % 2)
                 integer = -integer;
-            if (best_score >= LTE_SSS_CONFIDENT &&
-                best_score >= sss_min_ratio(symbols[k].count) *
-                                  best_runner_up)
+            if (best->score >= LTE_SSS_CONFIDENT &&
+                best->score >= sss_min_ratio(symbols[k].count) *
+                                   best->runner_up)
                 break;
-            if (sss_try(&symbols[k], integer, &weights, &n_id_1, &subframe5,
-                        &score, &runner_up, trace ? scores[k] : NULL) < 0)
+            if (sss_try(&symbols[k], integer, &weights, NULL, 0, &here,
+                        trace ? scores[k] : NULL) < 0)
                 continue;
-            if (!cp_seen[k] || score > cp_best[k]) {
-                cp_best[k] = score;
+            if (!cp_seen[k] || here.score > cp_best[k]) {
+                cp_best[k] = here.score;
                 cp_seen[k] = 1;
             }
-            if (score > best_score) {
-                best_score = score;
-                best_runner_up = runner_up;
+            if (best_index < 0 || here.score > best->score) {
+                *best = here;
                 best_index = k;
-                best_id = n_id_1;
-                best_half = subframe5;
                 best_integer = integer;
                 if (trace)
                     memcpy(winning_scores, scores[k], sizeof(winning_scores));
@@ -1386,22 +1409,22 @@ static int cell_from_pss(const float *i_samples, const float *q_samples,
        nothing cannot be told from a band with no cell in it. */
     cell->pss_correlation = pss.peak;
     cell->pss_runner_up = pss.runner_up;
-    cell->sss_correlation = best_score < 0.0f ? 0.0f : best_score;
-    cell->sss_runner_up = best_runner_up;
+    cell->sss_correlation = best->score;
+    cell->sss_runner_up = best->runner_up;
     cell->frequency_offset_hz = pss.frequency_offset_hz;
     if (best_index < 0)
         return 0;
-    picks[0].n_id_1 = best_id;
-    picks[0].subframe5 = best_half;
-    picks[0].score = best_score;
-    picks[0].runner_up = best_runner_up;
-    for (k = 1; k <= LTE_CELLS_PER_ROOT; k++)
-        sss_beside(&symbols[best_index], best_integer, &weights, picks, k,
-                   &picks[k]);
-    ratio = sss_min_ratio(symbols[best_index].count);
-    clear[1] = picks[1].score >= ratio * picks[1].runner_up;
+    sss_try(&symbols[best_index], best_integer, &weights, picks, 1, &picks[1],
+            NULL);
+    sss_try(&symbols[best_index], best_integer, &weights, picks, 2, &rest,
+            NULL);
+    min_ratio = sss_min_ratio(symbols[best_index].count);
+    picks[1].stands_clear =
+        picks[1].score > 0.0f &&
+        picks[1].score >= min_ratio * picks[1].runner_up;
     /* Beside a cell that stands clear, one that scored more is a cell too. */
-    clear[0] = clear[1] || best_score >= ratio * best_runner_up;
+    best->stands_clear = picks[1].stands_clear ||
+                         best->score >= min_ratio * best->runner_up;
 
     /*
      * The tuning error is known now, so the primary sequence's peak can be
@@ -1429,11 +1452,10 @@ static int cell_from_pss(const float *i_samples, const float *q_samples,
     {
         int other = best_index == 0 ? 1 : 0;
         if (!cp_seen[other]) {
-            int n_id_1 = 0, subframe5 = 0;
-            float score = 0.0f, runner_up = 0.0f;
-            if (sss_try(&symbols[other], best_integer, &weights, &n_id_1,
-                        &subframe5, &score, &runner_up, NULL) == 0) {
-                cp_best[other] = score;
+            struct sss_pick here;
+            if (sss_try(&symbols[other], best_integer, &weights, NULL, 0,
+                        &here, NULL) == 0) {
+                cp_best[other] = here.score;
                 cp_seen[other] = 1;
             }
         }
@@ -1451,79 +1473,31 @@ static int cell_from_pss(const float *i_samples, const float *q_samples,
         pss.peak = refined_peak;
     }
 
-    /*
-     * Where each one's frame begins. The PSS found sits at a known offset into
-     * its subframe, and SSS has just said which subframe that was; a PSS from
-     * subframe 5 puts subframe 0 five subframes earlier, which may be before
-     * these samples started, in which case the next frame's is the one to
-     * report.
-     */
     for (k = 0; k < LTE_CELLS_PER_ROOT; k++) {
-        struct lte_cell candidate, *one = &candidate;
-        float coherence[LTE_PORT_COUNT];
+        struct lte_cell *next = &cells[found];
 
         /* Not clear of its runner-up, nor both clear of what is left without
            either and under a primary sequence with little noise on it. */
-        if (!clear[k] &&
-            (peak < LTE_PSS_LITTLE_NOISE ||
-             picks[k].score < ratio * picks[LTE_CELLS_PER_ROOT].score))
+        if (!picks[k].stands_clear &&
+            (!little_noise || picks[k].score < min_ratio * rest.score))
             continue;
-        memset(one, 0, sizeof(*one));
-
-        start = (long)pss.useful_start - LTE_PSS_USEFUL_OFFSET -
-                (picks[k].subframe5 ? LTE_HALF_FRAME_SAMPLES : 0);
-        while (start < 0)
-            start += LTE_FRAME_SAMPLES;
-        if ((size_t)start + LTE_SUBFRAME_SAMPLES > pair_count)
+        if (!cell_from_pick(i_samples, q_samples, pair_count, sample_rate,
+                            &pss, &picks[k], offset, best_index == 1,
+                            little_noise, next))
             continue;
-
-        one->detected = 1;
-        one->n_id_1 = picks[k].n_id_1;
-        one->n_id_2 = pss.n_id_2;
-        one->pci = 3 * one->n_id_1 + pss.n_id_2;
-        one->half_frame = picks[k].subframe5;
-        one->subframe0_start = (size_t)start;
-        one->integer_offset = best_integer;
-        /* The whole-subcarrier part the primary sequence could not see, plus
-           the fraction it could. Only together are they the tuning error, and
-           the reference signals say it more finely. */
-        one->frequency_offset_hz =
-            refine_offset(i_samples, q_samples, sample_rate, one->pci,
-                          one->subframe0_start, offset);
-        /*
-         * One that is only clear of what is left without both may still be a
-         * cell: two level ones with little noise on them spoil each other's
-         * margin even with one removed. The reference signals are keyed on the
-         * whole identity, and one that is not there does not read them. They
-         * are also only where the normal prefix puts them, and with two cells
-         * on the peak the extended one can score a little more.
-         */
-        if ((!clear[k] || best_index == 1) &&
-            !(peak >= LTE_PSS_LITTLE_NOISE &&
-              lte_port_coherence(i_samples, q_samples, pair_count, sample_rate,
-                                 one, coherence) &&
-              coherence[0] >= LTE_PORT_COHERENCE_PRESENT)) {
-            if (!clear[k])
-                continue;
-            one->extended_cp = 1;
-            one->frequency_offset_hz = offset;
-        }
-        one->pss_correlation = pss.peak;
-        one->pss_runner_up = pss.runner_up;
-        one->sss_correlation = picks[k].score;
-        one->sss_runner_up = picks[k].runner_up;
-        one->timing_sidelobe = sidelobe;
-        one->timing_shift = shift;
-        memcpy(one->cp_score, cp_best, sizeof(one->cp_score));
-        memcpy(one->cp_measured, cp_seen, sizeof(one->cp_measured));
-        cells[found++] = *one;
+        next->integer_offset = best_integer;
+        next->timing_sidelobe = sidelobe;
+        next->timing_shift = shift;
+        memcpy(next->cp_score, cp_best, sizeof(next->cp_score));
+        memcpy(next->cp_measured, cp_seen, sizeof(next->cp_measured));
+        found++;
     }
     if (!found)
         return 0;
     if (trace) {
         memcpy(trace->candidate, winning_scores, sizeof(trace->candidate));
         trace->candidate_count = LTE_N_ID_1_COUNT;
-        trace->candidate_best = best_id;
+        trace->candidate_best = best->n_id_1;
         trace->valid = 1;
     }
     return 1;
@@ -1559,15 +1533,15 @@ static int search_roots(const float *i_samples, const float *q_samples,
          !per_root[2].detected))
         return -1;
     for (r = 0; r < LTE_N_ID_2_COUNT; r++) {
-        int at = r * LTE_CELLS_PER_ROOT;
+        int first = r * LTE_CELLS_PER_ROOT;
         float together;
         if (cell_from_pss(i_samples, q_samples, pair_count, sample_rate,
-                          per_root[r], &cells[at], NULL) != 1)
+                          per_root[r], &cells[first], NULL) != 1)
             continue;
-        together = lte_cell_strength(&cells[at]);
+        together = lte_cell_strength(&cells[first]);
         if (together > most) {
             most = together;
-            chosen = at;
+            chosen = first;
         }
     }
     r = chosen < 0 ? best.n_id_2 : chosen / LTE_CELLS_PER_ROOT;
@@ -2285,8 +2259,9 @@ int lte_cell_search_all(const float *i_samples, const float *q_samples,
         /*
          * And it is a gate on the *neighbours*, not on the cell the carrier
          * is about. `lte_cell_search` admits the cell it chooses on the
-         * primary and secondary sequences alone -- no coherence anywhere --
-         * and every other caller in this program takes that answer. Applying
+         * primary and secondary sequences, asking for coherence only where
+         * the second is in doubt, and every other caller in this program takes
+         * that answer. Applying
          * a further gate here to that same cell made this path able to report
          * **fewer** cells than the single-cell path does on the same buffer:
          * on 1 of 40 synthetic carriers holding two equal cells it returned

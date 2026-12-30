@@ -1384,9 +1384,9 @@ static void test_two_cells_on_one_carrier(void) {
 
 /*
  * Two cells with one primary sequence between them, sent at the same instant:
- * PCI 59 and 158 at 2640 MHz here, which are two cells of one operator. Each
- * was the runner-up that spoiled the other, and 59 was named in 56 blocks of
- * 264 where its broadcast could be read in 255.
+ * PCI 59 and 158 at 2640 MHz here, which both said 268-01. Each was the
+ * runner-up that spoiled the other, and 59 was named in 56 blocks of 264 where
+ * its broadcast could be read in 255.
  */
 static void test_two_cells_under_one_peak(void) {
     static const float level[] = { 1.0f, 0.8f };

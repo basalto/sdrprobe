@@ -24,7 +24,7 @@ And the scan listed one cell for each carrier, whichever read first.
 
 ## What was done
 
-- `sss_beside()` takes the strongest identity's part out of the secondary
+- `sss_try()` can take the strongest identity's part out of the secondary
   sequence and looks at what is left. A second identity that clears its own
   runner-up there is a cell.
 - One that does not clear its runner-up is still taken when three things agree:
@@ -58,7 +58,8 @@ Looks needed for both to have read twice, over 36 windows: five found both in
 
 **Live**, three band 7 scans on 2026-12-30: 59 listed with its operator in all
 three. 158 was listed in two, without its operator in either, and not in the
-third. Eight recordings made just after, with 158 by then the weaker of the two:
+third. An earlier version of the search, hours before with the two level, read
+both as 268-01 in two scans of three. Eight recordings made just after, with 158 by then the weaker of the two:
 59 read in 176 blocks of 176, and 158 in 91 of the 156 where it can be.
 
 `testfiles/lte_b7_two_cells.bin` is 22 blocks of it. The old search named 59 in

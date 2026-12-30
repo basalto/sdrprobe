@@ -95,7 +95,8 @@
  * its place when its broadcast reads once or its identity comes back twice.
  * lte_scan_confirm() has the whole rule, and when another cell takes the place.
  * For a handful of cells that is about four seconds -- the cheapest certainty
- * in the whole scan, and the reason the sweep is allowed to stay generous.
+ * in the whole scan, and the reason the sweep is allowed to stay generous. A
+ * scan that says whose each cell is stays longer, LTE_SCAN_BESIDE_LOOKS.
  */
 #define LTE_SCAN_CONFIRM_LOOKS 5
 #define LTE_SCAN_CONFIRM_AGREE 2
@@ -121,10 +122,11 @@
  * dozen blocks in a row without, so it gets twenty. The rest of the time
  * is a second for blocks that are slow to come and the read's own limit.
  *
- * A pass that has not run for LTE_SCAN_WHOSE_PAUSE_SECONDS was held still.
+ * A scan that has not run for LTE_SCAN_PAUSE_SECONDS was held still, in this
+ * pass or any other.
  */
 #define LTE_SCAN_WHOSE_LOOKS 20
-#define LTE_SCAN_WHOSE_PAUSE_SECONDS 1.0
+#define LTE_SCAN_PAUSE_SECONDS 1.0
 #define LTE_SCAN_WHOSE_SECONDS \
     (LTE_SCAN_WHOSE_LOOKS * LTE_SCAN_PROBE_SECONDS + 1.0 + \
      LTE_SIB1_LIMIT_SECONDS + LTE_SIB1_GRACE_SECONDS)
@@ -270,7 +272,8 @@ static inline int lte_scan_better(const struct lte_found_cell *a,
  * was, and another in between began the count again, so two cells taking turns
  * on one carrier could keep each other off the list for ever.
  */
-#define LTE_SCAN_IDENTITIES (LTE_SCAN_MAX_LOOKS * LTE_MAX_CELLS_PER_CARRIER)
+#define LTE_SCAN_IDENTITIES \
+    (LTE_SCAN_BESIDE_LOOKS * LTE_MAX_CELLS_PER_CARRIER)
 struct lte_scan_looks {
     int taken;
     int count;

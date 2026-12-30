@@ -854,9 +854,9 @@ cell's broadcast reads, or when one identity is seen twice in its three to five
 looks, each identity counted on its own. A confirmation pass then revisits each
 entry: it stays if it reads or is seen twice in five, gives way to another cell
 that reads there if it never has or does not come back, and is otherwise
-dropped, which the summary counts. **Two cells of one carrier are both listed**:
-the pass goes on for twenty looks, and any other identity whose broadcast reads
-twice goes in too. The line ends in `read` or `unread`, and before that carries
+dropped, which the summary counts. **A second cell of a
+carrier is listed too when its broadcast reads twice** in the twenty looks the
+pass goes on for, which the weaker of two on one primary sequence may not. The line ends in `read` or `unread`, and before that carries
 the PSS correlation and the SSS margin, so a weak survivor can still be told
 from a solid one.
 
@@ -1429,7 +1429,7 @@ Tabs are presentation only, not the boundary (ADR-0010, ADR-0021).
   **The runner-up is not always what it has to beat**: at 2640 MHz PCI 59 and 158
   send one primary sequence at the same instant and each was the other's
   runner-up, and a cell with next to no noise is refused by its own.
-  `sss_beside()` takes the winner's part out and looks at what is left, so one
+  `sss_try()` can take the winner's part out and look at what is left, so one
   root can give two cells.
   Two measurements sit beside the identity rather than after it.
   `lte_reference_power()` is 36.214's RSRP, carrier RSSI and RSRQ over the six
@@ -1855,8 +1855,8 @@ often and never read" is its own answer and a weak real cell lands there too.
 **The antenna-port coherence gate that suppresses those false identities is a
 gate on the *neighbours*, not on the cell the carrier is about**, and it was
 applied to both until 2026-09-09. `lte_cell_search` admits the strongest
-root's cell on the primary and secondary sequences alone -- no coherence
-anywhere -- and every other caller takes that answer, so gating it again here
+root's cell on the primary and secondary sequences, asking for coherence only
+where the second is in doubt, and every other caller takes that answer, so gating it again here
 made `lte_cell_search_all` able to report **fewer** cells than the path it
 generalises: `lte_b8_pci330_4port.bin` came back empty on 1 of its 6 blocks
 where the single-cell search returns cell 330, because two co-channel cells

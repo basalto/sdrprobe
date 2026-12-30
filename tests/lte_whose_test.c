@@ -29,7 +29,7 @@ static const struct carrier *air;
 static int air_count, looks_here, refuse_wide, recording, retunes_wide;
 static int looked_while_wide;
 static uint32_t refuse_at;
-static int neighbour, neighbour_reads;
+static int neighbour, neighbour_from, neighbour_reads;
 static double clock_now;
 
 double monotonic_seconds(void) { return clock_now; }
@@ -111,7 +111,7 @@ int lte_broadcast_read(const float *i_samples, const float *q_samples,
     memset(out, 0, sizeof(*out));
     out->bandwidth_prb = 50;
     if (cell->pci == 500)
-        return looks_here <= neighbour_reads;
+        return looks_here >= neighbour_from && looks_here <= neighbour_reads;
     return c && c->broadcast;
 }
 
@@ -186,6 +186,7 @@ static void begin(const struct carrier *carriers, int count) {
     refuse_wide = recording = retunes_wide = looked_while_wide = 0;
     refuse_at = 0;
     neighbour = 1;
+    neighbour_from = 0;
     neighbour_reads = 1000;
     clock_now = 50.0;
     app.receiver_mode = 1;
@@ -425,6 +426,7 @@ static void test_both_cells_of_a_carrier(void) {
         { 796000000, 28, 1, 1, 0, 1 },
         { 798000000, 59, 9, 1, 0, 1 },
     };
+    static const struct carrier shadow[] = { { 796000000, 28, 1, 0, 0, 1 } };
     struct lte_band_scan *scan = &app.lte.scan;
     int i, on_first = 0, on_second = 0, read = 0;
 
@@ -457,6 +459,28 @@ static void test_both_cells_of_a_carrier(void) {
     lte_scan_begin(&app, 20, LTE_SCAN_FOR_OPERATORS, clock_now);
     scan_until(0);
     check_int("nor one that reads once", scan->found_count, 1);
+
+    /* A shadow: it repeats, never reads, and the real cell reads late. */
+    begin(shadow, 1);
+    neighbour_from = 7;
+    lte_scan_begin(&app, 20, LTE_SCAN_FOR_OPERATORS, clock_now);
+    scan_until(0);
+    check_int("one that never reads gives way", scan->found_count, 1);
+    check_int("to the one that does", scan->found[0].pci, 500);
+
+    begin(band, 1);
+    lte_scan_begin(&app, 20, LTE_SCAN_FOR_OPERATORS, clock_now);
+    for (i = 0; i < 20000 && !(scan->confirming && scan->looks.taken == 1);
+         i++) {
+        clock_now += 0.068;
+        update_lte_scan(&app, clock_now, 1);
+    }
+    check_true("under way", i < 20000);
+    retune_receiver(&app, 950000000, 0.0);
+    clock_now += 10.0;
+    update_lte_scan(&app, clock_now, 0);
+    scan_until(0);
+    check_int("held still, both are still found", scan->found_count, 2);
 
     begin(band, 1);
     lte_scan_begin(&app, 20, LTE_SCAN_FOR_CARRIERS, clock_now);
