@@ -29,6 +29,7 @@ static const struct carrier *air;
 static int air_count, looks_here, refuse_wide, recording, retunes_wide;
 static int looked_while_wide;
 static uint32_t refuse_at;
+static int neighbour, neighbour_reads;
 static double clock_now;
 
 double monotonic_seconds(void) { return clock_now; }
@@ -75,8 +76,8 @@ static const struct carrier *here(void) {
     return NULL;
 }
 
-/* The cell when it is there and a neighbour that always is, and reads: only the
-   one listed is asked. */
+/* The cell when it is there, and a neighbour on every carrier: only the one
+   listed is asked. */
 int lte_cell_search_all(const float *i_samples, const float *q_samples,
                         size_t count, double sample_rate, float full_scale,
                         struct lte_cell *cells, int max_cells,
@@ -92,11 +93,11 @@ int lte_cell_search_all(const float *i_samples, const float *q_samples,
         return 0;
     cells[0].pci = cells[1].pci = 500;
     if (looks_here < c->appears_at)
-        return 1;
+        return neighbour;
     cells[0].pci = c->pci;
     cells[0].extended_cp = c->extended;
     cells[0].pss_correlation = c->pci / 100.0f;
-    return 2;
+    return 1 + neighbour;
 }
 
 int lte_broadcast_read(const float *i_samples, const float *q_samples,
@@ -109,7 +110,9 @@ int lte_broadcast_read(const float *i_samples, const float *q_samples,
     (void)copies; (void)trace;
     memset(out, 0, sizeof(*out));
     out->bandwidth_prb = 50;
-    return cell->pci == 500 || (c && c->broadcast);
+    if (cell->pci == 500)
+        return looks_here <= neighbour_reads;
+    return c && c->broadcast;
 }
 
 int lte_rate_factor(int prb) { (void)prb; return 8; }
@@ -182,6 +185,8 @@ static void begin(const struct carrier *carriers, int count) {
     air_count = count;
     refuse_wide = recording = retunes_wide = looked_while_wide = 0;
     refuse_at = 0;
+    neighbour = 1;
+    neighbour_reads = 1000;
     clock_now = 50.0;
     app.receiver_mode = 1;
     app.device.rate_max_hz = 61440000;
@@ -365,6 +370,7 @@ static void test_a_whole_scan(void) {
     struct lte_band_scan *scan = &app.lte.scan;
 
     begin(band, 2);
+    neighbour = 0;
     check_int("began", lte_scan_begin(&app, 20, LTE_SCAN_FOR_OPERATORS,
                                       clock_now), 0);
     check_int("with nothing listed", scan->found_count, 0);
@@ -379,6 +385,7 @@ static void test_a_whole_scan(void) {
     check_int("at the narrow rate", (long)app.applied.sample_rate_hz, NARROW);
 
     begin(band, 2);
+    neighbour = 0;
     lte_scan_begin(&app, 20, LTE_SCAN_FOR_CARRIERS, clock_now);
     scan_until(0);
     check_int("a scan for carriers finds them", scan->found_count, 2);
@@ -386,6 +393,7 @@ static void test_a_whole_scan(void) {
     check_int("or asks", whose(0), LTE_WHOSE_UNASKED);
 
     begin(band, 2);
+    neighbour = 0;
     lte_scan_begin(&app, 20, LTE_SCAN_FOR_OPERATORS, clock_now);
     scan_until(1);
     scan_stop(&app);
@@ -408,6 +416,53 @@ static void test_a_whole_scan(void) {
     check_int("at the operator's rate", (long)app.applied.sample_rate_hz,
               2000000);
     check_int("with nothing running", scan->running || scan->asking_whose, 0);
+}
+
+/* PCI 59 and 158 at 2640 MHz: two cells on one carrier, and the scan listed
+   whichever it happened to read. */
+static void test_both_cells_of_a_carrier(void) {
+    static const struct carrier band[] = {
+        { 796000000, 28, 1, 1, 0, 1 },
+        { 798000000, 59, 9, 1, 0, 1 },
+    };
+    struct lte_band_scan *scan = &app.lte.scan;
+    int i, on_first = 0, on_second = 0, read = 0;
+
+    begin(band, 2);
+    lte_scan_begin(&app, 20, LTE_SCAN_FOR_OPERATORS, clock_now);
+    scan_until(0);
+    check_int("two on each", scan->found_count, 4);
+    for (i = 0; i < scan->found_count; i++) {
+        int first = scan->found[i].frequency_hz == band[0].hz;
+
+        on_first += first && (scan->found[i].pci == 28 ||
+                              scan->found[i].pci == 500);
+        on_second += !first && (scan->found[i].pci == 59 ||
+                                scan->found[i].pci == 500);
+        read += scan->found[i].whose == LTE_WHOSE_READ;
+    }
+    check_int("both of the first", on_first, 2);
+    check_int("and the one that comes late", on_second, 2);
+    check_int("each asked for itself", read, 4);
+
+    begin(band, 1);
+    neighbour_reads = 0;
+    lte_scan_begin(&app, 20, LTE_SCAN_FOR_OPERATORS, clock_now);
+    scan_until(0);
+    check_int("one that never reads is not listed", scan->found_count, 1);
+    check_int("beside the one that does", scan->found[0].pci, 28);
+
+    begin(band, 1);
+    neighbour_reads = 1;
+    lte_scan_begin(&app, 20, LTE_SCAN_FOR_OPERATORS, clock_now);
+    scan_until(0);
+    check_int("nor one that reads once", scan->found_count, 1);
+
+    begin(band, 1);
+    lte_scan_begin(&app, 20, LTE_SCAN_FOR_CARRIERS, clock_now);
+    scan_until(0);
+    check_int("and a scan for carriers wants one of each", scan->found_count,
+              1);
 }
 
 static void test_nothing_to_ask(void) {
@@ -445,6 +500,7 @@ int main(void) {
     test_a_tuning_refused();
     test_nothing_to_ask();
     test_a_whole_scan();
+    test_both_cells_of_a_carrier();
     test_an_answer_after_the_scan();
     return check_report("an LTE band scan, and whose each cell it found is");
 }

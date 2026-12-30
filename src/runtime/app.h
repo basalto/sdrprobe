@@ -566,6 +566,7 @@ struct lte_band_scan {
      * needs it to say how far along the pass is.
      */
     int confirming;
+    int confirm_settled;        /* this entry stays; who else is there? */
     int confirm_index;
     int confirm_total;
     int confirm_dropped;

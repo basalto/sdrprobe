@@ -101,12 +101,24 @@
 #define LTE_SCAN_CONFIRM_AGREE 2
 
 /*
+ * And, for a scan that says whose each cell is, what else is on the carrier.
+ *
+ * Two cells can take turns there: at 2640 MHz PCI 59 and 158 share a primary
+ * sequence, and the scan listed whichever read first. Every other identity
+ * whose broadcast reads twice in this many looks is listed too. Over twelve
+ * recordings of those two, five looks find both 67 times in 100, ten 91 and
+ * twenty every time (.scratch/lte-more-per-carrier/issues/06).
+ */
+#define LTE_SCAN_BESIDE_LOOKS 20
+#define LTE_SCAN_BESIDE_READS 2
+
+/*
  * The last pass, for the entries that kept their place: whose each cell is.
  *
  * A cell's own broadcast has to read first, because it says how wide the cell
  * is, and then System Information Block 1 at that rate. Most broadcasts read at
- * the first look, but the search can pass a cell by for a dozen blocks in a
- * row, so it gets more looks than the confirmation gives. The rest of the time
+ * the first look, but a cell that is one of several on its carrier can go a
+ * dozen blocks in a row without, so it gets twenty. The rest of the time
  * is a second for blocks that are slow to come and the read's own limit.
  *
  * A pass that has not run for LTE_SCAN_WHOSE_PAUSE_SECONDS was held still.
@@ -437,6 +449,29 @@ static inline int lte_scan_add(struct lte_found_cell *found, int count,
     return count;
 }
 
+/*
+ * List another cell of the carrier entry `index` is on, straight after it, and
+ * return the new count. lte_scan_add() keeps one account of a carrier; this is
+ * for a cell whose own broadcast read there, which no shadow's does.
+ */
+static inline int lte_scan_add_beside(struct lte_found_cell *found, int count,
+                                      int index,
+                                      const struct lte_found_cell *entry) {
+    int i;
+
+    if (index < 0 || index >= count || count >= LTE_SCAN_MAX_FOUND)
+        return count;
+    for (i = 0; i < count; i++)
+        if (found[i].pci == entry->pci &&
+            lte_scan_same_carrier((double)entry->frequency_hz,
+                                  (double)found[i].frequency_hz))
+            return count;
+    for (i = count; i > index + 1; i--)
+        found[i] = found[i - 1];
+    found[index + 1] = *entry;
+    return count + 1;
+}
+
 /* How many channels a band holds. */
 static inline int lte_scan_count(const struct lte_band *band) {
     if (!band)
@@ -503,7 +538,8 @@ static inline double lte_scan_seconds(const struct lte_band *band) {
  * What the confirmation pass adds, once the sweep has found this many. Unlike
  * the sweep it cannot be quoted before starting, because nobody knows yet how
  * many entries there will be to revisit -- which is why the view reports it
- * only while it is happening.
+ * only while it is happening. A scan that also asks what else is on each carrier
+ * takes LTE_SCAN_BESIDE_LOOKS for each instead.
  */
 static inline double lte_scan_confirm_seconds(int found_count) {
     if (found_count <= 0)

@@ -282,6 +282,31 @@ static void scan_finish(struct app *app) {
         scan_select(app, 0);
 }
 
+/* The other cells of the carrier just confirmed, entry `index`, whose
+   broadcast read as well. They need no pass of their own. */
+static void scan_list_beside(struct app *app, int index) {
+    struct lte_band_scan *scan = &app->lte.scan;
+    int i;
+
+    for (i = 0; i < scan->looks.count; i++) {
+        struct lte_found_cell beside;
+        int before = scan->found_count;
+
+        if (scan->looks.identity[i].read < LTE_SCAN_BESIDE_READS ||
+            !found_cell(scan->found[index].earfcn,
+                        &scan->looks.identity[i].cell, 1, &beside))
+            continue;
+        scan->found_count = lte_scan_add_beside(scan->found, before, index,
+                                                &beside);
+        if (scan->found_count == before)
+            continue;
+        scan->confirm_index++;
+        scan->confirm_total++;
+        if (scan->selected > index)
+            scan->selected++;
+    }
+}
+
 /*
  * The confirmation pass: revisit one listed cell and ask it again.
  *
@@ -301,30 +326,42 @@ static void scan_confirm_step(struct app *app, double now, int have_block) {
     struct lte_band_scan *scan = &app->lte.scan;
     struct lte_found_cell *entry = &scan->found[scan->confirm_index];
     enum lte_scan_verdict verdict = LTE_SCAN_DROP;
+    int looks = scan->purpose == LTE_SCAN_FOR_OPERATORS
+                    ? LTE_SCAN_BESIDE_LOOKS : LTE_SCAN_CONFIRM_LOOKS;
     int other = 0;
 
     if (!lte_scan_settled(&scan->settled, &scan->step_started, now))
         return;
 
+    if (scan->confirm_settled)
+        verdict = LTE_SCAN_KEEP;
     if (have_block &&
         app->frame.pair_count >= LTE_HALF_FRAME_SAMPLES + LTE_FFT_SIZE) {
         scan_look(app);
-        /* Stop early once it has answered: the remaining looks would be spent
-           on a question already settled, and this pass is worth having
-           because it is cheap. */
-        verdict = lte_scan_confirm(&scan->looks, entry, &other);
-        if (verdict == LTE_SCAN_ASK_AGAIN)
+        if (!scan->confirm_settled) {
+            /* Settled as soon as it has answered: the remaining looks would
+               be spent on a question already closed. */
+            verdict = lte_scan_confirm(&scan->looks, entry, &other);
+            if (verdict == LTE_SCAN_ASK_AGAIN)
+                return;
+            if (verdict == LTE_SCAN_REPLACE)
+                found_cell(entry->earfcn, &scan->looks.identity[other].cell, 1,
+                           entry);
+            scan->confirm_settled = verdict != LTE_SCAN_DROP;
+        }
+        if (scan->confirm_settled &&
+            scan->purpose == LTE_SCAN_FOR_OPERATORS &&
+            scan->looks.taken < looks)
             return;
-    } else if (now - scan->step_started <
-               LTE_SCAN_CONFIRM_LOOKS * LTE_SCAN_PROBE_SECONDS + 1.0) {
+    } else if (now - scan->step_started < looks * LTE_SCAN_PROBE_SECONDS +
+                                              1.0) {
         return;   /* still waiting for a block worth looking at */
     }
 
-    if (verdict == LTE_SCAN_REPLACE)
-        found_cell(entry->earfcn, &scan->looks.identity[other].cell, 1,
-                   entry);
     if (verdict != LTE_SCAN_DROP) {
         scan->confirm_index++;
+        if (scan->purpose == LTE_SCAN_FOR_OPERATORS)
+            scan_list_beside(app, scan->confirm_index - 1);
     } else {
         scan->found_count = lte_scan_remove(scan->found, scan->found_count,
                                             scan->confirm_index);
@@ -336,6 +373,7 @@ static void scan_confirm_step(struct app *app, double now, int have_block) {
         /* Whatever followed has moved into this slot, so the index stays
            where it is. */
     }
+    scan->confirm_settled = 0;
 
     if (scan->confirm_index >= scan->found_count) {
         scan->confirming = 0;
@@ -402,6 +440,7 @@ void update_lte_scan(struct app *app, double now, int have_block) {
            part of the scan that can take an entry away. */
         if (scan->found_count > 0) {
             scan->confirming = 1;
+            scan->confirm_settled = 0;
             scan->confirm_index = 0;
             scan->confirm_total = scan->found_count;
             scan->confirm_dropped = 0;
