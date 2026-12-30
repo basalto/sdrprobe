@@ -123,7 +123,8 @@ LTE_SIB1_HDR=$(LTE_SIB1_SRC:.c=.h) $(SRC)/tech/lte_gold.h $(SRC)/tech/lte_convol
 
 DSP_SRC=$(SRC)/tech/gsm_session.c $(SRC)/tech/tetra_session.c $(SRC)/tech/lte_session.c $(SRC)/tech/lte_hold.c $(SRC)/tech/adsb_session.c $(SRC)/tech/fm_session.c $(SRC)/tech/srd_session.c $(SRC)/core/signal_probe.c $(SRC)/core/sdr_dsp.c $(SRC)/tech/gsm_dsp.c $(SRC)/tech/gsm_bcch.c $(SRC)/tech/adsb_dsp.c \
 	$(SRC)/tech/lte_dsp.c $(SRC)/tech/nr_dsp.c $(SRC)/tech/nr_mib.c \
-	$(SRC)/tech/nr_polar.c $(SRC)/tech/nr_control.c $(SRC)/tech/nr_sib1.c $(SRC)/tech/lte_mib.c $(SRC)/tech/fm_dsp.c $(SRC)/tech/rds.c \
+	$(SRC)/tech/nr_polar.c $(SRC)/tech/nr_control.c $(SRC)/tech/nr_sib1.c \
+	$(SRC)/tech/nr_ldpc.c $(SRC)/tech/nr_shared.c $(SRC)/tech/nr_sib1_message.c $(SRC)/tech/lte_mib.c $(SRC)/tech/fm_dsp.c $(SRC)/tech/rds.c \
 	$(SRC)/tech/tetra_dsp.c $(SRC)/tech/tetra_sync.c $(SRC)/tech/srd_dsp.c $(SRC)/tech/srd_frame.c \
 	$(SRC)/tech/lte_sib1_session.c $(SRC)/tech/lte_sib1_message.c \
 	$(SRC)/tech/lte_sib1.c $(SRC)/tech/lte_control.c \
@@ -179,6 +180,7 @@ DSP_HDR=$(SRC)/tech/lte_sib1_session.h $(SRC)/tech/lte_sib1_message.h \
 	$(SRC)/tech/gsm_session.h $(SRC)/tech/tetra_session.h $(SRC)/tech/lte_session.h $(SRC)/tech/lte_hold.h $(SRC)/tech/adsb_session.h $(SRC)/tech/fm_session.h $(SRC)/core/device_profile.h $(SRC)/core/signal_probe.h $(SRC)/core/signal_findings.h $(SRC)/core/sdr_dsp.h $(SRC)/tech/gsm_dsp.h $(SRC)/tech/gsm_bcch.h $(SRC)/tech/adsb_dsp.h \
 	$(SRC)/tech/lte_dsp.h $(SRC)/tech/lte_mib.h $(SRC)/tech/lte_gold.h $(SRC)/tech/lte_convolutional.h $(SRC)/tech/lte_scan.h $(SRC)/tech/nr_dsp.h $(SRC)/tech/nr_mib.h $(SRC)/tech/nr_scan.h \
 	$(SRC)/tech/nr_polar.h $(SRC)/tech/nr_control.h $(SRC)/tech/nr_sib1.h \
+	$(SRC)/tech/nr_ldpc.h $(SRC)/tech/nr_shared.h $(SRC)/tech/nr_sib1_message.h \
 	$(SRC)/tech/fm_dsp.h $(SRC)/tech/rds.h $(SRC)/tech/tetra_dsp.h $(SRC)/tech/tetra_sync.h \
 	$(SRC)/tech/srd_dsp.h $(SRC)/tech/srd_frame.h $(SRC)/tech/srd_record.h
 
@@ -664,10 +666,29 @@ check-nr-control: $(TESTS)/nr_control_test.c $(TESTS)/check.h \
 		$(SRC)/tech/nr_polar.c -lm
 	$(Q)./$(BUILD)/nr_control_test
 
+check-nr-shared: $(TESTS)/nr_shared_test.c $(TESTS)/check.h \
+		$(SRC)/tech/nr_shared.c $(SRC)/tech/nr_shared.h \
+		$(SRC)/tech/nr_ldpc.c $(SRC)/tech/nr_ldpc.h \
+		$(SRC)/tech/nr_control.h $(SRC)/tech/lte_gold.h
+	@mkdir -p $(BUILD)
+	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/nr_shared_test \
+		$(TESTS)/nr_shared_test.c $(SRC)/tech/nr_shared.c \
+		$(SRC)/tech/nr_ldpc.c -lm
+	$(Q)./$(BUILD)/nr_shared_test
+
+check-nr-sib1-message: $(TESTS)/nr_sib1_message_test.c $(TESTS)/check.h \
+		$(SRC)/tech/nr_sib1_message.c $(SRC)/tech/nr_sib1_message.h
+	@mkdir -p $(BUILD)
+	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/nr_sib1_message_test \
+		$(TESTS)/nr_sib1_message_test.c $(SRC)/tech/nr_sib1_message.c
+	$(Q)./$(BUILD)/nr_sib1_message_test
+
 NR_SIB1_SRC=$(SRC)/tech/nr_sib1.c $(SRC)/tech/nr_control.c \
+	$(SRC)/tech/nr_shared.c $(SRC)/tech/nr_ldpc.c $(SRC)/tech/nr_sib1_message.c \
 	$(SRC)/tech/nr_dsp.c $(SRC)/tech/nr_mib.c $(SRC)/tech/nr_polar.c \
 	$(SRC)/tech/lte_dsp.c $(SRC)/core/sdr_dsp.c
 NR_SIB1_HDR=$(SRC)/tech/nr_sib1.h $(SRC)/tech/nr_control.h \
+	$(SRC)/tech/nr_shared.h $(SRC)/tech/nr_ldpc.h $(SRC)/tech/nr_sib1_message.h \
 	$(SRC)/tech/nr_dsp.h $(SRC)/tech/nr_mib.h $(SRC)/tech/nr_polar.h \
 	$(SRC)/tech/nr_scan.h $(SRC)/tech/lte_dsp.h $(SRC)/tech/lte_gold.h \
 	$(SRC)/core/sdr_dsp.h
@@ -1309,7 +1330,7 @@ CHECK_UNITS=check-signal-probe check-layers check-no-graphics check-signal-frame
 	check-fm-dsp check-lte-mib check-gsm-session check-fm-session \
 	check-lte-session check-survey-session check-startup-session \
 	check-gsm-dsp check-rds \
-	check-lte-scan check-nr-dsp check-nr-mib check-nr-control check-nr-sib1 check-nr-scan check-tetra-dsp check-srd-dsp check-srd-frame check-srd-record check-srd-session check-adsb-session \
+	check-lte-scan check-nr-dsp check-nr-mib check-nr-control check-nr-shared check-nr-sib1 check-nr-sib1-message check-nr-scan check-tetra-dsp check-srd-dsp check-srd-frame check-srd-record check-srd-session check-adsb-session \
 	check-sdr-dsp check-sample-format check-survey-store check-survey-record \
 	check-lte-transport check-lte-turbo check-lte-control check-lte-sib1 check-lte-sib1-message check-lte-sib1-session check-lte-sib1-borrow check-options check-tetra-sync \
 	check-gsm-bcch check-adsb-dsp check-suspect check-acquisition check-iq-ring check-config \
@@ -1744,12 +1765,12 @@ probe-nr: scripts/nr_probe.c $(PROBE_HDR) $(SRC)/tech/nr_scan.h \
 		$(SRC)/core/sdr_dsp.c -lm
 	$(Q)./$(BUILD)/nr_probe $(FILE_NR) $(FREQ_NR) $(PERIODS_NR)
 
-#: how a 5G cell says SIB1 is sent, look by look, at 30.72 MS/s (FILE_NR= FREQ_NR=)
+#: whose 5G cell it is, by SIB1, look by look, at 30.72 MS/s (FILE_NR= FREQ_NR= SHOW_SIB1=identity)
 probe-nr-sib1: scripts/nr_sib1_probe.c $(PROBE_HDR) $(NR_SIB1_SRC) $(NR_SIB1_HDR)
 	@mkdir -p $(BUILD)
 	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/nr_sib1_probe \
 		scripts/nr_sib1_probe.c $(NR_SIB1_SRC) -lm
-	$(Q)./$(BUILD)/nr_sib1_probe $(FILE_NR) $(FREQ_NR)
+	$(Q)./$(BUILD)/nr_sib1_probe $(FILE_NR) $(FREQ_NR) $(SHOW_SIB1)
 
 #: LTE or 5G NR? which subcarrier spacing? (FILE_PERIODICITY=)
 probe-periodicity: scripts/signal_periodicity.c $(PROBE_HDR) $(SRC)/core/signal_probe.c \

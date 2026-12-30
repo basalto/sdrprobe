@@ -53,5 +53,5 @@ words. SIB1's own parity is what will settle it.
 
 ## What is left for the operator
 
-The shared channel: LDPC, which nothing here has, then SIB1's message. And the
+Done since, in issue 07, but for the
 receiver at 30.72 MS/s in the program rather than in a recording.

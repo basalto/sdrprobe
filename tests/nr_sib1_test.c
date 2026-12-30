@@ -1,6 +1,6 @@
 /*
- * 5G's control channel out of samples: planted ones, where every look's place
- * is known, and three cells recorded on air.
+ * 5G's control channel and SIB1 out of samples: planted ones, where every
+ * look's place is known, and three cells recorded on air.
  */
 #include <math.h>
 #include <stdio.h>
@@ -13,6 +13,7 @@
 #include "tech/lte_dsp.h"
 #include "tech/nr_scan.h"
 #include "tech/nr_sib1.h"
+#include "tech/nr_sib1_message.h"
 
 #define PAIRS (2 * NR_SCAN_LOOK_PAIRS)      /* 80 ms */
 #define FRAME 307200L
@@ -167,6 +168,100 @@ static void test_a_planted_message(void) {
     }
 }
 
+/* SIB1 itself, with the cell's carrier starting afresh at every symbol as 5G
+   has it, for a receiver tuned to `centre_hz`. */
+static void plant_shared(const struct nr_shared *s, int pci, int slot, long at,
+                         double middle_hz, double centre_hz,
+                         const uint8_t *message) {
+    static float soft[NR_SHARED_SOFT_MAX];
+    int l, k, n, bit = 0, next = 0, from = 12 * s->first_block;
+
+    nr_shared_encode(s, pci, message, soft);
+    for (l = s->first_symbol; l < s->first_symbol + s->symbols; l++) {
+        float re[1024] = { 0 }, im[1024] = { 0 };
+        long start = at + 88 + l * 1096L;
+        double begins = -2.0 * M_PI * fmod(centre_hz / NR_WIDE_RATE_HZ *
+                                           (double)(88 + l * 1096L), 1.0);
+
+        if (next < s->dmrs_count && s->dmrs[next] == l) {
+            float p_re[6 * NR_CONTROL_BLOCKS_MAX];
+            float p_im[6 * NR_CONTROL_BLOCKS_MAX];
+
+            nr_shared_dmrs(s, pci, slot, l, p_re, p_im);
+            for (k = 0; k < 6 * s->blocks; k++) {
+                int bin = (from + 2 * k - 288 + 1024) % 1024;
+
+                re[bin] = p_re[k];
+                im[bin] = p_im[k];
+            }
+            next++;
+        } else {
+            for (k = 0; k < 12 * s->blocks; k++) {
+                int bin = (from + k - 288 + 1024) % 1024;
+
+                re[bin] = soft[bit++] * 0.70711f;
+                im[bin] = soft[bit++] * 0.70711f;
+            }
+        }
+        lte_fft(re, im, 1024, 1);
+        for (n = -72; n < 1024; n++) {
+            double turn = begins + 2.0 * M_PI * middle_hz * n /
+                                       NR_WIDE_RATE_HZ;
+            float c = (float)cos(turn), t = (float)sin(turn);
+            int m = (n + 1024) % 1024;
+
+            air_i[start + n] += re[m] * c - im[m] * t;
+            air_q[start + n] += re[m] * t + im[m] * c;
+        }
+    }
+    check_int("every bit has a place", bit, s->soft_bits);
+}
+
+static void test_planted_sib1(void) {
+    /* A time, and the symbol of the first reference signal. */
+    static const struct { int time, dmrs; } cases[] = {
+        { 0, 2 }, { 0, 3 }, { 1, 2 }, { 3, 2 }, { 4, 3 }, { 11, 2 }, { 13, 2 }
+    };
+    static uint8_t message[NR_SHARED_BITS_MAX];
+    static struct nr_sib1_block block;
+    const long frame = 100000;
+    size_t c;
+    int k;
+
+    for (k = 0; k < NR_SHARED_BITS_MAX; k++)
+        message[k] = k * k / 7 & 1;
+    for (c = 0; c < sizeof(cases) / sizeof(cases[0]); c++) {
+        struct nr_cell cell = cell_with(12, 5, 0, frame, 40);
+        struct nr_control_look look = { 0 };
+        struct nr_shared shared;
+
+        cell.mib.first_dmrs_symbol = cases[c].dmrs;
+        look.at = (size_t)(frame + 10 * SLOT);
+        look.slot = 10;
+        look.read = 1;
+        look.assignment.first_block = 7;
+        look.assignment.blocks = 41;
+        look.assignment.time_allocation = cases[c].time;
+        look.assignment.modulation_coding = 2;
+        check_int("covered", nr_shared_from(&look.assignment, cases[c].dmrs,
+                                            &shared), 0);
+        quiet();
+        plant_shared(&shared, cell.pci, 10, (long)look.at, middle_of(&cell),
+                     3620.9999e6, message);
+        check_int("reads", nr_sib1_read(air_i, air_q, PAIRS, 3620.9999e6,
+                                        &cell, &look, &block), 1);
+        check_int("as long", block.count, shared.bits);
+        check_true("as it was", !memcmp(block.bits, message,
+                                        (size_t)shared.bits));
+        check_msg(fabsf(block.turn) < 0.01f, "turned %.3f a symbol\n",
+                  block.turn);
+        look.assignment.other_information = 1;
+        check_int("another message", nr_sib1_read(air_i, air_q, PAIRS,
+                                                  3620.9999e6, &cell, &look,
+                                                  &block), -1);
+    }
+}
+
 /* This search space runs from slot 14 on into the frame after. */
 static void test_a_slot_past_the_frame(void) {
     struct nr_cell cell = cell_with(12, 6, 5, 100000, 40);
@@ -214,6 +309,22 @@ static void test_what_it_will_not_look_for(void) {
     cell.mib.common_spacing_khz = 30;
     cell.reference_hz = 9e6;
     check_int("past the edge", look_for(&cell), -1);
+}
+
+/* The operator and the band only: the rest names a mast, and this repository is
+   public. */
+static void check_whose(const struct nr_cell *cell,
+                        const struct nr_control_look *look) {
+    static struct nr_sib1_block block;
+    struct nr_sib1_message m;
+
+    check_int("SIB1 reads", nr_sib1_read(air_i, air_q, PAIRS, 3619e6, cell,
+                                         look, &block), 1);
+    check_int("and is one", nr_sib1_parse(block.bits, block.count, &m), 1);
+    check_int("of one operator", m.plmn_count, 1);
+    check_str("country", m.plmn[0].mcc, "268");
+    check_str("network", m.plmn[0].mnc, "03");
+    check_int("in the band it was heard in", m.band, 78);
 }
 
 /* 80 ms with the message of three cells in it. The frames, the slots and the
@@ -283,6 +394,7 @@ static void test_on_air(void) {
                 check_int("in its frame", looks[k].frame_number,
                           said[c].frame);
                 check_int("first block", g->first_block, said[c].first_block);
+                check_whose(&cells[n], &looks[k]);
             }
             check_int("how coded", g->modulation_coding, 1);
             check_int("it is SIB1", g->other_information, 0);
@@ -302,11 +414,12 @@ int main(void) {
     if (!air_i || !air_q)
         return 1;
     test_a_planted_message();
+    test_planted_sib1();
     test_a_slot_past_the_frame();
     test_a_block_in_odd_frames();
     test_what_it_will_not_look_for();
     test_on_air();
     free(air_i);
     free(air_q);
-    return check_report("how a 5G cell says SIB1 is sent, planted and on air");
+    return check_report("5G's SIB1 and where it is, planted and on air");
 }

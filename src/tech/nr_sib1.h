@@ -2,15 +2,16 @@
 #define NR_SIB1_H
 
 #include <stddef.h>
+#include <stdint.h>
 
 #include "tech/nr_control.h"
 #include "tech/nr_dsp.h"
+#include "tech/nr_shared.h"
 
 /*
- * From a 5G cell whose Master Information Block has been read to the downlink
- * control information that says how its SIB1 is sent. It stops
- * there: SIB1 itself is on the shared channel, under a code nothing here reads
- * yet.
+ * From a 5G cell whose Master Information Block has been read to the bits of
+ * its SIB1: first the downlink control information that says how it is sent,
+ * then the shared channel it names. What the bits say is nr_sib1_message.h's.
  *
  * The control channel is up to 17.28 MHz wide, so this takes twice the rate
  * the cell search does. The search runs on a copy at half of it, which
@@ -43,5 +44,22 @@ struct nr_control_look {
 int nr_control_find(const float *i_samples, const float *q_samples,
                     size_t pair_count, const struct nr_cell *cell,
                     struct nr_control_look *out, int max);
+
+/* SIB1's bits, for nr_sib1_parse(). */
+struct nr_sib1_block {
+    int count;
+    float fit;                 /* as in a look, over the shared channel */
+    float turn;                /* radians the channel turned in a symbol */
+    uint8_t bits[NR_SHARED_BITS_MAX];
+};
+
+/* What a look that read points to. `centre_hz` is where the receiver was
+   tuned. Returns 1 when the parity passes, 0 when it does not, and -1 when
+   there is nothing to read or its arrangement is one this does not cover. */
+int nr_sib1_read(const float *i_samples, const float *q_samples,
+                 size_t pair_count, double centre_hz,
+                 const struct nr_cell *cell,
+                 const struct nr_control_look *look,
+                 struct nr_sib1_block *out);
 
 #endif
