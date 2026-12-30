@@ -18,6 +18,9 @@ it, LTE borrows the smallest 1.92 x 2^n MS/s that covers the cell, reads SIB1,
 and gives the rate back** -- on a CRC-passed read or at a time limit. It reads
 again only when the cell changes or somebody asks.
 
+*Amended 2026-12-30:* a band scan still sweeps and confirms at 1.92 MS/s, and
+then borrows once for each cell it found.
+
 | cell | subcarriers | rate |
 | --- | --- | --- |
 | 6 blocks | 72 | 1.92 MS/s, nothing to borrow |

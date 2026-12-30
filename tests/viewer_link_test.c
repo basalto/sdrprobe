@@ -1381,6 +1381,50 @@ static void test_a_full_list_of_5g_cells_travels(void) {
     viewer_link_close(&vlink);
 }
 
+/* And the longest list an LTE scan can hold. */
+static void test_a_full_list_of_lte_cells_travels(void) {
+    static struct lte_view_model lvm;
+    uint16_t port = open_test_link();
+    struct test_client tc;
+    int opcode, i, listed = 0;
+    const uint8_t *payload;
+    size_t len = 0, at;
+
+    lvm.found_count = LTE_VIEW_MODEL_FOUND;
+    for (i = 0; i < LTE_VIEW_MODEL_FOUND; i++) {
+        struct lte_view_found *f = &lvm.found[i];
+
+        f->earfcn = 65535;
+        f->frequency_hz = 2690000000u;
+        f->pci = 503;
+        f->operators_read = 1;
+        memset(f->operators, 'o', sizeof(f->operators) - 1);
+        memset(f->tracking_area, 't', sizeof(f->tracking_area) - 1);
+        memset(f->cell_identity, 'i', sizeof(f->cell_identity) - 1);
+    }
+    lvm.findings.count = LTE_FINDING_LINES;
+    for (i = 0; i < LTE_FINDING_LINES; i++)
+        memset(lvm.findings.line[i], 'f', sizeof(lvm.findings.line[i]) - 1);
+    client_connect(&tc, port);
+    client_pump(&tc, 10);
+    client_handshake(&tc);
+    client_send_text(&tc, "subscribe lte_state");
+    client_pump(&tc, 10);
+    viewer_link_publish_lte_state(&vlink, &lvm, 9);
+    client_pump(&tc, 20);
+    check_true("an lte_state arrived",
+               client_next_frame(&tc, &opcode, &payload, &len));
+    for (at = 0; at + 9 <= len; at++)
+        listed += !memcmp(payload + at, "\"earfcn\":", 9);
+    check_int("with all of them, and the tuning's own", listed,
+              LTE_VIEW_MODEL_FOUND + 1);
+    check_true("whose they are", contains(payload, len,
+               "\"operators_read\":true,\"tracking_area\":\"tt"));
+    check_true("and whole", len > 2 && !memcmp(payload + len - 2, "]}", 2));
+    client_close_conn(&tc);
+    viewer_link_close(&vlink);
+}
+
 /* The LTE analysis-chart streams behind "Show charts": the PSS, SSS, channel
    and port coherence (one array each) and the PBCH constellation (two
    arrays). The trace-backed four guard on trace_valid; the ports on their own
@@ -2667,6 +2711,7 @@ int main(void) {
     test_adsb_chart_wire_format();
     test_gsm_chart_wire_format();
     test_a_full_list_of_5g_cells_travels();
+    test_a_full_list_of_lte_cells_travels();
     test_lte_chart_wire_format();
     test_fm_spectrum_with_no_bins_publishes_nothing();
     test_fm_state_wire_format();

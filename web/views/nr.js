@@ -37,7 +37,6 @@ const NrView = (function () {
   const LABEL = '#849cac';
   const VALUE = '#e2ecf3';
   const MUTED = '#788c9b';
-  const OPERATOR = '#ffca69';
   const WARNING = '#fabe4a';
   const MARKER = '#50dcf0';
 
@@ -120,12 +119,8 @@ const NrView = (function () {
     renderRows(e.rows, s.cells.map((c) => [
       '<td style="color:' + VALUE + '">' + (c.hz / 1e6).toFixed(2) + '</td>',
       '<td style="color:' + VALUE + '">' + c.pci + '</td>',
-      '<td style="color:' + (c.operators_read ? OPERATOR : MUTED) + '">'
-        + escapeHtml(c.operators) + '</td>',
-      '<td style="color:' + VALUE + '">' + escapeHtml(c.tracking_areas)
-        + '</td>',
-      '<td style="color:' + VALUE + '">' + escapeHtml(c.cell_identities)
-        + '</td>',
+      ...ownerCells(c.operators_read, c.operators, c.tracking_areas,
+                    c.cell_identities),
       '<td style="color:' + LABEL + '">' + c.pss.toFixed(2) + ' / '
         + c.sss.toFixed(2) + '</td>',
       '<td style="color:' + LABEL + '">' + escapeHtml(c.broadcast) + '</td>',

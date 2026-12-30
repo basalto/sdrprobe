@@ -1265,8 +1265,20 @@ async function run() {
       q('lte-again').click();
       show({});
       out.gone=!/MCC/.test(rows()) && !again();
+      const cell=(pci,more)=>Object.assign({earfcn:6300,hz:8.06e8,pci,pss:0.5,
+        sss_margin:0.1,operators_read:false,operators:'not asked',
+        tracking_area:'--',cell_identity:'--'},more);
+      show({found:[cell(1,{}),cell(2,{})]});
+      show({found:[cell(1,{}),cell(2,{operators_read:true,
+        operators:'001-01',tracking_area:'7',cell_identity:'9'})]});
+      out.listed=[...q('lte-scan-rows').children].map((tr)=>
+        [...tr.children].slice(2,6).map((td)=>td.textContent).join()).join('|');
+      show({});
       sendCommand=send;
       return Object.assign(out,{sent:sent.join()}); })()`);
+    ok(`${size.w}x${size.h}: an LTE scan lists whose each cell is`,
+       whose && whose.listed === '1,not asked,--,--|2,001-01,7,9',
+       JSON.stringify(whose));
     ok(`${size.w}x${size.h}: LTE says whose cell it is, or why not`,
        whose && whose.reading && whose.answered && whose.gone
          && whose.sent === 'lte again', JSON.stringify(whose));

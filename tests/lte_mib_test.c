@@ -594,6 +594,17 @@ static void test_copies_added_up(void) {
     }
 }
 
+/* A receiver can fall silent for a few milliseconds after a retune. Nothing at
+   all decodes to all zeros, whose parity is all zeros too: a cell six blocks
+   wide with one port, out of an empty stretch. */
+static void test_silence_says_nothing(void) {
+    static const float soft[LTE_MIB_QUARTER_BITS];
+    struct lte_mib mib;
+
+    check_int("silence is not a broadcast", lte_mib_decode(soft, 191, &mib),
+              0);
+}
+
 int main(void) {
     test_message_round_trip();
     test_parity();
@@ -607,5 +618,6 @@ int main(void) {
     test_how_much_damage_it_takes();
     test_copies_added_up();
 
+    test_silence_says_nothing();
     return check_report("lte master information block");
 }

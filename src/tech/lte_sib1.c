@@ -210,7 +210,8 @@ static void estimate_channel(const struct lte_control_config *cfg, int port,
 
 /*
  * What is left of the frequency error, from how far each reference turned
- * between the subframe's two slots. It reaches 1 kHz either way.
+ * between the subframe's two slots. It reaches 1 kHz either way; past that it
+ * comes back 2 kHz out, which slot_wrap() finds.
  *
  * It is this cell's references and not the cyclic prefix, which is every
  * signal's in the band: beside a stronger neighbour the prefix read 3.3 kHz
@@ -242,6 +243,53 @@ static double reference_offset(const struct lte_control_config *cfg,
             }
         }
     return atan2(im, re) / (2.0 * M_PI) * LTE_SAMPLE_RATE_HZ / LTE_SLOT_SAMPLES;
+}
+
+/*
+ * What reference_offset() left behind by wrapping: 0, or a whole turn a slot,
+ * 2 kHz, either way. `w` holds the subframe with that offset removed.
+ *
+ * Symbols 0 and 4 are close enough to tell. Between them a right offset turns
+ * nothing and one 2 kHz out turns 205 degrees. Their references are three
+ * subcarriers apart, so each is held against the two that bracket it.
+ */
+static double slot_wrap(const struct lte_control_config *cfg,
+                        const struct lte_sib1_work *w) {
+    const double turn_hz = LTE_SAMPLE_RATE_HZ / LTE_SLOT_SAMPLES;
+    /* Half of the 155 degrees that 205 is the other way round. */
+    const double half = 77.0 * M_PI / 180.0;
+    double re = 0.0, im = 0.0, turned;
+    int port, slot, l, m;
+
+    for (port = 0; port < cfg->ports && port < 2; port++)
+        for (slot = 0; slot < 2; slot++) {
+            float hr[2][2 * LTE_MAX_PRB], hi[2][2 * LTE_MAX_PRB];
+            int first[2], count = 0, before;
+
+            for (l = 0; l < 2; l++) {
+                float pr[2 * LTE_MAX_PRB], pi[2 * LTE_MAX_PRB];
+
+                count = lte_crs_wide(cfg->pci, cfg->prb, SUBFRAME5_SLOT + slot,
+                                     4 * l, port, &first[l], pr, pi);
+                for (m = 0; m < count; m++) {
+                    float gr = w->grid_re[7 * slot + 4 * l][first[l] + 6 * m];
+                    float gi = w->grid_im[7 * slot + 4 * l][first[l] + 6 * m];
+
+                    hr[l][m] = gr * pr[m] + gi * pi[m];
+                    hi[l][m] = gi * pr[m] - gr * pi[m];
+                }
+            }
+            before = first[1] > first[0] ? 0 : -1;
+            for (m = -before; m + before + 1 < count; m++) {
+                double ar = hr[0][m + before] + hr[0][m + before + 1];
+                double ai = hi[0][m + before] + hi[0][m + before + 1];
+
+                re += hr[1][m] * ar + hi[1][m] * ai;
+                im += hi[1][m] * ar - hr[1][m] * ai;
+            }
+        }
+    turned = atan2(im, re);
+    return turned > half ? -turn_hz : turned < -half ? turn_hz : 0.0;
 }
 
 /* How well port 0's references of one slot number fit a symbol: near 1 when
@@ -731,7 +779,7 @@ int lte_sib1_find(const struct lte_sib1_samples *in,
          start += LTE_HALF_FRAME_SAMPLES * factor) {
         struct lte_sib1_block was = *out;
         const float *si, *sq;
-        double offset;
+        double offset, wrap;
 
         if (start < 0)
             continue;
@@ -743,6 +791,11 @@ int lte_sib1_find(const struct lte_sib1_samples *in,
             continue;
         offset = frequency_offset_hz + reference_offset(cfg, w);
         read_grid(si, sq, factor, offset, in->rate, cfg->prb, w);
+        wrap = slot_wrap(cfg, w);
+        if (wrap != 0.0) {
+            offset += wrap;
+            read_grid(si, sq, factor, offset, in->rate, cfg->prb, w);
+        }
         out->subframes++;
         out->subframe_start = (size_t)start;
         out->frequency_offset_hz = offset;

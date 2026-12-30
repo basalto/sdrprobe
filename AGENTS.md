@@ -422,6 +422,9 @@ C sources and headers live in `src/`; hardware-free DSP test sources live in
   borrows the rate for it and gives it back, in the LTE view, `--decode` and
   `--lte-chain`, which prints an `lte-chain-sib1` line. The LTE view shows the
   answer in its Broadcast panel, or a sentence saying why there is none, and
+  a band scan ends by asking every cell it found
+  (`src/runtime/lte_whose_runtime.c`), which fills the operator, tracking area
+  and cell identity columns of its list and the `sib1` lines of `--lte-scan`.
   **Read again** (`lte again`) asks once more;
   `make probe-lte-sib1 FILE_SIB1= RATE_SIB1=` walks a recording.
 - `src/tech/lte_turbo.{c,h}` / `src/tech/lte_transport.{c,h}` — the chain above the MIB,

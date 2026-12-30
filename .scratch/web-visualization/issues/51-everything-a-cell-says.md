@@ -29,8 +29,6 @@ added up, and where in a period a block came.
 
 ## Not done
 
-- Operator, tracking area and cell identity for each cell of an LTE band scan.
-  Each needs a look at the whole-cell rate, so a scan gets slower.
 - Broadcast but not decoded: GSM access and GPRS fields and types 2bis and
   2ter, LTE and 5G minimum levels, 5G reference power and quality, TETRA time
   slot, frame, main carrier and services, RDS alternative frequencies, clock

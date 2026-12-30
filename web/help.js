@@ -223,8 +223,10 @@ const HELP = {
       ['Band buttons', 'the bands this receiver can reach. The lit one is what '
         + 'a scan walks.', 'lte-bands'],
       ['Scan band', 'tries every channel, the likely ones first, then looks '
-        + 'again at what it found and drops what it cannot find twice. Click a '
-        + 'row to tune to that cell. The button stops a scan that is running.',
+        + 'again at what it found and drops what it cannot find twice. Last, it '
+        + 'asks each cell left for its operator, tracking area code and cell '
+        + 'identity, sampling faster for a moment. Click a row to tune to '
+        + 'that cell. The button stops a scan that is running.',
         'lte-scan'],
       ['Cell search', 'the cell identity, and how clearly its two '
         + 'synchronisation signals were found.'],

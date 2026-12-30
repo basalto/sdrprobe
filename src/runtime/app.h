@@ -538,6 +538,13 @@ struct srd_view {
  * gets picked from rather than a single winner being chosen for them. The GSM
  * scan hands back one ARFCN; this hands back everything it saw.
  */
+/* What a band scan is run for: a carrier to measure against, or to say whose
+   each cell is as well. */
+enum lte_scan_purpose {
+    LTE_SCAN_FOR_CARRIERS,
+    LTE_SCAN_FOR_OPERATORS
+};
+
 struct lte_band_scan {
     int running;
     int band;                   /* index into lte_band_at() */
@@ -562,6 +569,15 @@ struct lte_band_scan {
     int confirm_index;
     int confirm_total;
     int confirm_dropped;
+    /*
+     * The last pass, which asks whose each cell is (lte_whose_runtime.c), when
+     * that is the purpose. `whose_stepped` is when it last ran: Calibration
+     * holds a scan still for as long as it is open.
+     */
+    enum lte_scan_purpose purpose;
+    int asking_whose;
+    int whose_index;
+    double whose_stepped;
 };
 
 struct lte_view {

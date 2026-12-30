@@ -103,7 +103,7 @@ void enter_lte(struct app *app) {
 }
 
 void leave_lte(struct app *app) {
-    app->lte.scan.running = 0;
+    scan_stop(app);
     /* If the rate will not go back by itself, let go of it: nothing asks again
        once this view is left, and its claim would stand in the way of the
        view's own, which puts back the rate as well. */
@@ -129,6 +129,9 @@ static int scan_tune(struct app *app, unsigned int earfcn, double now) {
 
 void scan_stop(struct app *app) {
     app->lte.scan.running = 0;
+    if (app->lte.scan.asking_whose)
+        lte_sib1_give_back(app);
+    app->lte.scan.asking_whose = 0;
 }
 
 /*
@@ -150,7 +153,7 @@ void lte_choose_band(struct app *app, int index) {
     park_in_band(app);
 }
 
-int scan_start(struct app *app, double now) {
+int scan_start(struct app *app, enum lte_scan_purpose purpose, double now) {
     struct lte_band_scan *scan = &app->lte.scan;
     const struct lte_band *band = selected_band(app);
 
@@ -163,6 +166,8 @@ int scan_start(struct app *app, double now) {
     scan->selected = -1;
     scan->running = 1;
     scan->confirming = 0;
+    scan->purpose = purpose;
+    scan->asking_whose = 0;
     scan->confirm_index = 0;
     scan->confirm_total = 0;
     scan->confirm_dropped = 0;
@@ -175,7 +180,8 @@ int scan_start(struct app *app, double now) {
     return 0;
 }
 
-int lte_scan_begin(struct app *app, int band_number, double now) {
+int lte_scan_begin(struct app *app, int band_number,
+                   enum lte_scan_purpose purpose, double now) {
     int i;
     {
     int bands[LTE_BANDS_MAX];
@@ -187,7 +193,7 @@ int lte_scan_begin(struct app *app, int band_number, double now) {
             debug_log_write("lte-scan", "begin band %d, %d channels, ~%.0f s",
                             band_number, lte_scan_count(band),
                             lte_scan_seconds(band));
-            return scan_start(app, now);
+            return scan_start(app, purpose, now);
         }
     }
     return -1;
@@ -200,6 +206,7 @@ int lte_scan_running(const struct app *app) {
 /* A sighting as the list holds it. 0 when the channel is not on the raster. */
 static int found_cell(unsigned int earfcn, const struct lte_cell *cell,
                       int read, struct lte_found_cell *entry) {
+    memset(entry, 0, sizeof(*entry));
     if (!lte_earfcn_downlink_hz(earfcn, &entry->frequency_hz))
         return 0;
     entry->earfcn = earfcn;
@@ -258,6 +265,23 @@ void scan_select(struct app *app, int row) {
     retune_receiver(app, scan->found[row].frequency_hz, app->applied.ppm);
 }
 
+/* Every pass is over. The strongest is what the view is left on. */
+static void scan_finish(struct app *app) {
+    struct lte_band_scan *scan = &app->lte.scan;
+    int i, known = 0;
+
+    for (i = 0; i < scan->found_count; i++)
+        known += scan->found[i].whose == LTE_WHOSE_READ;
+    if (scan->purpose == LTE_SCAN_FOR_OPERATORS && scan->found_count)
+        debug_log_write("lte-scan", "%d of %d cells said whose they are",
+                        known, scan->found_count);
+    scan->running = 0;
+    /* And a cell may have read for the first time since. */
+    lte_scan_sort(scan->found, scan->found_count);
+    if (scan->found_count > 0)
+        scan_select(app, 0);
+}
+
 /*
  * The confirmation pass: revisit one listed cell and ask it again.
  *
@@ -279,13 +303,8 @@ static void scan_confirm_step(struct app *app, double now, int have_block) {
     enum lte_scan_verdict verdict = LTE_SCAN_DROP;
     int other = 0;
 
-    if (!scan->settled) {
-        if (now - scan->step_started >= LTE_SCAN_SETTLE_SECONDS) {
-            scan->settled = 1;
-            scan->step_started = now;
-        }
+    if (!lte_scan_settled(&scan->settled, &scan->step_started, now))
         return;
-    }
 
     if (have_block &&
         app->frame.pair_count >= LTE_HALF_FRAME_SAMPLES + LTE_FFT_SIZE) {
@@ -320,16 +339,17 @@ static void scan_confirm_step(struct app *app, double now, int have_block) {
 
     if (scan->confirm_index >= scan->found_count) {
         scan->confirming = 0;
-        scan->running = 0;
         /* `dropped` is the part worth logging: the sweep's gate is
            deliberately loose, so what the confirmation pass took away is the
            measure of how much of the list was never real. */
         debug_log_write("lte-scan", "done, %d cells, %d dropped",
                         scan->found_count, scan->confirm_dropped);
-        /* What was read or replaced here may belong higher now. */
+        /* What was read or replaced here may belong higher now, and a scan
+           stopped in the last pass keeps the order it has. */
         lte_scan_sort(scan->found, scan->found_count);
-        if (scan->found_count > 0)
-            scan_select(app, 0);
+        if (scan->purpose != LTE_SCAN_FOR_OPERATORS ||
+            lte_whose_begin(app, now) < 0)
+            scan_finish(app);
         return;
     }
     if (scan_tune(app, scan->found[scan->confirm_index].earfcn, now) < 0) {
@@ -345,21 +365,18 @@ void update_lte_scan(struct app *app, double now, int have_block) {
     if (!scan->running || !band)
         return;
 
+    if (scan->asking_whose) {
+        if (lte_whose_step(app, now, have_block))
+            scan_finish(app);
+        return;
+    }
     if (scan->confirming) {
         scan_confirm_step(app, now, have_block);
         return;
     }
 
-    if (!scan->settled) {
-        /* Samples arriving now were taken while the tuner was still moving,
-           or before it moved at all: the pipeline holds the previous
-           channel's. */
-        if (now - scan->step_started >= LTE_SCAN_SETTLE_SECONDS) {
-            scan->settled = 1;
-            scan->step_started = now;
-        }
+    if (!lte_scan_settled(&scan->settled, &scan->step_started, now))
         return;
-    }
 
     if (have_block &&
         app->frame.pair_count >= LTE_HALF_FRAME_SAMPLES + LTE_FFT_SIZE) {
@@ -402,6 +419,16 @@ void update_lte_scan(struct app *app, double now, int have_block) {
         scan->running = 0;
 }
 
+/* A step of the read of whose cell this is, and its answer in the scan's list
+   when the cell came from there. */
+static int read_sib1(struct app *app) {
+    int settled = lte_sib1_step(app);
+
+    if (settled)
+        lte_whose_keep_answer(app);
+    return settled;
+}
+
 /*
  * Feed the latest block to the decode.
  *
@@ -431,13 +458,13 @@ int update_lte(struct app *app, double now) {
     /* A borrowed rate is for the message alone: the narrow chain as well would
        cost more than a block of 8.5 ms has. */
     if (lte_sib1_session_borrowing(&app->lte.sib1))
-        return lte_sib1_step(app);
+        return read_sib1(app);
     if (factor > 1) {
         struct lte_sib1_samples block = lte_sib1_samples_of(app);
 
         pairs = lte_narrow_add(&app->lte.narrow, &block);
         if (!pairs)
-            return lte_sib1_step(app);
+            return read_sib1(app);
         i_samples = app->lte.narrow.i;
         q_samples = app->lte.narrow.q;
         rate = LTE_SAMPLE_RATE_HZ;
@@ -468,5 +495,5 @@ int update_lte(struct app *app, double now) {
                             app->lte.session.cell.frequency_offset_hz / 1e3);
         }
     }
-    return lte_sib1_step(app);
+    return read_sib1(app);
 }

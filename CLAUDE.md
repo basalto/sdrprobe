@@ -50,6 +50,7 @@ make check-lte-sib1   # a subframe 5 to a transport block, every arrangement
 make check-lte-sib1-message # whose cell SIB1 says it is
 make check-lte-sib1-session # when to widen for SIB1, when to stop, whose it is
 make check-lte-sib1-borrow # the borrowed rate always goes back
+make check-lte-whose  # a scan's last pass: whose each cell it found is
 make check-tetra-dsp  # a TETRA carrier to dibits
 make check-srd-dsp    # SRD 430-440 MHz OOK/Manchester DSP
 make check-srd-frame  # SRD 430-440 MHz frame extraction
@@ -847,7 +848,8 @@ button is not something a script can press:
 ./sdrprobe headless --lte-scan 20          # any band the receiver reaches; ~170 s for 20
 ```
 
-One `cell` line per identity found, then a summary. A channel is listed when a
+One `cell` line per identity found, a `sib1` line under it, then a summary. A
+channel is listed when a
 cell's broadcast reads, or when one identity is seen twice in its three to five
 looks, each identity counted on its own. A confirmation pass then revisits each
 entry: it stays if it reads or is seen twice in five, gives way to another cell
@@ -855,6 +857,13 @@ that reads there if it never has or does not come back, and is otherwise
 dropped, which the summary counts. The line ends in `read` or `unread`, and before that carries the PSS
 correlation and the SSS margin, so a weak survivor can still be told from a
 solid one.
+
+**A last pass asks each cell left whose it is** (`src/runtime/lte_whose_runtime.c`):
+it finds the cell again, borrows the whole-cell rate for its SIB1 and gives it
+back. A `sib1` line under each `cell` has the band and operators, or one word
+for why not. The page's list has the tracking area and cell identity too, so
+**a picture of the LTE tab after a scan names masts**: never commit one. The
+report does not carry them. A calibration's scan has no such pass.
 
 And a 5G band, which a survey cannot show: a synchronisation block is up for a
 fraction of a millisecond in every twenty.
