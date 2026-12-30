@@ -472,6 +472,22 @@ static int calibrate_on_gps(struct app *app) {
     return stop_acquisition(app) < 0 ? -1 : 0;
 }
 
+/* The operators a 5G cell names. Its tracking area and identity are left out:
+   they name a mast, and this output gets pasted. */
+static void print_nr_sib1(const struct nr_found_cell *found) {
+    const struct nr_sib1_message *sib1 = &found->sib1;
+    int k;
+
+    printf("sib1 %d %d %s looks %d", found->gscn, found->cell.pci,
+           nr_sib1_standing_name(nr_scan_sib1_standing(found)),
+           found->sib1_looks);
+    if (sib1->plmn_count)
+        printf(" band %d operator", sib1->band);
+    for (k = 0; k < sib1->plmn_count; k++)
+        printf(" %s-%s", sib1->plmn[k].mcc, sib1->plmn[k].mnc);
+    printf("\n");
+}
+
 /* `--nr-scan`: the walk, then what it found. Takes the worker running. */
 static int nr_scan_report(struct app *app) {
     static struct nr_scan_list list;
@@ -486,6 +502,10 @@ static int nr_scan_report(struct app *app) {
         printf("# mib <gscn> <pci> block <0-7> offset <k_ssb> spacing <khz>"
                " dmrs <symbol> control <0-15> search <0-15> sib1 <0|1>"
                " barred <0|1>\n");
+        /* unread: not in all its looks. unasked: the scan ended before them,
+           or a capture is too narrow for any. */
+        printf("# sib1 <gscn> <pci> <read|unread|unasked|absent> looks <n>"
+               " [band <n> operator <mcc>-<mnc> ...]\n");
         for (i = 0; i < list.count; i++) {
             const struct nr_found_cell *found = &list.found[i];
             const struct nr_cell *cell = &found->cell;
@@ -497,13 +517,15 @@ static int nr_scan_report(struct app *app) {
                    cell->pci / 3, cell->pci % 3, (double)cell->pss,
                    (double)cell->sss, (double)cell->sss_next, cell->offset_hz,
                    nr_standing_name(standing));
-            if (standing == NR_CELL_READ)
-                printf("mib %d %d block %d offset %d spacing %d dmrs %d "
-                       "control %d search %d sib1 %d barred %d\n",
-                       found->gscn, cell->pci, mib->block_index,
-                       mib->subcarrier_offset, mib->common_spacing_khz,
-                       mib->first_dmrs_symbol, mib->control_set,
-                       mib->search_space, nr_mib_has_sib1(mib), mib->barred);
+            if (standing != NR_CELL_READ)
+                continue;
+            printf("mib %d %d block %d offset %d spacing %d dmrs %d "
+                   "control %d search %d sib1 %d barred %d\n",
+                   found->gscn, cell->pci, mib->block_index,
+                   mib->subcarrier_offset, mib->common_spacing_khz,
+                   mib->first_dmrs_symbol, mib->control_set, mib->search_space,
+                   nr_mib_has_sib1(mib), mib->barred);
+            print_nr_sib1(found);
         }
         printf("nr-scan band %d tunings %d searched %d found %d dropped %d\n",
                band->band, app->receiver_mode ? nr_scan_tunings(band) : 1,

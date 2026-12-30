@@ -4,8 +4,8 @@ Status: done
 
 `src/tech/nr_control.c` is the layout and the message, `nr_sib1.c` the samples,
 `nr_polar.c` the code, which the Master Information Block now shares. Built
-2026-12-30. Nothing in `sdrprobe` shows it yet: `make probe-nr-sib1` prints it
-from a recording at 30.72 MS/s.
+2026-12-30. `make probe-nr-sib1` prints it from a recording at 30.72 MS/s, and
+`--nr-scan` prints the operator it leads to (issue 08).
 
 `captures/nr_n78_3619M_30M72_20261230_sala.bin`, two seconds, three cells:
 
@@ -51,7 +51,6 @@ pass as system information's even on a perfect signal. It is the code and the
 list decoder together: the address mask is itself one of the code's lightest
 words. SIB1's own parity is what will settle it.
 
-## What is left for the operator
+## The operator
 
-The shared channel and SIB1's message are issue 07. After them, the receiver at
-30.72 MS/s in the program rather than in a recording.
+The shared channel and SIB1's message are issue 07, and the scan is 08.

@@ -93,7 +93,8 @@ one that needs a person to click cannot be checked (ADR-0012):
 ./sdrprobe headless --lte-chain --earfcn 3475 --lte-chain-seconds 30
 # Find cells across a band, or find and measure a calibration reference
 ./sdrprobe headless --lte-scan 20
-# The 5G cells of band n78, on a receiver that samples at 15.36 MS/s
+# The 5G cells of band n78 and whose they are, on a receiver that samples at
+# 30.72 MS/s
 ./sdrprobe headless --nr-scan 78
 ./sdrprobe headless --calibrate auto --site home
 ```

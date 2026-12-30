@@ -133,13 +133,29 @@ void nr_shared_encode(const struct nr_shared *s, int pci,
         soft[i] = sent[i] ^ c[i] ? -1.0f : 1.0f;
 }
 
+static int decode(const struct nr_ldpc *ldpc, const float *code, int bits,
+                  uint8_t *message) {
+    uint8_t block[NR_LDPC_BLOCK_MAX];
+    int i, any = 0;
+
+    if (!nr_ldpc_decode(ldpc, code, block) ||
+        lte_crc16(block, bits + PARITY_BITS))
+        return 0;
+    /* Nothing but zeros has a good parity, and is what silence reads as. */
+    for (i = 0; i < bits; i++)
+        any |= block[i];
+    if (any)
+        memcpy(message, block, (size_t)bits);
+    return any;
+}
+
 int nr_shared_decode(const struct nr_shared *s, int pci, const float *soft,
-                     uint8_t *message) {
+                     struct nr_shared_sum *sum, uint8_t *message) {
     static _Thread_local float code[NR_LDPC_CODE_MAX];
     static _Thread_local float mine[NR_SHARED_SOFT_MAX];
-    uint8_t block[NR_LDPC_BLOCK_MAX], c[NR_SHARED_SOFT_MAX];
+    uint8_t c[NR_SHARED_SOFT_MAX];
     struct nr_ldpc ldpc;
-    int i, any = 0;
+    int i;
 
     nr_ldpc_make(&ldpc, s->bits + PARITY_BITS);
     lte_gold_sequence(scrambling(pci), s->soft_bits, c);
@@ -147,13 +163,15 @@ int nr_shared_decode(const struct nr_shared *s, int pci, const float *soft,
         mine[i] = c[i] ? -soft[i] : soft[i];
     memset(code, 0, sizeof(code));
     nr_ldpc_add(&ldpc, mine, s->soft_bits, s->version, code);
-    if (!nr_ldpc_decode(&ldpc, code, block) ||
-        lte_crc16(block, s->bits + PARITY_BITS))
+    if (decode(&ldpc, code, s->bits, message))
+        return 1;
+    if (!sum)
         return 0;
-    /* Nothing but zeros has a good parity, and is what silence reads as. */
-    for (i = 0; i < s->bits; i++)
-        any |= block[i];
-    if (any)
-        memcpy(message, block, (size_t)s->bits);
-    return any;
+    if (sum->pci != pci || sum->bits != s->bits) {
+        memset(sum, 0, sizeof(*sum));
+        sum->pci = pci;
+        sum->bits = s->bits;
+    }
+    nr_ldpc_add(&ldpc, mine, s->soft_bits, s->version, sum->code);
+    return ++sum->count > 1 && decode(&ldpc, sum->code, s->bits, message);
 }

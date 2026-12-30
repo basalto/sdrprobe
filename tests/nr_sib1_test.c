@@ -261,7 +261,7 @@ static void test_planted_sib1(void) {
         plant_shared(&shared, cell.pci, 10, (long)look.at, middle_of(&cell),
                      3620.9999e6, message);
         check_int("reads", nr_sib1_read(air_i, air_q, PAIRS, 3620.9999e6,
-                                        &cell, &look, &block), 1);
+                                        &cell, &look, NULL, &block), 1);
         check_int("as long", block.count, shared.bits);
         check_true("as it was", !memcmp(block.bits, message,
                                         (size_t)shared.bits));
@@ -270,7 +270,7 @@ static void test_planted_sib1(void) {
         look.assignment.other_information = 1;
         check_int("another message", nr_sib1_read(air_i, air_q, PAIRS,
                                                   3620.9999e6, &cell, &look,
-                                                  &block), -1);
+                                                  NULL, &block), -1);
     }
 }
 
@@ -331,7 +331,7 @@ static void check_whose(const struct nr_cell *cell,
     struct nr_sib1_message m;
 
     check_int("SIB1 reads", nr_sib1_read(air_i, air_q, PAIRS, 3619e6, cell,
-                                         look, &block), 1);
+                                         look, NULL, &block), 1);
     check_int("and is one", nr_sib1_parse(block.bits, block.count, &m), 1);
     check_int("of one operator", m.plmn_count, 1);
     check_str("country", m.plmn[0].mcc, "268");

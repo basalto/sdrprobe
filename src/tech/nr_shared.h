@@ -4,6 +4,7 @@
 #include <stdint.h>
 
 #include "tech/nr_control.h"
+#include "tech/nr_ldpc.h"
 
 /*
  * The 5G shared channel as it carries SIB1: from what the downlink control
@@ -42,8 +43,22 @@ void nr_shared_dmrs(const struct nr_shared *shared, int pci, int slot,
 void nr_shared_encode(const struct nr_shared *shared, int pci,
                       const uint8_t *message, float *soft);
 
-/* Returns 1 with the message when its parity passes. */
+/*
+ * Transmissions of one message, added up. A cell may send SIB1 again from
+ * another place in the code, and what begins at two of the four places is not
+ * meant to be read alone. Zeroed to begin with; one of another cell or another size starts
+ * it over.
+ */
+struct nr_shared_sum {
+    int pci, bits;
+    int count;
+    float code[NR_LDPC_CODE_MAX];
+};
+
+/* Returns 1 with the message when its parity passes: this transmission's, or
+   failing that `sum`'s with this one added. `sum` may be NULL. */
 int nr_shared_decode(const struct nr_shared *shared, int pci,
-                     const float *soft, uint8_t *message);
+                     const float *soft, struct nr_shared_sum *sum,
+                     uint8_t *message);
 
 #endif

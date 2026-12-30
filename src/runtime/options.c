@@ -91,10 +91,11 @@ void usage(const char *program) {
             "                    print the cells found (band 1, 3, 7, 8, 20 or\n"
             "                    28, as far as the receiver reaches)\n"
             "  --nr-scan         headless: walk a 5G band and print the cells\n"
-            "                    found and what their broadcast says (band\n"
-            "                    78, 3.3-3.8 GHz). Needs a receiver\n"
-            "                    that samples at 15.36 MS/s, or a --file at\n"
-            "                    that rate with its --frequency\n"
+            "                    found, what their broadcast says and whose\n"
+            "                    they are (band 78, 3.3-3.8 GHz). Needs a\n"
+            "                    receiver that samples at 15.36 MS/s, and at\n"
+            "                    30.72 for whose, or a --file at either rate\n"
+            "                    with its --frequency and --sample-rate\n"
             "  --gsm-features    SCH decoder refinements to enable: any of\n"
             "                    filter,finecfo,trellis, or none (default all)\n"
             "  --dc-filter       spectrum/waterfall DC-spike removal\n"
@@ -916,10 +917,11 @@ int parse_options(int argc, char **argv, struct options *options) {
             return -1;
         if (options->file_path && !frequency_seen)
             return -1;
-        if (sample_rate_seen && options->sample_rate != NR_SAMPLE_RATE_HZ)
+        if (sample_rate_seen && !nr_scan_rate_ok(options->sample_rate))
             return -1;
         if (options->file_path) {
-            options->sample_rate = NR_SAMPLE_RATE_HZ;
+            if (!sample_rate_seen)
+                options->sample_rate = NR_SAMPLE_RATE_HZ;
             /* Asking again has to be of other samples. */
             options->play_once = 1;
         }

@@ -704,8 +704,7 @@ check-nr-sib1: $(TESTS)/nr_sib1_test.c $(TESTS)/check.h $(NR_SIB1_SRC) \
 		$(TESTS)/nr_sib1_test.c $(NR_SIB1_SRC) -lm
 	$(Q)./$(BUILD)/nr_sib1_test
 
-check-nr-scan: $(TESTS)/nr_scan_test.c $(TESTS)/check.h $(SRC)/tech/nr_scan.h \
-		$(SRC)/tech/nr_dsp.h $(SRC)/tech/nr_mib.h
+check-nr-scan: $(TESTS)/nr_scan_test.c $(TESTS)/check.h $(NR_SIB1_HDR)
 	@mkdir -p $(BUILD)
 	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/nr_scan_test \
 		$(TESTS)/nr_scan_test.c -lm
@@ -819,8 +818,7 @@ check-survey-carrier: $(TESTS)/survey_carrier_test.c $(TESTS)/check.h \
 	$(Q)./$(BUILD)/survey_carrier_test
 
 check-options: $(TESTS)/options_test.c $(TESTS)/check.h $(SRC)/runtime/options.c $(SRC)/runtime/options.h \
-		$(SRC)/core/ppm.h $(SRC)/tech/nr_scan.h $(SRC)/tech/nr_dsp.h \
-		$(SRC)/tech/nr_mib.h
+		$(SRC)/core/ppm.h $(NR_SIB1_HDR)
 	@mkdir -p $(BUILD)
 	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/options_test \
 		$(TESTS)/options_test.c $(SRC)/runtime/options.c -lm
@@ -1757,7 +1755,7 @@ probe-artifacts: scripts/artifact_sweep.sh sdrprobe
 		./scripts/artifact_sweep.sh
 
 #: the 5G cells in a 15.36 MS/s recording, look by look (FILE_NR= FREQ_NR= PERIODS_NR=)
-probe-nr: scripts/nr_probe.c $(PROBE_HDR) $(SRC)/tech/nr_scan.h \
+probe-nr: scripts/nr_probe.c $(PROBE_HDR) $(NR_SIB1_HDR) \
 		$(SRC)/tech/nr_dsp.c $(SRC)/tech/nr_dsp.h $(SRC)/tech/nr_mib.c \
 		$(SRC)/tech/nr_mib.h $(SRC)/tech/nr_polar.c $(SRC)/tech/nr_polar.h \
 		$(SRC)/tech/lte_dsp.c $(SRC)/tech/lte_dsp.h \

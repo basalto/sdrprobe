@@ -4,8 +4,8 @@ Status: done
 
 `src/tech/nr_shared.c` and `nr_ldpc.c` for the channel, `nr_sib1_read()` for the
 samples, `nr_sib1_message.c` for the message. Built 2026-12-30. `make
-probe-nr-sib1` prints it from a recording at 30.72 MS/s; `sdrprobe` does not use
-it yet.
+probe-nr-sib1` prints it from a recording at 30.72 MS/s, and `--nr-scan` from
+the air (issue 08).
 
 `captures/nr_n78_3619M_30M72_20261230_sala.bin`: 57 of the 73 blocks pointed to
 read, in all three cells, and all 57 say **MCC 268 MNC 03, band 78**.
@@ -42,7 +42,7 @@ begins on an odd block, whose pairs of blocks were counted from the wrong place.
 
 The 16 not read are weak: their soft bits agree with the message known from the
 others less than those of nearly every block that read. Adding repeats together
-would be the way to have them.
+has 13 of them (issue 08).
 
 ## What it does not cover
 
@@ -52,8 +52,3 @@ reference signal goes by where the transmission begins and not by the slot.
 None is on air here. Where a transmission ends after the tenth or
 eleventh symbol, srsRAN has two reference symbols where this has three; no cell
 here sends one, so nothing has settled it.
-
-## What is left
-
-The program itself. `--nr-scan` runs at 15.36 MS/s, where the control channel
-does not fit, so it would have to look again at 30.72 about each cell it read.
