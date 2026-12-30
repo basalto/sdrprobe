@@ -10,8 +10,8 @@
  * What the 5G screen says, as plain data: the band scan, and the cells it has
  * found so far with whose they are.
  *
- * A cell's tracking area and cell identity are not here. They name a mast,
- * and everything here goes to a page.
+ * A cell's tracking area and cell identity name a mast. They are for the page
+ * and for nothing that gets kept: not a log, not a committed picture.
  */
 
 /* What the view cannot know about itself, gathered by the caller. */
@@ -23,10 +23,50 @@ struct nr_view_context {
     int can_ask_sib1;            /* nr_scan_can_ask_sib1() */
 };
 
-/* Each network a cell may list is "268-001, ". */
-#define NR_VIEW_MODEL_OPERATORS (NR_PLMN_MAX * 9 + 1)
+/* Each network a cell may list is "268-001 (reserved), ", with 24 bits of
+   tracking area and 36 of cell identity. */
+#define NR_VIEW_MODEL_OPERATORS (NR_PLMN_MAX * 20 + 1)
+#define NR_VIEW_MODEL_AREAS (NR_PLMN_MAX * 10 + 1)
+#define NR_VIEW_MODEL_IDENTITIES (NR_PLMN_MAX * 13 + 1)
 /* As many as one tuning has room for. */
 #define NR_VIEW_MODEL_MARKS NR_SCAN_PER_TUNING
+
+/* The rest of what is known of a cell, a line each and always all of them.
+   nr_view_fact_name() is what each is called. */
+enum nr_view_fact {
+    NR_FACT_BAND,
+    NR_FACT_BARRED,
+    NR_FACT_NEIGHBOURS,
+    NR_FACT_READS,
+    NR_FACT_FRAME,
+    NR_FACT_BLOCK_INDEX,
+    NR_FACT_SIB1_CHANNEL,
+    NR_FACT_SIB1_CONTROL,
+    NR_FACT_BLOCK_OFFSET,
+    NR_FACT_SEQUENCES,
+    NR_FACT_NEXT_SSS,
+    NR_FACT_FREQUENCY_OFFSET,
+    NR_FACT_COUNT
+};
+
+static inline const char *nr_view_fact_name(enum nr_view_fact fact) {
+    switch (fact) {
+    case NR_FACT_BAND:             return "Band the cell names";
+    case NR_FACT_BARRED:           return "Cell barred";
+    case NR_FACT_NEIGHBOURS:       return "If barred, neighbours";
+    case NR_FACT_READS:            return "Broadcasts read";
+    case NR_FACT_FRAME:            return "Frame number then";
+    case NR_FACT_BLOCK_INDEX:      return "Block index";
+    case NR_FACT_SIB1_CHANNEL:     return "SIB1 channel";
+    case NR_FACT_SIB1_CONTROL:     return "SIB1 control";
+    case NR_FACT_BLOCK_OFFSET:     return "Block offset";
+    case NR_FACT_SEQUENCES:        return "N_ID_1 / N_ID_2";
+    case NR_FACT_NEXT_SSS:         return "Next best SSS";
+    case NR_FACT_FREQUENCY_OFFSET: return "Frequency offset";
+    case NR_FACT_COUNT:            break;
+    }
+    return "";
+}
 
 struct nr_view_cell {
     double hz;                   /* of its synchronisation block */
@@ -36,6 +76,11 @@ struct nr_view_cell {
     /* Its operators, or why there is none, and which of the two it is. */
     int operators_read;
     char operators[NR_VIEW_MODEL_OPERATORS];
+    /* One value when its networks share it, else one each in their order.
+       "none" is a cell that was read and gives no tracking area. */
+    char tracking_areas[NR_VIEW_MODEL_AREAS];
+    char cell_identities[NR_VIEW_MODEL_IDENTITIES];
+    char fact[NR_FACT_COUNT][32];
 };
 
 /* A mark over the waterfall: one frequency, and every cell on it. */

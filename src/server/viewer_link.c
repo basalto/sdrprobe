@@ -1896,11 +1896,9 @@ void viewer_link_publish_gsm_state(struct viewer_link *link,
         return;
 
     used += snprintf(json + used, sizeof(json) - (size_t)used,
-                     ",\"neighbours\":[");
-    for (i = 0; i < gvm->neighbour_count && used < (int)sizeof(json) - 8; i++)
-        used += snprintf(json + used, sizeof(json) - (size_t)used, "%s%d",
-                         i ? "," : "", gvm->neighbours[i]);
-    used += snprintf(json + used, sizeof(json) - (size_t)used, "]");
+                     ",\"last_message\":\"%s\",\"channels\":\"%s\","
+                     "\"neighbours\":\"%s\"",
+                     gvm->last_message, gvm->channels, gvm->neighbours);
 
     /*
      * The band. Both arrays are sent whole rather than as the visited
@@ -2174,7 +2172,7 @@ void viewer_link_publish_lte_state(struct viewer_link *link,
                     "\"mib_age_seconds\":%.1f,"
                     "\"sib1_valid\":%s,\"operators\":\"%s\","
                     "\"tracking_area\":%d,\"lte_cell_identity\":%u,"
-                    "\"barred\":%s,\"sib1_note\":\"%s\","
+                    "\"barred\":%s,\"sib1_band\":%d,\"sib1_note\":\"%s\","
                     "\"sib1_reading\":%s,\"sib1_can_read_again\":%s,"
                     "\"on_grid\":%s,\"funnel_warn\":%s,"
                     "\"marker\":\"%s\",\"marker_hz\":%.0f,\"scanning\":%s,"
@@ -2202,7 +2200,8 @@ void viewer_link_publish_lte_state(struct viewer_link *link,
                     lvm->mib_age_seconds,
                     lvm->sib1_valid ? "true" : "false", lvm->operators,
                     lvm->tracking_area, lvm->lte_cell_identity,
-                    lvm->barred ? "true" : "false", sib1_note,
+                    lvm->barred ? "true" : "false", lvm->sib1_band,
+                    sib1_note,
                     lvm->sib1_reading ? "true" : "false",
                     lvm->sib1_can_read_again ? "true" : "false",
                     lvm->on_grid ? "true" : "false",
@@ -2301,9 +2300,9 @@ void viewer_link_publish_lte_state(struct viewer_link *link,
 void viewer_link_publish_nr_state(struct viewer_link *link,
                                   const struct nr_view_model *nvm,
                                   uint64_t now_ms) {
-    char json[24576];
+    char json[65536];
     char note[sizeof(nvm->note) * 2];
-    int used, i;
+    int used, i, k;
 
     json_escape_into(note, sizeof(note), nvm->note, strlen(nvm->note));
     used = snprintf(json, sizeof(json),
@@ -2321,20 +2320,33 @@ void viewer_link_publish_nr_state(struct viewer_link *link,
         used += snprintf(json + used, sizeof(json) - (size_t)used,
                          "%s{\"hz\":%.0f,\"label\":\"%s\"}", i ? "," : "",
                          nvm->mark[i].hz, nvm->mark[i].label);
+    /* Once, and each cell's values in the same order. */
+    used += snprintf(json + used, sizeof(json) - (size_t)used,
+                     "],\"fact_names\":[");
+    for (k = 0; k < NR_FACT_COUNT; k++)
+        used += snprintf(json + used, sizeof(json) - (size_t)used,
+                         "%s\"%s\"", k ? "," : "",
+                         nr_view_fact_name((enum nr_view_fact)k));
     used += snprintf(json + used, sizeof(json) - (size_t)used,
                      "],\"cells\":[");
     for (i = 0; i < nvm->cell_count; i++) {
         const struct nr_view_cell *c = &nvm->cell[i];
 
-        if (used > (int)sizeof(json) - 320)
+        if (used > (int)sizeof(json) - 1400)
             break;      /* stop the list rather than truncate the object */
         used += snprintf(json + used, sizeof(json) - (size_t)used,
                          "%s{\"hz\":%.0f,\"pci\":%d,\"pss\":%.2f,"
                          "\"sss\":%.2f,\"broadcast\":\"%s\","
-                         "\"operators_read\":%s,\"operators\":\"%s\"}",
+                         "\"operators_read\":%s,\"operators\":\"%s\","
+                         "\"tracking_areas\":\"%s\","
+                         "\"cell_identities\":\"%s\",\"facts\":[",
                          i ? "," : "", c->hz, c->pci, c->pss, c->sss,
                          c->broadcast, c->operators_read ? "true" : "false",
-                         c->operators);
+                         c->operators, c->tracking_areas, c->cell_identities);
+        for (k = 0; k < NR_FACT_COUNT; k++)
+            used += snprintf(json + used, sizeof(json) - (size_t)used,
+                             "%s\"%s\"", k ? "," : "", c->fact[k]);
+        used += snprintf(json + used, sizeof(json) - (size_t)used, "]}");
     }
     used += snprintf(json + used, sizeof(json) - (size_t)used, "]}");
     if (used <= 0 || (size_t)used >= sizeof(json))

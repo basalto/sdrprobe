@@ -1340,6 +1340,47 @@ static void test_the_decode_switches_travel(void) {
     viewer_link_close(&vlink);
 }
 
+/* Every cell a scan can list, each as long as it can be, in one message. */
+static void test_a_full_list_of_5g_cells_travels(void) {
+    static struct nr_view_model nvm;
+    uint16_t port = open_test_link();
+    struct test_client tc;
+    int opcode, i, k, listed = 0;
+    const uint8_t *payload;
+    size_t len = 0, at;
+
+    nvm.cell_count = NR_SCAN_MAX_FOUND;
+    for (i = 0; i < NR_SCAN_MAX_FOUND; i++) {
+        struct nr_view_cell *c = &nvm.cell[i];
+
+        c->hz = 3795.36e6;
+        c->pci = 1007;
+        memset(c->broadcast, 'b', sizeof(c->broadcast) - 1);
+        memset(c->operators, 'o', sizeof(c->operators) - 1);
+        memset(c->tracking_areas, 't', sizeof(c->tracking_areas) - 1);
+        memset(c->cell_identities, 'i', sizeof(c->cell_identities) - 1);
+        for (k = 0; k < NR_FACT_COUNT; k++)
+            memset(c->fact[k], 'f', sizeof(c->fact[k]) - 1);
+    }
+    client_connect(&tc, port);
+    client_pump(&tc, 10);
+    client_handshake(&tc);
+    client_send_text(&tc, "subscribe nr_state");
+    client_pump(&tc, 10);
+    viewer_link_publish_nr_state(&vlink, &nvm, 9);
+    client_pump(&tc, 20);
+    check_true("an nr_state arrived",
+               client_next_frame(&tc, &opcode, &payload, &len));
+    for (at = 0; at + 6 <= len; at++)
+        listed += !memcmp(payload + at, "\"pci\":", 6);
+    check_int("with all of them", listed, NR_SCAN_MAX_FOUND);
+    check_true("the lines of the panel named once",
+               contains(payload, len, "\"fact_names\":[\"Band the cell"));
+    check_true("and whole", len > 2 && !memcmp(payload + len - 2, "]}", 2));
+    client_close_conn(&tc);
+    viewer_link_close(&vlink);
+}
+
 /* The LTE analysis-chart streams behind "Show charts": the PSS, SSS, channel
    and port coherence (one array each) and the PBCH constellation (two
    arrays). The trace-backed four guard on trace_valid; the ports on their own
@@ -2625,6 +2666,7 @@ int main(void) {
     test_srd_chart_wire_format();
     test_adsb_chart_wire_format();
     test_gsm_chart_wire_format();
+    test_a_full_list_of_5g_cells_travels();
     test_lte_chart_wire_format();
     test_fm_spectrum_with_no_bins_publishes_nothing();
     test_fm_state_wire_format();

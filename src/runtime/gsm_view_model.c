@@ -1,6 +1,7 @@
 #define _POSIX_C_SOURCE 200809L
 
 #include <math.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -126,6 +127,22 @@ static void scan_note(const struct band_scan *scan,
              "channel to try it", arfcn, (double)scan->power[arfcn]);
 }
 
+static void say_list(const struct gsm_arfcn_list *list, char *out,
+                     size_t cap) {
+    size_t used = 0;
+    int i;
+
+    if (list->state == GSM_LIST_UNHEARD)
+        snprintf(out, cap, "not heard yet");
+    else if (list->state == GSM_LIST_UNREADABLE)
+        snprintf(out, cap, "sent in a format not read here");
+    else if (!list->count)
+        snprintf(out, cap, "none");
+    for (i = 0; i < list->count && used < cap; i++)
+        used += (size_t)snprintf(out + used, cap - used, "%s%d", i ? " " : "",
+                                 list->arfcn[i]);
+}
+
 void gsm_view_model_build(const struct gsm_view *gsm,
                           const struct band_scan *scan,
                           const struct sdr_signal_stats *stats,
@@ -173,8 +190,10 @@ void gsm_view_model_build(const struct gsm_view *gsm,
         out->lac = cell->lac;
         out->have_cell_id = cell->have_cell_id;
         out->cell_id = cell->cell_id;
-        out->neighbour_count = cell->neighbour_count;
-        memcpy(out->neighbours, cell->neighbours, sizeof(out->neighbours));
+        snprintf(out->last_message, sizeof(out->last_message), "%s",
+                 gsm_si_type_name(cell->last_type));
+        say_list(&cell->channels, out->channels, sizeof(out->channels));
+        say_list(&cell->neighbours, out->neighbours, sizeof(out->neighbours));
     }
 
     out->signal_stats_ready = stats_ready;

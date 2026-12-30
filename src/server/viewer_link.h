@@ -588,8 +588,8 @@ void viewer_link_publish_lte_state(struct viewer_link *link,
                                    const struct lte_view_model *lvm,
                                    uint64_t now_ms);
 
-/* The 5G screen: the band scan and the cells it has found. No tracking area or
-   cell identity: they name a mast. */
+/* The 5G screen: the band scan and the cells it has found, with everything
+   read from each. */
 void viewer_link_publish_nr_state(struct viewer_link *link,
                                   const struct nr_view_model *nvm,
                                   uint64_t now_ms);

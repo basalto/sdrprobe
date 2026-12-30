@@ -336,12 +336,19 @@ static void test_parsing_a_frequency_list(void) {
     }
     check_int("it parses", gsm_si_parse(message, &si), 1);
     check_int("as System Information 1", si.type, GSM_SI_TYPE_1);
-    check_int("with four channels", si.neighbour_count, 4);
-    for (int i = 0; i < si.neighbour_count; i++)
+    check_int("with four channels", si.channels.count, 4);
+    check_int("which are its own and not its neighbours'",
+              si.neighbours.count, 0);
+    for (int i = 0; i < si.channels.count; i++)
         for (size_t w = 0; w < sizeof(wanted) / sizeof(*wanted); w++)
-            if (si.neighbours[i] == wanted[w])
+            if (si.channels.arfcn[i] == wanted[w])
                 found++;
     check_int("and they are the ones set", found, 4);
+
+    message[2] = 0x1A; /* the same list in System Information 2 */
+    check_int("System Information 2 parses", gsm_si_parse(message, &si), 1);
+    check_int("and lists neighbours", si.neighbours.count, 4);
+    check_int("not channels of its own", si.channels.count, 0);
 
     /* A range format is not read rather than read wrongly: reporting a
        neighbour on the wrong ARFCN sends an operator to an empty channel. */
@@ -350,7 +357,14 @@ static void test_parsing_a_frequency_list(void) {
     message[2] = 0x19;
     message[3] = 0x8E; /* a range-1024 format */
     check_int("a format it cannot read yields no channels",
-              gsm_si_parse(message, &si) && si.neighbour_count == 0, 1);
+              gsm_si_parse(message, &si) && si.channels.count == 0, 1);
+    check_int("and says that it could not", si.channels.state,
+              GSM_LIST_UNREADABLE);
+
+    memset(message + 3, 0xFF, 16);
+    message[3] = 0x0F;
+    gsm_si_parse(message, &si);
+    check_int("a whole band fits", si.channels.count, 124);
 }
 
 int main(void) {

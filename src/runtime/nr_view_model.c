@@ -1,5 +1,6 @@
 #define _POSIX_C_SOURCE 200809L
 
+#include <inttypes.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -24,8 +25,10 @@ static void say_operators(const struct nr_found_cell *found, int scanning,
         out->operators_read = 1;
         for (k = 0; k < sib1->plmn_count && used < cap; k++)
             used += (size_t)snprintf(out->operators + used, cap - used,
-                                     "%s%s-%s", k ? ", " : "",
-                                     sib1->plmn[k].mcc, sib1->plmn[k].mnc);
+                                     "%s%s-%s%s", k ? ", " : "",
+                                     sib1->plmn[k].mcc, sib1->plmn[k].mnc,
+                                     sib1->plmn[k].reserved ? " (reserved)"
+                                                            : "");
         break;
     case NR_SIB1_ABSENT:
         snprintf(out->operators, cap, "the cell does not say");
@@ -43,6 +46,79 @@ static void say_operators(const struct nr_found_cell *found, int scanning,
                                 : "the scan ended first");
         break;
     }
+}
+
+/* `each` is a value for each of `count` networks: one if they are all the same,
+   and otherwise all of them in the networks' order. */
+static void say_each(char each[][12], int count, char *out, size_t cap) {
+    size_t used = 0;
+    int same = 1, k;
+
+    for (k = 1; k < count; k++)
+        same &= !strcmp(each[k], each[0]);
+    for (k = 0; k < (same ? 1 : count) && used < cap; k++)
+        used += (size_t)snprintf(out + used, cap - used, "%s%s",
+                                 k ? ", " : "", each[k]);
+}
+
+/* The cell's place in its networks. They may each have their own. */
+static void say_place(const struct nr_sib1_message *sib1,
+                      struct nr_view_cell *out) {
+    char areas[NR_PLMN_MAX][12] = { "--" };
+    char identities[NR_PLMN_MAX][12] = { "--" };
+    int count = sib1->plmn_count, k;
+
+    for (k = 0; k < count; k++) {
+        if (sib1->plmn[k].tracking_area < 0)
+            snprintf(areas[k], sizeof(areas[k]), "none");
+        else
+            snprintf(areas[k], sizeof(areas[k]), "%d",
+                     sib1->plmn[k].tracking_area);
+        snprintf(identities[k], sizeof(identities[k]), "%" PRIu64,
+                 sib1->plmn[k].cell_identity);
+    }
+    say_each(areas, count, out->tracking_areas, sizeof(out->tracking_areas));
+    say_each(identities, count, out->cell_identities,
+             sizeof(out->cell_identities));
+}
+
+#define FACT(which) out->fact[which], sizeof(out->fact[which])
+
+static void say_facts(const struct nr_found_cell *found,
+                      struct nr_view_cell *out) {
+    const struct nr_cell *cell = &found->cell;
+    const struct nr_mib *mib = &cell->mib;
+    int k;
+
+    for (k = 0; k < NR_FACT_COUNT; k++)
+        snprintf(FACT(k), "--");
+    snprintf(FACT(NR_FACT_SEQUENCES), "%d and %d", cell->pci / 3,
+             cell->pci % 3);
+    snprintf(FACT(NR_FACT_NEXT_SSS), "%.2f", (double)cell->sss_next);
+    snprintf(FACT(NR_FACT_FREQUENCY_OFFSET), "%+.1f kHz",
+             cell->offset_hz / 1e3);
+    if (found->sib1.plmn_count && found->sib1.band)
+        snprintf(FACT(NR_FACT_BAND), "%d", found->sib1.band);
+    snprintf(FACT(NR_FACT_READS), "%d", cell->reads);
+    if (!cell->reads)
+        return;
+    snprintf(FACT(NR_FACT_BARRED), "%s", mib->barred ? "yes" : "no");
+    snprintf(FACT(NR_FACT_NEIGHBOURS), "%s",
+             mib->same_frequency_allowed ? "allowed" : "not allowed");
+    snprintf(FACT(NR_FACT_FRAME), "%d, %s half", mib->frame_number,
+             mib->second_half ? "second" : "first");
+    snprintf(FACT(NR_FACT_BLOCK_INDEX), "%d", mib->block_index);
+    if (!nr_mib_has_sib1(mib)) {
+        /* What the other fields would say is where it is. */
+        snprintf(FACT(NR_FACT_SIB1_CHANNEL), "no SIB1");
+        return;
+    }
+    snprintf(FACT(NR_FACT_BLOCK_OFFSET), "%d x 15 kHz",
+             mib->subcarrier_offset);
+    snprintf(FACT(NR_FACT_SIB1_CHANNEL), "%d kHz, DMRS symbol %d",
+             mib->common_spacing_khz, mib->first_dmrs_symbol);
+    snprintf(FACT(NR_FACT_SIB1_CONTROL), "set %d, search %d",
+             mib->control_set, mib->search_space);
 }
 
 static const char *say_broadcast(const struct nr_found_cell *found,
@@ -80,6 +156,8 @@ static void list_cells(const struct nr_band_scan *scan,
         snprintf(cell.broadcast, sizeof(cell.broadcast), "%s",
                  say_broadcast(found, out->scanning));
         say_operators(found, out->scanning, ctx, &cell);
+        say_place(&found->sib1, &cell);
+        say_facts(found, &cell);
         for (k = out->cell_count++;
              k > 0 && goes_first(&cell, &out->cell[k - 1]); k--)
             out->cell[k] = out->cell[k - 1];

@@ -143,6 +143,7 @@ void lte_view_model_build(const struct lte_view *lte,
                 out->tracking_area = said->tracking_area;
                 out->lte_cell_identity = said->cell_identity;
                 out->barred = said->barred;
+                out->sib1_band = said->band;
             }
         }
     }

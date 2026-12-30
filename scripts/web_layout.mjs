@@ -937,7 +937,7 @@ async function run() {
       const rx=(live)=>({kind:'state',state:{type:'receiver_state',live:live,
         center_hz:948000000,sample_rate_hz:2000000}});
       const gsm=(over)=>GsmView.render({kind:'state',state:Object.assign(
-        {type:'gsm_state',sch:'idle',bcch:'none',neighbours:[],arfcn:0,
+        {type:'gsm_state',sch:'idle',bcch:'none',channels:'',neighbours:'',arfcn:0,
          have_scan:false,scanning:false,step:1,step_count:9},over)});
       GsmView.render(rx(false));
       const capture=on('gsm-rescan')||q('lte-bands').children.length>0;
@@ -1096,7 +1096,7 @@ async function run() {
       sendCommand=(line)=>{ sent.push(line); };
       const q=(id)=>document.getElementById(id);
       const gsm=(over)=>GsmView.render({kind:'state',state:Object.assign(
-        {type:'gsm_state',sch:'idle',bcch:'none',neighbours:[],arfcn:0,
+        {type:'gsm_state',sch:'idle',bcch:'none',channels:'',neighbours:'',arfcn:0,
          have_scan:false,scanning:false,step:1,step_count:9},over)});
       const adsb=(hold)=>AdsbView.render({kind:'state',state:{type:'adsb_state',
         ready:true,readiness:'ready',log:[],hold,trace:'x',trace_ok:true}});
@@ -1114,6 +1114,26 @@ async function run() {
        options.state === 'true,false,true' && options.sent === 'gsm filter off,'
          + 'gsm fncfo on,gsm trellis off,adsb hold on,adsb hold off',
        JSON.stringify(options));
+    // The reader's cell stays theirs when a scan puts another above it.
+    const cells = await evaluate(`(function(){
+      const cell=(pci,hz)=>({hz,pci,pss:0.5,sss:0.5,broadcast:'read',
+        operators_read:true,operators:'001-01',tracking_areas:'1',
+        cell_identities:'2',facts:['fact of '+pci]});
+      const nr=(list)=>NrView.render({kind:'state',state:{type:'nr_state',
+        band:78,lower_hz:3.3e9,upper_hz:3.8e9,can_start:true,scanning:false,
+        ended_badly:false,note:'',marks:[],fact_names:['name'],cells:list}});
+      const text=()=>document.getElementById('nr-which').textContent+'/'
+        +document.getElementById('nr-facts').textContent;
+      const n=${size.w}, a=cell(n,3.5e9), b=cell(n+1,3.6e9), said=[];
+      nr([a,b]); said.push(text());
+      document.getElementById('nr-rows').rows[1].click(); said.push(text());
+      nr([cell(1,3.4e9),a,b]); said.push(text());
+      nr([a]); said.push(text());
+      return said.join('|'); })()`);
+    ok(`${size.w}x${size.h}: the 5G panel follows the row picked`,
+       cells === [[size.w, 5], [size.w + 1, 6], [size.w + 1, 6], [size.w, 5]]
+         .map(([pci, at]) => `PCI ${pci} at 3${at}00.00 MHz/namefact of ${pci}`)
+         .join('|'), cells);
     ok(`${size.w}x${size.h}: and Amp and Derot are the page's own`,
        options.amp === 'false' && options.derot === 'true',
        JSON.stringify(options));

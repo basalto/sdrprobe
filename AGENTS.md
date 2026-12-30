@@ -392,7 +392,8 @@ C sources and headers live in `src/`; hardware-free DSP test sources live in
   and for the browser.
 - `src/model/nr_view_model.h` / `src/runtime/nr_view_model.c` — what the 5G tab
   says: where the scan is, the cells by frequency with their operators or why
-  there is none, and the marks over the waterfall. **Scan band 78** is `scan nr`
+  there is none, their tracking areas and cell identities, the rest of what a
+  cell said for the panel beside the list, and the marks over the waterfall. **Scan band 78** is `scan nr`
   and Stop is `scan stop`. The view borrows the tuning and the rate, 15.36 MS/s,
   and a scan leaves the receiver on the strongest cell it found.
 - `src/tech/lte_hold.h` / `src/tech/lte_hold.c` — the cells of a carrier whose
@@ -545,13 +546,14 @@ C sources and headers live in `src/`; hardware-free DSP test sources live in
 - `src/tech/gsm_bcch.h` / `src/tech/gsm_bcch.c` — the BCCH: four normal bursts to a
   System Information message. Interleaving, the (224,184) Fire code, the
   rate-1/2 convolutional code with a soft Viterbi, and what the message says --
-  MCC, MNC, LAC, Cell Identity, neighbour ARFCNs. This is the Decoder context's
+  MCC, MNC, LAC, Cell Identity, the ARFCNs the cell uses (type 1) and its
+  neighbours' (type 2). This is the Decoder context's
   side of GSM, where bits become a message, and it depends on nothing but
   the physical-layer constants in `gsm_dsp.h`. Fed by `gsm_normal_bursts()`,
   which does the coherent detection and equalisation a GMSK burst needs; on
   `testfiles/gsm_arfcn_69.bin` the pair report MCC 268 MNC 03, LAC 4010 and
-  Cell Identity 5131. The GSM view shows the same thing on the line under the
-  SCH readout, in a different colour: the SCH line is what was measured, the
+  Cell Identity 5131. The GSM view shows the identity on the line under the
+  SCH readout and all of it in its Cell panel. The line has its own colour: the SCH line is what was measured, the
   BCCH line is what the cell says, and the two should not be read as the same
   kind of claim.
 - `tests/options_test.c`, `tests/calibration_gate_test.c`,

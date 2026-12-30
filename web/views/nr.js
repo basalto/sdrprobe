@@ -3,8 +3,9 @@
 // this file adds to the shared global scope.
 //
 // Every sentence here arrives chosen (`model/nr_view_model.h`): where the scan
-// is, why there is none, what came of a cell's broadcast, and why it has no
-// operator. This picks colours and lays out rows.
+// is, why there is none, what came of a cell's broadcast, why it has no
+// operator, and every line of the panel beside the list. This picks colours,
+// lays out rows, and keeps which row the reader is on.
 const NrView = (function () {
   let els = null;
 
@@ -19,6 +20,14 @@ const NrView = (function () {
         note: document.getElementById('nr-note'),
         rows: document.getElementById('nr-rows'),
         count: document.getElementById('nr-count'),
+        which: document.getElementById('nr-which'),
+        facts: document.getElementById('nr-facts'),
+      };
+      els.rows.onclick = (ev) => {
+        const tr = ev.target.closest('tr');
+        if (!tr || !last) return;
+        selected = keyOf(last.cells[tr.sectionRowIndex]);
+        renderCells(last);
       };
       els.scan.onclick = () => sendCommand(scanning ? 'scan stop' : 'scan nr');
     }
@@ -36,6 +45,11 @@ const NrView = (function () {
   let marks = [];
   // What the rows show, so that they are rebuilt only when that changes.
   let rowSig = null;
+  let last = null;
+  // The cell in the panel, by what it is: rows move as a scan finds more.
+  let selected = null;
+
+  const keyOf = (c) => c.hz + ':' + c.pci;
 
   const chart = createFreqChart({ retune: true });
 
@@ -83,19 +97,39 @@ const NrView = (function () {
     e.count.textContent = s.cells.length;
     marks = s.marks;
     renderMarkers();
+    last = s;
+    renderCells(s);
+  }
 
-    const sig = JSON.stringify(s.cells);
+  function renderCells(s) {
+    const e = elements();
+    // The first until the reader picks one, and again if theirs is dropped.
+    const at = Math.max(0, s.cells.findIndex((c) => keyOf(c) === selected));
+    const sig = at + JSON.stringify(s.cells);
+
     if (sig === rowSig) return;
     rowSig = sig;
+    const cell = s.cells[at];
+    e.which.textContent = cell ? 'PCI ' + cell.pci + ' at '
+      + (cell.hz / 1e6).toFixed(2) + ' MHz' : 'no cell yet';
+    renderRows(e.facts, s.fact_names.map((name, i) => [
+      '<td style="color:' + LABEL + '">' + escapeHtml(name) + '</td>',
+      '<td style="color:' + VALUE + '">'
+        + (cell ? escapeHtml(cell.facts[i]) : '--') + '</td>',
+    ]));
     renderRows(e.rows, s.cells.map((c) => [
       '<td style="color:' + VALUE + '">' + (c.hz / 1e6).toFixed(2) + '</td>',
       '<td style="color:' + VALUE + '">' + c.pci + '</td>',
       '<td style="color:' + (c.operators_read ? OPERATOR : MUTED) + '">'
         + escapeHtml(c.operators) + '</td>',
+      '<td style="color:' + VALUE + '">' + escapeHtml(c.tracking_areas)
+        + '</td>',
+      '<td style="color:' + VALUE + '">' + escapeHtml(c.cell_identities)
+        + '</td>',
       '<td style="color:' + LABEL + '">' + c.pss.toFixed(2) + ' / '
         + c.sss.toFixed(2) + '</td>',
       '<td style="color:' + LABEL + '">' + escapeHtml(c.broadcast) + '</td>',
-    ]));
+    ]), (i) => 'cursor:pointer' + (i === at ? ';background:#1b3a2e' : ''));
   }
 
   return {
@@ -135,14 +169,20 @@ const NrView = (function () {
       + LABEL + '">awaiting nr_state...</div>'
       + '<div id="nr-note" style="font-size:12px;margin-bottom:6px;'
       + 'min-height:2.6em;color:' + LABEL + '"></div>'
+      + '<div style="flex:2 1 0;min-height:0;display:flex;gap:16px">'
+      + '<div style="flex:1 1 0;min-width:0;overflow:auto">'
       + '<div class="label">cells (<span id="nr-count">0</span>)</div>'
-      + '<div style="flex:2 1 0;min-height:0;overflow:auto">'
       + '<table style="table-layout:fixed;width:100%"><colgroup>'
-      + '<col style="width:14%"><col style="width:12%"><col style="width:32%">'
-      + '<col style="width:18%"><col style="width:24%"></colgroup>'
+      + '<col style="width:11%"><col style="width:7%"><col style="width:21%">'
+      + '<col style="width:12%"><col style="width:17%"><col style="width:14%">'
+      + '<col style="width:18%"></colgroup>'
       + '<thead><tr><th>MHz</th><th>PCI</th><th>OPERATOR</th>'
+      + '<th>TAC</th><th>CELL IDENTITY</th>'
       + '<th>PSS / SSS</th><th>BROADCAST</th></tr></thead>'
-      + '<tbody id="nr-rows"></tbody></table></div>',
+      + '<tbody id="nr-rows"></tbody></table></div>'
+      + '<div style="flex:0 0 340px;overflow:auto">'
+      + '<div class="label" id="nr-which">no cell yet</div>'
+      + '<table><tbody id="nr-facts"></tbody></table></div></div>',
     render(msg) {
       if (msg.kind === 'waterfall_row') chart.renderRow(msg.row, msg.at);
       else if (msg.kind === 'state') {

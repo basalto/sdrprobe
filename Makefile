@@ -456,11 +456,13 @@ check-adsb-view-model: $(TESTS)/adsb_view_model_test.c $(TESTS)/check.h \
 #: [Checks] the GSM screen's readouts, decided without a screen
 check-gsm-view-model: $(TESTS)/gsm_view_model_test.c $(TESTS)/check.h \
 		$(SRC)/runtime/gsm_view_model.c $(SRC)/model/gsm_view_model.h \
+		$(SRC)/tech/gsm_bcch.c $(SRC)/tech/gsm_bcch.h \
 		$(SRC)/runtime/app.h $(SRC)/runtime/scan_plan.h
 	@mkdir -p $(BUILD)
 	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -I$(TESTS) \
 		-o $(BUILD)/gsm_view_model_test \
-		$(TESTS)/gsm_view_model_test.c $(SRC)/runtime/gsm_view_model.c -lm
+		$(TESTS)/gsm_view_model_test.c $(SRC)/runtime/gsm_view_model.c \
+		$(SRC)/tech/gsm_bcch.c -lm
 	$(Q)./$(BUILD)/gsm_view_model_test
 
 check-fm-view-model: $(TESTS)/fm_view_model_test.c $(TESTS)/check.h \

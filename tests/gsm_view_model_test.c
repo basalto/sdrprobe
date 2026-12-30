@@ -146,16 +146,20 @@ static void test_stale_fields_do_not_survive(void) {
     gsm.session.cell.lac = 4010;
     gsm.session.cell.have_cell_id = 1;
     gsm.session.cell.cell_id = 5131;
-    gsm.session.cell.neighbour_count = 2;
-    gsm.session.cell.neighbours[0] = 50;
-    gsm.session.cell.neighbours[1] = 51;
+    gsm.session.cell.last_type = GSM_SI_TYPE_3;
+    gsm.session.cell.neighbours.state = GSM_LIST_READ;
+    gsm.session.cell.neighbours.count = 2;
+    gsm.session.cell.neighbours.arfcn[0] = 50;
+    gsm.session.cell.neighbours.arfcn[1] = 51;
 
     m = build(0, 0, 1);
     check_int("BSIC passes through", m.bsic, 59);
     check_int("MCC passes through", m.mcc, 268);
     check_int("the cell identity passes through", m.cell_id, 5131);
-    check_int("the first neighbour passes through", m.neighbours[0], 50);
-    check_int("and the count", m.neighbour_count, 2);
+    check_str("the neighbours are listed", m.neighbours, "50 51");
+    check_str("its own channels have not come", m.channels, "not heard yet");
+    check_str("and the last message is named", m.last_message,
+              "System Information 3");
 
     /* Now the decode goes away -- the cell's own fields are still sitting in
        the session, exactly as they would be on air. */
@@ -166,7 +170,33 @@ static void test_stale_fields_do_not_survive(void) {
     check_int("and the BSIC is not last minute's", m.bsic, 0);
     check_int("nor the MCC", m.mcc, 0);
     check_int("nor the cell identity", m.cell_id, 0);
-    check_int("nor a neighbour", m.neighbours[0], 0);
+    check_str("nor a neighbour", m.neighbours, "");
+    check_str("nor a channel of its own", m.channels, "");
+    check_str("nor a message", m.last_message, "");
+}
+
+static void test_the_lists_of_channels(void) {
+    struct gsm_arfcn_list *list = &gsm.session.cell.channels;
+    struct gsm_view_model m;
+    int i;
+
+    blank();
+    gsm.selected_arfcn = 69;
+    gsm.session.sch_valid = 1;
+    gsm.session.cell.blocks = 1;
+    list->state = GSM_LIST_UNREADABLE;
+    m = build(0, 0, 1);
+    check_str("one it cannot read is not an empty one", m.channels,
+              "sent in a format not read here");
+    list->state = GSM_LIST_READ;
+    m = build(0, 0, 1);
+    check_str("nor is that one it has not heard", m.channels, "none");
+    for (i = 0; i < 124; i++)
+        list->arfcn[i] = i + 1;
+    list->count = 124;
+    m = build(0, 0, 1);
+    check_true("and the whole band fits",
+               !strcmp(m.channels + strlen(m.channels) - 7, "123 124"));
 }
 
 /* `[T1 JUMPED]` in the window: T1 advances once per 1326 frames, so a jump
@@ -338,6 +368,7 @@ int main(void) {
     test_the_analysis_charts_are_carried();
     test_waiting_and_missed_are_different_facts();
     test_stale_fields_do_not_survive();
+    test_the_lists_of_channels();
     test_an_implausible_frame_number_travels();
     test_an_unvisited_band_is_not_a_quiet_one();
     test_what_a_scan_came_to();

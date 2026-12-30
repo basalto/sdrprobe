@@ -110,8 +110,11 @@ struct gsm_view_model {
     int mcc, mnc, mnc_digits, lac;
     int have_cell_id;
     int cell_id;
-    int neighbour_count;
-    int neighbours[GSM_SI_MAX_NEIGHBOURS];
+    /* The ARFCNs the cell itself uses and its neighbours', or why there are
+       none. Room for all 124. */
+    char channels[512];
+    char neighbours[512];
+    char last_message[32];      /* which one was read last */
 
     /* The header's signal statistics, from the block just measured. */
     int signal_stats_ready;

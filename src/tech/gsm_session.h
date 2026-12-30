@@ -30,8 +30,9 @@
  */
 
 /* What one cell has said, folded across every message read from it. Messages
-   arrive one type at a time -- identity in System Information 3, neighbours in
-   1 and 2 -- so a reader wants the union rather than the latest. */
+   arrive one type at a time -- identity in System Information 3, its own
+   channels in 1, its neighbours in 2 -- so a reader wants the union rather
+   than the latest. */
 struct gsm_cell {
     int blocks;                 /* System Information messages read */
     enum gsm_si_type last_type;
@@ -42,8 +43,8 @@ struct gsm_cell {
     int lac;
     int have_cell_id;
     int cell_id;
-    int neighbour_count;
-    int neighbours[GSM_SI_MAX_NEIGHBOURS];
+    struct gsm_arfcn_list channels;     /* what the cell itself uses */
+    struct gsm_arfcn_list neighbours;
 };
 
 /*

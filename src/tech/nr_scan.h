@@ -409,8 +409,11 @@ nr_scan_sib1_cell(struct nr_scan_list *list, int gscn,
 
     if (!cell->reads)
         return NULL;
-    if (known && known->cell.reads)
+    if (known && known->cell.reads) {
+        known->cell.reads += cell->reads;
+        known->cell.mib = cell->mib;
         return known;
+    }
     if (known)
         known->cell = *cell;
     else
