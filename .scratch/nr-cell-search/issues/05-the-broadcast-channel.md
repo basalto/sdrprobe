@@ -42,6 +42,17 @@ Every cell here is `sib1 1`, not barred, with 30 kHz for SIB1. So each sends
 the message with its operator in it. None is an LTE-only add-on that hides it.
 
 `control 12` is 48 resource blocks in 38.213's table 13-4: 17.28 MHz. That does
-not fit 15.36 MS/s, so reading SIB1 takes 30.72, which the B210 has not been
-tried at here, then a control channel (polar again) and a shared channel (LDPC,
+not fit 15.36 MS/s, so reading SIB1 takes 30.72, then a control channel (polar again) and a shared channel (LDPC,
 which nothing here has).
+
+## Comments
+
+**2026-12-30 - the B210 records at 30.72 MS/s.** Not at first: 75 blocks of a
+2 s recording came short. UHD keeps 16 USB buffers, 1 ms at that rate, and the
+reader is away longer than that while it hands a block on. A bare reader lost
+nothing; one that paused 2 ms a block lost samples 363 times in 4 s with 16
+buffers and never with 128, 512 or 1024. `backend_soapy.c` asks for 512.
+
+Three recordings of 2 s then had no short block, and halved to 15.36 MS/s each
+read cells 402, 191 and 190 in 100 periods of 100 on one unbroken frame count.
+One is kept as `captures/nr_n78_3619M_30M72_20261230_sala.bin`.

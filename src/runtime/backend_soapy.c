@@ -127,6 +127,14 @@ static int soapy_open(struct device_session *s, int index,
             snprintf(serial, sizeof(serial), "%s", ser);
     }
 
+    /* UHD keeps 16 USB buffers of 8 kB unless told otherwise, 1 ms at
+       30.72 MS/s, and handing a block on takes longer than that some of the
+       time. 512 are 34 ms, and 4 MB of the 16 the kernel lets USB have. Another
+       driver ignores it. */
+    if (SoapySDRKwargs_set(&found[index], "num_recv_frames", "512") != 0) {
+        SoapySDRKwargsList_clear(found, count);
+        return -1;
+    }
     dev = SoapySDRDevice_make(&found[index]);
     SoapySDRKwargsList_clear(found, count);
     if (!dev)
