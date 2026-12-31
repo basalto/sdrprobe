@@ -903,7 +903,14 @@ say where it is**, so each symbol counts for one over its own level
 sends its own in the same slot, under 144's, and reads once that is **taken out
 of the samples** (`nr_sib1_remove()`). In each look what reads is taken out
 while another cell there has not, and then those are asked once more: the search
-does not order cells by level. **Whether a cell has one is in its broadcast**: a
+does not order cells by level. **The search passes a cell by when one of its
+own mast is over it**, since both send their block at the same instant: 146 was
+in 1 look of 8 that way. `nr_cells_beside()` asks at each found cell's place for
+the likeliest identity of the other roots and for the ones already listed, and
+takes one only if its broadcast reads. **Looks for SIB1 are spaced, not taken as
+fast as they come**: at about 330 ms apart, two of the 160 ms cycles, all eight
+could be at the half with nothing in it. `nr_scan_sib1_due()` puts each 100 ms
+further round. **Whether a cell has one is in its broadcast**: a
 subcarrier offset of 23 or less points to it, and above that it says there is
 none here and sometimes where (`nr_mib_near()`, 38.213 section 13). Here 760.95
 MHz carries cell 930, which has none.
@@ -2268,6 +2275,8 @@ share the header -- which is exactly what makes it hard to notice.
   `nr_n28_loud_symbol.bin` is the same at 760.95 MHz: cell **144** must say
   MCC 268 MNC 06, and names no band, from a message with one of its two symbols
   drowned, and cell **146** the same once 144's is taken out.
+  `nr_n28_passed_by.bin` is the same again, where the search alone does not name
+  **146**: it must be found beside 144 and say 268-06.
   `nr_n78_repeats.bin` is the same length and rate at 3727.2 MHz: cells **703**
   and **981** must say 268-06, which takes adding their transmissions up.
   `carrier_75000_bare.bin` is not a technology and that is the point: 2 s of

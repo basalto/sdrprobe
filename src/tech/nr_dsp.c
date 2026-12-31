@@ -353,23 +353,36 @@ static void score_identities(const struct nr_search *s, const float *i_samples,
     }
 }
 
+static int best_identity(const float score[NR_N_ID_1_COUNT]) {
+    int k, best = 0;
+
+    for (k = 1; k < NR_N_ID_1_COUNT; k++)
+        if (score[k] > score[best])
+            best = k;
+    return best;
+}
+
+/* The cell is this one, whatever the others score. */
+static void take_identity(const float score[NR_N_ID_1_COUNT], int n_id_1,
+                          int root, struct nr_cell *cell) {
+    int k;
+
+    cell->pci = 3 * n_id_1 + root;
+    cell->sss = score[n_id_1];
+    cell->sss_next = 0.0f;
+    for (k = 0; k < NR_N_ID_1_COUNT; k++)
+        if (k != n_id_1 && score[k] > cell->sss_next)
+            cell->sss_next = score[k];
+}
+
 static void read_identity(const struct nr_search *s, const float *i_samples,
                           const float *q_samples, size_t place, int periods,
                           int root, struct nr_cell *cell) {
     float score[NR_N_ID_1_COUNT];
-    int k, best = 0;
 
     score_identities(s, i_samples, q_samples, place, periods, root,
                      cell->reference_hz + cell->offset_hz, score);
-    for (k = 1; k < NR_N_ID_1_COUNT; k++)
-        if (score[k] > score[best])
-            best = k;
-    cell->pci = 3 * best + root;
-    cell->sss = score[best];
-    cell->sss_next = 0.0f;
-    for (k = 0; k < NR_N_ID_1_COUNT; k++)
-        if (k != best && score[k] > cell->sss_next)
-            cell->sss_next = score[k];
+    take_identity(score, best_identity(score), root, cell);
 }
 
 /*
@@ -701,6 +714,68 @@ int nr_broadcast_read(const float *i_samples, const float *q_samples,
         }
     }
     return cell->reads;
+}
+
+/* A root's score at one place, as score_places() has it. */
+static float score_at(const struct nr_search *s, const float *i_samples,
+                      const float *q_samples, size_t place, int periods,
+                      int root, double hz) {
+    double score = 0.0;
+    int p, n;
+
+    for (p = 0; p < periods; p++) {
+        size_t start = place + (size_t)p * s->period;
+        float re[NR_SEQUENCE_LENGTH], im[NR_SEQUENCE_LENGTH];
+        double a = 0.0, b = 0.0, energy = 0.0;
+
+        read_symbol(s, i_samples, q_samples, start, start, hz, re, im);
+        for (n = 0; n < NR_SEQUENCE_LENGTH; n++) {
+            a += re[n] * s->pss[root][n];
+            b += im[n] * s->pss[root][n];
+            energy += re[n] * re[n] + im[n] * im[n];
+        }
+        if (energy > 0.0)
+            score += (a * a + b * b) / (energy * NR_SEQUENCE_LENGTH * periods);
+    }
+    return (float)score;
+}
+
+int nr_cells_beside(const float *i_samples, const float *q_samples,
+                    size_t pair_count, const struct nr_cell *over,
+                    const int *known, int known_count, struct nr_cell *out,
+                    int max) {
+    struct nr_search *s = search_make(1, over->spacing_khz);
+    double hz = over->reference_hz + over->offset_hz;
+    size_t place;
+    int root, k, count = 0;
+
+    if (!s)
+        return 0;
+    place = (size_t)lround(over->at_seconds * s->rate_hz);
+    for (root = 0; root < 3; root++) {
+        float score[NR_N_ID_1_COUNT];
+        int best;
+
+        score_identities(s, i_samples, q_samples, place, over->periods, root,
+                         hz, score);
+        best = 3 * best_identity(score) + root;
+        /* The likeliest first, and then the known ones of this root. */
+        for (k = -1; k < known_count && count < max; k++) {
+            int pci = k < 0 ? best : known[k];
+            struct nr_cell cell = *over;
+
+            if (pci == over->pci || pci % 3 != root || (k >= 0 && pci == best))
+                continue;
+            take_identity(score, pci / 3, root, &cell);
+            if (!nr_broadcast_read(i_samples, q_samples, pair_count, &cell))
+                continue;
+            cell.pss = score_at(s, i_samples, q_samples, place, over->periods,
+                                root, hz);
+            out[count++] = cell;
+        }
+    }
+    search_free(s);
+    return count;
 }
 
 /* ------------------------------------------------------------------ */

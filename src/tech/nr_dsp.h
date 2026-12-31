@@ -116,6 +116,20 @@ int nr_cell_search(const float *i_samples, const float *q_samples,
                    struct nr_cell *out, int max, struct nr_cell *refused);
 
 /*
+ * Cells that send their block at the same instant as `over`, which
+ * nr_cell_search() found: those of one mast do, and a weaker one's is then
+ * under the stronger's and stands clear of nothing. So this goes by whether
+ * the broadcast reads, which chance does not: of the likeliest identity of
+ * each other root, and of the `known` ones, which the caller has heard before.
+ * What is reported has its `reads` and `mib`, and the offset of `over`.
+ * Returns how many, `over` not among them.
+ */
+int nr_cells_beside(const float *i_samples, const float *q_samples,
+                    size_t pair_count, const struct nr_cell *over,
+                    const int *known, int known_count, struct nr_cell *out,
+                    int max);
+
+/*
  * What the samples look like where a cell was found: its strength, and what
  * the 5G view's charts draw. The broadcast's parts are from the period last
  * read, or the first when none was.

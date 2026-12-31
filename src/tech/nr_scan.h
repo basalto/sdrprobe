@@ -263,6 +263,8 @@ struct nr_found_cell {
     int agreed;              /* and how many of those found it */
     int sib1_looks;          /* looks wide enough for SIB1 since it first
                                 read, up to the one that had it */
+    double sib1_looked_at;   /* when the last wide look at its frequency
+                                ended, or 0 */
     struct nr_shared_sum heard;      /* of SIB1, while it does not read */
     struct nr_sib1_message sib1;     /* with no operator until one reads */
 };
@@ -481,9 +483,35 @@ static inline void nr_scan_settle(struct nr_scan_list *list) {
  * Whose cell each is, once the list is settled. SIB1 takes a wider rate, so
  * every frequency with a cell that read is looked at again. The slowest cells
  * met so far send it every 160 ms and a look is half of that, so one look in
- * two has none to read, and eight in a row have none for one cell in 256.
+ * two has none to read.
+ *
+ * Which ones is not chance: looks of one frequency came about 330 ms apart, two
+ * cycles and a little, and eight in a row could be at the same silent half. So
+ * each is taken 100 ms further round the cycle than the one before. Three of
+ * them cover all of it, and eight begin at its eight eighths, four of them with
+ * the transmission inside.
  */
 #define NR_SCAN_SIB1_LOOKS 8
+#define NR_SIB1_CYCLE_SECONDS 0.16
+#define NR_SIB1_STEP_SECONDS 0.1
+
+/* When the next look at `gscn` should end: `now`, or up to a cycle later. */
+static inline double nr_scan_sib1_due(const struct nr_scan_list *list, int gscn,
+                                      double now) {
+    double last = 0.0, due;
+    int i;
+
+    for (i = 0; i < list->count; i++)
+        if (list->found[i].gscn == gscn && list->found[i].sib1_looked_at > last)
+            last = list->found[i].sib1_looked_at;
+    if (last <= 0.0)
+        return now;
+    due = last + NR_SIB1_STEP_SECONDS;
+    if (due < now)
+        due += NR_SIB1_CYCLE_SECONDS *
+               ceil((now - due) / NR_SIB1_CYCLE_SECONDS);
+    return due;
+}
 
 enum nr_sib1_standing {
     NR_SIB1_ABSENT,          /* the cell says that it sends none */
@@ -534,16 +562,22 @@ static inline int nr_scan_next_sib1(const struct nr_scan_list *list) {
     return gscn;
 }
 
-/* A look wide enough for SIB1 was taken at `gscn`. It counts for every cell
+/* A look wide enough for SIB1 was taken at `gscn` and ended `at`. It counts for every cell
    there that has read and whose SIB1 has not, found in it or not, so that the
    looks come to an end. */
-static inline void nr_scan_sib1_looked(struct nr_scan_list *list, int gscn) {
+static inline void nr_scan_sib1_looked(struct nr_scan_list *list, int gscn,
+                                       double at) {
     int i;
 
-    for (i = 0; i < list->count; i++)
-        if (list->found[i].gscn == gscn && list->found[i].cell.reads &&
-            !list->found[i].sib1.plmn_count)
-            list->found[i].sib1_looks++;
+    for (i = 0; i < list->count; i++) {
+        struct nr_found_cell *found = &list->found[i];
+
+        if (found->gscn != gscn)
+            continue;
+        found->sib1_looked_at = at;
+        if (found->cell.reads && !found->sib1.plmn_count)
+            found->sib1_looks++;
+    }
 }
 
 /* The entry of a cell whose broadcast read in such a look, listed now if it

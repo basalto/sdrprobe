@@ -109,6 +109,18 @@ int main(int argc, char **argv) {
         lte_decimate(i, q, pairs, (int)(pairs / narrow), ni, nq, narrow);
         found = nr_cell_search(ni, nq, narrow, band->spacing_khz, references,
                                count, cells, 16, NULL);
+        for (n = 0, k = found; n < k; n++) {
+            struct nr_cell beside[4];
+            int more = nr_cells_beside(ni, nq, narrow, &cells[n], NULL, 0,
+                                       beside, 4), m, j;
+
+            for (m = 0; m < more && found < 16; m++) {
+                for (j = 0; j < found && cells[j].pci != beside[m].pci; j++)
+                    ;
+                if (j == found)
+                    cells[found++] = beside[m];
+            }
+        }
         printf("part %d found %d\n", part, found);
         for (n = 0; n < found; n++)
             nr_broadcast_read(ni, nq, narrow, &cells[n]);

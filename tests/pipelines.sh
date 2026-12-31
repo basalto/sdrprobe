@@ -353,6 +353,19 @@ check_nr() {
         fi
     fi
 
+    # Its secondary sequence does not stand clear, so the search passes it by.
+    beside=testfiles/nr_n28_passed_by.bin
+    if have "$beside" "${beside%.bin}.json"; then
+        checked
+        if run headless --nr-scan 28 --file "$beside" --frequency 760.95M \
+               --sample-rate 30720000 |
+           grep -q "^sib1 1902 146 read looks 1 .*operator 268-06$"; then
+            report "nr_n28_passed_by.bin" "cell 146 is found beside 144"
+        else
+            fail "nr_n28_passed_by.bin: cell 146 was passed by"
+        fi
+    fi
+
     # A band of 15 kHz blocks, at half the rate, and a cell with no SIB1.
     low=testfiles/nr_n28_no_sib1.bin
     if have "$low" "${low%.bin}.json"; then

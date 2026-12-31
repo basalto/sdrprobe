@@ -20,7 +20,7 @@
 
 /* Megabytes: never a stack local. */
 static struct app app;
-static double clock_now;
+static double clock_now, look_ended;
 static uint64_t position;
 static int refuse, retunes, searches;
 static uint32_t widest;
@@ -31,6 +31,12 @@ static int there_count;
 /* The cell not read while the SIB1 of the one over it is in the samples, and
    that one. */
 static int under_pci, over_pci, over_out, removals;
+/* The cell that the search passes by, found only beside `over_pci` and, with
+   `by_name`, only when it is asked for. */
+static int passed_pci, by_name;
+/* How long a search takes. And when in every 160 ms SIB1 is sent, or below 0
+   for one that every look has. */
+static double search_seconds, sent_at;
 
 double monotonic_seconds(void) { return clock_now; }
 
@@ -82,11 +88,15 @@ int nr_cell_search(const float *i_samples, const float *q_samples,
     check_size("a look is four periods", pair_count,
                4 * nr_period_samples(spacing_khz));
     searches++;
+    look_ended = clock_now;
+    clock_now += search_seconds;
     over_out = 0;
     for (k = 0; k < count; k++)
         for (i = 0; i < there_count && found < max_cells; i++) {
             if (nr_gscn_at(app.applied.frequency_hz + references[k]) !=
                 there[i].gscn)
+                continue;
+            if (there[i].pci == passed_pci)
                 continue;
             if (there[i].silent > 0 && there[i].silent--)
                 continue;
@@ -116,6 +126,22 @@ static int entry_of(const struct nr_cell *cell) {
         if (there[i].pci == cell->pci)
             return i;
     return 0;
+}
+
+int nr_cells_beside(const float *i_samples, const float *q_samples,
+                    size_t pair_count, const struct nr_cell *over,
+                    const int *known, int known_count, struct nr_cell *out,
+                    int max) {
+    int k, asked = !by_name;
+
+    (void)i_samples; (void)q_samples; (void)pair_count; (void)max;
+    for (k = 0; k < known_count; k++)
+        asked |= known[k] == passed_pci;
+    if (!passed_pci || over->pci != over_pci || !asked)
+        return 0;
+    *out = *over;
+    out->pci = passed_pci;
+    return 1;
 }
 
 int nr_broadcast_read(const float *i_samples, const float *q_samples,
@@ -148,6 +174,8 @@ int nr_sib1_read(const float *i_samples, const float *q_samples,
     memset(out, 0, sizeof(*out));
     asked_pci = cell->pci;
     if (cell->pci == under_pci && !over_out)
+        return 0;
+    if (sent_at >= 0.0 && fmod(look_ended - sent_at + 1.6, 0.16) >= 0.08)
         return 0;
     return there[entry_of(cell)].operator;
 }
@@ -203,6 +231,9 @@ static void begin(void) {
     ring_follow_tuning(&app);
     refuse = retunes = searches = there_count = 0;
     under_pci = over_pci = removals = 0;
+    passed_pci = by_name = 0;
+    search_seconds = 0.0;
+    sent_at = -1.0;
     widest = 0;
 }
 
@@ -606,6 +637,75 @@ static void test_a_cell_under_another(void) {
     leave_nr(&app);
 }
 
+/* A cell that the search passes by is found beside the one over it. Once
+   listed it is asked for by name, and followed that way as well. */
+static void test_a_cell_passed_by(void) {
+    struct nr_scan_list *list = &app.nr.scan.list;
+    int k;
+
+    begin();
+    enter_nr(&app);
+    on_air(GSCN, 190, 4, 1, 0);
+    on_air(GSCN, 191, 4, 1, 0);
+    over_pci = 190;
+    passed_pci = 191;
+    start();
+    while (app.applied.sample_rate_hz != NR_WIDE_RATE_HZ) {
+        hear(20);
+        update_nr(&app, 0);
+    }
+    check_int("both are listed", list->count, 2);
+    by_name = 1;
+    run_out();
+    check_int("and whose it is", nr_scan_find(list, GSCN, 191)
+                                     ->sib1.plmn_count, 1);
+    for (k = 0; k < list->count; k++)
+        if (list->found[k].cell.pci == 191)
+            break;
+    check_int("picked", nr_show_cell(&app, k), 0);
+    look_for(600);
+    check_true("it is heard", app.nr.watch.heard > 0);
+    check_int("every time", app.nr.watch.heard, app.nr.watch.looks);
+
+    begin();
+    enter_nr(&app);
+    on_air(GSCN, 190, 4, 1, 0);
+    on_air(GSCN, 191, 4, 1, 0);
+    over_pci = 190;
+    passed_pci = 191;
+    by_name = 1;
+    start();
+    run_out();
+    check_int("not by a name nobody knows", list->count, 1);
+    leave_nr(&app);
+}
+
+/* One look in two has no SIB1 of a cell that sends it every 160 ms, and with
+   two such cycles from a look to the next it would be the same one for ever. */
+static void test_looks_that_keep_step(void) {
+    struct nr_scan_list *list = &app.nr.scan.list;
+    int ms, takes;
+
+    for (takes = 0; takes < 320; takes += 10)
+        for (ms = 0; ms < 160; ms += 10) {
+            const struct nr_found_cell *found;
+
+            begin();
+            search_seconds = takes / 1e3;
+            sent_at = ms / 1e3;
+            on_air(GSCN, 190, 4, 1, 0);
+            on_air(GSCN + 74, 981, 4, 1, 0);
+            start();
+            run_out();
+            found = nr_scan_find(list, GSCN, 190);
+            check_msg(found && found->sib1.plmn_count &&
+                          found->sib1_looks <= 4,
+                      "sent at %d ms, a search of %d: read %d in %d looks\n",
+                      ms, takes, found ? found->sib1.plmn_count : -1,
+                      found ? found->sib1_looks : -1);
+        }
+}
+
 static void test_stopping(void) {
     begin();
     enter_nr(&app);
@@ -701,6 +801,8 @@ int main(void) {
     test_a_scan_that_cannot_go_on();
     test_the_wider_rate_is_given_back();
     test_a_cell_under_another();
+    test_a_cell_passed_by();
+    test_looks_that_keep_step();
     test_stopping();
     test_a_cell_is_followed();
     test_a_cell_picked_during_a_scan();

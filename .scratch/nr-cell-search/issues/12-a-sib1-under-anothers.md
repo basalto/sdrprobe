@@ -54,7 +54,5 @@ read, on the same samples.
 
 ## Not done
 
-- A look holds one transmission of 146 at most and the search passes it by in
-  a quarter of them, so 8 looks are not always enough. Whether that is all there is to the three
-  it missed was not looked into.
+- Why 146 stayed `unread` in three live scans: ticket 13.
 - What is on the second control symbol at 760.95 MHz is still not known.

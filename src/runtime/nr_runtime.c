@@ -43,6 +43,8 @@ struct nr_look {
        in what the ring holds. */
     uint64_t kept_from;
     double limit;
+    double due;                  /* when it should end, or 0 */
+    double ended_at;             /* and when it did */
     uint32_t tuned_hz, tuned_rate_hz;
     double tuned_ppm;            /* the watch's: a scan is over sooner */
     /* As received, less any SIB1 taken out, and as searched, which is the same
@@ -101,6 +103,7 @@ static void look_size(struct nr_look *look, int spacing_khz,
 /* Keep samples from here on. */
 static void keep_afresh(struct app *app) {
     app->nr.scan.look->kept_from = acquisition_stream_position(&app->acq);
+    app->nr.scan.look->due = 0.0;
     ring_follow_tuning(app);
 }
 
@@ -154,6 +157,19 @@ static int look_fill(const struct app *app, struct nr_look *look,
     return 1;
 }
 
+/* Whether a look that is ready should wait: a receiver's for SIB1 are taken all
+   round the cycle it is sent in. A capture's come one after another. */
+static int look_is_early(const struct app *app, struct nr_look *look) {
+    const struct nr_band_scan *scan = &app->nr.scan;
+    double now = monotonic_seconds();
+
+    if (scan->phase != NR_SCAN_WHOSE || !app->receiver_mode)
+        return 0;
+    if (look->due <= 0.0)
+        look->due = nr_scan_sib1_due(&scan->list, scan->gscn, now);
+    return now < look->due;
+}
+
 /*
  * The newest 80 ms, once the ring holds that much, into the look. Returns 1
  * with them, 0 while they are still coming, and -1 when they are not going to,
@@ -186,8 +202,11 @@ static int look_take(struct app *app, int ended) {
                  NR_SCAN_LOOK_SECONDS * 1e3, LOOK_LIMIT_SECONDS);
         return -1;
     case NR_LOOK_READY:
+        if (look_is_early(app, look))
+            return 0;
         break;
     }
+    look->ended_at = monotonic_seconds();
     held = iq_ring_extract_snapshot(&app->acq.ring, 0.0, NR_SCAN_LOOK_SECONDS);
     /* A break since the test above may be in what was just taken. */
     if (acquisition_stream_position(&app->acq) - look->kept_from >=
@@ -207,13 +226,52 @@ static int look_take(struct app *app, int ended) {
     return 1;
 }
 
-/* The cells in a look, with what their broadcast says. */
-static int look_search(const struct nr_look *look, const double *references,
-                       int count, struct nr_cell *cells) {
+static int cell_at(const struct nr_cell *cells, int count, int pci,
+                   double reference_hz) {
+    int k;
+
+    for (k = 0; k < count; k++)
+        if (cells[k].pci == pci && cells[k].reference_hz == reference_hz)
+            return k;
+    return -1;
+}
+
+/* The cells in a look, and those that begin with one of them and that the search
+   passed by. One on the list already is asked for by its identity. */
+static int look_cells(const struct nr_look *look, double centre_hz,
+                      const double *references, int count,
+                      const struct nr_scan_list *list,
+                      struct nr_cell cells[CELLS_A_LOOK]) {
     size_t pairs = nr_scan_look_pairs(look->spacing_khz);
-    int k, found = nr_cell_search(look->search_i, look->search_q, pairs,
-                                  look->spacing_khz, references, count, cells,
-                                  CELLS_A_LOOK, NULL);
+    int k, n, found = nr_cell_search(look->search_i, look->search_q, pairs,
+                                     look->spacing_khz, references, count,
+                                     cells, CELLS_A_LOOK, NULL);
+    int searched = found;
+
+    for (k = 0; k < searched; k++) {
+        double at = cells[k].reference_hz;
+        struct nr_cell beside[CELLS_A_LOOK];
+        int known[NR_SCAN_MAX_FOUND], known_count = 0, more;
+
+        for (n = 0; n < list->count; n++)
+            if (list->found[n].gscn == nr_gscn_at(centre_hz + at) &&
+                cell_at(cells, found, list->found[n].cell.pci, at) < 0)
+                known[known_count++] = list->found[n].cell.pci;
+        more = nr_cells_beside(look->search_i, look->search_q, pairs, &cells[k],
+                               known, known_count, beside, CELLS_A_LOOK);
+        for (n = 0; n < more && found < CELLS_A_LOOK; n++)
+            if (cell_at(cells, found, beside[n].pci, at) < 0)
+                cells[found++] = beside[n];
+    }
+    return found;
+}
+
+/* The same with what their broadcast says. */
+static int look_search(const struct nr_look *look, double centre_hz,
+                       const double *references, int count,
+                       const struct nr_scan_list *list, struct nr_cell *cells) {
+    size_t pairs = nr_scan_look_pairs(look->spacing_khz);
+    int k, found = look_cells(look, centre_hz, references, count, list, cells);
 
     for (k = 0; k < found; k++) {
         nr_broadcast_read(look->search_i, look->search_q, pairs, &cells[k]);
@@ -289,7 +347,8 @@ static void look_ask_whose(struct nr_look *look, double centre_hz,
     if (!look_is_wide(look))
         return;
     for (k = 0; k < count; k++)
-        nr_scan_sib1_looked(list, nr_gscn_at(centre_hz + references[k]));
+        nr_scan_sib1_looked(list, nr_gscn_at(centre_hz + references[k]),
+                            look->ended_at);
     for (k = 0; k < found; k++)
         known[k] = nr_scan_sib1_cell(
             list, nr_gscn_at(centre_hz + cells[k].reference_hz), &cells[k]);
@@ -527,7 +586,8 @@ static void look_done(struct app *app) {
         count = nr_scan_references(scan->band, centre, references);
     else
         references[0] = nr_gscn_hz(scan->gscn) - centre;
-    found = look_search(scan->look, references, count, cells);
+    found = look_search(scan->look, centre, references, count, &scan->list,
+                        cells);
     if (scan->phase == NR_SCAN_SWEEP) {
         nr_scan_take(&scan->list, centre, cells, found);
         scan->tuning++;
@@ -723,9 +783,8 @@ static void watch_look(struct app *app, const struct nr_look *look) {
     size_t pairs = nr_scan_look_pairs(look->spacing_khz);
     struct nr_cell cells[CELLS_A_LOOK];
     struct nr_found_cell *known;
-    int k, found = nr_cell_search(look->search_i, look->search_q, pairs,
-                                  look->spacing_khz, &reference, 1, cells,
-                                  CELLS_A_LOOK, NULL);
+    int k, found = look_cells(look, app->applied.frequency_hz, &reference, 1,
+                              &app->nr.scan.list, cells);
 
     for (k = 0; k < found && cells[k].pci != watch->pci; k++)
         ;
