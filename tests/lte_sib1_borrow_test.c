@@ -1,6 +1,7 @@
 #define _POSIX_C_SOURCE 200809L
 
 #include "check.h"
+#include "lte_si_stub.h"
 
 #include "runtime/app.h"
 #include "runtime/runtime.h"
@@ -19,6 +20,7 @@
 static struct app app;
 static int refuse, retunes, recording, answer;
 static double clock_now;
+static struct si_schedule listed;
 
 double monotonic_seconds(void) { return clock_now; }
 
@@ -64,7 +66,9 @@ int lte_sib1_find(const struct lte_sib1_samples *in,
 
 int lte_sib1_parse(const uint8_t *bits, int count,
                    struct lte_sib1_message *out) {
-    (void)bits; (void)count; (void)out;
+    (void)bits; (void)count;
+    memset(out, 0, sizeof(*out));
+    out->schedule = listed;
     return 1;
 }
 
@@ -111,7 +115,8 @@ static void test_a_read(void) {
     check_int("widening settles nothing", step_after(0), 0);
     check_int("wide", (long)app.applied.sample_rate_hz, WIDE);
     answer = 1;
-    check_int("read", step_after(0.1), 1);
+    check_int("read, with no list to go on with", step_after(0.1),
+              LTE_SETTLED_SIB1 | LTE_SETTLED_NR);
     narrow_on("back after a read", CARRIER);
     check_int("two retunes", retunes, 2);
     check_int("and it stays there", step_after(1), 0);
@@ -135,6 +140,23 @@ static void test_no_read(void) {
     refuse = 0;
     step_after(0);
     check_int("and is not tried again", retunes, 1);
+}
+
+/* The rate stays wide for SIB2 and goes back when it has come. */
+static void test_it_stays_for_5g(void) {
+    begin();
+    listed.read = 1;
+    listed.window = 10;
+    si_schedule_add(&listed, 2, 0, 1, 80, 0);
+    step_after(0);
+    answer = 1;
+    check_int("SIB1", step_after(0.1), LTE_SETTLED_SIB1);
+    check_int("still wide", (long)app.applied.sample_rate_hz, WIDE);
+    si_arrives = 1;
+    check_int("SIB2", step_after(0.1), LTE_SETTLED_NR);
+    check_int("given back", (long)app.applied.sample_rate_hz, NARROW);
+    memset(&listed, 0, sizeof(listed));
+    si_arrives = 0;
 }
 
 static void test_somebody_else_wants_it(void) {
@@ -205,6 +227,7 @@ static void test_it_waits_its_turn(void) {
 
 int main(void) {
     test_a_read();
+    test_it_stays_for_5g();
     test_no_read();
     test_somebody_else_wants_it();
     test_leaving_after_a_refusal();

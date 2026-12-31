@@ -471,6 +471,32 @@ static void test_another_band(void) {
     check_int("an RTL-SDR reaches none", nr_view_bands(&app, bands), 0);
 }
 
+/* One frequency, which an LTE cell named: a few looks there and nowhere else. */
+static void test_one_frequency_alone(void) {
+    const struct nr_band *band = nr_band_for_number(78);
+
+    begin();
+    enter_nr(&app);
+    on_air(7930, 402, 4, 1, 0);
+    on_air(7800, 9, 4, 1, 0);
+    check_int("it starts", nr_scan_begin_at(&app, band, 7930), 0);
+    check_int("as that", app.nr.scan.only_gscn, 7930);
+    run_out();
+    check_int("only what is there", app.nr.scan.list.count, 1);
+    check_int("is found", app.nr.scan.list.found[0].cell.pci, 402);
+    check_int("and whose it is", app.nr.scan.list.found[0].sib1.plmn_count, 1);
+
+    there_count = 0;
+    nr_scan_begin_at(&app, band, 7930);
+    run_out();
+    check_int("nothing there", app.nr.scan.list.count, 0);
+    check_int("takes these many looks", app.nr.scan.looks,
+              NR_SCAN_ONLY_LOOKS);
+    check_int("a whole scan comes after as ever", start(), 0);
+    check_int("of everything", app.nr.scan.only_gscn, 0);
+    leave_nr(&app);
+}
+
 /* Ended while asking whose, which is at the wider rate. */
 static void to_the_wide_pass(void) {
     begin();
@@ -613,6 +639,7 @@ int main(void) {
     test_a_cell_is_followed();
     test_a_cell_picked_during_a_scan();
     test_another_band();
+    test_one_frequency_alone();
     test_a_receiver_that_cannot();
     test_a_recording_is_heard_once();
     iq_ring_free(&app.acq.ring);

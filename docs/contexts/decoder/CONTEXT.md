@@ -284,6 +284,23 @@ on it. Unlike the Master Information Block it has to be located through downlink
 control information first.
 _Avoid_: SIB, System Information message, MIB extension
 
+**System Information Block 2**:
+The LTE broadcast message with what every handset on the cell shares. In it an
+operator may say that 5G is offered around this cell. Nothing in it can say that
+5G is not.
+_Avoid_: 5G indicator, NSA flag, SIB1 extension
+
+**System Information Block 24**:
+The LTE broadcast message that names the 5G frequencies a handset may move to.
+Many cells that say 5G is offered do not send it. The number is LTE's: 5G has
+its own list of blocks with other meanings.
+_Avoid_: 5G neighbour list, NR cell list
+
+**On-demand block**:
+A system information block that a 5G cell lists and does not send until a
+handset asks for it. LTE has none: a cell sends all it lists.
+_Avoid_: Missing block, optional block, dedicated signalling
+
 **Tracking area code**:
 The number an operator gives a group of cells within which a handset need not
 announce that it has moved: 16 bits in LTE, 24 in 5G.

@@ -124,6 +124,98 @@ static void print_sib1(const struct app *app)
            said->barred ? "barred" : "not barred");
 }
 
+/* Its other blocks, a message to a group: "2,3,5 every 80 ms". */
+static void print_lte_blocks(const struct si_schedule *s)
+{
+    int i, message = 0;
+
+    if (!s->read) {
+        printf("SI    the list of the other blocks did not read\n");
+        return;
+    }
+    printf("SI    SIB ");
+    for (i = 0; i < s->count; i++) {
+        const struct si_block *b = &s->block[i];
+
+        if (message == b->message)
+            printf(",");
+        else if (message)
+            printf(" every %d ms, ", s->block[i - 1].period_ms);
+        printf("%d%.1s", b->type, b->letter ? &b->letter : "");
+        message = b->message;
+    }
+    printf(" every %d ms; all broadcast%s\n", s->block[i - 1].period_ms,
+           s->more ? "; the list goes on, unread" : "");
+}
+
+/* And about 5G, once SIB2 and SIB24 have had their time. */
+static void print_lte_nr(const struct app *app)
+{
+    const struct lte_sib1_cell *cell = lte_sib1_session_current(&app->lte.sib1);
+    const char *none = lte_nr_no_list(&cell->nr);
+    char offer[160];
+    int i;
+
+    print_lte_blocks(&cell->message.schedule);
+    lte_nr_offer(&cell->nr, &cell->message, offer, sizeof(offer));
+    printf("5G    %s; frequencies: %s", offer, none);
+    for (i = 0; !none[0] && i < cell->nr.sib24.count; i++) {
+        char label[48];
+
+        lte_nr_label(&cell->nr.sib24.frequency[i], label, sizeof(label));
+        printf("%s%s", i ? "; " : "", label);
+    }
+    printf("\n");
+}
+
+/* The run ended while SIB2 or SIB24 was still to come. SIB1 has the list. */
+static void print_lte_unfinished(struct app *app)
+{
+    const struct lte_sib1_cell *cell = lte_sib1_session_current(&app->lte.sib1);
+
+    if (!cell || cell->outcome != LTE_SIB1_ANSWERED ||
+        !lte_sib1_cell_open(cell))
+        return;
+    lte_sib1_session_refused(&app->lte.sib1);
+    print_lte_nr(app);
+}
+
+/* The same in words for a script: the two states, then 1 or 0 for each operator
+   in turn, then the frequencies. */
+static void print_nr_words(const struct lte_says_nr *nr, int operators)
+{
+    int i;
+
+    printf(" sib2 %s", lte_si_state_name(nr->offer_state));
+    if (nr->offer_state == LTE_SI_READ) {
+        printf(" offered");
+        for (i = 0; i < operators; i++)
+            printf(" %d", i < nr->sib2.count && nr->sib2.nr_offered[i]);
+    }
+    printf(" sib24 %s", lte_si_state_name(nr->list_state));
+    if (nr->list_state == LTE_SI_READ)
+        for (i = 0; i < nr->sib24.count; i++)
+            printf(" %.0f/%d/%d", nr->sib24.frequency[i].hz,
+                   nr->sib24.frequency[i].band,
+                   nr->sib24.frequency[i].spacing_khz);
+}
+
+/* Each block with its period in ms, and "asked" for one that is sent only then:
+   "2/80 3/80 9/160/asked". It ends in "unread" when the list did not read, and
+   in "more" when it goes on past what did. */
+static void print_block_words(const struct si_schedule *s)
+{
+    int i;
+
+    printf(" blocks");
+    for (i = 0; i < s->count; i++)
+        printf(" %d%.1s/%d%s", s->block[i].type,
+               s->block[i].letter ? &s->block[i].letter : "",
+               s->block[i].period_ms, s->block[i].on_demand ? "/asked" : "");
+    if (!s->read || s->more)
+        printf(s->read ? " more" : " unread");
+}
+
 /* And for --lte-scan, under each cell. Its tracking area and cell identity are
    left out: they name a mast, and a list of a band's gets pasted. */
 static void print_scan_sib1(const struct lte_found_cell *found)
@@ -135,9 +227,26 @@ static void print_scan_sib1(const struct lte_found_cell *found)
         print_plmns(&found->sib1);
     }
     printf("\n");
+    if (found->whose != LTE_WHOSE_READ)
+        return;
+    printf("si %u %d", found->earfcn, found->pci);
+    print_nr_words(&found->nr, found->sib1.plmn_count);
+    print_block_words(&found->sib1.schedule);
+    printf("\n");
 }
 
 /* The same for --lte-chain, a field to a word. */
+static void print_chain_nr(const struct app *app)
+{
+    const struct lte_sib1_cell *cell = lte_sib1_session_current(&app->lte.sib1);
+
+    printf("lte-chain-si pci %d seconds %.3f", cell->cell.pci, cell->seconds);
+    print_nr_words(&cell->nr, cell->message.plmn_count);
+    print_block_words(&cell->message.schedule);
+    printf("\n");
+    fflush(stdout);
+}
+
 static void print_chain_sib1(const struct app *app)
 {
     const struct lte_sib1_cell *cell = lte_sib1_session_current(&app->lte.sib1);
@@ -157,6 +266,14 @@ static void print_chain_sib1(const struct app *app)
     }
     printf("\n");
     fflush(stdout);
+}
+
+static void print_chain_settled(const struct app *app, int settled)
+{
+    if (settled & LTE_SETTLED_SIB1)
+        print_chain_sib1(app);
+    if (settled & LTE_SETTLED_NR)
+        print_chain_nr(app);
 }
 
 /* The carrier's other cells, each once for as long as the tuning stands. */
@@ -222,8 +339,10 @@ static void print_lte(struct app *app, double now)
                mib->system_frame_number, mib->antenna_ports,
                mib->antenna_ports == 1 ? "" : "s");
     print_other_cells(app);
-    if (settled)
+    if (settled & LTE_SETTLED_SIB1)
         print_sib1(app);
+    if (settled & LTE_SETTLED_NR)
+        print_lte_nr(app);
 }
 
 /*
@@ -531,6 +650,11 @@ static void print_nr_sib1(const struct nr_found_cell *found) {
     for (k = 0; k < sib1->plmn_count; k++)
         printf(" %s-%s", sib1->plmn[k].mcc, sib1->plmn[k].mnc);
     printf("\n");
+    if (sib1->plmn_count) {
+        printf("si %d %d", found->gscn, found->cell.pci);
+        print_block_words(&sib1->schedule);
+        printf("\n");
+    }
 }
 
 /* `--nr-scan`: the walk, then what it found. Takes the worker running. */
@@ -576,6 +700,8 @@ static int nr_scan_report(struct app *app) {
            SIB1 is not read. */
         printf("# sib1 <gscn> <pci> <read|unread|unasked|absent> looks <n>"
                " [band <n> operator <mcc>-<mnc> ...]\n");
+        printf("# si <gscn> <pci> blocks <sib>/<period_ms>[/asked]..."
+               " [more|unread]\n");
         for (i = 0; i < list->count; i++) {
             const struct nr_found_cell *found = &list->found[i];
             const struct nr_cell *cell = &found->cell;
@@ -677,7 +803,11 @@ int run_headless(struct app *app) {
         printf("# cell <earfcn> <frequency_hz> <pci> <n_id_1> <n_id_2>"
                " <pss> <sss_margin> <read|unread>\n"
                "# sib1 <earfcn> <pci> <read|unread|no-broadcast|out-of-reach|"
-               "refused|unasked> band <n> operator <mcc-mnc>...\n");
+               "refused|unasked> band <n> operator <mcc-mnc>...\n"
+               "# si <earfcn> <pci> sib2 <read|missed|unlisted> offered "
+               "<0|1>... sib24 <read|absent|missed|unlisted> "
+               "<hz>/<band>/<khz>... blocks <sib>/<period_ms>... "
+               "[more|unread]\n");
         while (lte_scan_running(app) && !stop_requested()) {
             struct timespec tick = { 0, 5 * 1000000L };
             struct slot_snapshot snapshot;
@@ -823,8 +953,7 @@ int run_headless(struct app *app) {
                     fprintf(stderr, "%s\n", app->receiver_error);
                     return -1;
                 }
-                if (unstuck)
-                    print_chain_sib1(app);
+                print_chain_settled(app, unstuck);
                 nanosleep(&tick, NULL);
                 continue;
             }
@@ -837,8 +966,7 @@ int run_headless(struct app *app) {
             /* A borrowed rate's blocks are for SIB1 and are not walked, so the
                counts below are of the narrow rate alone. */
             if (lte_sib1_session_borrowing(&app->lte.sib1)) {
-                if (lte_sib1_step(app))
-                    print_chain_sib1(app);
+                print_chain_settled(app, lte_sib1_step(app));
                 continue;
             }
             /*
@@ -922,8 +1050,7 @@ int run_headless(struct app *app) {
             lte_sib1_session_observe_all(&app->lte.sib1,
                                          app->applied.frequency_hz, seen,
                                          lte_chain_sightings(&r, seen));
-            if (lte_sib1_step(app))
-                print_chain_sib1(app);
+            print_chain_settled(app, lte_sib1_step(app));
         }
         /*
          * `decoded` and `agreed`, not `parity` and `messages`.
@@ -1329,7 +1456,9 @@ int run_headless(struct app *app) {
         sdr_dsp_init(&app->frame.dsp);
 
     while (!stop_requested()) {
-        struct timespec tick = { 0, 100 * 1000000L };
+        /* A block may last only 4 ms, and one is lost if another comes. */
+        struct timespec tick = { 0, app->options.decode ? 1000000L
+                                                        : 100 * 1000000L };
         struct slot_snapshot snapshot;
         uint64_t bytes = 0;
         char path[ACQUISITION_PATH_MAX];
@@ -1369,6 +1498,8 @@ int run_headless(struct app *app) {
         if (!have_new)
             nanosleep(&tick, NULL);
     }
+    if (app->options.decode && decoder == DECODE_LTE)
+        print_lte_unfinished(app);
     if (recording_started && stop_requested())
         fprintf(stderr, "Stopped early; the capture is short but its sidecar "
                         "records what was written.\n");

@@ -5,6 +5,7 @@
 #include <stdint.h>
 
 #include "tech/lte_control.h"
+#include "tech/si_schedule.h"
 #include "tech/lte_dsp.h"
 
 /*
@@ -74,6 +75,15 @@ struct lte_sib1_work {
     float soft[2 * LTE_SUBFRAME_SYMBOLS * LTE_MAX_SUBCARRIERS];
     uint8_t sequence[2 * LTE_SUBFRAME_SYMBOLS * LTE_MAX_SUBCARRIERS];
     int subcarriers[LTE_MAX_SUBCARRIERS];
+    int subframe;                /* which one the grid holds, 0 to 9 */
+    /* The first part of a subframe that the last samples ended in, for the
+       next ones to complete (lte_si_find()). */
+    struct {
+        float i[16 * LTE_SUBFRAME_SAMPLES], q[16 * LTE_SUBFRAME_SAMPLES];
+        size_t count;
+        uint64_t next;           /* where in the stream it goes on */
+        int pci;
+    } edge;
 };
 
 /*
@@ -108,6 +118,9 @@ struct lte_sib1_samples {
     size_t count;
     double rate;
     double started_at;
+    /* The place of the first in the stream, exact across the blocks between
+       that were dropped. It jumps where samples were lost. */
+    uint64_t first_pair;
 };
 
 /* Other cells known to be on the carrier. */
@@ -144,6 +157,58 @@ int lte_sib1_from_grid(const struct lte_control_config *cfg, double seconds,
                        struct lte_sib1_work *work,
                        struct lte_sib1_combine *combine,
                        struct lte_sib1_block *out);
+
+/*
+ * The other system information messages. They come in any subframe, and the
+ * synchronisation signals only say where the halves of a frame are, so finding
+ * them takes the frame's place in eight. SIB1 gives that: which of its four
+ * redundancy versions a copy is in follows from the frame number.
+ *
+ * Every message is sent at a multiple of eight frames, so 80 subframes are all
+ * there is to say where to look.
+ */
+struct lte_si_clock {
+    int set;
+    double began;                /* where eight frames did, in the stream */
+    uint64_t heard;              /* the samples last asked about */
+};
+
+/* From a block that lte_sib1_find() read in these samples. */
+int lte_si_clock_set(struct lte_si_clock *clock,
+                     const struct lte_sib1_samples *in,
+                     const struct lte_sib1_block *block);
+
+/* Whether these samples may hold a wanted subframe. It costs nothing, and the
+   blocks that do not are most of them. */
+int lte_si_any_wanted(const struct lte_sib1_samples *in,
+                      const struct lte_si_clock *clock,
+                      const uint8_t wanted[LTE_SI_SUBFRAMES]);
+
+/* Forget the clock if the stream broke between the samples last asked about
+   and these. */
+void lte_si_clock_follow(struct lte_si_clock *clock,
+                         const struct lte_sib1_samples *in);
+
+/* A sample block is 8.5 ms at 15.36 MS/s, and only a narrower cell's is
+   longer. One with more messages than this keeps the first. */
+#define LTE_SI_FOUND_MAX 4
+struct lte_si_found {
+    int tried;                   /* subframes */
+    int bad_parity;
+    int count;
+    struct lte_sib1_block block[LTE_SI_FOUND_MAX];
+};
+
+/* Read the wanted subframes of these samples, each alone. Returns 1 when any
+   held a message, 0 when none did, -1 as lte_sib1_find() does. The clock says
+   where they are, and is corrected by the primary sequence when that is heard
+   where the clock has it. At 30.72 MS/s one block in seven holds none. */
+int lte_si_find(const struct lte_sib1_samples *in,
+                const struct lte_control_config *cfg,
+                const struct lte_sib1_others *others,
+                double frequency_offset_hz, struct lte_si_clock *clock,
+                const uint8_t wanted[LTE_SI_SUBFRAMES],
+                struct lte_sib1_work *work, struct lte_si_found *found);
 
 /*
  * The 1.92 MS/s copy of a whole-cell recording, long enough for the narrow

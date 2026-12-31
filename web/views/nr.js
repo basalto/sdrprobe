@@ -217,6 +217,7 @@ const NrView = (function () {
         + (i ? LABEL : VALUE) + '">' + (mine ? escapeHtml(v) : '--')
         + '</td>'),
     ]));
+    renderBlocks('nr-blocks', cell ? cell.blocks : { rows: [], note: '' });
     renderRows(e.facts, s.fact_names.map((name, i) => [
       '<td style="color:' + LABEL + '">' + escapeHtml(name) + '</td>',
       '<td style="color:' + VALUE + '">'
@@ -325,7 +326,9 @@ const NrView = (function () {
       + '</tr></thead><tbody id="nr-measures"></tbody></table>'
       + '<div id="nr-watch" style="font-size:12px;margin:2px 0 6px;'
       + 'min-height:2.6em;color:' + LABEL + '"></div>'
-      + '<table><tbody id="nr-facts"></tbody></table></div></div>',
+      + '<table><tbody id="nr-facts"></tbody></table>'
+      + '<div class="label" style="margin-top:8px">system information blocks'
+      + '</div>' + BLOCKS_MARKUP('nr-blocks') + '</div></div>',
     render(msg) {
       if (msg.kind === 'waterfall_row') chart.renderRow(msg.row, msg.at);
       else if (SERIES[msg.kind]) {

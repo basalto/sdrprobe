@@ -63,4 +63,59 @@ static inline int packed_operator(struct packed_bits *r, const char *last,
     return packed_digits(r, packed_take(r, 1) ? 3 : 2, mnc);
 }
 
+/*
+ * What carries its length in bytes ahead of it: `inside` reads it and `r` goes
+ * past it. A length that does not fit is running out; one in pieces, which is
+ * 16384 bytes or more, is too.
+ */
+static inline void packed_open(struct packed_bits *r,
+                               struct packed_bits *inside) {
+    int bytes = (int)packed_take(r, 8);
+
+    if (bytes & 0x80)
+        bytes = (bytes & 0x40) ? r->count : (bytes & 0x3f) << 8 |
+                                                (int)packed_take(r, 8);
+    inside->bits = r->bits + r->at;
+    inside->at = 0;
+    inside->short_of = 0;
+    if (r->short_of || bytes > (r->count - r->at) / 8) {
+        r->short_of = 1;
+        inside->count = 0;
+        return;
+    }
+    inside->count = 8 * bytes;
+    r->at += 8 * bytes;
+}
+
+/*
+ * What an extended sequence carries past the fields its first release had: a
+ * count, a flag for each addition, and each with its length. Fills `wanted`
+ * with addition number `index` and returns 1 when it is there. NULL passes over
+ * all of them. More than 64 of them is running out.
+ */
+static inline int packed_additions(struct packed_bits *r, int index,
+                                   struct packed_bits *wanted) {
+    uint64_t present;
+    int count, i, found = 0;
+
+    if (packed_take(r, 1)) {
+        r->short_of = 1;
+        return 0;
+    }
+    count = (int)packed_take(r, 6) + 1;
+    present = packed_take(r, count);
+    for (i = 0; i < count && !r->short_of; i++) {
+        struct packed_bits inside;
+
+        if (!(present >> (count - 1 - i) & 1u))
+            continue;
+        packed_open(r, &inside);
+        if (wanted && i == index) {
+            *wanted = inside;
+            found = 1;
+        }
+    }
+    return found && !r->short_of;
+}
+
 #endif

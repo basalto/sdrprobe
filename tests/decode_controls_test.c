@@ -122,6 +122,25 @@ int nr_scan_begin(struct app *a, const struct nr_band *band) {
     return 0;
 }
 
+static int only_at;
+
+int nr_scan_begin_at(struct app *a, const struct nr_band *band, int gscn) {
+    only_at = gscn;
+    return nr_scan_begin(a, band);
+}
+
+void nr_scan_stop(struct app *a) { a->nr.scan.phase = NR_SCAN_IDLE; }
+
+void set_decode(struct app *a, int kind, double now) {
+    (void)now;
+    a->decode = (enum decode_kind)kind;
+}
+
+void set_tab(struct app *a, int tab, double now) {
+    (void)now;
+    a->tab = (enum active_tab)tab;
+}
+
 void nr_view_stop(struct app *a) {
     a->nr.scan.phase = NR_SCAN_IDLE;
 }
@@ -256,6 +275,33 @@ static void test_5g_bands_and_cells(void) {
     check_true("which says so", strstr(error, "scan") != NULL);
 }
 
+/* A 5G frequency an LTE cell names opens the 5G view on it. */
+static void test_5g_from_an_lte_cell(void) {
+    begin(DECODE_LTE);
+    app.receiver_mode = 1;
+    app.nr.scan.phase = NR_SCAN_SWEEP;
+    check_int("asked for", decode_nr_at(&app, 783750000, 0.0, error,
+                                        sizeof(error)), 0);
+    check_int("the 5G view", app.decode, DECODE_NR);
+    check_int("its band", app.nr.band, 28);
+    check_int("that frequency alone", only_at, nr_gscn_at(783.75e6));
+    check_int("being looked at", app.nr.scan.phase, NR_SCAN_SWEEP);
+
+    begin(DECODE_LTE);
+    app.receiver_mode = 1;
+    check_int("one it does not reach",
+              decode_nr_at(&app, 2155350000u, 0.0, error, sizeof(error)), -1);
+    check_str("why", error, "2155.35 MHz: out of this receiver's reach");
+    check_int("and it stays where it was", app.decode, DECODE_LTE);
+    refuse = 1;
+    check_int("one that cannot start",
+              decode_nr_at(&app, 783750000, 0.0, error, sizeof(error)), -1);
+    check_str("is quoted", error, "no 5G here");
+    begin(DECODE_GSM);
+    check_int("not from another view",
+              decode_nr_at(&app, 783750000, 0.0, error, sizeof(error)), -1);
+}
+
 static void test_srd_walks_its_allocation(void) {
     begin(DECODE_SRD);
     check_int("up", decode_srd_step(&app, 1, error, sizeof(error)), 0);
@@ -370,8 +416,12 @@ static void test_lte_reads_again_when_it_can(void) {
     lte_sib1_session_observe(&app.lte.sib1, 434000000, &cell, &mib);
     check_int("one being read already",
               decode_lte_read_again(&app, error, sizeof(error)), -1);
-    check_str("says that", error, "SIB1 is already being read");
+    check_str("says that", error, "this cell is already being read");
     app.lte.sib1.cells[0].outcome = LTE_SIB1_ANSWERED;
+    app.lte.sib1.cells[0].nr.list_state = LTE_SI_READING;
+    check_int("nor one still being read about 5G",
+              decode_lte_read_again(&app, error, sizeof(error)), -1);
+    app.lte.sib1.cells[0].nr.list_state = LTE_SI_READ;
     recording = 1;
     check_int("not under a recording",
               decode_lte_read_again(&app, error, sizeof(error)), -1);
@@ -451,6 +501,7 @@ int main(void) {
     test_lte_shows_a_cell_it_has_read();
     test_lte_reads_again_when_it_can();
     test_fm_takes_a_frequency_in_its_band();
+    test_5g_from_an_lte_cell();
     test_srd_walks_its_allocation();
     test_5g_scans_from_its_own_view();
     test_5g_bands_and_cells();

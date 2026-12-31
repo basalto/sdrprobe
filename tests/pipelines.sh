@@ -296,6 +296,14 @@ check_nr() {
             fail "nr_n78_control.bin: $said of 3 cells said whose they are"
         fi
         checked
+        said=$(printf '%s\n' "$out" |
+               grep -c "^si 7930 [0-9]* blocks 3/160 2/160 4/160 5/160$")
+        if [ "$said" -eq 3 ]; then
+            report "nr_n78_control.bin" "SIB2 to SIB5 listed, all broadcast"
+        else
+            fail "nr_n78_control.bin: $said of 3 cells listed their blocks"
+        fi
+        checked
         if run headless --nr-scan 78 --file "$wide" --frequency 3619M >/dev/null 2>&1; then
             fail "nr_n78_control.bin was taken for half its rate"
         else
@@ -411,8 +419,48 @@ check_lte_wide() {
     *)
         fail "lte_b20_wide read a SIB1 that is not this cell's" ;;
     esac
+
+    checked
+    if printf '%s\n' "$output" |
+           grep -q "^SI    SIB 2,3,5 every 80 ms; all broadcast" &&
+       printf '%s\n' "$output" |
+           grep -q "^5G    offered; frequencies: the cell sends none"; then
+        report "lte_b20_wide.bin" "SIB2: 5G offered, and no SIB24 listed"
+    else
+        fail "lte_b20_wide did not read what its cell says about 5G"
+    fi
 }
 check_lte_wide
+
+# A cell that names the 5G frequencies around it. Its SIB24 comes every 640 ms,
+# which is 150 blocks of this rate to the sample, so it is cut by the end of a
+# block every time and only joining two reads it.
+if have testfiles/lte_b7_wide_sib24.bin testfiles/lte_b7_wide_sib24.json; then
+checked
+output=$(run headless --file testfiles/lte_b7_wide_sib24.bin \
+             --sample-rate 30720000 --frequency 2660M --technology lte \
+             --decode --once)
+line=$(printf '%s\n' "$output" | grep "^5G    offered; frequencies: ")
+if printf '%s\n' "$line" | grep -q "3620.64 MHz.*band 78" &&
+   printf '%s\n' "$line" | grep -q "783.75 MHz.*band 28"; then
+    report "lte_b7_wide_sib24.bin" "SIB24: 3620.64 and 783.75 MHz"
+else
+    fail "lte_b7_wide_sib24 did not name its two 5G frequencies: $line"
+fi
+# Cut short of SIB24, it still lists the blocks and says that one is missing.
+cut=$(mktemp -d)
+head -c 8388608 testfiles/lte_b7_wide_sib24.bin >"$cut/cut.bin"
+cp testfiles/lte_b7_wide_sib24.json "$cut/cut.json"
+output=$(run headless --file "$cut/cut.bin" --sample-rate 30720000 \
+             --frequency 2660M --technology lte --decode --once)
+if printf '%s\n' "$output" | grep -q "^SI .*24 every 640 ms" &&
+   printf '%s\n' "$output" | grep -q "^5G .*and they were missed"; then
+    report "lte_b7_wide_sib24.bin" "and is listed, and missed, cut short"
+else
+    fail "lte_b7_wide_sib24 cut short lost its list of blocks"
+fi
+rm -rf "$cut"
+fi
 
 # --- TETRA: whose network is this -----------------------------------------
 printf '  TETRA decode\n'

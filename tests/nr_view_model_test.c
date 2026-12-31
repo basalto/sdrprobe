@@ -298,6 +298,51 @@ static void test_whether_there_is_a_sib1(void) {
               "does not say where there is one.");
 }
 
+static void test_its_other_blocks(void) {
+    struct nr_found_cell *found;
+
+    begin();
+    found = cell(GSCN, 190, 0.3f);
+    read_it(found);
+    check_int("none before SIB1 is read", build()->cell[0].blocks.count, 0);
+    check_str("and why", said.cell[0].blocks.note,
+              "The list is in SIB1, which has not been read.");
+    found->cell.mib.subcarrier_offset = NR_MIB_LAST_OFFSET + 1;
+    check_str("or that there is no SIB1", build()->cell[0].blocks.note,
+              "The list is in SIB1, which this block does not have.");
+    found->cell.mib.subcarrier_offset = 4;
+    found->sib1.plmn_count = 1;
+    found->sib1.schedule.read = 1;
+    found->sib1.schedule.window = 20;
+    si_schedule_add(&found->sib1.schedule, 2, 0, 1, 80, 0);
+    si_schedule_add(&found->sib1.schedule, 9, 0, 2, 160, 1);
+    check_int("then all it lists", build()->cell[0].blocks.count, 3);
+    check_str("sent", said.cell[0].blocks.row[1].sent, "broadcast");
+    check_str("or asked for", said.cell[0].blocks.row[2].sent, "on demand");
+    check_int("which the page marks", said.cell[0].blocks.row[2].on_demand, 1);
+}
+
+/* A scan of the one frequency an LTE cell named says that it is that. */
+static void test_a_scan_of_one_frequency(void) {
+    /* Each source file has a band table of its own, and the scan may have
+       been begun from another one's. */
+    struct nr_band elsewhere;
+
+    begin();
+    elsewhere = *ctx.band;
+    scan.band = &elsewhere;
+    scan.only_gscn = GSCN;
+    scan.phase = NR_SCAN_SWEEP;
+    scan.tunings = NR_SCAN_ONLY_LOOKS;
+    scan.centre_hz = nr_gscn_hz(GSCN);
+    check_str("in the sweep", build()->note,
+              "3620.64 MHz alone   1 of 3   0 found");
+    scan.phase = NR_SCAN_IDLE;
+    cell(GSCN, 190, 0.3f);
+    check_str("and when it is over", build()->note,
+              "Only 3620.64 MHz: 1 cell found, 0 not heard again");
+}
+
 static void test_the_cell_being_watched(void) {
     struct nr_cell heard = { 0 };
     struct nr_found_cell *found;
@@ -448,6 +493,8 @@ int main(void) {
     test_where_a_cell_is();
     test_the_rest_of_a_cell();
     test_whether_there_is_a_sib1();
+    test_its_other_blocks();
+    test_a_scan_of_one_frequency();
     test_the_cell_being_watched();
     test_the_other_bands();
     test_the_order_and_the_marks();

@@ -4,6 +4,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "tech/si_schedule.h"
+
 /*
  * What System Information Block 1 says: whose cell this is (36.331 section
  * 6.2.2, SystemInformationBlockType1).
@@ -37,6 +39,8 @@ struct lte_sib1_message {
      * of them is most unlikely to land on the band the receiver is tuned to.
      */
     int band;
+    /* The cell's other system information. Unread, the rest still stands. */
+    struct si_schedule schedule;
 };
 
 /* Returns 1 with `out` filled, or 0. `bits` is one bit a byte. */

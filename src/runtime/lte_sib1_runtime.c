@@ -3,6 +3,8 @@
  * lte_sib1_session.h decides; this is the half that moves the receiver.
  */
 
+#include <string.h>
+
 #include "runtime/app.h"
 #include "runtime/debug_log.h"
 #include "runtime/runtime.h"
@@ -52,15 +54,66 @@ struct lte_sib1_samples lte_sib1_samples_of(const struct app *app) {
     in.count = app->frame.pair_count;
     in.rate = (double)app->applied.sample_rate_hz;
     in.started_at = app->acq.raw_ended_at - (double)in.count / in.rate;
+    in.first_pair = app->acq.raw_first_pair;
     return in;
 }
 
+/* What has settled of the current cell since `was`, and a line of the log for
+   each. The operators and frequencies are the network's; the numbers that name
+   a mast stay out. */
+static int settled_since(const struct app *app,
+                         const struct lte_sib1_cell *was) {
+    const struct lte_sib1_session *s = &app->lte.sib1;
+    const struct lte_sib1_cell *cell = lte_sib1_session_current(s);
+    int settled = 0;
+
+    if (!cell || !was->cell.prb)
+        return 0;
+    if (was->outcome == LTE_SIB1_WAITING && cell->outcome != LTE_SIB1_WAITING) {
+        settled |= LTE_SETTLED_SIB1;
+        if (cell->outcome == LTE_SIB1_ANSWERED) {
+            debug_log_write("lte", "pci %d sib1 mcc %s mnc %s after %llu "
+                            "blocks, %d copies, %.3f s", cell->cell.pci,
+                            cell->message.plmn[0].mcc,
+                            cell->message.plmn[0].mnc,
+                            (unsigned long long)cell->blocks_tried,
+                            cell->copies, cell->seconds);
+        } else {
+            char why[160];
+
+            lte_sib1_session_status(s, why, sizeof(why));
+            debug_log_write("lte", "pci %d %s", cell->cell.pci, why);
+        }
+    }
+    if (lte_sib1_cell_open(was) && cell->outcome == LTE_SIB1_ANSWERED &&
+        !lte_sib1_cell_open(cell)) {
+        settled |= LTE_SETTLED_NR;
+        debug_log_write("lte", "pci %d sib2 %s sib24 %s, %d 5G frequencies, "
+                        "%.3f s", cell->cell.pci,
+                        lte_si_state_name(cell->nr.offer_state),
+                        lte_si_state_name(cell->nr.list_state),
+                        cell->nr.sib24.count, cell->seconds);
+    }
+    return settled;
+}
+
+/* The current cell as it is, or one with nothing in it. */
+static struct lte_sib1_cell as_it_was(const struct app *app) {
+    const struct lte_sib1_cell *cell = lte_sib1_session_current(&app->lte.sib1);
+    struct lte_sib1_cell none;
+
+    memset(&none, 0, sizeof(none));
+    return cell ? *cell : none;
+}
+
 int lte_sib1_unstick(struct app *app) {
+    struct lte_sib1_cell was = as_it_was(app);
+
     if (!lte_sib1_session_overdue(&app->lte.sib1, monotonic_seconds()))
         return 0;
     debug_log_write("lte", "sib1 past its limit with no block; giving the "
                     "rate back");
-    return lte_sib1_give_back(app) < 0 ? -1 : 1;
+    return lte_sib1_give_back(app) < 0 ? -1 : settled_since(app, &was);
 }
 
 /* Look for the message in this block, and move the receiver if that is what
@@ -71,8 +124,7 @@ int lte_sib1_unstick(struct app *app) {
    measured between the two never passes. */
 int lte_sib1_step(struct app *app) {
     struct lte_sib1_session *s = &app->lte.sib1;
-    const struct lte_sib1_cell *cell;
-    enum lte_sib1_outcome was;
+    struct lte_sib1_cell was = as_it_was(app);
     struct lte_sib1_samples in = lte_sib1_samples_of(app);
     uint32_t want;
 
@@ -81,8 +133,6 @@ int lte_sib1_step(struct app *app) {
         lte_sib1_give_back(app);
         return 0;
     }
-    cell = lte_sib1_session_current(s);
-    was = cell ? cell->outcome : LTE_SIB1_WAITING;
     lte_sib1_session_feed(s, &in, monotonic_seconds(), &app->lte.sib1_work);
     if (lte_sib1_session_done(s))
         lte_sib1_give_back(app);
@@ -102,20 +152,5 @@ int lte_sib1_step(struct app *app) {
         }
     }
 
-    cell = lte_sib1_session_current(s);
-    if (!cell || cell->outcome == was || cell->outcome == LTE_SIB1_WAITING)
-        return 0;
-    if (cell->outcome == LTE_SIB1_ANSWERED) {
-        debug_log_write("lte", "pci %d sib1 mcc %s mnc %s after %llu blocks, "
-                        "%d copies, %.3f s", cell->cell.pci,
-                        cell->message.plmn[0].mcc,
-                        cell->message.plmn[0].mnc,
-                        (unsigned long long)cell->blocks_tried, cell->copies,
-                        cell->seconds);
-    } else {
-        char why[160];
-        lte_sib1_session_status(s, why, sizeof(why));
-        debug_log_write("lte", "pci %d %s", cell->cell.pci, why);
-    }
-    return 1;
+    return settled_since(app, &was);
 }

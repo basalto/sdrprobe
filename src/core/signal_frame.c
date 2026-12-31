@@ -24,6 +24,10 @@ int signal_frame_process(struct signal_frame *frame,
     if (frame->pair_count == 0)
         return 0;
     frame->have_samples = 1;
+    if (in->spectrum_every > 0.0 && in->now >= frame->spectrum_at &&
+        in->now < frame->spectrum_at + in->spectrum_every)
+        return 0;
+    frame->spectrum_at = in->now;
 
     frame->magnitude_min = frame->magnitudes[0];
     frame->magnitude_max = frame->magnitudes[0];

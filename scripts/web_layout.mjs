@@ -1119,7 +1119,7 @@ async function run() {
       const cell=(pci,hz)=>({hz,pci,pss:0.5,sss:0.5,broadcast:'read',
         operators_read:true,operators:'001-01',tracking_areas:'1',
         cell_identities:'2',facts:['fact of '+pci],entry:pci,
-        watched:false,sib1_says:''});
+        watched:false,sib1_says:'',blocks:{note:'',rows:[]}});
       const nr=(list)=>NrView.render({kind:'state',state:{type:'nr_state',
         band:78,lower_hz:3.3e9,upper_hz:3.8e9,can_start:true,scanning:false,
         ended_badly:false,note:'',marks:[],watch_note:'',bands:[],
@@ -1144,7 +1144,9 @@ async function run() {
       const cell=(pci,entry,watched)=>({hz:3.5e9,pci,pss:0.5,sss:0.5,
         broadcast:'read',operators_read:true,operators:'001-01',
         tracking_areas:'1',cell_identities:'2',facts:['x'],entry,watched,
-        sib1_says:'says '+pci});
+        sib1_says:'says '+pci,blocks:{note:'more',
+          rows:[{on_demand:true,
+            text:['SIB'+pci,'1','160 ms','on demand','words']}]}});
       const nr=(scanning,list)=>NrView.render({kind:'state',state:{
         type:'nr_state',band:28,lower_hz:7.5e8,upper_hz:8e8,can_start:true,
         scanning,ended_badly:false,note:'',marks:[],watch_note:'note',
@@ -1169,10 +1171,12 @@ async function run() {
       nr(false,[cell(n,4,true),cell(n+1,2,false)]);
       sendCommand=send;
       return [sent.join(),before,after,
-              q('nr-sib1').textContent,charted,cleared].join('|'); })()`);
+              q('nr-sib1').textContent,charted,cleared,
+              q('nr-blocks-rows').textContent+q('nr-blocks-note').textContent]
+        .join('|'); })()`);
     ok(`${size.w}x${size.h}: a cell picked on the 5G page is measured`,
        picks === 'nr cell 2,nr cell 2,nr band 28|m--------other|m1234note|says '
-         + `${size.w + 5000}|3|0`,
+         + `${size.w + 5000}|3|0|SIB${size.w + 5000}1160 mson demandwordsmore`,
        picks);
     ok(`${size.w}x${size.h}: and Amp and Derot are the page's own`,
        options.amp === 'false' && options.derot === 'true',
@@ -1287,12 +1291,14 @@ async function run() {
       for (const n of ['frequency_khz','pss','sss','rsrp_dbfs','rsrq_db',
                        'sinr_db','delay_ns','spread_ns','drift_hz','ports'])
         stats[n]=none;
+      const silent={offer:'--',no_list:'--',frequencies:[]};
       const show=(more)=>LteView.render({kind:'state',state:Object.assign({
         type:'lte_state',bands:[],found:[],findings:[],stats,on_grid:true,
         cell_valid:true,pci:1,crystal_ppm:0,cell_age_seconds:0,
         mib_valid:true,bandwidth_rb:50,bandwidth_mhz:9,mib_age_seconds:0,
         sib1_valid:false,sib1_note:'',sib1_reading:false,
-        sib1_can_read_again:false,centre_hz:8e8},more)});
+        sib1_can_read_again:false,centre_hz:8e8,nr:silent,
+        blocks:{note:'',rows:[]}},more)});
       const rows=()=>q('lte-mib-rows').textContent;
       const again=()=>q('lte-again').style.display!=='none';
       show({sib1_note:'reading',sib1_reading:true});
@@ -1307,12 +1313,15 @@ async function run() {
       out.gone=!/MCC/.test(rows()) && !again();
       const cell=(pci,more)=>Object.assign({earfcn:6300,hz:8.06e8,pci,pss:0.5,
         sss_margin:0.1,operators_read:false,operators:'not asked',
-        tracking_area:'--',cell_identity:'--'},more);
+        tracking_area:'--',cell_identity:'--',nr:silent},more);
       show({found:[cell(1,{}),cell(2,{})]});
       show({found:[cell(1,{}),cell(2,{operators_read:true,
-        operators:'001-01',tracking_area:'7',cell_identity:'9'})]});
+        operators:'001-01',tracking_area:'7',cell_identity:'9',nr:{offer:'offered',
+          no_list:'',frequencies:[{hz:783750000,label:'x',refused:''}]}})]});
       out.listed=[...q('lte-scan-rows').children].map((tr)=>
         [...tr.children].slice(2,6).map((td)=>td.textContent).join()).join('|');
+      q('lte-scan-rows').querySelector('button').click();
+      out.row=sent.pop();
       show({});
       const here=()=>[...q('lte-here').querySelectorAll('button')];
       sent.push('/');
@@ -1327,6 +1336,19 @@ async function run() {
       here()[1].click();
       show({});
       out.emptied=q('lte-here').textContent;
+      const before=sent.length;
+      show({nr:{offer:'offered',no_list:'',frequencies:[
+          {hz:3620640000,label:'one',refused:''},
+          {hz:4e9,label:'two',refused:'why'}]},
+        blocks:{note:'',rows:[{on_demand:false,
+          text:['SIB2','1','80 ms','broadcast','words']}]}});
+      const named=[...q('lte-nr').querySelectorAll('button')];
+      named[0].click();
+      out.nr=[named.length,sent.splice(before).join(),
+        /offered/.test(q('lte-nr').textContent),
+        q('lte-nr').textContent.includes('two (why)'),
+        q('lte-blocks-rows').textContent].join('|');
+      show({});
       sendCommand=send;
       const at=sent.indexOf('/');
       out.picks=sent.slice(at+1).join();
@@ -1336,8 +1358,12 @@ async function run() {
          && whose.under && whose.picks === 'lte cell 158,lte any'
          && whose.emptied === 'Cells here: --',
        JSON.stringify(whose));
+    ok(`${size.w}x${size.h}: LTE opens a 5G frequency, or says why not`,
+       whose && whose.nr === '1|nr at 3620640000|true|true|'
+         + 'SIB2180 msbroadcastwords', JSON.stringify(whose));
     ok(`${size.w}x${size.h}: an LTE scan lists whose each cell is`,
-       whose && whose.listed === '1,not asked,--,--|2,001-01,7,9',
+       whose && whose.listed === '1,not asked,--,--|2,001-01,7,9'
+         && whose.row === 'nr at 783750000',
        JSON.stringify(whose));
     ok(`${size.w}x${size.h}: LTE says whose cell it is, or why not`,
        whose && whose.reading && whose.answered && whose.gone

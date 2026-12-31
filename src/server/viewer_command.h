@@ -127,6 +127,7 @@ enum viewer_action {
        of the cells it listed. */
     VIEWER_ACTION_NR_BAND,
     VIEWER_ACTION_NR_CELL,
+    VIEWER_ACTION_NR_AT,
     VIEWER_ACTION_GSM_RECORD,
     VIEWER_ACTION_LTE_RECORD,
     VIEWER_ACTION_ADSB_RECORD,

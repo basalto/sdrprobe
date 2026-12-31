@@ -119,14 +119,19 @@ all: sdrprobe
 
 LTE_SIB1_SRC=$(SRC)/tech/lte_sib1.c $(SRC)/tech/lte_control.c \
 	$(SRC)/tech/lte_transport.c $(SRC)/tech/lte_turbo.c $(SRC)/tech/lte_dsp.c
-LTE_SIB1_HDR=$(LTE_SIB1_SRC:.c=.h) $(SRC)/tech/lte_block_code.h $(SRC)/tech/lte_gold.h $(SRC)/tech/lte_convolutional.h
+LTE_SIB1_HDR=$(LTE_SIB1_SRC:.c=.h) $(SRC)/tech/si_schedule.h $(SRC)/tech/lte_block_code.h $(SRC)/tech/lte_gold.h $(SRC)/tech/lte_convolutional.h
+
+# What is read out of LTE's system information, without the samples.
+LTE_SI_SRC=$(SRC)/tech/lte_sib1_message.c $(SRC)/tech/lte_si_message.c \
+	$(SRC)/tech/si_schedule.c
+LTE_SI_HDR=$(LTE_SI_SRC:.c=.h) $(SRC)/tech/packed_bits.h
 
 DSP_SRC=$(SRC)/tech/gsm_session.c $(SRC)/tech/tetra_session.c $(SRC)/tech/lte_session.c $(SRC)/tech/lte_hold.c $(SRC)/tech/lte_remove.c $(SRC)/tech/adsb_session.c $(SRC)/tech/fm_session.c $(SRC)/tech/srd_session.c $(SRC)/core/signal_probe.c $(SRC)/core/sdr_dsp.c $(SRC)/tech/gsm_dsp.c $(SRC)/tech/gsm_bcch.c $(SRC)/tech/adsb_dsp.c \
 	$(SRC)/tech/lte_dsp.c $(SRC)/tech/nr_dsp.c $(SRC)/tech/nr_mib.c \
 	$(SRC)/tech/nr_polar.c $(SRC)/tech/nr_control.c $(SRC)/tech/nr_sib1.c \
 	$(SRC)/tech/nr_ldpc.c $(SRC)/tech/nr_shared.c $(SRC)/tech/nr_sib1_message.c $(SRC)/tech/lte_mib.c $(SRC)/tech/fm_dsp.c $(SRC)/tech/rds.c \
 	$(SRC)/tech/tetra_dsp.c $(SRC)/tech/tetra_sync.c $(SRC)/tech/srd_dsp.c $(SRC)/tech/srd_frame.c \
-	$(SRC)/tech/lte_sib1_session.c $(SRC)/tech/lte_sib1_message.c \
+	$(SRC)/tech/lte_sib1_session.c $(LTE_SI_SRC) \
 	$(SRC)/tech/lte_sib1.c $(SRC)/tech/lte_control.c \
 	$(SRC)/tech/lte_transport.c $(SRC)/tech/lte_turbo.c
 #
@@ -153,7 +158,7 @@ CORE_SRC=$(SRC)/runtime/installation.c $(SRC)/runtime/backend_rtlsdr.c $(SRC)/ru
 	$(SRC)/runtime/survey_report.c $(SRC)/runtime/survey_store.c $(SRC)/runtime/survey_session.c \
 	$(SRC)/runtime/startup_session.c \
 	$(SRC)/runtime/debug_log.c $(SRC)/server/process_cpu.c $(SRC)/server/viewer_command.c $(SRC)/server/browser.c
-CORE_HDR=$(SRC)/core/ppm.h $(SRC)/runtime/options.h $(SRC)/runtime/config.h $(SRC)/core/reading_origin.h \
+CORE_HDR=$(SRC)/core/ppm.h $(SRC)/model/si_list.h $(SRC)/runtime/options.h $(SRC)/runtime/config.h $(SRC)/core/reading_origin.h \
 	$(SRC)/core/clock_chain.h $(SRC)/tech/lte_chain_analysis.h $(SRC)/core/survey_carrier.h \
 	$(SRC)/core/survey_confirm.h $(SRC)/runtime/site_history.h $(SRC)/runtime/survey_store.h \
 	$(SRC)/runtime/survey_record.h $(SRC)/core/signal_frame.h $(SRC)/runtime/receiver_runtime.h \
@@ -174,7 +179,7 @@ CORE_HDR=$(SRC)/core/ppm.h $(SRC)/runtime/options.h $(SRC)/runtime/config.h $(SR
 	$(SRC)/runtime/version.h $(SRC)/tech/lte_stats.h $(SRC)/tech/lte_confirm.h \
 	$(SRC)/tech/lte_findings.h $(SRC)/tech/fm_scan.h $(SRC)/core/iq_ring.h \
 	$(SRC)/core/survey_bands.h $(SRC)/model/survey_mark.h $(SRC)/runtime/acquisition.h
-DSP_HDR=$(SRC)/tech/packed_bits.h $(SRC)/tech/lte_remove.h $(SRC)/tech/lte_block_code.h $(SRC)/tech/lte_sib1_session.h $(SRC)/tech/lte_sib1_message.h \
+DSP_HDR=$(SRC)/tech/packed_bits.h $(SRC)/tech/si_schedule.h $(SRC)/tech/lte_si_message.h $(SRC)/tech/lte_remove.h $(SRC)/tech/lte_block_code.h $(SRC)/tech/lte_sib1_session.h $(SRC)/tech/lte_sib1_message.h \
 	$(SRC)/tech/lte_sib1.h $(SRC)/tech/lte_control.h \
 	$(SRC)/tech/lte_transport.h $(SRC)/tech/lte_turbo.h \
 	$(SRC)/tech/gsm_session.h $(SRC)/tech/tetra_session.h $(SRC)/tech/lte_session.h $(SRC)/tech/lte_hold.h $(SRC)/tech/adsb_session.h $(SRC)/tech/fm_session.h $(SRC)/core/device_profile.h $(SRC)/core/signal_probe.h $(SRC)/core/signal_findings.h $(SRC)/core/sdr_dsp.h $(SRC)/tech/gsm_dsp.h $(SRC)/tech/gsm_bcch.h $(SRC)/tech/adsb_dsp.h \
@@ -401,22 +406,24 @@ check-settings-apply: $(TESTS)/settings_apply_test.c $(TESTS)/check.h \
 check-lte-view-model: $(TESTS)/lte_view_model_test.c $(TESTS)/check.h \
 		$(SRC)/runtime/lte_view_model.c $(SRC)/model/lte_view_model.h \
 		$(SRC)/runtime/app.h $(SRC)/tech/lte_sib1_session.c \
-		$(SRC)/tech/lte_sib1_message.c $(LTE_SIB1_SRC)
+		$(SRC)/model/si_list.h $(SRC)/tech/nr_scan.h \
+		$(LTE_SI_SRC) $(LTE_SI_HDR) $(LTE_SIB1_SRC) $(LTE_SIB1_HDR)
 	@mkdir -p $(BUILD)
 	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -I$(TESTS) \
 		-o $(BUILD)/lte_view_model_test \
 		$(TESTS)/lte_view_model_test.c $(SRC)/runtime/lte_view_model.c \
 		$(SRC)/tech/lte_mib.c $(SRC)/tech/lte_sib1_session.c \
-		$(SRC)/tech/lte_sib1_message.c $(LTE_SIB1_SRC) -lm
+		$(LTE_SI_SRC) $(LTE_SIB1_SRC) -lm
 	$(Q)./$(BUILD)/lte_view_model_test
 
 #: [Checks] the 5G screen's scan, cells and operators
 check-nr-view-model: $(TESTS)/nr_view_model_test.c $(TESTS)/check.h \
 		$(SRC)/runtime/nr_view_model.c $(SRC)/model/nr_view_model.h \
-		$(NR_SIB1_HDR)
+		$(SRC)/model/si_list.h $(SRC)/tech/si_schedule.c $(NR_SIB1_HDR)
 	@mkdir -p $(BUILD)
 	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/nr_view_model_test \
-		$(TESTS)/nr_view_model_test.c $(SRC)/runtime/nr_view_model.c -lm
+		$(TESTS)/nr_view_model_test.c $(SRC)/runtime/nr_view_model.c \
+		$(SRC)/tech/si_schedule.c -lm
 	$(Q)./$(BUILD)/nr_view_model_test
 
 #: [Checks] the SRD screen's tuning, counters and frame log, without a screen
@@ -691,7 +698,7 @@ check-nr-shared: $(TESTS)/nr_shared_test.c $(TESTS)/check.h \
 
 check-nr-sib1-message: $(TESTS)/nr_sib1_message_test.c $(TESTS)/check.h \
 		$(SRC)/tech/nr_sib1_message.c $(SRC)/tech/nr_sib1_message.h \
-		$(SRC)/tech/packed_bits.h
+		$(SRC)/tech/packed_bits.h $(SRC)/tech/si_schedule.h
 	@mkdir -p $(BUILD)
 	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/nr_sib1_message_test \
 		$(TESTS)/nr_sib1_message_test.c $(SRC)/tech/nr_sib1_message.c
@@ -703,7 +710,7 @@ NR_SIB1_SRC=$(SRC)/tech/nr_sib1.c $(SRC)/tech/nr_control.c \
 	$(SRC)/tech/lte_dsp.c $(SRC)/core/sdr_dsp.c
 NR_SIB1_HDR=$(SRC)/tech/nr_sib1.h $(SRC)/tech/nr_control.h \
 	$(SRC)/tech/nr_shared.h $(SRC)/tech/nr_ldpc.h $(SRC)/tech/nr_sib1_message.h \
-	$(SRC)/tech/packed_bits.h $(SRC)/tech/lte_convolutional.h \
+	$(SRC)/tech/packed_bits.h $(SRC)/tech/si_schedule.h $(SRC)/tech/lte_convolutional.h \
 	$(SRC)/tech/nr_dsp.h $(SRC)/tech/nr_mib.h $(SRC)/tech/nr_polar.h \
 	$(SRC)/tech/nr_scan.h $(SRC)/tech/lte_dsp.h $(SRC)/tech/lte_gold.h \
 	$(SRC)/core/sdr_dsp.h
@@ -1254,12 +1261,12 @@ check-survey-installation: $(TESTS)/survey_installation_test.c \
 #: [Checks] the decode views' controls as a browser asks for them, and refusals
 check-decode-controls: $(TESTS)/decode_controls_test.c $(TESTS)/check.h \
 		$(SRC)/runtime/decode_controls.c $(CORE_HDR) $(DSP_HDR) \
-		$(SRC)/tech/lte_sib1_session.c $(SRC)/tech/lte_sib1_message.c \
+		$(SRC)/tech/lte_sib1_session.c $(LTE_SI_SRC) \
 		$(LTE_SIB1_SRC)
 	@mkdir -p $(BUILD)
 	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/decode_controls_test \
 		$(TESTS)/decode_controls_test.c $(SRC)/runtime/decode_controls.c \
-		$(SRC)/tech/lte_sib1_session.c $(SRC)/tech/lte_sib1_message.c \
+		$(SRC)/tech/lte_sib1_session.c $(LTE_SI_SRC) \
 		$(LTE_SIB1_SRC) -lm
 	$(Q)./$(BUILD)/decode_controls_test
 
@@ -1355,7 +1362,7 @@ CHECK_UNITS=check-signal-probe check-layers check-no-graphics check-signal-frame
 	check-gsm-dsp check-rds \
 	check-lte-scan check-nr-dsp check-nr-mib check-nr-control check-nr-shared check-nr-sib1 check-nr-sib1-message check-nr-scan check-nr-view check-nr-view-model check-tetra-dsp check-srd-dsp check-srd-frame check-srd-record check-srd-session check-adsb-session \
 	check-sdr-dsp check-sample-format check-survey-store check-survey-record \
-	check-lte-transport check-lte-turbo check-lte-control check-lte-remove check-lte-sib1 check-lte-sib1-message check-lte-sib1-session check-lte-sib1-borrow check-lte-whose check-options check-tetra-sync \
+	check-lte-transport check-lte-turbo check-lte-control check-lte-remove check-lte-sib1 check-lte-sib1-message check-lte-si-message check-lte-sib1-session check-lte-sib1-borrow check-lte-whose check-options check-tetra-sync \
 	check-gsm-bcch check-adsb-dsp check-suspect check-acquisition check-iq-ring check-config \
 	check-signal-findings check-signal-analysis check-device-backend check-site-history \
 	check-installation check-survey-installation check-survey-handoff check-decode-controls check-calibration-reference check-signal-pick check-calibration check-device-profile \
@@ -1568,40 +1575,50 @@ check-lte-sib1: $(TESTS)/lte_sib1_test.c $(TESTS)/check.h $(LTE_SIB1_SRC) \
 
 check-lte-sib1-message: $(TESTS)/lte_sib1_message_test.c $(TESTS)/check.h \
 		$(SRC)/tech/lte_sib1_message.c $(SRC)/tech/lte_sib1_message.h \
-		$(SRC)/tech/packed_bits.h
+		$(SRC)/tech/packed_bits.h $(SRC)/tech/si_schedule.h
 	@mkdir -p $(BUILD)
 	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/lte_sib1_message_test \
 		$(TESTS)/lte_sib1_message_test.c $(SRC)/tech/lte_sib1_message.c
 	$(Q)./$(BUILD)/lte_sib1_message_test
 
+check-lte-si-message: $(TESTS)/lte_si_message_test.c $(TESTS)/check.h \
+		$(LTE_SI_SRC) $(LTE_SI_HDR) $(SRC)/model/si_list.h
+	@mkdir -p $(BUILD)
+	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/lte_si_message_test \
+		$(TESTS)/lte_si_message_test.c $(LTE_SI_SRC)
+	$(Q)./$(BUILD)/lte_si_message_test
+
 check-lte-sib1-session: $(TESTS)/lte_sib1_session_test.c $(TESTS)/check.h \
 		$(SRC)/tech/lte_sib1_session.c $(SRC)/tech/lte_sib1_session.h \
 		$(SRC)/tech/lte_sib1_message.h $(SRC)/tech/lte_sib1.h \
+		$(SRC)/tech/lte_si_message.h $(SRC)/tech/si_schedule.c $(SRC)/tech/si_schedule.h \
 		$(SRC)/tech/lte_control.h $(SRC)/tech/lte_session.h $(SRC)/tech/lte_hold.h
 	@mkdir -p $(BUILD)
 	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/lte_sib1_session_test \
-		$(TESTS)/lte_sib1_session_test.c $(SRC)/tech/lte_sib1_session.c
+		$(TESTS)/lte_sib1_session_test.c $(SRC)/tech/lte_sib1_session.c \
+		$(SRC)/tech/si_schedule.c
 	$(Q)./$(BUILD)/lte_sib1_session_test
 
-check-lte-sib1-borrow: $(TESTS)/lte_sib1_borrow_test.c $(TESTS)/check.h \
+check-lte-sib1-borrow: $(TESTS)/lte_sib1_borrow_test.c $(TESTS)/check.h $(TESTS)/lte_si_stub.h \
 		$(SRC)/runtime/lte_sib1_runtime.c $(SRC)/runtime/receiver_borrow.c \
-		$(SRC)/tech/lte_sib1_session.c $(CORE_HDR) $(DSP_HDR)
+		$(SRC)/tech/lte_sib1_session.c $(SRC)/tech/si_schedule.c $(CORE_HDR) $(DSP_HDR)
 	@mkdir -p $(BUILD)
 	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/lte_sib1_borrow_test \
 		$(TESTS)/lte_sib1_borrow_test.c $(SRC)/runtime/lte_sib1_runtime.c \
-		$(SRC)/runtime/receiver_borrow.c $(SRC)/tech/lte_sib1_session.c -lm
+		$(SRC)/runtime/receiver_borrow.c $(SRC)/tech/lte_sib1_session.c \
+		$(SRC)/tech/si_schedule.c -lm
 	$(Q)./$(BUILD)/lte_sib1_borrow_test
 
-check-lte-whose: $(TESTS)/lte_whose_test.c $(TESTS)/check.h \
+check-lte-whose: $(TESTS)/lte_whose_test.c $(TESTS)/check.h $(TESTS)/lte_si_stub.h \
 		$(SRC)/runtime/lte_whose_runtime.c $(SRC)/runtime/lte_runtime.c \
 		$(SRC)/runtime/lte_sib1_runtime.c $(SRC)/runtime/receiver_borrow.c \
-		$(SRC)/tech/lte_sib1_session.c $(CORE_HDR) $(DSP_HDR)
+		$(SRC)/tech/lte_sib1_session.c $(SRC)/tech/si_schedule.c $(CORE_HDR) $(DSP_HDR)
 	@mkdir -p $(BUILD)
 	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/lte_whose_test \
 		$(TESTS)/lte_whose_test.c $(SRC)/runtime/lte_whose_runtime.c \
 		$(SRC)/runtime/lte_runtime.c \
 		$(SRC)/runtime/lte_sib1_runtime.c $(SRC)/runtime/receiver_borrow.c \
-		$(SRC)/tech/lte_sib1_session.c -lm
+		$(SRC)/tech/lte_sib1_session.c $(SRC)/tech/si_schedule.c -lm
 	$(Q)./$(BUILD)/lte_whose_test
 
 #: walk the GSM SCH chain, stage by stage (FILE=)

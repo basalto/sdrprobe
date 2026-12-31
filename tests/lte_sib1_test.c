@@ -97,7 +97,7 @@ static int width_of(int values) {
     return n;
 }
 
-/* `slot` is 10 for subframe 5; anything else only moves the references. */
+/* `slot` is 10 for subframe 5. */
 static void write_subframe(const struct lte_control_config *cfg, int slot,
                            struct message *m) {
     static struct lte_reg regs[LTE_MAX_REGS];
@@ -202,7 +202,8 @@ static void write_subframe(const struct lte_control_config *cfg, int slot,
     check_int("a whole turbo block",
               lte_rm_plan_make(&plan, m->bit_count + 24, 0), 0);
     for (l = total = 0; l < LTE_SUBFRAME_SYMBOLS; l++)
-        total += 2 * lte_data_subcarriers(cfg, m->cfi, &a, l, subcarriers);
+        total += 2 * lte_data_subcarriers(cfg, slot / 2, m->cfi, &a, l,
+                                          subcarriers);
     lte_rate_match(&plan, m->redundancy, d[0], d[1], d[2], coded, total);
     lte_gold_sequence(LTE_SI_RNTI * 16384u + (uint32_t)(slot / 2 * 512 +
                                                         cfg->pci),
@@ -210,7 +211,7 @@ static void write_subframe(const struct lte_control_config *cfg, int slot,
     for (n = 0; n < total; n++)
         coded[n] ^= scramble[n];
     for (l = at = pair = 0; m->addressed && l < LTE_SUBFRAME_SYMBOLS; l++) {
-        n = lte_data_subcarriers(cfg, m->cfi, &a, l, subcarriers);
+        n = lte_data_subcarriers(cfg, slot / 2, m->cfi, &a, l, subcarriers);
         put_bits(cfg, l, subcarriers, n, coded + at, &pair);
         at += 2 * n;
     }
@@ -415,7 +416,7 @@ static struct message plain_message(void) {
 static int find_in_air(size_t count, double rate,
                        const struct lte_control_config *cfg, double offset_hz,
                        struct lte_sib1_block *out) {
-    struct lte_sib1_samples in = {air_i, air_q, count, rate, 0.0};
+    struct lte_sib1_samples in = {air_i, air_q, count, rate, 0.0, 0};
     return lte_sib1_find(&in, cfg, NULL, offset_hz, &work, NULL, out);
 }
 
@@ -502,7 +503,7 @@ static int read_beside(const struct lte_control_config *cfg,
                        const struct lte_control_config *other,
                        struct lte_sib1_block *out) {
     struct lte_sib1_samples in = {air_i, air_q, PAIR_SAMPLES,
-                                  4 * LTE_SAMPLE_RATE_HZ, 0.0};
+                                  4 * LTE_SAMPLE_RATE_HZ, 0.0, 0};
     struct lte_sib1_others others = {0};
 
     if (other) {
@@ -828,7 +829,7 @@ static void test_a_louder_neighbour(void) {
 static void test_blocks_that_follow_on(void) {
     static struct lte_narrow_run run;
     const double rate = 16 * LTE_SAMPLE_RATE_HZ, block = AIR_PAIRS / rate;
-    struct lte_sib1_samples in = {air_i, air_q, AIR_PAIRS, rate, 7.0};
+    struct lte_sib1_samples in = {air_i, air_q, AIR_PAIRS, rate, 7.0, 0};
 
     memset(&run, 0, sizeof(run));
     check_size("one is not enough", lte_narrow_add(&run, &in), 0);
@@ -843,6 +844,106 @@ static void test_blocks_that_follow_on(void) {
     in.rate = 8 * LTE_SAMPLE_RATE_HZ;
     check_size("at half the rate one is enough", lte_narrow_add(&run, &in),
                AIR_PAIRS / 8);
+}
+
+/* Another message comes in any subframe. Where is known from the eight frames
+   SIB1 placed, corrected by the primary sequence when there is one. */
+static void test_the_other_messages(void) {
+    const struct lte_control_config cfg = {300, 50, 2, 6, 0};
+    const double rate = 8 * LTE_SAMPLE_RATE_HZ;
+    const size_t length = 8 * LTE_SUBFRAME_SAMPLES, first = 20003;
+    const size_t start = first + 2 * length, cut = start + 6000;
+    const struct lte_si_clock true_clock = {
+        1, 1e6 + (double)first - 25.0 * (double)length, 0 };
+    static struct lte_si_found found;
+    struct lte_sib1_samples in = {air_i, air_q, AIR_PAIRS, rate, 0.0, 1000000};
+    uint8_t wanted[LTE_SI_SUBFRAMES] = { 0 };
+    struct lte_si_clock clock = true_clock;
+    struct message none = plain_message(), m = plain_message();
+
+    none.addressed = 0;
+    quiet_air(3.0);
+    write_subframe(&cfg, 10, &none);
+    add_sync(&cfg, 1);
+    add_to_air(&cfg, 8, first, 1000.0);
+    write_subframe(&cfg, 14, &m);           /* subframe 7, no 27 of 80 */
+    add_to_air(&cfg, 8, start, 1000.0);
+
+    check_int("nothing wanted, nothing tried",
+              lte_si_find(&in, &cfg, NULL, 900.0, &clock, wanted, &work,
+                          &found), 0);
+    check_int("at all", found.tried, 0);
+    wanted[27] = 1;
+    clock.began += 40.0;
+    check_int("read where it is", lte_si_find(&in, &cfg, NULL, 900.0, &clock,
+                                              wanted, &work, &found), 1);
+    check_int("alone", found.tried, 1);
+    check_true("the same bits",
+               found.block[0].bit_count == m.bit_count &&
+                   !memcmp(found.block[0].bits, m.bits, (size_t)m.bit_count));
+    check_close("and the clock put right", clock.began, true_clock.began, 12.0);
+
+    /* A primary sequence far from where the clock has it is another cell's. */
+    clock.began = true_clock.began + 4000.0;
+    lte_si_find(&in, &cfg, NULL, 900.0, &clock, wanted, &work, &found);
+    check_close("a clock is not moved far", clock.began,
+                true_clock.began + 4000.0, 0.0);
+
+    /* Two blocks, and the message begins in one and ends in the other. */
+    clock = true_clock;
+    in.count = cut;
+    check_int("half of it is nothing", lte_si_find(
+                  &in, &cfg, NULL, 900.0, &clock, wanted, &work, &found), 0);
+    in.i += cut;
+    in.q += cut;
+    in.first_pair += cut;
+    in.count = AIR_PAIRS - cut;
+    check_int("and the rest completes it, with no sequence heard", lte_si_find(
+                  &in, &cfg, NULL, 900.0, &clock, wanted, &work, &found), 1);
+    check_true("the same bits again",
+               found.block[0].bit_count == m.bit_count &&
+                   !memcmp(found.block[0].bits, m.bits, (size_t)m.bit_count));
+    check_int("once", lte_si_find(&in, &cfg, NULL, 900.0, &clock, wanted,
+                                  &work, &found), 0);
+
+    clock.set = 0;
+    check_int("without a clock there is no telling", lte_si_find(
+                  &in, &cfg, NULL, 900.0, &clock, wanted, &work, &found), -1);
+}
+
+/* SIB1's version says which of eight frames it was in, and a break in the
+   stream says that it no longer does. */
+static void test_the_clock(void) {
+    static const int turn_of[4] = { 0, 3, 1, 2 };
+    const double rate = 8 * LTE_SAMPLE_RATE_HZ, frame = 0.01 * rate;
+    struct lte_sib1_samples in = {NULL, NULL, 131072, rate, 0.0, 5000000};
+    static struct lte_sib1_block block;
+    struct lte_si_clock clock = { 0 };
+    uint8_t wanted[LTE_SI_SUBFRAMES] = { 0 };
+    int version;
+
+    for (version = 0; version < 4; version++) {
+        block.redundancy = version;
+        block.subframe_start = 3000;
+        check_int("set", lte_si_clock_set(&clock, &in, &block), 1);
+        check_close("two frames for every turn", clock.began,
+                    5003000.0 - frame * (2 * turn_of[version] + 0.5), 1e-3);
+    }
+    block.redundancy = 0;
+    block.subframe_start = 0;
+    lte_si_clock_set(&clock, &in, &block);      /* they begin in subframe 5 */
+    wanted[14] = 1;
+    check_int("not in these", lte_si_any_wanted(&in, &clock, wanted), 0);
+    wanted[13] = 1;
+    check_int("the end of these", lte_si_any_wanted(&in, &clock, wanted), 1);
+    in.first_pair += (uint64_t)(8.0 * frame) * 7;
+    check_int("and of those eight frames on",
+              lte_si_any_wanted(&in, &clock, wanted), 1);
+    lte_si_clock_follow(&clock, &in);
+    check_int("over dropped blocks", clock.set, 1);
+    in.first_pair += (uint64_t)1 << 32;
+    lte_si_clock_follow(&clock, &in);
+    check_int("not over a break", clock.set, 0);
 }
 
 static void test_the_rate_for_a_width(void) {
@@ -868,6 +969,8 @@ int main(void) {
     test_wide_references();
     test_every_arrangement();
     test_from_samples();
+    test_the_other_messages();
+    test_the_clock();
     test_under_a_stronger_cell();
     test_all_of_the_stronger_goes();
     test_a_stronger_cell_at_another_time();

@@ -89,6 +89,10 @@ static int handle_action(struct app *app, const struct viewer_command *cmd,
         return decode_nr_band(app, cmd->value, error, cap);
     case VIEWER_ACTION_NR_CELL:
         return decode_nr_cell(app, cmd->value, error, cap);
+    case VIEWER_ACTION_NR_AT:
+        return decode_nr_at(app, cmd->hz,
+                            monotonic_seconds() - viewer_session_started_at,
+                            error, cap);
     case VIEWER_ACTION_GSM_RECORD:
         return decode_record(app, DECODE_GSM, 0.0, error, cap);
     case VIEWER_ACTION_LTE_RECORD:
@@ -1070,6 +1074,7 @@ int viewer_session_run(struct app *app) {
                 lte_ctx.receiver_mode = app->receiver_mode;
                 lte_ctx.now = now;
                 lte_ctx.band_count = view_lte_bands(app, lte_ctx.bands);
+                lte_ctx.nr_band_count = nr_view_bands(app, lte_ctx.nr_bands);
                 lte_view_model_build(&app->lte, &lte_ctx, &lte_svm);
             }
             viewer_link_publish_lte_state(&link, &lte_svm, now_ms);

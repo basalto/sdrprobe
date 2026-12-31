@@ -242,6 +242,16 @@ const HELP = {
         + 'it is barred. That is read once for each cell. It needs the whole width '
         + 'of the cell, so the receiver samples faster for a moment and the '
         + 'measurements stop until it is done.', 'lte-again'],
+      ['5G here', 'what the cell says about 5G. Offered means that it tells '
+        + 'phones they may have 5G here, and not indicated that it does not '
+        + 'say so, which is not the same as there being none. A frequency is '
+        + 'one where it tells phones to look for 5G cells. Click it, here or in '
+        + 'the scan list, to look there in the 5G tab, which leaves this cell.', 'lte-nr'],
+      ['System information blocks', 'everything the cell sends to all phones, '
+        + 'as SIB1 lists it: which message brings each block, how often, and '
+        + 'what is in it. Blocks with the same message number come together. '
+        + 'In LTE all of them are broadcast. A 5G cell may hold some back '
+        + 'until a phone asks.', 'lte-blocks-rows'],
       ['Show charts', 'swaps the waterfall for the search itself: both '
         + 'synchronisation signals, the channel, the antennas and the '
         + 'broadcast symbols.', 'lte-charts'],
@@ -290,6 +300,10 @@ const HELP = {
         + 'in different directions, and each arrives at its own level, so the '
         + 'level jumps when another one is heard best. Now is of the block named '
         + 'below, and min, mean and max are of every block heard.'],
+      ['System information blocks', 'the other messages the cell has, as SIB1 '
+        + 'lists them. Broadcast ones are being sent all the time. One on '
+        + 'demand is sent only after a phone asks for it. Blocks with the same '
+        + 'message number come together.', 'nr-blocks-rows'],
       ['SIB1', 'the message with the operator and the cell\'s number. The '
         + 'offset in the cell\'s broadcast says whether there is one. A cell '
         + 'without one is mostly used beside another, usually an LTE cell.'],

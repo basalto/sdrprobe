@@ -4,24 +4,9 @@
 
 #include "tech/packed_bits.h"
 
-/* What an extended sequence carries past the fields known here: a count, a
-   flag for each, and each with its length in bytes. */
-static int skip_extensions(struct packed_bits *r) {
-    int count, present = 0, i;
-
-    if (packed_take(r, 1))
-        return 0;                      /* more than 64 of them */
-    count = (int)packed_take(r, 6) + 1;
-    for (i = 0; i < count; i++)
-        present += (int)packed_take(r, 1);
-    for (i = 0; i < present; i++) {
-        int bytes = (int)packed_take(r, 8);
-
-        if (bytes & 0x80)
-            return 0;
-        packed_take(r, 8 * bytes);
-    }
-    return 1;
+static int skip_additions(struct packed_bits *r) {
+    packed_additions(r, 0, NULL);
+    return !r->short_of;
 }
 
 /* The level needed to camp, which is four optional fields and one that is
@@ -73,40 +58,51 @@ static int take_entry(struct packed_bits *r, struct nr_sib1_message *out) {
     if (!packed_take(r, 1))
         for (i = first; i < out->plmn_count; i++)
             out->plmn[i].reserved = 1;
-    return !extended || skip_extensions(r);
+    return !extended || skip_additions(r);
 }
 
-/* Which other blocks there are and when. Returns 0 for one this does not
-   follow. */
-static int skip_schedule(struct packed_bits *r) {
+/* Which other blocks there are and when. Returns 0 when what comes after it
+   cannot be reached. */
+static int take_schedule(struct packed_bits *r, struct si_schedule *s) {
     int extended = (int)packed_take(r, 1), request = (int)packed_take(r, 2);
     int has_area = (int)packed_take(r, 1), count = (int)packed_take(r, 5) + 1;
+    int n, window;
 
-    if (request)
-        return 0;
-    while (count--) {
+    s->messages = count;
+    for (n = 1; n <= count; n++) {
+        int on_demand = (int)packed_take(r, 1), k = (int)packed_take(r, 3);
         int blocks;
 
-        packed_take(r, 1);
-        if (packed_take(r, 3) > 6)
-            return 0;
+        if (k > 6)
+            break;
         for (blocks = (int)packed_take(r, 5) + 1; blocks; blocks--) {
-            int tagged = (int)packed_take(r, 1);
+            int tagged = (int)packed_take(r, 1), type;
 
             packed_take(r, 1);
-            if (packed_take(r, 1))
+            if (packed_take(r, 1)) {
                 packed_take(r, 7);            /* a type added since */
-            else
-                packed_take(r, 4);
+                type = 0;
+            } else {
+                type = (int)packed_take(r, 4) + 2;
+            }
+            si_schedule_add(s, type <= 14 ? type : 0, 0, n, 80 << k,
+                            on_demand);
             if (tagged)
                 packed_take(r, 5);
         }
     }
-    if (packed_take(r, 4) > 10)
+    window = (int)packed_take(r, 4);
+    if (n <= count || window > 10 || r->short_of) {
+        memset(s, 0, sizeof(*s));
         return 0;
+    }
+    s->window = 5 << window;
+    s->read = 1;
+    if (request)
+        return 0;                  /* how to ask for one, which is long */
     if (has_area)
         packed_take(r, 24);
-    return !extended || skip_extensions(r);
+    return !extended || skip_additions(r);
 }
 
 static int take_band(struct packed_bits *r) {
@@ -123,7 +119,7 @@ static int take_band(struct packed_bits *r) {
 int nr_sib1_parse(const uint8_t *bits, int count, struct nr_sib1_message *out) {
     struct packed_bits r = { bits, count, 0, 0 };
     int has_selection, has_failure, has_schedule, has_serving, extended;
-    int entries, i;
+    int entries, goes_on, i;
 
     memset(out, 0, sizeof(*out));
     /* Which message this is. The first bit opens an extension nobody has
@@ -134,7 +130,8 @@ int nr_sib1_parse(const uint8_t *bits, int count, struct nr_sib1_message *out) {
     has_failure = (int)packed_take(&r, 1);
     has_schedule = (int)packed_take(&r, 1);
     has_serving = (int)packed_take(&r, 1);
-    packed_take(&r, 7);            /* what comes after the band */
+    packed_take(&r, 6);            /* what comes after the band */
+    goes_on = (int)packed_take(&r, 1);
     if (has_selection && !skip_selection(&r))
         return 0;
 
@@ -149,15 +146,21 @@ int nr_sib1_parse(const uint8_t *bits, int count, struct nr_sib1_message *out) {
     if (r.short_of)
         return 0;
 
-    /* The rest is only for the band. */
-    if (extended && !skip_extensions(&r))
+    /* The rest is for the band and the list of other blocks. */
+    if (extended && !skip_additions(&r))
         return 1;
     if (has_failure) {
         int offset = (int)packed_take(&r, 1);
 
         packed_take(&r, offset ? 9 : 5);
     }
-    if (!has_serving || (has_schedule && !skip_schedule(&r)))
+    if (!has_schedule)
+        out->schedule.read = !r.short_of;
+    else if (!take_schedule(&r, &out->schedule))
+        has_serving = 0;
+    /* SIB15 and later are listed in a part of their own, far behind. */
+    out->schedule.more |= out->schedule.read && goes_on;
+    if (!has_serving)
         return 1;
     out->band = take_band(&r);
     if (r.short_of)

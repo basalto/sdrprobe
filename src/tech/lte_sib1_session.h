@@ -8,6 +8,7 @@
 #include "tech/lte_mib.h"
 #include "tech/lte_sib1.h"
 #include "tech/lte_sib1_message.h"
+#include "tech/lte_si_message.h"
 
 /*
  * One read of System Information Block 1 per cell, and the sample rate it
@@ -19,6 +20,10 @@
  * back. **It does not touch the receiver**: it says what it wants and is told
  * what happened, as survey_session.h does, so every transition can be checked
  * without one.
+ *
+ * Once SIB1 is read the same borrowing goes on for what the cell says about 5G,
+ * in System Information Blocks 2 and 24, when it lists them. One time limit
+ * covers all three.
  *
  * What came of it is kept **per identity**, not for the last cell seen. One
  * carrier can hold two cells that the search alternates between, and
@@ -58,6 +63,8 @@ struct lte_sib1_cell {
     uint64_t parity_failures;
     int copies;                         /* added up to read it */
     double seconds;                     /* spent on it */
+    struct lte_says_nr nr;              /* and about 5G */
+    struct lte_si_clock clock;          /* where its other messages are */
 };
 
 struct lte_sib1_session {
@@ -92,6 +99,13 @@ void lte_sib1_session_observe(struct lte_sib1_session *s, uint32_t frequency_hz,
 void lte_sib1_session_know(struct lte_sib1_session *s, uint32_t frequency_hz,
                            const struct lte_cell *cell,
                            const struct lte_mib *mib);
+
+/* Whether there is still something to read of a cell. */
+static inline int lte_sib1_cell_open(const struct lte_sib1_cell *c) {
+    return c->outcome == LTE_SIB1_WAITING ||
+           c->nr.offer_state == LTE_SI_READING ||
+           c->nr.list_state == LTE_SI_READING;
+}
 
 /* What is known of the cell with this identity, or NULL. */
 const struct lte_sib1_cell *
@@ -129,7 +143,7 @@ void lte_sib1_session_borrowed(struct lte_sib1_session *s, double now);
 void lte_sib1_session_refused(struct lte_sib1_session *s);
 
 /*
- * Try a block. Returns 1 only for the one that gave the message. A rate that
+ * Try a block. Returns 1 only for the one that gave SIB1. A rate that
  * does not cover the cell is not a try. `now` is what the time limit is
  * measured on while the rate is borrowed; with nothing borrowed it is the
  * signal tried that counts, since a recording can be read at any speed.
@@ -154,6 +168,9 @@ int lte_sib1_session_done(const struct lte_sib1_session *s);
  * LTE_SIB1_GRACE_SECONDS until the rate goes back.
  */
 int lte_sib1_session_overdue(struct lte_sib1_session *s, double now);
+
+/* Give up on what is still open of the current cell after its SIB1. */
+void lte_sib1_session_stop(struct lte_sib1_session *s);
 
 /* The rate went back. A read cut short is asked for again. */
 void lte_sib1_session_returned(struct lte_sib1_session *s);

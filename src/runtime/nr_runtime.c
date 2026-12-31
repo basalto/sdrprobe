@@ -390,7 +390,8 @@ static void nr_watch_forget(struct app *app) {
     memset(&app->nr.watch, 0, sizeof(app->nr.watch));
 }
 
-int nr_scan_begin(struct app *app, const struct nr_band *band) {
+static int begin(struct app *app, const struct nr_band *band,
+                 int only_gscn) {
     struct nr_band_scan *scan = &app->nr.scan;
 
     if (nr_scan_running(app))
@@ -405,7 +406,9 @@ int nr_scan_begin(struct app *app, const struct nr_band *band) {
         return -1;
     }
     scan->band = band;
-    scan->tunings = app->receiver_mode ? nr_scan_tunings(band) : 1;
+    scan->only_gscn = scan->gscn = only_gscn;
+    scan->tunings = only_gscn            ? NR_SCAN_ONLY_LOOKS
+                    : app->receiver_mode ? nr_scan_tunings(band) : 1;
     scan->phase = NR_SCAN_SWEEP;
     scan->began = acquisition_stream_position(&app->acq);
     scan->look->kept_from = scan->began;
@@ -416,6 +419,14 @@ int nr_scan_begin(struct app *app, const struct nr_band *band) {
     debug_log_write("nr-scan", "begin band %d, %d tunings", band->band,
                     scan->tunings);
     return 0;
+}
+
+int nr_scan_begin(struct app *app, const struct nr_band *band) {
+    return begin(app, band, 0);
+}
+
+int nr_scan_begin_at(struct app *app, const struct nr_band *band, int gscn) {
+    return begin(app, band, gscn);
 }
 
 void nr_scan_stop(struct app *app) {
@@ -433,7 +444,9 @@ static int next_look(struct app *app) {
 
     if (scan->phase == NR_SCAN_SWEEP) {
         if (scan->tuning < scan->tunings)
-            scan->centre_hz = nr_scan_centre_hz(scan->band, scan->tuning);
+            scan->centre_hz = scan->only_gscn
+                                  ? nr_gscn_hz(scan->only_gscn)
+                                  : nr_scan_centre_hz(scan->band, scan->tuning);
         else
             scan->phase = NR_SCAN_CONFIRM;
     }
@@ -471,7 +484,7 @@ static void look_done(struct app *app) {
     double centre = app->applied.frequency_hz;
     int count = 1, found;
 
-    if (scan->phase == NR_SCAN_SWEEP)
+    if (scan->phase == NR_SCAN_SWEEP && !scan->only_gscn)
         count = nr_scan_references(scan->band, centre, references);
     else
         references[0] = nr_gscn_hz(scan->gscn) - centre;

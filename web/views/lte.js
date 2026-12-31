@@ -42,6 +42,7 @@ const LteView = (function () {
         again: document.getElementById('lte-again'),
         here: document.getElementById('lte-here'),
         findings: document.getElementById('lte-findings'),
+        nr: document.getElementById('lte-nr'),
       };
       els.wfCtx = els.wf.getContext('2d');
       els.charts.onclick = () => showCharts(!charting);
@@ -61,6 +62,10 @@ const LteView = (function () {
           : 'lte cell ' + button.dataset.pci);
       };
       els.again.onclick = () => sendCommand('lte again');
+      els.nr.onclick = (ev) => {
+        const button = ev.target.closest('button');
+        if (button) sendCommand('nr at ' + button.dataset.hz);
+      };
       els.bands.onclick = (ev) => {
         if (ev.target.dataset.band)
           sendCommand('lte band ' + ev.target.dataset.band);
@@ -72,6 +77,11 @@ const LteView = (function () {
       // that is still there rather than on the tbody mid-rebuild -- the race
       // the FM table hit.
       els.scanRows.onclick = (ev) => {
+        const button = ev.target.closest('button');
+        if (button) {
+          sendCommand('nr at ' + button.dataset.hz);
+          return;
+        }
         const tr = ev.target.closest('tr');
         if (!tr) return;
         const i = Array.prototype.indexOf.call(els.scanRows.children, tr);
@@ -108,6 +118,44 @@ const LteView = (function () {
           + (c.operators ? ' &middot; ' + escapeHtml(c.operators) : '')
           + '</button>').join('')
       : '--');
+  }
+
+  // A 5G frequency: a button where the 5G view can look, and otherwise its text
+  // and why not.
+  function nrFrequency(f, text) {
+    return f.refused
+      ? '<div>' + escapeHtml(text) + ' <span style="color:' + ROW_MUTED
+        + '">(' + escapeHtml(f.refused) + ')</span></div>'
+      : '<div><button data-hz="' + f.hz + '" title="look there in the 5G tab" '
+        + 'style="' + TOOL_BUTTON + 'font-size:12px;padding:1px 8px;margin:2px '
+        + '0">' + escapeHtml(text) + '</button></div>';
+  }
+
+  // The 5G frequencies the cell names. Rebuilt only when that changes, so
+  // that a click lands on a button still there.
+  let nrSig = null;
+  function renderNr(nr) {
+    const sig = JSON.stringify(nr);
+    if (sig === nrSig) return;
+    nrSig = sig;
+    elements().nr.innerHTML = '<div style="margin-bottom:4px"><span style='
+      + '"color:' + ROW_LABEL + '">5G here, says the cell: </span>'
+      + escapeHtml(nr.offer) + '</div><div style="color:' + ROW_LABEL
+      + '">5G frequencies it names: '
+      + (nr.no_list ? '<span style="color:' + ROW_VALUE + '">'
+         + escapeHtml(nr.no_list) + '</span>' : '') + '</div>'
+      + nr.frequencies.map((f) => nrFrequency(f, f.label)).join('');
+  }
+
+  // The scan's column: what the cell says, and its frequencies in MHz or why
+  // there are none, said once when both are waited for.
+  function nrCell(nr) {
+    return '<td style="color:' + ROW_LABEL + '">' + escapeHtml(nr.offer)
+      + (nr.no_list && nr.no_list !== nr.offer
+         ? '<div style="color:' + ROW_MUTED + '">frequencies: '
+           + escapeHtml(nr.no_list) + '</div>' : '')
+      + nr.frequencies.map((f) => nrFrequency(f, (f.hz / 1e6).toFixed(2)
+        + ' MHz')).join('') + '</td>';
   }
 
   // A signature of what the scan rows show, so they rebuild only when the
@@ -322,6 +370,7 @@ const LteView = (function () {
         '<td style="color:' + ROW_VALUE + '">' + f.pci + '</td>',
         ...ownerCells(f.operators_read, f.operators, f.tracking_area,
                       f.cell_identity),
+        nrCell(f.nr),
         '<td style="color:' + ROW_MUTED + '">' + f.pss.toFixed(2)
           + ' / ' + f.sss_margin.toFixed(2) + '</td>',
       // The row the receiver is parked on, highlighted the way the window
@@ -411,6 +460,8 @@ const LteView = (function () {
         + ' s ago';
     }
     e.mibNote.style.color = ROW_MUTED;
+    renderNr(s.nr);
+    renderBlocks('lte-blocks', s.blocks);
 
     // What there is instead of an operator, in the server's words. Lit while
     // the rate is borrowed, because every other number here has stopped.
@@ -513,7 +564,7 @@ const LteView = (function () {
       + panel('Scan -- which cells there are, and whose',
               '<table><thead><tr><th>MHz</th><th>EARFCN</th><th>PCI</th>'
               + '<th>OPERATOR</th><th>TAC</th><th>CELL IDENTITY</th>'
-              + '<th>PSS / MARGIN</th></tr></thead>'
+              + '<th>5G</th><th>PSS / MARGIN</th></tr></thead>'
               + '<tbody id="lte-scan-rows"></tbody></table>'
               + '<div id="lte-scan-note" style="font-size:12px;'
               + 'margin-top:6px;color:' + ROW_MUTED + '"></div>', 4)
@@ -533,6 +584,11 @@ const LteView = (function () {
               + '</button></div>'
               + '<div id="lte-sib1-note" style="font-size:12px;'
               + 'margin-bottom:8px"></div>'
+              + '<div id="lte-nr" style="font-size:12px;margin-bottom:8px;'
+              + 'color:' + ROW_VALUE + '"></div>'
+              + BLOCKS_MARKUP('lte-blocks')
+              + '<div style="font-size:12px;margin-top:10px;color:' + ROW_LABEL
+              + '">Findings</div>'
               + '<div id="lte-findings" style="font-size:12px;line-height:1.4;'
               + 'color:' + ROW_VALUE + '"></div>', 3)
       + '</div>',

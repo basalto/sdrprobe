@@ -121,10 +121,10 @@ int lte_vrb_to_prb(int prb, int gap2, int vrb, int slot);
 int lte_riv_encode(int blocks, int start, int length);
 int lte_riv_decode(int blocks, int riv, int *start, int *length);
 
-/* The subcarriers of one symbol that carry an assignment sent in subframe 5,
+/* The subcarriers of one symbol that carry an assignment sent in a subframe,
    lowest first, or 0 for a control symbol. */
-int lte_data_subcarriers(const struct lte_control_config *cfg, int cfi,
-                         const struct lte_assignment *a, int symbol,
+int lte_data_subcarriers(const struct lte_control_config *cfg, int subframe,
+                         int cfi, const struct lte_assignment *a, int symbol,
                          int out[LTE_MAX_SUBCARRIERS]);
 
 #endif

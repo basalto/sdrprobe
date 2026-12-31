@@ -23,3 +23,23 @@ function ownerCells(read, operators, area, identity) {
   return [cell(read ? '#ffca69' : '#788c9b', operators),
           cell('#e2ecf3', area), cell('#e2ecf3', identity)];
 }
+
+// A cell's system information blocks: the same table in the LTE view and the
+// 5G one. `blocks` is what the server sends, a row an array in the order of
+// these columns.
+const BLOCKS_MARKUP = (id) =>
+  '<table><thead><tr><th>BLOCK</th><th title="which message brings it">MSG'
+  + '</th><th>EVERY</th><th>SENT</th><th>WHAT IT HOLDS</th></tr></thead>'
+  + '<tbody id="' + id + '-rows"></tbody></table>'
+  + '<div id="' + id + '-note" style="font-size:12px;margin-top:4px;'
+  + 'color:#788c9b"></div>';
+
+function renderBlocks(id, blocks) {
+  const colors = ['#e2ecf3', '#849cac', '#849cac', '#849cac', '#bbcdd8'];
+  renderRows(document.getElementById(id + '-rows'),
+    blocks.rows.map((row) => row.text.map((text, i) =>
+      '<td style="vertical-align:top;' + (i < 4 ? 'white-space:nowrap;' : '')
+      + 'color:' + (i === 3 && row.on_demand ? '#fabe4a' : colors[i]) + '">'
+      + escapeHtml(text) + '</td>')));
+  document.getElementById(id + '-note').textContent = blocks.note;
+}

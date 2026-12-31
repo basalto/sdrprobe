@@ -5,7 +5,8 @@
  * Information Block 1, which takes the whole-cell rate (ADR-0030). The sweep
  * cannot spend that on three hundred channels, and this has only the few that
  * held up. For each it finds the cell again, reads its broadcast, and lets
- * lte_sib1_step() borrow the rate, read the message and give the rate back.
+ * lte_sib1_step() borrow the rate, read the message and what the cell says
+ * about 5G, and give the rate back.
  */
 
 #include "runtime/app.h"
@@ -98,15 +99,23 @@ int lte_whose_step(struct app *app, double now, int have_block) {
             lte_sib1_step(app);
     }
     late = now - scan->step_started >= LTE_SCAN_WHOSE_SECONDS;
-    if (late)
+    if (late) {
+        lte_sib1_session_stop(&app->lte.sib1);
         lte_sib1_give_back(app);
+    }
     /* Everything else here is at the narrow rate, the next cell included. */
     if (lte_sib1_session_borrowing(&app->lte.sib1))
         return 0;
     entry->whose = lte_scan_whose(account_of(app, entry),
                                   app->lte.sib1.extended_cp,
                                   scan->looks.taken, late, &entry->sib1);
-    if (entry->whose == LTE_WHOSE_UNASKED && !late)
+    if (entry->whose == LTE_WHOSE_READ)
+        entry->nr = account_of(app, entry)->nr;
+    /* A cell heard whole at the scan's own rate borrows nothing, and may have
+       more to say. */
+    if (!late && (entry->whose == LTE_WHOSE_UNASKED ||
+                  (entry->whose == LTE_WHOSE_READ &&
+                   lte_sib1_cell_open(account_of(app, entry)))))
         return 0;
     scan->whose_index++;
     return tune_to_entry(app, now) < 0;
@@ -125,5 +134,6 @@ void lte_whose_keep_answer(struct app *app) {
             continue;
         entry->whose = LTE_WHOSE_READ;
         entry->sib1 = cell->message;
+        lte_says_nr_keep(&entry->nr, &cell->nr);
     }
 }

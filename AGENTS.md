@@ -446,6 +446,15 @@ C sources and headers live in `src/`; hardware-free DSP test sources live in
   those under a stronger one too; a click keeps the panels on one
   (`lte cell <pci>`), and another lets go (`lte any`).
   **Read again** (`lte again`) asks once more;
+  the same excursion then reads what the cell says about 5G.
+  `src/tech/lte_si_message.{c,h}` is SIB2's flag for each operator and SIB24's
+  5G frequencies, and `src/tech/si_schedule.{c,h}` the list in SIB1 of every
+  block a cell has, for LTE and 5G, with a line on what each holds.
+  `src/model/si_list.h` is that list as both views show it: message, period, and
+  whether it is broadcast or on demand, which only 5G can be. A 5G frequency in
+  the LTE view opens the 5G view on it alone (`nr at <hz>`), or says why not.
+  `--decode` prints an `SI` and a `5G` line, `--lte-scan` an `si` line under
+  each `sib1`, and `--lte-chain` an `lte-chain-si` line;
   `make probe-lte-sib1 FILE_SIB1= RATE_SIB1=` walks a recording.
 - `src/tech/lte_turbo.{c,h}` / `src/tech/lte_transport.{c,h}` — the chain above the MIB,
   which `lte_sib1` (above) runs.

@@ -96,6 +96,17 @@ static void test_the_usual_one(void) {
     check_true("identity", m.plmn[0].cell_identity == 0x923456789ull);
     check_int("open to all", m.plmn[0].reserved, 0);
     check_int("band", m.band, 78);
+    check_int("the list", m.schedule.read, 1);
+    check_int("two messages", m.schedule.messages, 2);
+    check_int("three blocks", m.schedule.count, 3);
+    check_int("the first", m.schedule.block[0].type, 2);
+    check_int("of a later kind", m.schedule.block[1].type, 0);
+    check_int("how often", m.schedule.block[1].period_ms, 160);
+    check_int("sent", m.schedule.block[1].on_demand, 0);
+    check_int("the other message's", m.schedule.block[2].type, 11);
+    check_int("seldom", m.schedule.block[2].period_ms, 5120);
+    check_int("and only when asked for", m.schedule.block[2].on_demand, 1);
+    check_int("window", m.schedule.window, 5120);
 
     check_int("without the rest", nr_sib1_parse(bits, whole, &m), 1);
     check_int("no band", m.band, 0);

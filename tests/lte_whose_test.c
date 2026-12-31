@@ -1,6 +1,7 @@
 #define _POSIX_C_SOURCE 200809L
 
 #include "check.h"
+#include "lte_si_stub.h"
 
 #include "runtime/app.h"
 #include "runtime/runtime.h"
@@ -31,6 +32,7 @@ static int looked_while_wide, looked_under, others_told;
 static uint32_t refuse_at;
 static int neighbour, neighbour_from, neighbour_reads;
 static double clock_now;
+static struct si_schedule listed;
 
 double monotonic_seconds(void) { return clock_now; }
 
@@ -144,6 +146,7 @@ int lte_sib1_parse(const uint8_t *bits, int count,
     (void)bits; (void)count;
     memset(out, 0, sizeof(*out));
     out->tracking_area = here()->pci;
+    out->schedule = listed;
     return 1;
 }
 
@@ -539,6 +542,29 @@ static void test_an_answer_after_the_scan(void) {
     check_int("with what it said", app.lte.scan.found[1].sib1.tracking_area,
               7);
     check_int("and not on another carrier", whose(0), LTE_WHOSE_UNREAD);
+
+    /* What it said of 5G stays through a try that has not got as far. */
+    app.lte.scan.found[1].nr.list_state = LTE_SI_READ;
+    app.lte.scan.found[1].nr.sib24.count = 2;
+    s->cells[s->current].nr.offer_state = LTE_SI_READING;
+    s->cells[s->current].nr.list_state = LTE_SI_READING;
+    lte_whose_keep_answer(&app);
+    check_int("an answer stays under way", app.lte.scan.found[1].nr.list_state,
+              LTE_SI_READ);
+    check_int("and nothing is left as being read",
+              app.lte.scan.found[1].nr.offer_state, LTE_SI_UNASKED);
+    s->cells[s->current].nr.offer_state = LTE_SI_MISSED;
+    s->cells[s->current].nr.list_state = LTE_SI_MISSED;
+    lte_whose_keep_answer(&app);
+    check_int("and when it is missed", app.lte.scan.found[1].nr.sib24.count,
+              2);
+    check_int("which is said where there was none",
+              app.lte.scan.found[1].nr.offer_state, LTE_SI_MISSED);
+    s->cells[s->current].nr.list_state = LTE_SI_READ;
+    s->cells[s->current].nr.sib24.count = 1;
+    lte_whose_keep_answer(&app);
+    check_int("a new answer replaces it",
+              app.lte.scan.found[1].nr.sib24.count, 1);
 }
 
 /* The receiver is on a GSM channel for the moment of a drift re-check, and the
@@ -555,7 +581,40 @@ static void test_a_drift_check_is_not_a_carrier(void) {
     check_int("and it is after", fed, 1);
 }
 
+/* The pass waits for the 5G part of a cell too, and its limit ends that. */
+static void test_what_it_says_about_5g(void) {
+    static const struct carrier band[] = {
+        { 796000000, 1, 1, 1, 0, 1 },
+        { 806000000, 2, 1, 1, 0, 1 },
+    };
+    const struct lte_found_cell *found = app.lte.scan.found;
+    double took;
+
+    listed.read = 1;
+    listed.window = 10;
+    si_schedule_add(&listed, 2, 0, 1, 80, 0);
+    si_arrives = 1;
+    begin(band, 2);
+    run(1);
+    check_int("whose", whose(0), LTE_WHOSE_READ);
+    check_int("and 5G", found[0].nr.offer_state, LTE_SI_READ);
+    check_int("no frequencies listed", found[0].nr.list_state, LTE_SI_ABSENT);
+    check_int("the next as well", found[1].nr.offer_state, LTE_SI_READ);
+
+    si_schedule_add(&listed, 24, 0, 2, 640, 0);
+    begin(band, 2);
+    took = run(1);
+    check_int("still whose", whose(1), LTE_WHOSE_READ);
+    check_int("SIB2", found[1].nr.offer_state, LTE_SI_READ);
+    check_int("SIB24 was missed", found[1].nr.list_state, LTE_SI_MISSED);
+    check_msg(took < 2 * (LTE_SCAN_SETTLE_SECONDS + LTE_SCAN_WHOSE_SECONDS),
+              "took %.1f s", took);
+    memset(&listed, 0, sizeof(listed));
+    si_arrives = 0;
+}
+
 int main(void) {
+    test_what_it_says_about_5g();
     test_a_drift_check_is_not_a_carrier();
     test_each_cell_is_asked();
     test_why_there_is_no_answer();

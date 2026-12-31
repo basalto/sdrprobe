@@ -242,6 +242,31 @@ static void test_a_short_block_still_has_samples(void) {
     check_true("with nothing claiming a spectrum", frame.spectrum_ready == 0);
 }
 
+/* Every block's samples, and a spectrum of only some. */
+static void test_a_spectrum_now_and_then(void) {
+    struct signal_frame_input in;
+    size_t used = fill_tone(0.10, 40.0, 0.0, 0.0, 16384);
+
+    memset(&frame, 0, sizeof(frame));
+    in = an_input(used, SDR_DSP_FFT_SIZE);
+    in.spectrum_every = 0.065;
+    check_int("the first has one", signal_frame_process(&frame, &in, NULL), 1);
+    fill_tone(0.10, 80.0, 0.0, 0.0, 16384);
+    in.now += 0.060;
+    check_int("one soon after has not",
+              signal_frame_process(&frame, &in, NULL), 0);
+    check_true("but has its samples", fabs(frame.i_samples[0]) > 70.0);
+    in.now += 0.010;
+    check_int("in time there is another",
+              signal_frame_process(&frame, &in, NULL), 1);
+    in.now -= 5.0;
+    check_int("a clock that went back does not stop them",
+              signal_frame_process(&frame, &in, NULL), 1);
+    in.spectrum_every = 0.0;
+    check_int("and without a pace each has one",
+              signal_frame_process(&frame, &in, NULL), 1);
+}
+
 /* And what it refuses outright. */
 static void test_refusals(void) {
     struct signal_frame_input in = an_input(1024, SDR_DSP_FFT_SIZE);
@@ -436,6 +461,7 @@ int main(void) {
     test_an_impossible_size_falls_back();
     test_a_short_block_still_has_samples();
     test_refusals();
+    test_a_spectrum_now_and_then();
     test_a_wider_container_is_the_same_frame();
     test_invalidation_keeps_the_samples();
     test_the_hold_decays();
