@@ -251,6 +251,10 @@ static void test_which_captures(void) {
                !nr_scan_rate_ok(nr_band_for_number(78), 1.92e6));
     check_true("half that at 15 kHz",
                nr_scan_rate_ok(nr_band_for_number(28), 7.68e6));
+    check_true("and the one for SIB1, which is the same",
+               nr_scan_rate_ok(nr_band_for_number(28), 30.72e6));
+    check_true("and twice its own",
+               nr_scan_rate_ok(nr_band_for_number(28), 15.36e6));
     check_true("which will not do at 30",
                !nr_scan_rate_ok(nr_band_for_number(78), 7.68e6));
     check_true("a B210 can go wider",
@@ -301,6 +305,7 @@ static struct nr_cell reading(int pci) {
     struct nr_cell cell = cell_of(pci, 0.5f);
 
     cell.reads = 1;
+    cell.mib.common_spacing_khz = 30;
     return cell;
 }
 
@@ -343,6 +348,27 @@ static void test_whose_each_is(void) {
               NR_SIB1_UNREAD);
     nr_scan_sib1_looked(&list, there);
     check_int("one that read counts no more", known->sib1_looks, 0);
+}
+
+/* SIB1 is asked for in a band at 15 kHz as in one at 30. */
+static void test_whose_at_15(void) {
+    static struct nr_scan_list list;
+    struct nr_cell cell = reading(190);
+
+    int gscn = nr_gscn_at(783.75e6), k;
+
+    cell.spacing_khz = 15;
+    nr_scan_take(&list, 783.75e6, &cell, 1);
+    check_int("not with SIB1 at another spacing", nr_scan_next_sib1(&list),
+              -1);
+    for (k = 0; k < NR_SCAN_SIB1_LOOKS; k++)
+        nr_scan_sib1_looked(&list, gscn);
+    check_int("and looks for its neighbours are none at it",
+              nr_scan_sib1_standing(&list.found[0]), NR_SIB1_UNASKED);
+    memset(&list, 0, sizeof(list));
+    cell.mib.common_spacing_khz = 15;
+    nr_scan_take(&list, 783.75e6, &cell, 1);
+    check_int("asked about", nr_scan_next_sib1(&list), gscn);
 }
 
 /* A wide look sees cells the sweep did not read. Only parity lists them. */
@@ -407,6 +433,7 @@ int main(void) {
     test_which_captures();
     test_a_read_settles_it();
     test_whose_each_is();
+    test_whose_at_15();
     test_a_wide_look_finds_more();
     test_what_was_heard_is_kept();
     return check_report("the 5G raster, "

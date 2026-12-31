@@ -33,8 +33,9 @@
 #define CELLS_A_LOOK 16
 /* Every direction of every other frame. */
 #define CONTROL_LOOKS 80
-/* Room for either spacing. */
-#define WIDE_LOOK_PAIRS (2 * NR_SCAN_LOOK_PAIRS)
+/* As many at either spacing. */
+#define WIDE_LOOK_PAIRS                                                       \
+    (NR_SCAN_LOOK_PAIRS * (NR_WIDE_RATE_HZ / NR_SAMPLE_RATE_HZ))
 
 struct nr_look {
     int waiting;                 /* for its samples */
@@ -44,12 +45,13 @@ struct nr_look {
     double limit;
     uint32_t tuned_hz, tuned_rate_hz;
     double tuned_ppm;            /* the watch's: a scan is over sooner */
-    /* As received, at either rate, and as searched, which is the same samples
-       or a copy at half the rate. */
+    /* As received, and as searched, which is the same samples or a copy at the
+       search's rate. */
     float *i, *q, *magnitude;
     int spacing_khz;
+    int factor;                  /* the one rate over the other */
     size_t pairs;
-    float *half_i, *half_q;
+    float *narrow_i, *narrow_q;
     const float *search_i, *search_q;
 };
 
@@ -59,8 +61,8 @@ static void look_free(struct nr_look *look) {
     free(look->i);
     free(look->q);
     free(look->magnitude);
-    free(look->half_i);
-    free(look->half_q);
+    free(look->narrow_i);
+    free(look->narrow_q);
     free(look);
 }
 
@@ -72,25 +74,28 @@ static struct nr_look *look_make(void) {
     look->i = malloc(WIDE_LOOK_PAIRS * sizeof(float));
     look->q = malloc(WIDE_LOOK_PAIRS * sizeof(float));
     look->magnitude = malloc(WIDE_LOOK_PAIRS * sizeof(float));
-    look->half_i = malloc(NR_SCAN_LOOK_PAIRS * sizeof(float));
-    look->half_q = malloc(NR_SCAN_LOOK_PAIRS * sizeof(float));
-    if (look->i && look->q && look->magnitude && look->half_i && look->half_q)
+    look->narrow_i = malloc(NR_SCAN_LOOK_PAIRS * sizeof(float));
+    look->narrow_q = malloc(NR_SCAN_LOOK_PAIRS * sizeof(float));
+    if (look->i && look->q && look->magnitude && look->narrow_i &&
+        look->narrow_q)
         return look;
     look_free(look);
     return NULL;
 }
 
 static int look_is_wide(const struct nr_look *look) {
-    return look->pairs == 2 * nr_scan_look_pairs(look->spacing_khz);
+    return look->pairs == WIDE_LOOK_PAIRS;
 }
 
 /* How much of the stream a look at a block of this spacing is. */
 static void look_size(struct nr_look *look, int spacing_khz,
                       uint32_t rate_hz) {
     look->spacing_khz = spacing_khz;
-    look->pairs = nr_scan_look_pairs(spacing_khz);
-    if (rate_hz == 2u * (uint32_t)nr_rate_hz(spacing_khz))
-        look->pairs *= 2;
+    look->factor = (int)rate_hz / nr_rate_hz(spacing_khz);
+    /* The buffers hold no more than the wide rate's. */
+    if (look->factor < 1 || rate_hz > NR_WIDE_RATE_HZ)
+        look->factor = 1;
+    look->pairs = nr_scan_look_pairs(spacing_khz) * (size_t)look->factor;
 }
 
 /* Keep samples from here on. */
@@ -129,7 +134,6 @@ static int recording_heard(struct app *app) {
    it is not a whole look. */
 static int look_fill(const struct app *app, struct nr_look *look,
                      struct iq_snapshot *held) {
-    size_t half = nr_scan_look_pairs(look->spacing_khz);
     size_t got = held ? sdr_dsp_convert_iq(&app->device, held->data,
                                            held->byte_count, look->i, look->q,
                                            look->magnitude, look->pairs)
@@ -140,11 +144,12 @@ static int look_fill(const struct app *app, struct nr_look *look,
         return 0;
     look->search_i = look->i;
     look->search_q = look->q;
-    if (look_is_wide(look)) {
-        lte_decimate(look->i, look->q, look->pairs, 2, look->half_i,
-                     look->half_q, half);
-        look->search_i = look->half_i;
-        look->search_q = look->half_q;
+    if (look->factor > 1) {
+        lte_decimate(look->i, look->q, look->pairs, look->factor,
+                     look->narrow_i, look->narrow_q,
+                     nr_scan_look_pairs(look->spacing_khz));
+        look->search_i = look->narrow_i;
+        look->search_q = look->narrow_q;
     }
     return 1;
 }
@@ -256,7 +261,7 @@ static void look_ask_whose(const struct nr_look *look, double centre_hz,
                            struct nr_scan_list *list) {
     int k;
 
-    if (!look_is_wide(look) || !nr_sib1_readable(look->spacing_khz))
+    if (!look_is_wide(look))
         return;
     for (k = 0; k < count; k++)
         nr_scan_sib1_looked(list, nr_gscn_at(centre_hz + references[k]));
@@ -308,9 +313,10 @@ static int capture_fits(struct app *app, const struct nr_band *band) {
     if (!nr_capture_rate_ok(said.sample_rate_hz,
                             app->applied.sample_rate_hz)) {
         snprintf(why, cap, "This capture is at %.3f MS/s and not %.2f. A scan "
-                           "takes %.2f, or %.2f with --sample-rate %d.",
+                           "takes %.2f, or %.2f with --sample-rate %d for whose "
+                           "the cells are.",
                  said.sample_rate_hz / 1e6, app->applied.sample_rate_hz / 1e6,
-                 rate / 1e6, 2 * rate / 1e6, 2 * rate);
+                 rate / 1e6, NR_WIDE_RATE_HZ / 1e6, NR_WIDE_RATE_HZ);
         return 0;
     }
     if (!nr_capture_tuning_ok(said.center_frequency_hz,
@@ -346,10 +352,10 @@ static int in_reach(struct app *app, const struct nr_band *band) {
         return 0;
     }
     if (!nr_scan_rate_ok(band, app->applied.sample_rate_hz)) {
-        snprintf(why, cap, "5G takes %.2f or %.2f MS/s, and this capture is "
-                           "played at %.3f.",
+        snprintf(why, cap, "5G takes %.2f MS/s, or %.2f to say whose the cells "
+                           "are, and this capture is played at %.3f.",
                  nr_rate_hz(band->spacing_khz) / 1e6,
-                 2 * nr_rate_hz(band->spacing_khz) / 1e6,
+                 NR_WIDE_RATE_HZ / 1e6,
                  app->applied.sample_rate_hz / 1e6);
         return 0;
     }

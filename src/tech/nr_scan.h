@@ -206,16 +206,17 @@ static inline enum nr_look_step nr_look_step(int broken, double kept_seconds,
     return ended ? NR_LOOK_NO_MORE : late ? NR_LOOK_LATE : NR_LOOK_WAIT;
 }
 
-/* The rates a capture may be at: the search's, or twice that, which at 30 kHz
-   has room for SIB1 as well. */
+/* The rates a capture may be at: the search's, twice that, or the one with room
+   for SIB1 as well, which at 30 kHz is the same. */
 static inline int nr_scan_rate_ok(const struct nr_band *band, double rate_hz) {
     return rate_hz == nr_rate_hz(band->spacing_khz) ||
-           rate_hz == 2 * nr_rate_hz(band->spacing_khz);
+           rate_hz == 2 * nr_rate_hz(band->spacing_khz) ||
+           rate_hz == NR_WIDE_RATE_HZ;
 }
 
-/* SIB1 is read only from cells of 30 kHz so far. */
-static inline int nr_sib1_readable(int spacing_khz) {
-    return spacing_khz == 30;
+/* SIB1 is read only at its block's own spacing, 15 or 30 kHz. */
+static inline int nr_sib1_readable(const struct nr_cell *cell) {
+    return cell->mib.common_spacing_khz == cell->spacing_khz;
 }
 
 /* Whether SIB1 can be asked for: a receiver goes to the wider rate for it, and
@@ -477,7 +478,7 @@ static inline void nr_scan_settle(struct nr_scan_list *list) {
 }
 
 /*
- * Whose cell each is, once the list is settled. SIB1 takes twice the rate, so
+ * Whose cell each is, once the list is settled. SIB1 takes a wider rate, so
  * every frequency with a cell that read is looked at again. The slowest cells
  * met so far send it every 160 ms and a look is half of that, so one look in
  * two has none to read, and eight in a row have none for one cell in 256.
@@ -498,8 +499,9 @@ nr_scan_sib1_standing(const struct nr_found_cell *found) {
         return NR_SIB1_READ;
     if (found->cell.reads && !nr_mib_has_sib1(&found->cell.mib))
         return NR_SIB1_ABSENT;
-    return found->sib1_looks >= NR_SCAN_SIB1_LOOKS ? NR_SIB1_UNREAD
-                                                   : NR_SIB1_UNASKED;
+    return nr_sib1_readable(&found->cell) &&
+                   found->sib1_looks >= NR_SCAN_SIB1_LOOKS
+               ? NR_SIB1_UNREAD : NR_SIB1_UNASKED;
 }
 
 static inline const char *nr_sib1_standing_name(enum nr_sib1_standing s) {
@@ -516,7 +518,7 @@ static inline int nr_scan_next_sib1(const struct nr_scan_list *list) {
     for (i = 0; i < list->count; i++) {
         const struct nr_found_cell *found = &list->found[i];
 
-        if (found->cell.reads && nr_sib1_readable(found->cell.spacing_khz) &&
+        if (found->cell.reads && nr_sib1_readable(&found->cell) &&
             nr_scan_sib1_standing(found) == NR_SIB1_UNASKED &&
             found->sib1_looks < fewest) {
             fewest = found->sib1_looks;

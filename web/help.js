@@ -261,12 +261,11 @@ const HELP = {
   nr: [
     ['5G: which cells there are, and whose', [
       ['Band', 'which band Scan walks. Only the ones this receiver reaches are '
-        + 'here, and none for a recording. In bands 1, 3, 7 and 28 the '
-        + 'operators are not read yet.', 'nr-bands'],
+        + 'here, and none for a recording.', 'nr-bands'],
       ['Scan band 78', 'listens at every place in the band where a cell may send '
         + 'its synchronisation block, 5 to 30 seconds in all. It asks again '
         + 'about a cell whose broadcast it could not read, and drops one that '
-        + 'does not come back. Then it listens twice as wide for whose each '
+        + 'does not come back. Then it listens over a wider span for whose each '
         + 'cell is. The button stops a scan that is running, and what was '
         + 'found stays. A recording holds one tuning, so only that is looked '
         + 'at.', 'nr-scan'],

@@ -13,9 +13,9 @@
  * its SIB1: first the downlink control information that says how it is sent,
  * then the shared channel it names. What the bits say is nr_sib1_message.h's.
  *
- * The control channel is up to 17.28 MHz wide, so this takes twice the rate
- * the cell search does. The search runs on a copy at half of it, which
- * lte_decimate() makes.
+ * The control channel is up to 17.28 MHz wide at either spacing, so this takes
+ * one rate for both: twice what the cell search does at 30 kHz, and four times
+ * at 15. The search runs on a copy at its own, which lte_decimate() makes.
  */
 #define NR_WIDE_RATE_HZ (2 * NR_SAMPLE_RATE_HZ)
 
@@ -36,10 +36,11 @@ struct nr_control_look {
 /*
  * Every look the samples have room for, in order of time, for every direction
  * the cell may send in: up to 16 in every other frame. `cell` is what
- * nr_cell_search() and nr_broadcast_read() made of the same samples at half
- * the rate. Returns how many, 0 when none fit, or -1 when the cell has no
- * message read, sends no SIB1, is laid out in a way this does not cover, or
- * has a control channel past the edge of what was received.
+ * nr_cell_search() and nr_broadcast_read() made of the same samples at their
+ * own rate. Returns how many, 0 when none fit, or -1 when the cell has no
+ * message read, sends no SIB1 or sends it at another spacing than its block's,
+ * is laid out in a way this does not cover, or has a control channel past the
+ * edge of what was received.
  */
 int nr_control_find(const float *i_samples, const float *q_samples,
                     size_t pair_count, const struct nr_cell *cell,

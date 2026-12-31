@@ -325,6 +325,20 @@ check_nr() {
         fi
     fi
 
+    # And at 15 kHz, where that takes four times the search's rate.
+    slow=testfiles/nr_n28_control.bin
+    if have "$slow" "${slow%.bin}.json"; then
+        checked
+        said=$(run headless --nr-scan 28 --file "$slow" --frequency 783.75M \
+                   --sample-rate 30720000 |
+               grep -c "^sib1 1959 19[01] read looks 1 band 28 operator 268-03$")
+        if [ "$said" -eq 2 ]; then
+            report "nr_n28_control.bin" "cells 190 and 191 are 268-03's"
+        else
+            fail "nr_n28_control.bin: $said of 2 cells said whose they are"
+        fi
+    fi
+
     # A band of 15 kHz blocks, at half the rate, and a cell with no SIB1.
     low=testfiles/nr_n28_no_sib1.bin
     if have "$low" "${low%.bin}.json"; then

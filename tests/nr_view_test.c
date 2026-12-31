@@ -118,6 +118,7 @@ int nr_broadcast_read(const float *i_samples, const float *q_samples,
                       size_t pair_count, struct nr_cell *cell) {
     (void)i_samples; (void)q_samples; (void)pair_count;
     cell->reads = there[entry_of(cell)].reads;
+    cell->mib.common_spacing_khz = cell->spacing_khz;
     return cell->reads;
 }
 
@@ -439,7 +440,7 @@ static void test_a_cell_picked_during_a_scan(void) {
     leave_nr(&app);
 }
 
-/* At 15 kHz everything takes half the rate, and no SIB1 is asked for. */
+/* At 15 kHz everything takes half the rate, but for SIB1. */
 static void test_another_band(void) {
     int bands[NR_BANDS_MAX];
 
@@ -454,9 +455,10 @@ static void test_another_band(void) {
     check_str("without a complaint", app.nr.scan.problem, "");
     check_int("nine tunings", app.nr.scan.looks, 9);
     check_int("found", app.nr.scan.list.count, 1);
-    check_int("not asked whose it is",
-              app.nr.scan.list.found[0].sib1_looks, 0);
-    check_int("so never faster", widest, 7680000);
+    check_int("and whose it is",
+              app.nr.scan.list.found[0].sib1.plmn_count, 1);
+    check_int("which took the wider rate", widest, NR_WIDE_RATE_HZ);
+    check_int("and gave it back", app.applied.sample_rate_hz, 7680000);
     look_for(200);
     check_int("and followed", app.nr.watch.heard, 1);
     app.nr.band = 78;

@@ -4,11 +4,11 @@
  *
  *     make probe-nr-sib1 FILE_NR=captures/x.bin FREQ_NR=3619000000
  *
- * The recording is at 30.72 MS/s, tuned where the second argument says in
- * hertz. Every place where a cell may say it gets a line, read or not, with
- * how much its reference signals look like themselves. A block that does not
- * read alone is added to those of its cell that did not either, and one that
- * reads so says how many went before it.
+ * The recording is at 30.72 MS/s whichever band it is of, tuned where the
+ * second argument says in hertz. Every place where a cell may say it gets a
+ * line, read or not, with how much its reference signals look like themselves.
+ * A block that does not read alone is added to those of its cell that did not
+ * either, and one that reads so says how many went before it.
  *
  * The tracking area and the cell identity name a mast, so they are printed
  * only with SHOW_SIB1=identity: this output gets pasted into tickets.
@@ -64,20 +64,30 @@ static void print_sib1(const float *i, const float *q, size_t pairs,
 int main(int argc, char **argv) {
     static struct nr_cell cells[16];
     static struct nr_control_look looks[LOOKS];
-    const size_t narrow = NR_SCAN_LOOK_PAIRS, pairs = 2 * narrow;
+    const struct nr_band *band;
     double references[NR_SCAN_PER_TUNING], centre = 0.0;
     struct device_profile device;
     struct nr_shared_sum *sums;
     float *i, *q, *ni, *nq;
     FILE *file;
-    int part, count;
+    size_t narrow, pairs;
+    int part, count = 0, k;
 
     if (argc < 3 || argc > 4 || (argc == 4 && strcmp(argv[3], "identity")) ||
         !(centre = atof(argv[2]))) {
         fprintf(stderr, "usage: nr_sib1_probe capture.bin centre_hz "
-                "[identity] (band n78)\n");
+                "[identity]\n");
         return 2;
     }
+    for (k = 0; (band = nr_band_at(k)); k++)
+        if ((count = nr_scan_references(band, centre, references)))
+            break;
+    if (!band) {
+        fprintf(stderr, "no 5G band here has %.2f MHz\n", centre / 1e6);
+        return 2;
+    }
+    narrow = nr_scan_look_pairs(band->spacing_khz);
+    pairs = narrow * (size_t)(NR_WIDE_RATE_HZ / nr_rate_hz(band->spacing_khz));
     file = probe_capture_open(argv[1], NR_WIDE_RATE_HZ, &device);
     i = malloc(pairs * sizeof(*i));
     q = malloc(pairs * sizeof(*q));
@@ -86,17 +96,16 @@ int main(int argc, char **argv) {
     sums = calloc(NR_PCI_COUNT, sizeof(*sums));
     if (!file || !i || !q || !ni || !nq || !sums)
         return 1;
-    count = nr_scan_references(nr_band_for_number(78), centre, references);
     for (part = 0; probe_capture_read(file, &device, i, q, NULL, pairs) ==
                    pairs; part++) {
         int n, found;
 
-        lte_decimate(i, q, pairs, 2, ni, nq, narrow);
-        found = nr_cell_search(ni, nq, narrow, 30, references, count, cells, 16,
-                               NULL);
+        lte_decimate(i, q, pairs, (int)(pairs / narrow), ni, nq, narrow);
+        found = nr_cell_search(ni, nq, narrow, band->spacing_khz, references,
+                               count, cells, 16, NULL);
         printf("part %d found %d\n", part, found);
         for (n = 0; n < found; n++) {
-            int k, taken;
+            int taken;
 
             nr_broadcast_read(ni, nq, narrow, &cells[n]);
             taken = nr_control_find(i, q, pairs, &cells[n], looks, LOOKS);

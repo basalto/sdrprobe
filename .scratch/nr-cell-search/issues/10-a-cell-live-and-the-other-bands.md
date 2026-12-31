@@ -33,5 +33,4 @@ to have it live and with the other bands.
 
 ## Not done
 
-- SIB1 at 15 kHz, and so the operators of those bands. Those cells say `unasked`
-  in the report and "not read at 15 kHz yet" on the page.
+- SIB1 at 15 kHz, and so the operators of those bands. Done since: ticket 11.
