@@ -896,8 +896,11 @@ block's own spacing: 15 with 30 is not covered and says `unasked`. At 15 kHz the
 eighth symbol of a slot has a longer prefix as well as the first, and the
 control set numbers mean other shapes (38.213 table 13-1, not 13-4). Read on
 air here: 783.75 MHz is 268-03's, 772.85 is 268-01's and 2155.35 is 268-06's.
-Cells 144 and 146 at 760.95 say they have one, are barred, and sent no such
-message in 2 s: they say `unread`. **Whether a cell has one is in its
+Cell 144 at 760.95 is 268-06's, barred, and sends it once in 160 ms with no
+repeat. **Something 90 times as strong is on the second of the two symbols that
+say where it is**, so each symbol counts for one over its own level
+(`symbol_weight()`); added up as they came it said `unread` for ever. Cell 146
+sends its own in the same slot, under 144's, and stays `unread`. **Whether a cell has one is in its
 broadcast**: a subcarrier offset of 23 or less points to it, and above that it
 says there is none here and sometimes where (`nr_mib_near()`, 38.213 section
 13). Here 760.95 MHz carries cell 930, which has none.
@@ -2259,6 +2262,9 @@ share the header -- which is exactly what makes it hard to notice.
   that the reader's tables did not also write.
   `nr_n28_control.bin` is the same at 783.75 MHz with everything at 15 kHz:
   cells **190** and **191** must say MCC 268 MNC 03 and band 28.
+  `nr_n28_loud_symbol.bin` is the same at 760.95 MHz: cell **144** must say
+  MCC 268 MNC 06, and names no band, from a message with one of its two symbols
+  drowned.
   `nr_n78_repeats.bin` is the same length and rate at 3727.2 MHz: cells **703**
   and **981** must say 268-06, which takes adding their transmissions up.
   `carrier_75000_bare.bin` is not a technology and that is the point: 2 s of

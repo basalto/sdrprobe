@@ -26,7 +26,7 @@ struct nr_control_look {
     int symbol;                /* the first one looked at */
     float fit;                 /* 0 to 1: how alike the channel is from one
                                   reference signal to the next, at the best
-                                  candidate */
+                                  candidate; the mean of its symbols */
     struct nr_control_candidate candidate;     /* where that was */
     int read;                  /* the parity passed there, and only then is
                                   there an assignment */

@@ -114,6 +114,23 @@ static void read_symbol(const struct grid *g, const float *i_samples,
     }
 }
 
+/* What one symbol counts for beside the others: one over its own level in the
+   blocks in use. Another transmission may be on one of them and not the rest,
+   and at 760.95 MHz one 90 times as strong as the cell is; added up as they
+   come, it was all that was left of the message. */
+static float symbol_weight(const struct symbol *s, const uint8_t *in_use,
+                           int blocks) {
+    double power = 0.0;
+    int k, count = 0;
+
+    for (k = 0; k < NR_BLOCK_SUBCARRIERS * blocks; k++)
+        if (in_use[k / NR_BLOCK_SUBCARRIERS]) {
+            power += s->re[k] * s->re[k] + s->im[k] * s->im[k];
+            count++;
+        }
+    return power > 0.0 ? (float)(count / power) : 0.0f;
+}
+
 /*
  * One candidate's soft bits, and how much its reference signals look like
  * themselves. The channel is taken to be one channel only within a run of
@@ -124,12 +141,15 @@ static float read_candidate(const struct symbol *symbols,
                             const struct nr_control_candidate *candidate,
                             float *soft) {
     uint8_t in_use[NR_CONTROL_BLOCKS_MAX];
+    float weight[NR_CONTROL_SYMBOLS_MAX];
     /* Reference signals in a run. */
     int run = NR_ELEMENT_BLOCKS / set->symbols * DMRS_BLOCK;
     double sum_re = 0.0, sum_im = 0.0, energy = 0.0, slope;
     int l, n, k, j, out = 0;
 
     nr_control_blocks(set, pci, candidate, in_use);
+    for (l = 0; l < set->symbols; l++)
+        weight[l] = symbol_weight(&symbols[l], in_use, set->blocks);
     for (l = 0; l < set->symbols; l++)
         for (n = 0; n < DMRS_BLOCK * set->blocks; n++) {
             const struct symbol *s = &symbols[l];
@@ -139,10 +159,11 @@ static float read_candidate(const struct symbol *symbols,
                 continue;
             if (n % run == 0)
                 continue;
-            energy += 0.5 * (a * a + b * b + s->h_re[n - 1] * s->h_re[n - 1] +
-                             s->h_im[n - 1] * s->h_im[n - 1]);
-            sum_re += a * s->h_re[n - 1] + b * s->h_im[n - 1];
-            sum_im += b * s->h_re[n - 1] - a * s->h_im[n - 1];
+            energy += 0.5 * weight[l] *
+                      (a * a + b * b + s->h_re[n - 1] * s->h_re[n - 1] +
+                       s->h_im[n - 1] * s->h_im[n - 1]);
+            sum_re += weight[l] * (a * s->h_re[n - 1] + b * s->h_im[n - 1]);
+            sum_im += weight[l] * (b * s->h_re[n - 1] - a * s->h_im[n - 1]);
         }
     /* How the channel turns from one subcarrier to the next is the delay. */
     slope = atan2(sum_im, sum_re) / DMRS_STEP;
@@ -166,8 +187,8 @@ static float read_candidate(const struct symbol *symbols,
                 re += s->h_re[n] * c - s->h_im[n] * t;
                 im += s->h_re[n] * t + s->h_im[n] * c;
             }
-            soft[out++] = s->re[k] * re + s->im[k] * im;
-            soft[out++] = s->im[k] * re - s->re[k] * im;
+            soft[out++] = weight[l] * (s->re[k] * re + s->im[k] * im);
+            soft[out++] = weight[l] * (s->im[k] * re - s->re[k] * im);
         }
     return energy > 0.0 ? (float)(hypot(sum_re, sum_im) / energy) : 0.0f;
 }

@@ -1,6 +1,6 @@
 /*
  * 5G's control channel and SIB1 out of samples: planted ones, where every
- * look's place is known, and five cells recorded on air.
+ * look's place is known, and six cells recorded on air.
  */
 #include <math.h>
 #include <stdio.h>
@@ -195,6 +195,56 @@ static void test_a_planted_message(void) {
     plant_at(30);
 }
 
+/* Noise over samples `from` to `to`, at `times` the level of what is there. */
+static void drown(long from, long to, double times) {
+    unsigned int state = 1;
+    double power = 0.0, half;
+    long n;
+
+    for (n = from; n < to; n++)
+        power += air_i[n] * air_i[n] + air_q[n] * air_q[n];
+    /* Evenly between -half and half, whose square is a third of its mean. */
+    half = times * sqrt(1.5 * power / (double)(to - from));
+    for (n = from; n < to; n++) {
+        state = state * 1103515245u + 12345u;
+        air_i[n] += (float)(half * ((state >> 16 & 0x7fff) / 16384.0 - 1.0));
+        state = state * 1103515245u + 12345u;
+        air_q[n] += (float)(half * ((state >> 16 & 0x7fff) / 16384.0 - 1.0));
+    }
+}
+
+/* Something else on one of a message's symbols and not on the rest, 20 dB over
+   it: what the others say is enough. Either symbol, since the reader may not
+   trust the first more than the second. */
+static void test_a_symbol_drowned(void) {
+    static const struct nr_control_candidate at = { 8, 0 };
+    struct nr_assignment sent = { 0, 6, 0, 0, 0, 0, 0, 0 };
+    const long frame = 100000;
+    int l;
+
+    plant_at(15);
+    for (l = 0; l < 2; l++) {
+        struct nr_cell cell = cell_with(2, 2, 3, frame, 912);
+        long slot = frame + 5 * slot_pairs, from = slot + symbol_at(l);
+        int count, k, read = 0;
+
+        quiet();
+        plant(&sent, 2, 402, 5, 0, &at, slot, middle_of(&cell));
+        drown(from - prefix, from + symbol, 10.0);
+        count = look_for(&cell);
+        for (k = 0; k < count; k++) {
+            if (!looks[k].read)
+                continue;
+            read++;
+            check_int("where it was sent", looks[k].slot, 5);
+            check_true("as it was", !memcmp(&looks[k].assignment, &sent,
+                                            sizeof(sent)));
+        }
+        check_msg(read == 1, "with symbol %d drowned, %d read\n", l, read);
+    }
+    plant_at(30);
+}
+
 /* SIB1 itself, with the cell's carrier starting afresh at every symbol as 5G
    has it, for a receiver tuned to `centre_hz`. Every pair of blocks of the
    control resource set is sent with a phase of its own, as it may be. */
@@ -362,7 +412,7 @@ static void test_what_it_will_not_look_for(void) {
    public. */
 static void check_whose(const struct nr_cell *cell,
                         const struct nr_control_look *look, double centre_hz,
-                        int band) {
+                        const char *network, int band) {
     static struct nr_sib1_block block;
     struct nr_sib1_message m;
 
@@ -371,13 +421,16 @@ static void check_whose(const struct nr_cell *cell,
     check_int("and is one", nr_sib1_parse(block.bits, block.count, &m), 1);
     check_int("of one operator", m.plmn_count, 1);
     check_str("country", m.plmn[0].mcc, "268");
-    check_str("network", m.plmn[0].mnc, "03");
-    check_int("in the band it was heard in", m.band, band);
+    check_str("network", m.plmn[0].mnc, network);
+    check_int("in the band it was heard in, or none", m.band, band);
 }
 
-/* What a cell's strongest message says. */
+/* What a cell's strongest message says, and the SIB1 it points to. A `band`
+   of 0 is a SIB1 that names none. */
 struct said {
-    int pci, frame, slot, symbol, first_block, blocks, time;
+    int pci, frame, slot, symbol, first_block, blocks, time, coding;
+    const char *network;
+    int band;
 };
 
 /* 80 ms with the message of some cells in it. The frames, the slots and the
@@ -450,9 +503,10 @@ static void recording(const char *path, int band_number, uint32_t centre_hz,
                 check_int("in its frame", looks[k].frame_number,
                           said[c].frame);
                 check_int("first block", g->first_block, said[c].first_block);
-                check_whose(&cells[n], &looks[k], centre_hz, band_number);
+                check_whose(&cells[n], &looks[k], centre_hz,
+                            said[c].network, said[c].band);
             }
-            check_int("how coded", g->modulation_coding, 1);
+            check_int("how coded", g->modulation_coding, said[c].coding);
         }
         check_int("the strongest is read", read, 1);
     }
@@ -465,21 +519,29 @@ static void recording(const char *path, int band_number, uint32_t centre_hz,
 
 static void test_on_air(void) {
     static const struct said at_30[] = {
-        { 190, 432, 10, 0, 0, 30, 0 },
-        { 191, 434, 12, 1, 12, 30, 0 },
-        { 402, 434, 10, 1, 0, 42, 1 },
+        { 190, 432, 10, 0, 0, 30, 0, 1, "03", 78 },
+        { 191, 434, 12, 1, 12, 30, 0, 1, "03", 78 },
+        { 402, 434, 10, 1, 0, 42, 1, 1, "03", 78 },
     };
     static const struct said at_15[] = {
-        { 190, 640, 2, 0, 16, 29, 0 },
-        { 191, 640, 2, 0, 3, 29, 0 },
+        { 190, 640, 2, 0, 16, 29, 0, 1, "03", 28 },
+        { 191, 640, 2, 0, 3, 29, 0, 1, "03", 28 },
+    };
+    /* The second of its message's two symbols is under something 90 times as
+       strong. */
+    static const struct said drowned[] = {
+        { 144, 912, 5, 0, 0, 6, 0, 0, "06", 0 },
     };
 
     static const int due_at_30[2] = { 432, 434 }, due_at_15[2] = { 640, 640 };
+    static const int due_drowned[2] = { 912, 912 };
 
     recording("testfiles/nr_n78_control.bin", 78, 3619000000u, at_30, 3,
               due_at_30, 0);
     recording("testfiles/nr_n28_control.bin", 28, 783750000u, at_15, 2,
               due_at_15, 2);
+    recording("testfiles/nr_n28_loud_symbol.bin", 28, 760950000u, drowned, 1,
+              due_drowned, 0);
 }
 
 int main(void) {
@@ -488,6 +550,7 @@ int main(void) {
     if (!air_i || !air_q)
         return 1;
     test_a_planted_message();
+    test_a_symbol_drowned();
     test_planted_sib1();
     test_a_slot_past_the_frame();
     test_a_block_in_odd_frames();
