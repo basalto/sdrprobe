@@ -1803,7 +1803,7 @@ probe-artifacts: scripts/artifact_sweep.sh sdrprobe
 		DWELL_ARTIFACTS=$(DWELL_ARTIFACTS) LABEL_ARTIFACTS="$(LABEL_ARTIFACTS)" \
 		./scripts/artifact_sweep.sh
 
-#: the 5G cells in a 15.36 MS/s recording, look by look (FILE_NR= FREQ_NR= PERIODS_NR=)
+#: the 5G cells in a recording at its band's rate, look by look (FILE_NR= FREQ_NR= PERIODS_NR=)
 probe-nr: scripts/nr_probe.c $(PROBE_HDR) $(NR_SIB1_HDR) \
 		$(SRC)/tech/nr_dsp.c $(SRC)/tech/nr_dsp.h $(SRC)/tech/nr_mib.c \
 		$(SRC)/tech/nr_mib.h $(SRC)/tech/nr_polar.c $(SRC)/tech/nr_polar.h \

@@ -51,7 +51,7 @@ function drawSeriesChart(canvas, data, opts) {
       const w = canvas.width - CHART_GUTTER;
       const i = Math.floor((px - CHART_GUTTER) / w * count);
       if (i < 0 || i >= count) return null;
-      return s.opts.name(i) + '   ' + s.data[i].toFixed(s.opts.digits ?? 2)
+      return s.opts.name(i, count) + '   ' + s.data[i].toFixed(s.opts.digits ?? 2)
         + (s.opts.unit || '');
     });
   }

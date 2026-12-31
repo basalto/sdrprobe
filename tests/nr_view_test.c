@@ -328,7 +328,7 @@ static void test_a_cell_is_followed(void) {
     on_air(GSCN, 190, 4, 1, 0);
     on_air(GSCN + 74, 981, 4, 1, 0);
     start();
-    check_int("none while it scans", nr_show_cell(&app, 0), -1);
+    check_int("none before one is found", nr_show_cell(&app, 0), -1);
     run_out();
     check_int("then the strongest", watch->pci, 981);
     check_int("which is where it is tuned",
@@ -353,6 +353,21 @@ static void test_a_cell_is_followed(void) {
     look_for(300);
     check_int("one look", watch->looks, 1);
     check_int("not past the list", nr_show_cell(&app, list->count), -1);
+
+    refuse = 1;
+    check_int("one the receiver will not go to", nr_show_cell(&app, !other),
+              -1);
+    check_int("leaves the last", watch->pci, 190);
+    check_int("and its run", watch->looks, 1);
+    refuse = 0;
+    app.nr.scan.problem[0] = '\0';
+
+    app.applied.ppm = 3.64;
+    update_nr(&app, 0);
+    check_int("a new correction starts it over", watch->looks, 0);
+    check_int("on the same cell", watch->pci, 190);
+    look_for(600);
+    check_int("and it is looked at", watch->looks, 1);
 
     /* A drift re-check borrows the receiver, or a reader tunes. */
     app.applied.frequency_hz = HOME;
@@ -389,6 +404,38 @@ static void test_a_cell_is_followed(void) {
     check_int("is looked at again", watch->looks, looks + 1);
     start();
     check_int("a new scan forgets it", watch->gscn, 0);
+    leave_nr(&app);
+}
+
+/* A row picked while the scan runs is where the receiver goes after it. */
+static void test_a_cell_picked_during_a_scan(void) {
+    int k;
+
+    begin();
+    on_air(GSCN, 190, 4, 1, 0);
+    on_air(GSCN + 74, 981, 4, 1, 0);
+    start();
+    for (k = 0; k < 4000 && !app.nr.scan.list.count; k++) {
+        hear(20);
+        update_nr(&app, 0);
+    }
+    check_int("the first is found", app.nr.scan.list.found[0].cell.pci, 190);
+    check_int("and picked", nr_show_cell(&app, 0), 0);
+    check_int("the scan goes on", nr_scan_running(&app), 1);
+    run_out();
+    check_int("then it is that one", app.nr.watch.pci, 190);
+    check_int("which is where it is tuned",
+              nr_gscn_at(app.applied.frequency_hz), GSCN);
+
+    start();
+    for (k = 0; k < 4000 && !app.nr.scan.list.count; k++) {
+        hear(20);
+        update_nr(&app, 0);
+    }
+    nr_show_cell(&app, 0);
+    app.nr.watch.pci = 7;
+    run_out();
+    check_int("one not heard again gives way", app.nr.watch.pci, 981);
     leave_nr(&app);
 }
 
@@ -564,6 +611,7 @@ int main(void) {
     test_the_wider_rate_is_given_back();
     test_stopping();
     test_a_cell_is_followed();
+    test_a_cell_picked_during_a_scan();
     test_another_band();
     test_a_receiver_that_cannot();
     test_a_recording_is_heard_once();

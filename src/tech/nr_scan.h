@@ -104,8 +104,13 @@ static inline int nr_band_reachable(const struct nr_band *band,
 #define NR_SCAN_LOW_REACH_HZ 1900000.0
 #define NR_SCAN_PER_TUNING NR_SCAN_LOW_PER_TUNING     /* the most of either */
 
+/* Which of the two rasters its blocks are on. */
+static inline int nr_band_below_3ghz(const struct nr_band *band) {
+    return band->gscn_low < NR_GSCN_BASE;
+}
+
 static inline int nr_scan_per_tuning(const struct nr_band *band) {
-    return band->gscn_low < NR_GSCN_BASE ? NR_SCAN_LOW_PER_TUNING
+    return nr_band_below_3ghz(band) ? NR_SCAN_LOW_PER_TUNING
                                          : 2 * NR_SCAN_EACH_SIDE + 1;
 }
 
@@ -121,14 +126,14 @@ static inline double nr_scan_centre_hz(const struct nr_band *band,
                                        int tuning) {
     int first = band->gscn_low + tuning * nr_scan_per_tuning(band);
 
-    return band->gscn_low < NR_GSCN_BASE
+    return nr_band_below_3ghz(band)
                ? nr_gscn_hz(first) + NR_SCAN_LOW_REACH_HZ
                : nr_gscn_hz(first + NR_SCAN_EACH_SIDE);
 }
 
 /* How far from a tuning a reference may be to be looked at. */
 static inline double nr_scan_reach_hz(const struct nr_band *band) {
-    return band->gscn_low < NR_GSCN_BASE
+    return nr_band_below_3ghz(band)
                ? NR_SCAN_LOW_REACH_HZ + NR_LOW_STEP_HZ / 2
                : (NR_SCAN_EACH_SIDE + 0.5) * NR_RASTER_HZ;
 }

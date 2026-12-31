@@ -317,8 +317,11 @@ the failure these exist for.
   nothing while the signal view is up. Mutate the array in place — the
   registry holds that reference.
 - **Every decode view now has its analysis charts**, each the FM pattern
-  repeated: FM (6), TETRA (2), SRD (2), ADS-B (4), GSM (4), LTE (5). Three
-  things recurred and are worth knowing before porting a sixth:
+  repeated: FM (6), TETRA (2), SRD (2), ADS-B (4), GSM (4), LTE (5), 5G (5).
+  Four things recurred and are worth knowing before porting another:
+  - **Clear a chart when what it is of changes.** Nothing is published while
+    there is nothing measured, so 5G's charts of one cell stayed up under the
+    next one's name until the page was told there was no measurement.
   - **The chart data is usually computed already, sometimes behind a gate.**
     TETRA's and SRD's and ADS-B's arrays are filled by the decode every block;
     FM's audio spectrum, FM's timing, and **LTE's whole trace** were gated on

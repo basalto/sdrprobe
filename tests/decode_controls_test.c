@@ -249,9 +249,9 @@ static void test_5g_bands_and_cells(void) {
     check_int("nor before it",
               decode_nr_cell(&app, -1, error, sizeof(error)), -1);
     app.nr.scan.phase = NR_SCAN_SWEEP;
-    check_int("neither during a scan",
-              decode_nr_cell(&app, 1, error, sizeof(error)), -1);
-    check_int("nor a band", decode_nr_band(&app, 78, error, sizeof(error)),
+    check_int("during a scan too",
+              decode_nr_cell(&app, 0, error, sizeof(error)), 0);
+    check_int("but not a band", decode_nr_band(&app, 78, error, sizeof(error)),
               -1);
     check_true("which says so", strstr(error, "scan") != NULL);
 }

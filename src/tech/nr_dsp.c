@@ -85,7 +85,7 @@ struct nr_search {
     float time_re[3][NR_SYMBOL_SAMPLES], time_im[3][NR_SYMBOL_SAMPLES];
     float match_re[3][NARROW], match_im[3][NARROW];
     float pss[3][NR_SEQUENCE_LENGTH];
-    float sss[3][336][NR_SEQUENCE_LENGTH];
+    float sss[3][NR_N_ID_1_COUNT][NR_SEQUENCE_LENGTH];
     float *score[3];       /* by place in the period, one array a root */
     double rate_hz;
     size_t period;         /* in samples, */
@@ -124,7 +124,7 @@ static struct nr_search *search_make(size_t references, int spacing_khz) {
         double energy = 0.0;
 
         nr_pss_sequence(root, s->pss[root]);
-        for (n = 0; n < 336; n++)
+        for (n = 0; n < NR_N_ID_1_COUNT; n++)
             nr_sss_sequence(n, root, s->sss[root][n]);
         for (n = 0; n < NR_SEQUENCE_LENGTH; n++)
             re[wrap(subcarrier_of(n), NR_SYMBOL_SAMPLES)] = s->pss[root][n];
@@ -339,7 +339,7 @@ static void score_identities(const struct nr_search *s, const float *i_samples,
         }
         if (!(energy > 0.0f))
             continue;
-        for (k = 0; k < 336; k++) {
+        for (k = 0; k < NR_N_ID_1_COUNT; k++) {
             const float *d = s->sss[root][k];
             float re = 0.0f, im = 0.0f;
 
@@ -361,13 +361,13 @@ static void read_identity(const struct nr_search *s, const float *i_samples,
 
     score_identities(s, i_samples, q_samples, place, periods, root,
                      cell->reference_hz + cell->offset_hz, score);
-    for (k = 1; k < 336; k++)
+    for (k = 1; k < NR_N_ID_1_COUNT; k++)
         if (score[k] > score[best])
             best = k;
     cell->pci = 3 * best + root;
     cell->sss = score[best];
     cell->sss_next = 0.0f;
-    for (k = 0; k < 336; k++)
+    for (k = 0; k < NR_N_ID_1_COUNT; k++)
         if (k != best && score[k] > cell->sss_next)
             cell->sss_next = score[k];
 }
@@ -483,7 +483,7 @@ int nr_cell_search(const float *i_samples, const float *q_samples,
 /* The broadcast channel around the synchronisation signals.           */
 /* ------------------------------------------------------------------ */
 
-#define BLOCK_SUBCARRIERS 240
+#define BLOCK_SUBCARRIERS NR_SYNC_BLOCK_SUBCARRIERS
 #define BLOCK_SYMBOLS 4
 #define SYMBOL_STEP (NR_PSS_TO_SSS / 2)
 /* The demodulation reference signal: one subcarrier in four. */

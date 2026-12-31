@@ -274,8 +274,9 @@ const HELP = {
         + 'that was read is certain; one only heard came back when asked '
         + 'again.'],
       ['The panel beside the list', 'everything else read from one cell. '
-        + 'Click a row to choose which, and the receiver goes there and '
-        + 'measures it. Block index is which of the '
+        + 'Click a row to choose which. The receiver goes there and measures '
+        + 'it, after the scan if one is running. A recording has one tuning, '
+        + 'and its cells are measured from that. Block index is which of the '
         + 'cell\'s directions was heard. The frame number is from when it was '
         + 'last read. A barred cell takes no phones, and the line below it '
         + 'says whether they may then try others on its frequency.'],
@@ -287,7 +288,8 @@ const HELP = {
         + 'a second since you picked it. The level is of its reference signals '
         + 'against the most the receiver can take. A cell sends several blocks '
         + 'in different directions, and each arrives at its own level, so the '
-        + 'level jumps when another one is heard best.'],
+        + 'level jumps when another one is heard best. Now is of the block named '
+        + 'below, and min, mean and max are of every block heard.'],
       ['SIB1', 'the message with the operator and the cell\'s number. The '
         + 'offset in the cell\'s broadcast says whether there is one. A cell '
         + 'without one is mostly used beside another, usually an LTE cell.'],

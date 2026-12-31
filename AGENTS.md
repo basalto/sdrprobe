@@ -399,7 +399,8 @@ C sources and headers live in `src/`; hardware-free DSP test sources live in
 - `src/model/nr_view_model.h` / `src/runtime/nr_view_model.c` — what the 5G tab
   says: where the scan is, the cells by frequency with their operators or why
   there is none, their tracking areas and cell identities, the rest of what a
-  cell said for the panel beside the list, whether its offset points to a SIB1,
+  cell said for the panel beside the list, whether its subcarrier offset points
+  to a SIB1,
   the followed cell's numbers, and the marks over the waterfall. **Scan band N**
   is `scan nr`, Stop is `scan stop`, a band is `nr band <n>`, and a row of the
   list is `nr cell <entry>`, which sends the receiver there. **Show charts**

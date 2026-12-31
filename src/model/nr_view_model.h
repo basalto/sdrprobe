@@ -66,7 +66,7 @@ static inline const char *nr_view_fact_name(enum nr_view_fact fact) {
     case NR_FACT_SIB1:             return "SIB1";
     case NR_FACT_SIB1_CHANNEL:     return "SIB1 channel";
     case NR_FACT_SIB1_CONTROL:     return "SIB1 control";
-    case NR_FACT_BLOCK_OFFSET:     return "Block offset";
+    case NR_FACT_BLOCK_OFFSET:     return "Subcarrier offset";
     case NR_FACT_SEQUENCES:        return "N_ID_1 / N_ID_2";
     case NR_FACT_NEXT_SSS:         return "Next best SSS";
     case NR_FACT_FREQUENCY_OFFSET: return "Frequency offset";
@@ -89,7 +89,7 @@ struct nr_view_cell {
        "none" is a cell that was read and gives no tracking area. */
     char tracking_areas[NR_VIEW_MODEL_AREAS];
     char cell_identities[NR_VIEW_MODEL_IDENTITIES];
-    /* Whether its offset points to a SIB1, and what that means. */
+    /* Whether its subcarrier offset points to a SIB1, and what that means. */
     char sib1_says[NR_VIEW_MODEL_SIB1];
     char fact[NR_FACT_COUNT][32];
 };
@@ -123,6 +123,7 @@ struct nr_view_model {
     struct nr_view_mark mark[NR_VIEW_MODEL_MARKS];
     /* The cell being watched, if there is one. */
     char watch_note[160];
+    char other_note[160];        /* the same for any other cell */
     struct nr_view_measure measure[NR_STAT_COUNT];
     struct nr_measure chart;     /* for its charts, when `valid` */
 };

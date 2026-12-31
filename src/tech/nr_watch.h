@@ -41,6 +41,22 @@ static inline void nr_watch_follow(struct nr_watch *w,
     w->spacing_khz = found->cell.spacing_khz;
 }
 
+/* Start the run over on the same cell. */
+static inline void nr_watch_restart(struct nr_watch *w) {
+    struct nr_watch same = { .gscn = w->gscn, .pci = w->pci,
+                             .spacing_khz = w->spacing_khz };
+
+    *w = same;
+}
+
+/* Whether the last look that heard it has a number for this. A block can be
+   found and still not be measured. */
+static inline int nr_watch_has(const struct nr_watch *w,
+                               enum nr_watch_stat which) {
+    return w->heard && (w->measure.valid || (which != NR_STAT_LEVEL_DBFS &&
+                                             which != NR_STAT_SNR_DB));
+}
+
 /* A look that did not find it. */
 static inline void nr_watch_missed(struct nr_watch *w) {
     w->looks++;
@@ -71,8 +87,7 @@ static inline void nr_watch_heard(struct nr_watch *w,
         cell->periods ? 100.0f * (float)cell->reads / (float)cell->periods
                       : 0.0f;
     for (k = 0; k < NR_STAT_COUNT; k++)
-        if (w->measure.valid ||
-            (k != NR_STAT_LEVEL_DBFS && k != NR_STAT_SNR_DB))
+        if (nr_watch_has(w, (enum nr_watch_stat)k))
             lte_stat_add(&w->stat[k], w->now[k]);
 }
 

@@ -422,7 +422,7 @@ static void test_what_a_cell_looks_like(void) {
         if (one.index_fit[k] > one.index_fit[best])
             best = k;
     check_int("and so is the block's", best, 6);
-    for (k = 0; k < NR_BLOCK_SUBCARRIERS_ALL; k++)
+    for (k = 0; k < NR_SYNC_BLOCK_SUBCARRIERS; k++)
         inside += fabs(one.channel_db[k]) < 0.5;
     check_close("a flat channel is flat", inside, 240.0, 0.0);
     for (k = wrong = 0; k < NR_BROADCAST_ELEMENTS; k++)

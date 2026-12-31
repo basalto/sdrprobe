@@ -275,27 +275,27 @@ static void test_whether_there_is_a_sib1(void) {
     mib->subcarrier_offset = 2;
     check_str("sent", fact(NR_FACT_SIB1), "sent");
     check_str("and how it is known", said.cell[0].sib1_says,
-              "This block points to a SIB1: its offset is 2, and 23 or less "
-              "does.");
+              "This block points to a SIB1: its subcarrier offset is 2, "
+              "and 23 or less does.");
     /* 38.213 table 13-16: 24 with all eight bits clear is one step up. */
     mib->subcarrier_offset = 24;
     check_str("another block has one", build()->cell[0].sib1_says,
-              "This block has no SIB1: its offset is 24. It says that one is "
-              "at 3622.08 MHz.");
+              "This block has no SIB1: its subcarrier offset is 24. It "
+              "says that one is at 3622.08 MHz.");
     mib->subcarrier_offset = 27;
     mib->search_space = 1;
     check_str("or one below", build()->cell[0].sib1_says,
-              "This block has no SIB1: its offset is 27. It says that one is "
-              "at 3617.76 MHz.");
+              "This block has no SIB1: its subcarrier offset is 27. It "
+              "says that one is at 3617.76 MHz.");
     mib->subcarrier_offset = 31;
     mib->control_set = 2;
     check_str("or none is near", build()->cell[0].sib1_says,
-              "This block has no SIB1: its offset is 31. It says that none is "
-              "between 3617.76 and 3622.08 MHz either.");
+              "This block has no SIB1: its subcarrier offset is 31. It "
+              "says that none is between 3617.76 and 3622.08 MHz either.");
     mib->control_set = mib->search_space = 0;
     check_str("or no more is said", build()->cell[0].sib1_says,
-              "This block has no SIB1: its offset is 31. It does not say "
-              "where there is one.");
+              "This block has no SIB1: its subcarrier offset is 31. It "
+              "does not say where there is one.");
 }
 
 static void test_the_cell_being_watched(void) {
@@ -335,7 +335,11 @@ static void test_the_cell_being_watched(void) {
     heard.reads = 4;
     watch.measure.snr_db = 14.0f;
     nr_watch_heard(&watch, &heard);
-    check_str("heard", build()->watch_note, "Heard in 2 of 2 looks. These are of its block 5.");
+    check_str("heard", build()->watch_note,
+              "Heard in 2 of 2 looks. Now is of its block 5, and the rest is "
+              "of every block heard.");
+    check_true("another row is told whose they are",
+               strstr(said.other_note, "PCI 190") != NULL);
     check_str("now", said.measure[NR_STAT_SNR_DB].now, "14.0");
     check_str("least", said.measure[NR_STAT_SNR_DB].min, "10.0");
     check_str("mean", said.measure[NR_STAT_SNR_DB].mean, "12.0");
@@ -345,8 +349,20 @@ static void test_the_cell_being_watched(void) {
     check_int("with its charts", said.chart.valid, 1);
     nr_watch_missed(&watch);
     check_str("then not", build()->watch_note,
-              "Heard in 2 of 3 looks, and not in the last. These are of "
-              "its block 5.");
+              "Heard in 2 of 3 looks, and not in the last. Now is of its "
+              "block 5, and the rest is of every block heard.");
+    watch.measure.valid = 0;
+    watch.measure.level_dbfs = 0.0f;
+    nr_watch_heard(&watch, &heard);
+    check_str("found and not measured, no level now",
+              build()->measure[NR_STAT_LEVEL_DBFS].now, "--");
+    check_str("the run keeps its own", said.measure[NR_STAT_LEVEL_DBFS].max,
+              "-60.0");
+    check_str("and the rest is there", said.measure[NR_STAT_PSS].now, "0.70");
+    nr_watch_restart(&watch);
+    check_int("started over, the same cell", watch.pci, 190);
+    check_str("with nothing yet", build()->measure[NR_STAT_PSS].max, "--");
+    check_str("nor a word of it", said.watch_note, "Waiting for samples.");
     ctx.starved = 1;
     check_true("without samples", strstr(build()->watch_note, "80 ms") != NULL);
     ctx.elsewhere = 1;
@@ -354,7 +370,8 @@ static void test_the_cell_being_watched(void) {
                strstr(build()->watch_note, "elsewhere") != NULL);
     scan.band = ctx.band;
     scan.phase = NR_SCAN_CONFIRM;
-    check_true("or in a scan", strstr(build()->watch_note, "scan") != NULL);
+    check_str("or in a scan", build()->watch_note,
+              "PCI 190 is measured when the scan is over.");
     check_int("which marks none", said.cell[0].watched, 0);
 }
 
@@ -371,6 +388,9 @@ static void test_the_other_bands(void) {
     scan.band = ctx.band;
     cell(GSCN, 190, 0.3f);
     ctx.band = nr_band_for_number(28);
+    ctx.centre_hz = nr_gscn_hz(GSCN) - 4e6;
+    check_int("the last band's cells keep their marks", build()->mark_count,
+              1);
     ctx.centre_hz = nr_gscn_hz(1902);
     check_true("cells of the last band are said to be",
                strstr(build()->note, "last scan") != NULL);

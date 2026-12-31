@@ -102,27 +102,29 @@ static void say_sib1(const struct nr_found_cell *found,
         return;
     }
     if (nr_mib_has_sib1(mib)) {
-        snprintf(says, cap, "This block points to a SIB1: its offset is %d, "
-                            "and %d or less does.", k, NR_MIB_LAST_OFFSET);
+        snprintf(says, cap, "This block points to a SIB1: its subcarrier "
+                            "offset is %d, and %d or less does.", k,
+                 NR_MIB_LAST_OFFSET);
         return;
     }
     switch (nr_mib_near(mib, &from, &to)) {
     case NR_NEAR_AT:
-        snprintf(says, cap, "This block has no SIB1: its offset is %d. It says "
-                            "that one is at %.2f MHz.", k,
+        snprintf(says, cap, "This block has no SIB1: its subcarrier offset is "
+                            "%d. It says that one is at %.2f MHz.", k,
                  nr_gscn_hz(found->gscn + from) / 1e6);
         return;
     case NR_NEAR_NONE:
-        snprintf(says, cap, "This block has no SIB1: its offset is %d. It says "
-                            "that none is between %.2f and %.2f MHz either.",
+        snprintf(says, cap, "This block has no SIB1: its subcarrier offset is "
+                            "%d. It says that none is between %.2f and "
+                            "%.2f MHz either.",
                  k, nr_gscn_hz(found->gscn + from) / 1e6,
                  nr_gscn_hz(found->gscn + to) / 1e6);
         return;
     case NR_NEAR_UNSAID:
         break;
     }
-    snprintf(says, cap, "This block has no SIB1: its offset is %d. It does not "
-                        "say where there is one.", k);
+    snprintf(says, cap, "This block has no SIB1: its subcarrier offset is %d. "
+                        "It does not say where there is one.", k);
 }
 
 #define FACT(which) out->fact[which], sizeof(out->fact[which])
@@ -306,6 +308,19 @@ static void say_note(const struct nr_band_scan *scan,
     }
 }
 
+/* A cell's blocks arrive at levels of their own, so which one a number is of
+   matters. */
+static void say_heard(const struct nr_watch *watch, char *note, size_t cap) {
+    int used = snprintf(note, cap, "Heard in %d of %d looks%s.", watch->heard,
+                        watch->looks,
+                        watch->here ? "" : ", and not in the last");
+
+    if (watch->heard)
+        snprintf(note + used, cap - (size_t)used,
+                 " Now is of its block %d, and the rest is of every block "
+                 "heard.", watch->block);
+}
+
 /* The cell the receiver is on, by the numbers. */
 static void say_watch(const struct nr_watch *watch,
                       const struct nr_view_context *ctx,
@@ -332,7 +347,10 @@ static void say_watch(const struct nr_watch *watch,
             snprintf(m->max, sizeof(m->max), "--");
             continue;
         }
-        snprintf(m->now, sizeof(m->now), format, (double)watch->now[k]);
+        if (nr_watch_has(watch, (enum nr_watch_stat)k))
+            snprintf(m->now, sizeof(m->now), format, (double)watch->now[k]);
+        else
+            snprintf(m->now, sizeof(m->now), "--");
         snprintf(m->min, sizeof(m->min), format, (double)stat->min);
         snprintf(m->mean, sizeof(m->mean), format,
                  (double)lte_stat_mean(stat));
@@ -340,7 +358,10 @@ static void say_watch(const struct nr_watch *watch,
     }
     out->chart = watch->measure;
     if (out->scanning)
-        snprintf(note, cap, "Measured again when the scan is over.");
+        snprintf(note, cap, watch->gscn
+                                ? "PCI %d is measured when the scan is over."
+                                : "The strongest cell is measured when the "
+                                  "scan is over.", watch->pci);
     else if (!watch->gscn)
         snprintf(note, cap, out->cell_count
                                 ? "Pick a cell to measure it."
@@ -354,9 +375,14 @@ static void say_watch(const struct nr_watch *watch,
     else if (!watch->looks)
         snprintf(note, cap, "Waiting for samples.");
     else
-        snprintf(note, cap, "Heard in %d of %d looks%s. These are of its "
-                            "block %d.", watch->heard, watch->looks,
-                 watch->here ? "" : ", and not in the last", watch->block);
+        say_heard(watch, note, cap);
+    /* The panel may be on a row that is not the one measured. */
+    if (!out->scanning && watch->gscn)
+        snprintf(out->other_note, sizeof(out->other_note),
+                 "Not measured: the receiver is set to PCI %d at %.2f MHz.",
+                 watch->pci, nr_gscn_hz(watch->gscn) / 1e6);
+    else
+        snprintf(out->other_note, sizeof(out->other_note), "%s", note);
 }
 
 void nr_view_model_build(const struct nr_band_scan *scan,
@@ -374,7 +400,9 @@ void nr_view_model_build(const struct nr_band_scan *scan,
     out->can_start = ctx->can_start;
     out->scanning = scan->phase != NR_SCAN_IDLE;
     list_cells(scan, watch, ctx, out);
-    mark_cells(ctx->centre_hz, nr_scan_reach_hz(ctx->band), out);
+    /* As far out as the scan that found them looked. */
+    mark_cells(ctx->centre_hz,
+               nr_scan_reach_hz(scan->band ? scan->band : ctx->band), out);
     say_note(scan, ctx, out);
     say_watch(watch, ctx, out);
 }

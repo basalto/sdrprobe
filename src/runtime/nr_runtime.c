@@ -43,6 +43,7 @@ struct nr_look {
     uint64_t kept_from;
     double limit;
     uint32_t tuned_hz, tuned_rate_hz;
+    double tuned_ppm;            /* the watch's: a scan is over sooner */
     /* As received, at either rate, and as searched, which is the same samples
        or a copy at half the rate. */
     float *i, *q, *magnitude;
@@ -551,14 +552,15 @@ static int watch_from_here(struct app *app) {
     struct nr_view *nr = &app->nr;
     uint32_t rate = (uint32_t)nr_rate_hz(nr->watch.spacing_khz);
 
-    if (tune(app, nr_gscn_hz(nr->watch.gscn), rate) < 0)
-        return -1;
     if (!nr->look && !(nr->look = look_make())) {
         snprintf(nr->scan.problem, sizeof(nr->scan.problem), "Out of memory.");
         return -1;
     }
+    if (tune(app, nr_gscn_hz(nr->watch.gscn), rate) < 0)
+        return -1;
     nr->look->tuned_hz = app->applied.frequency_hz;
     nr->look->tuned_rate_hz = app->applied.sample_rate_hz;
+    nr->look->tuned_ppm = app->applied.ppm;
     nr->look->kept_from = acquisition_stream_position(&app->acq);
     nr->look->limit = monotonic_seconds() + LOOK_LIMIT_SECONDS;
     nr->next_look = 0.0;
@@ -568,13 +570,20 @@ static int watch_from_here(struct app *app) {
 
 int nr_show_cell(struct app *app, int entry) {
     const struct nr_scan_list *list = &app->nr.scan.list;
+    struct nr_watch before = app->nr.watch;
 
-    if (nr_scan_running(app) || entry < 0 || entry >= list->count)
+    if (entry < 0 || entry >= list->count)
         return -1;
     nr_watch_follow(&app->nr.watch, &list->found[entry]);
+    /* The scan has the receiver, and park() goes there after it. */
+    if (nr_scan_running(app))
+        return 0;
     debug_log_write("nr-watch", "pci %d at %.2f MHz", app->nr.watch.pci,
                     nr_gscn_hz(app->nr.watch.gscn) / 1e6);
-    return watch_from_here(app);
+    if (watch_from_here(app) == 0)
+        return 0;
+    app->nr.watch = before;
+    return -1;
 }
 
 /*
@@ -584,7 +593,7 @@ int nr_show_cell(struct app *app, int entry) {
  * rate is taken back.
  */
 static void park(struct app *app, const struct nr_band *band) {
-    const struct nr_band_scan *scan = &app->nr.scan;
+    struct nr_band_scan *scan = &app->nr.scan;
     int best = nr_scan_strongest(&scan->list);
     int rate = nr_rate_hz(band->spacing_khz);
     double hz = app->applied.frequency_hz;
@@ -592,8 +601,12 @@ static void park(struct app *app, const struct nr_band *band) {
     if (scan->moved) {
         if (app->applied.sample_rate_hz == NR_WIDE_RATE_HZ)
             tune(app, hz, (uint32_t)rate);
+        app->nr.elsewhere = 1;
         return;
     }
+    /* One picked while the scan ran may not have been heard again. */
+    if (!nr_scan_find(&scan->list, app->nr.watch.gscn, app->nr.watch.pci))
+        nr_watch_forget(app);
     if (app->nr.watch.gscn) {
         watch_from_here(app);
         return;
@@ -697,6 +710,13 @@ static void watch_step(struct app *app) {
         nr->elsewhere = 0;
         nr->look->kept_from = acquisition_stream_position(&app->acq);
         nr->look->limit = now + LOOK_LIMIT_SECONDS;
+    }
+    /* A new correction moves the offset, so the run before it is of something
+       else. */
+    if (app->applied.ppm != nr->look->tuned_ppm) {
+        nr_watch_restart(&nr->watch);
+        nr->look->tuned_ppm = app->applied.ppm;
+        nr->look->kept_from = acquisition_stream_position(&app->acq);
     }
     if (now < nr->next_look)
         return;

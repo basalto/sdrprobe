@@ -122,7 +122,7 @@ int nr_cell_search(const float *i_samples, const float *q_samples,
  */
 #define NR_PROFILE_COUNT 193       /* the peak, and 96 samples either side */
 #define NR_N_ID_1_COUNT 336
-#define NR_BLOCK_SUBCARRIERS_ALL 240
+#define NR_SYNC_BLOCK_SUBCARRIERS 240
 #define NR_BROADCAST_ELEMENTS (NR_MIB_SOFT_BITS / 2)
 
 struct nr_measure {
@@ -135,7 +135,7 @@ struct nr_measure {
     float profile[NR_PROFILE_COUNT];     /* the primary's score by place */
     float identity[NR_N_ID_1_COUNT];     /* the secondary's, by N_ID_1 */
     float index_fit[NR_MIB_BLOCKS];      /* the reference signal's, by index */
-    float channel_db[NR_BLOCK_SUBCARRIERS_ALL];     /* about its mean */
+    float channel_db[NR_SYNC_BLOCK_SUBCARRIERS];     /* about its mean */
     float element_i[NR_BROADCAST_ELEMENTS];         /* the channel taken out */
     float element_q[NR_BROADCAST_ELEMENTS];
 };

@@ -28,7 +28,8 @@ to have it live and with the other bands.
   within 1, at 2 and at 7 dB.
 - Cell 402 at 3620.64 MHz read -74 or -86 dBFS by where a look began. Its block
   0 is at the first and block 1 at the second, and a look is at whichever
-  correlates best, which is not the louder one. The page says which it is.
+  correlates best, which is not the louder one. The page says which the current
+  numbers are of; its least, mean and most are over every block heard.
 
 ## Not done
 

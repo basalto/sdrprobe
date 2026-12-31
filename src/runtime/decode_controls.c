@@ -232,8 +232,7 @@ int decode_nr_band(struct app *app, int number, char *error, size_t cap) {
 }
 
 int decode_nr_cell(struct app *app, int entry, char *error, size_t cap) {
-    if (!view_is_up(app, DECODE_NR, "5G", error, cap) ||
-        nr_is_scanning(app, error, cap))
+    if (!view_is_up(app, DECODE_NR, "5G", error, cap))
         return -1;
     if (entry < 0 || entry >= app->nr.scan.list.count) {
         snprintf(error, cap, "there is no cell %d on the list", entry);
@@ -241,7 +240,12 @@ int decode_nr_cell(struct app *app, int entry, char *error, size_t cap) {
     }
     /* It is about a scan, and this is no longer. */
     app->nr.scan.problem[0] = '\0';
-    return nr_show_cell(app, entry) < 0 ? refused(app, error, cap) : 0;
+    if (nr_show_cell(app, entry) == 0)
+        return 0;
+    if (!app->nr.scan.problem[0])
+        return refused(app, error, cap);
+    snprintf(error, cap, "%s", app->nr.scan.problem);
+    return -1;
 }
 
 void decode_scan_stop(struct app *app) {

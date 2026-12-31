@@ -58,9 +58,10 @@ compare.
 
 5G NR on n28 failed here, and only after a ticket had been written for it. Its
 synchronisation signals are 127 subcarriers, which is 1.905 MHz at 15 kHz
-spacing and fits, but 3.81 MHz at 30 kHz and does not. The spacing was assumed
-to be 15 kHz from memory; it was measured at 30. `.scratch/nr-cell-search/`
-has the whole of it.
+spacing and fits, but 3.81 MHz at 30 kHz and does not. A correlation over a
+recording said 30, and that was wrong: six cells there read at 15 on a B210
+(2026-12-31). It still fails, because the broadcast is 240 subcarriers and
+3.6 MHz wide at 15 kHz. `.scratch/nr-cell-search/` has the whole of it.
 
 DVB-T fails the same gate at 8 MHz, permanently.
 

@@ -38,8 +38,7 @@ const NrView = (function () {
         const cell = last.cells[tr.sectionRowIndex];
         selected = keyOf(cell);
         renderCells(last);
-        // The receiver is walking the band while a scan runs.
-        if (!last.scanning) sendCommand('nr cell ' + cell.entry);
+        sendCommand('nr cell ' + cell.entry);
       };
       for (const key of ['pss', 'sss', 'channel', 'index', 'scatter'])
         els.cc[key] = document.getElementById('nr-c-' + key);
@@ -64,6 +63,8 @@ const NrView = (function () {
   // What the rows show, so that they are rebuilt only when that changes.
   let rowSig = null, bandSig = null;
   let last = null;
+  // Whether there is anything for the charts to be of.
+  let measured = false;
   // The cell the receiver was on when the page last heard, so that the panel
   // goes along when it moves.
   let watched = null;
@@ -94,6 +95,7 @@ const NrView = (function () {
     for (const name of on ? CHART_STREAMS : SIGNAL_STREAMS) streams.push(name);
     if (typeof subscribeToActiveView === 'function') subscribeToActiveView();
     resizeCanvases();
+    if (on) clearCharts();
     renderMarkers();
   }
 
@@ -112,16 +114,33 @@ const NrView = (function () {
   const TRACE = '#5adcc8';
   const SERIES = {
     nr_pss: { key: 'pss', lower: 0, upper: 1, color: TRACE,
-              name: (i) => 'sample ' + (i > 96 ? '+' : '') + (i - 96)
-                + ' from where it was found' },
+              name: (i, n) => {
+                const from = i - (n - 1) / 2;
+                return 'sample ' + (from > 0 ? '+' : '') + from
+                  + ' from where it was found';
+              } },
     nr_sss: { key: 'sss', lower: 0, upper: 1, color: TRACE,
               name: (i) => 'N_ID_1 ' + i },
     nr_channel: { key: 'channel', lower: -25, upper: 15, color: TRACE,
                   unit: ' dB',
-                  name: (i) => 'subcarrier ' + (i + 1) + ' of 240' },
+                  name: (i, n) => 'subcarrier ' + (i + 1) + ' of ' + n },
     nr_index: { key: 'index', lower: 0, upper: 1, color: '#a9c5d6',
                 bars: true, name: (i) => 'reference signal ' + i },
   };
+
+  function drawScatter(x, y) {
+    drawPointsChart(elements().cc.scatter, x, y, { xMax: 2, yMax: 2,
+      round: true, color: TRACE,
+      name: (i, q) => 'I ' + i.toFixed(2) + '   Q ' + q.toFixed(2) });
+  }
+
+  // Nothing is sent while there is nothing measured, so what a chart had of
+  // the last cell would stay under the next one's name.
+  function clearCharts() {
+    for (const kind in SERIES)
+      drawSeriesChart(elements().cc[SERIES[kind].key], [], SERIES[kind]);
+    drawScatter([], []);
+  }
 
   function chartCell(key, label) {
     return '<div style="min-width:0;min-height:0;display:flex;'
@@ -168,6 +187,8 @@ const NrView = (function () {
     renderBands(s);
     marks = s.marks;
     renderMarkers();
+    if (measured && !s.measured) clearCharts();
+    measured = s.measured;
     last = s;
     renderCells(s);
   }
@@ -177,11 +198,7 @@ const NrView = (function () {
     const sig = s.band + ':' + s.bands.join();
     if (sig === bandSig) return;
     bandSig = sig;
-    elements().bands.innerHTML = s.bands.map((b) =>
-      '<button data-band="' + b + '" aria-pressed="' + (b === s.band)
-      + '" style="' + TOOL_BUTTON + 'margin-right:8px'
-      + (b === s.band ? ';color:#63e4aa;border-color:#63e4aa' : '')
-      + '">Band ' + b + '</button>').join('');
+    elements().bands.innerHTML = bandButtons(s.bands, s.band);
   }
 
   // One cell, beside the list. The measurements are of the watched one, so for
@@ -192,7 +209,8 @@ const NrView = (function () {
     e.which.textContent = cell ? 'PCI ' + cell.pci + ' at '
       + (cell.hz / 1e6).toFixed(2) + ' MHz' : 'no cell yet';
     e.sib1.textContent = cell ? cell.sib1_says : '';
-    e.watch.textContent = s.watch_note;
+    // Before one is measured the two notes are the same.
+    e.watch.textContent = mine ? s.watch_note : s.other_note;
     renderRows(e.measures, s.measures.map(([name, ...values]) => [
       '<td style="color:' + LABEL + '">' + escapeHtml(name) + '</td>',
       ...values.map((v, i) => '<td style="text-align:right;color:'
@@ -214,6 +232,7 @@ const NrView = (function () {
     const now = on ? keyOf(on) : null;
     if (now !== watched) {
       watched = now;
+      clearCharts();
       if (now) selected = now;
     }
     // The first until the reader picks one, and again if theirs is dropped.
@@ -312,10 +331,7 @@ const NrView = (function () {
       else if (SERIES[msg.kind]) {
         const as = SERIES[msg.kind];
         drawSeriesChart(elements().cc[as.key], msg.data, as);
-      } else if (msg.kind === 'nr_scatter')
-        drawPointsChart(elements().cc.scatter, msg.x, msg.y, { xMax: 2,
-          yMax: 2, round: true, color: TRACE,
-          name: (i, q) => 'I ' + i.toFixed(2) + '   Q ' + q.toFixed(2) });
+      } else if (msg.kind === 'nr_scatter') drawScatter(msg.x, msg.y);
       else if (msg.kind === 'state') {
         if (msg.state.type === 'nr_state') renderState(msg.state);
         else if (msg.state.type === 'receiver_state') renderAxis(msg.state);

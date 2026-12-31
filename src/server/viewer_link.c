@@ -1502,7 +1502,7 @@ void viewer_link_publish_nr_charts(struct viewer_link *link,
                    tuning_generation, now_ms, NR_N_ID_1_COUNT, m->identity,
                    NULL);
     publish_binary(link, VIEWER_STREAM_NR_CHANNEL, VIEWER_MESSAGE_NR_CHANNEL,
-                   tuning_generation, now_ms, NR_BLOCK_SUBCARRIERS_ALL,
+                   tuning_generation, now_ms, NR_SYNC_BLOCK_SUBCARRIERS,
                    m->channel_db, NULL);
     publish_binary(link, VIEWER_STREAM_NR_INDEX, VIEWER_MESSAGE_NR_INDEX,
                    tuning_generation, now_ms, NR_MIB_BLOCKS, m->index_fit,
@@ -2352,12 +2352,14 @@ void viewer_link_publish_nr_state(struct viewer_link *link,
                     "\"band\":%d,\"lower_hz\":%.0f,\"upper_hz\":%.0f,"
                     "\"can_start\":%s,\"scanning\":%s,"
                     "\"ended_badly\":%s,\"note\":\"%s\","
-                    "\"watch_note\":\"%s\",\"bands\":[",
+                    "\"measured\":%s,\"watch_note\":\"%s\","
+                    "\"other_note\":\"%s\",\"bands\":[",
                     (unsigned long long)now_ms, nvm->band, nvm->lower_hz,
                     nvm->upper_hz, nvm->can_start ? "true" : "false",
                     nvm->scanning ? "true" : "false",
                     nvm->ended_badly ? "true" : "false", note,
-                    nvm->watch_note);
+                    nvm->chart.valid ? "true" : "false", nvm->watch_note,
+                    nvm->other_note);
     if (used <= 0 || (size_t)used >= sizeof(json))
         return;
     for (i = 0; i < nvm->band_count; i++)

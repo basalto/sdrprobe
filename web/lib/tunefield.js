@@ -38,6 +38,15 @@ function createTuneField(opts) {
 // `before` and `after` are for the buttons that sit either side of it.
 const TOOL_BUTTON = 'background:#16202c;color:#8291a0;border:1px solid '
   + '#232f3b;font:14px monospace;padding:6px 16px;cursor:pointer;';
+
+// One button for each band there is to scan, the picked one lit.
+function bandButtons(bands, picked) {
+  return bands.map((b) => '<button data-band="' + b + '" aria-pressed="'
+    + (b === picked) + '" style="' + TOOL_BUTTON + 'margin-right:8px'
+    + (b === picked ? ';color:#63e4aa;border-color:#63e4aa' : '')
+    + '">Band ' + b + '</button>').join('');
+}
+
 function tuneFieldMarkup(id, before, after) {
   return '<span id="' + id + '-tuning" style="margin-left:16px;display:none">'
     + (before || '')
