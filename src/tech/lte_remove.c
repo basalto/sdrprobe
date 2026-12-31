@@ -334,6 +334,20 @@ static float share_left(const float *i_samples, const float *q_samples,
     return whole > rest ? (float)(rest / whole) : 1.0f;
 }
 
+void lte_remainder_share(const struct lte_remainder *left,
+                         const float *i_samples, const float *q_samples,
+                         struct lte_cell *cell) {
+    size_t primary = cell->subframe0_start + LTE_PSS_USEFUL_OFFSET;
+    float share = share_left(i_samples, q_samples, left, primary);
+
+    cell->pss_correlation *= sqrtf(share);
+    cell->pss_runner_up *= sqrtf(share);
+    share = share_left(i_samples, q_samples, left,
+                       primary - LTE_SSS_LEAD_NORMAL);
+    cell->sss_correlation *= share;
+    cell->sss_runner_up *= share;
+}
+
 int lte_cells_read(const float *i_samples, const float *q_samples,
                    size_t pair_count, double sample_rate, float full_scale,
                    struct lte_remainder *under,
@@ -367,8 +381,6 @@ int lte_cells_read(const float *i_samples, const float *q_samples,
     for (i = 0; i < found; i++) {
         struct lte_cell_read *entry;
         struct lte_mib mib;
-        size_t primary = cells[i].subframe0_start + LTE_PSS_USEFUL_OFFSET;
-        float left;
 
         for (k = 0; k < count && out[k].cell.pci != cells[i].pci; k++)
             ;
@@ -380,13 +392,7 @@ int lte_cells_read(const float *i_samples, const float *q_samples,
         entry->cell = cells[i];
         entry->mib = mib;
         entry->read = 1;
-        left = share_left(i_samples, q_samples, under, primary);
-        entry->cell.pss_correlation *= sqrtf(left);
-        entry->cell.pss_runner_up *= sqrtf(left);
-        left = share_left(i_samples, q_samples, under,
-                          primary - LTE_SSS_LEAD_NORMAL);
-        entry->cell.sss_correlation *= left;
-        entry->cell.sss_runner_up *= left;
+        lte_remainder_share(under, i_samples, q_samples, &entry->cell);
         count += k == count;
     }
     return count;

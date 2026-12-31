@@ -524,7 +524,49 @@ static void test_an_operator_belongs_to_its_cell(void) {
                6 * strlen("999 / 999 (reserved)") + 5 * 2);
 }
 
+static void test_the_cells_of_the_carrier(void) {
+    struct lte_view_model m;
+    struct lte_mib mib;
+
+    blank();
+    m = build(796000000u);
+    check_int("none", m.here_count, 0);
+    lte.session.cell_valid = 1;
+    lte.session.cell.pci = 158;
+    lte.session.carrier_count = 2;
+    lte.session.carrier[0].pci = 59;
+    lte.session.carrier[1].pci = 158;
+    m = build(796000000u);
+    check_int("two", m.here_count, 2);
+    check_int("one is not shown", m.here[0].shown, 0);
+    check_int("the other is", m.here[1].shown, 1);
+    check_int("which nobody picked", m.here[1].picked, 0);
+    check_str("nor has it said whose it is", m.here[1].operators, "");
+    check_str("and nothing was taken out", m.cell_under, "");
+
+    lte.session.have_wanted = 1;
+    lte.session.wanted_pci = 158;
+    lte.session.have_over = 1;
+    lte.session.over_pci = 59;
+    memset(&mib, 0, sizeof(mib));
+    mib.bandwidth_prb = 50;
+    lte_sib1_session_observe(&lte.sib1, 796000000u, &lte.session.cell, &mib);
+    lte.sib1.cells[0].outcome = LTE_SIB1_ANSWERED;
+    lte.sib1.cells[0].message.plmn_count = 1;
+    strcpy(lte.sib1.cells[0].message.plmn[0].mcc, "001");
+    strcpy(lte.sib1.cells[0].message.plmn[0].mnc, "01");
+    m = build(796000000u);
+    check_int("picked", m.here[1].picked, 1);
+    check_int("and only that one", m.here[0].picked, 0);
+    check_str("whose it is", m.here[1].operators, "001-01");
+    check_str("what it was under", m.cell_under,
+              "Measured with the stronger cell 59 taken out.");
+    m = build(801000000u);
+    check_str("an answer is about one carrier", m.here[1].operators, "");
+}
+
 int main(void) {
+    test_the_cells_of_the_carrier();
     test_the_tuned_band_is_not_the_picked_band();
     test_the_analysis_charts_are_carried();
     test_a_cell_that_will_not_speak_is_its_own_answer();

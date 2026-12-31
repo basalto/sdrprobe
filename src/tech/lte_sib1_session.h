@@ -87,6 +87,16 @@ void lte_sib1_session_observe(struct lte_sib1_session *s, uint32_t frequency_hz,
                               const struct lte_cell *cell,
                               const struct lte_mib *mib);
 
+/* Another cell of that carrier, whose broadcast has been believed. It does not
+   become the current one: it is what the current one may be under. */
+void lte_sib1_session_know(struct lte_sib1_session *s, uint32_t frequency_hz,
+                           const struct lte_cell *cell,
+                           const struct lte_mib *mib);
+
+/* What is known of the cell with this identity, or NULL. */
+const struct lte_sib1_cell *
+lte_sib1_session_cell(const struct lte_sib1_session *s, int pci);
+
 /* A cell found in a block, and its broadcast or NULL as above. */
 struct lte_sib1_sighting {
     const struct lte_cell *cell;

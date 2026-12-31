@@ -157,6 +157,8 @@ int decode_gsm_select(struct app *app, int arfcn, char *error, size_t cap);
 int decode_lte_band(struct app *app, int number, char *error, size_t cap);
 int decode_lte_read_again(struct app *app, char *error, size_t cap);
 int decode_lte_select(struct app *app, int row, char *error, size_t cap);
+/* One cell of the carrier the LTE view is on, or with -1 any of them. */
+int decode_lte_cell(struct app *app, int pci, char *error, size_t cap);
 /* Records the way that view's own button does. `seconds` is SRD's; the others
    always take the button's two. */
 int decode_record(struct app *app, enum decode_kind kind, double seconds,
@@ -353,6 +355,7 @@ void park_in_band(struct app *app);
 int scan_start(struct app *app, enum lte_scan_purpose purpose, double now);
 void scan_stop(struct app *app);
 void scan_select(struct app *app, int row);
+void lte_show_cell(struct app *app, int pci);
 
 /*
  * One block: convert it, measure it, and say whether a spectrum came out.

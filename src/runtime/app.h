@@ -596,7 +596,7 @@ struct lte_view {
     uint32_t sib1_tuned_hz;     /* where the borrowing left the receiver */
     struct lte_sib1_work sib1_work;
     struct lte_narrow_run narrow;   /* a wide capture, for the narrow chain */
-    struct lte_remainder remainder; /* a scan's block without the cells read */
+    struct lte_remainder remainder; /* a block without the cells read */
     /* The identity a scripted run has already printed. The search finds the
        same cell in every block, and a line each would bury the message. This
        is the printer's business, not the decode's, so it stays here. */

@@ -228,6 +228,11 @@ const HELP = {
         + 'identity, sampling faster for a moment. Click a row to tune to '
         + 'that cell. The button stops a scan that is running.',
         'lte-scan'],
+      ['Cells here', 'every cell of this frequency whose broadcast has been '
+        + 'read, looked for about once a second, the ones a stronger cell '
+        + 'covers as well. Green is the one the panels are about. Click one to '
+        + 'keep the panels on it, and again to go back to whichever is found '
+        + 'first. A cell says whose it is once it has been shown.', 'lte-here'],
       ['Cell search', 'the cell identity, and how clearly its two '
         + 'synchronisation signals were found.'],
       ['Broadcast', 'what the cell says about itself. It is shown once two '

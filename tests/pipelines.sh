@@ -198,6 +198,20 @@ else
     fi
 fi
 
+# Two cells on one primary sequence: the search names 59, and 158 is under it.
+if have testfiles/lte_b7_two_cells.bin; then
+    checked
+    lte=$(run headless --file testfiles/lte_b7_two_cells.bin --earfcn 2950 \
+              --decode --once)
+    if printf '%s\n' "$lte" | grep -q "^LTE  cell 59 " &&
+       printf '%s\n' "$lte" | grep -q "^LTE  also cell 158 here"; then
+        report "lte_b7_two_cells.bin" "cell 59, and 158 under it"
+    else
+        fail "lte_b7_two_cells did not read 59 and 158; got: \
+$(printf '%s\n' "$lte" | grep '^LTE  ')"
+    fi
+fi
+
 # An LTE run is refused on any sample rate but LTE's own: the plugin's
 # arithmetic is that grid, and resampling silently would be worse than saying
 # no (ADR-0014).

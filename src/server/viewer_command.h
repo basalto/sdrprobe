@@ -119,6 +119,10 @@ enum viewer_action {
     VIEWER_ACTION_GSM_BACK,
     VIEWER_ACTION_LTE_BAND,
     VIEWER_ACTION_LTE_READ_AGAIN,
+    /* `lte cell <pci>` shows one cell of the carrier, and `lte any` whichever
+       the search names. */
+    VIEWER_ACTION_LTE_CELL,
+    VIEWER_ACTION_LTE_ANY,
     VIEWER_ACTION_GSM_RECORD,
     VIEWER_ACTION_LTE_RECORD,
     VIEWER_ACTION_ADSB_RECORD,

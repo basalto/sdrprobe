@@ -403,7 +403,7 @@ C sources and headers live in `src/`; hardware-free DSP test sources live in
   `--lte-chain` says `from hold` or `from search` on each cell's line.
 - `src/tech/lte_remove.h` / `src/tech/lte_remove.c` — a cell that has been read,
   taken out of the samples, and the cells under it. For the band scan's second
-  looks and its last pass. On the wide grid `lte_sib1_find()` does the same with
+  looks and its last pass, and once a second in `lte_session`. On the wide grid `lte_sib1_find()` does the same with
   the other cells the session knows of. `src/tech/lte_block_code.h` is the space-frequency block code,
   which this and `lte_sib1.c` need to rebuild what a cell sent.
 - `src/tech/lte_mib.h` / `src/tech/lte_mib.c` — the LTE Master Information Block, the
@@ -431,6 +431,9 @@ C sources and headers live in `src/`; hardware-free DSP test sources live in
   a band scan ends by asking every cell it found
   (`src/runtime/lte_whose_runtime.c`), which fills the operator, tracking area
   and cell identity columns of its list and the `sib1` lines of `--lte-scan`.
+  **Cells here** lists every cell of the carrier whose broadcast has been read,
+  those under a stronger one too; a click keeps the panels on one
+  (`lte cell <pci>`), and another lets go (`lte any`).
   **Read again** (`lte again`) asks once more;
   `make probe-lte-sib1 FILE_SIB1= RATE_SIB1=` walks a recording.
 - `src/tech/lte_turbo.{c,h}` / `src/tech/lte_transport.{c,h}` — the chain above the MIB,

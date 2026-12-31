@@ -177,6 +177,26 @@ int decode_lte_select(struct app *app, int row, char *error, size_t cap) {
     return 0;
 }
 
+int decode_lte_cell(struct app *app, int pci, char *error, size_t cap) {
+    const struct lte_session *s = &app->lte.session;
+    int i;
+
+    if (!view_is_up(app, DECODE_LTE, "LTE", error, cap))
+        return -1;
+    if (app->lte.scan.running) {
+        snprintf(error, cap, "a band scan is running; stop it first");
+        return -1;
+    }
+    for (i = 0; i < s->carrier_count && s->carrier[i].pci != pci; i++)
+        ;
+    if (pci >= 0 && i == s->carrier_count) {
+        snprintf(error, cap, "cell %d has not been read on this carrier", pci);
+        return -1;
+    }
+    lte_show_cell(app, pci);
+    return 0;
+}
+
 int decode_nr_scan(struct app *app, char *error, size_t cap) {
     if (!view_is_up(app, DECODE_NR, "5G", error, cap))
         return -1;

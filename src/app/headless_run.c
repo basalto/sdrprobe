@@ -168,6 +168,21 @@ static void print_chain_sib1(const struct app *app)
  * advances, so consecutive lines are the cell's clock ticking rather than
  * repetition.
  */
+static void print_other_cells(const struct lte_session *s)
+{
+    static uint8_t printed[LTE_PCI_COUNT];
+    int i;
+
+    for (i = 0; i < s->carrier_count; i++) {
+        const struct lte_carrier_cell *c = &s->carrier[i];
+
+        if (c->pci != s->cell.pci && !printed[c->pci]++)
+            printf("LTE  also cell %d here  PSS %.2f  SSS %.2f\n", c->pci,
+                   (double)c->cell.pss_correlation,
+                   (double)c->cell.sss_correlation);
+    }
+}
+
 static void print_lte(struct app *app, double now)
 {
     uint64_t cells_before = app->lte.session.cells_found;
@@ -199,6 +214,7 @@ static void print_lte(struct app *app, double now)
                lte_phich_resource_name(mib->phich_resource_sixths),
                mib->system_frame_number, mib->antenna_ports,
                mib->antenna_ports == 1 ? "" : "s");
+    print_other_cells(&app->lte.session);
     if (settled)
         print_sib1(app);
 }

@@ -32,10 +32,47 @@ static int same_config(const struct lte_control_config *a,
            a->phich_extended == b->phich_extended;
 }
 
+static int place_of(const struct lte_sib1_session *s, int pci) {
+    int at;
+
+    for (at = 0; at < s->count && s->cells[at].cell.pci != pci; at++)
+        ;
+    return at;
+}
+
+const struct lte_sib1_cell *
+lte_sib1_session_cell(const struct lte_sib1_session *s, int pci) {
+    int at = s ? place_of(s, pci) : 0;
+
+    return s && at < s->count ? &s->cells[at] : NULL;
+}
+
+static void describe(struct lte_sib1_cell *out, const struct lte_cell *cell,
+                     const struct lte_mib *mib) {
+    memset(out, 0, sizeof(*out));
+    out->cell.pci = cell->pci;
+    out->cell.prb = mib->bandwidth_prb;
+    out->cell.ports = mib->antenna_ports;
+    out->cell.phich_sixths = mib->phich_resource_sixths;
+    out->cell.phich_extended = mib->phich_extended;
+    out->rate_needed_hz =
+        (uint32_t)(lte_rate_factor(out->cell.prb) * LTE_SAMPLE_RATE_HZ);
+}
+
+void lte_sib1_session_know(struct lte_sib1_session *s, uint32_t frequency_hz,
+                           const struct lte_cell *cell,
+                           const struct lte_mib *mib) {
+    if (!s || !cell || !mib || cell->extended_cp || s->borrowed ||
+        !lte_sib1_session_on_carrier(s, frequency_hz) ||
+        s->count == LTE_SIB1_CELLS || place_of(s, cell->pci) < s->count)
+        return;
+    describe(&s->cells[s->count++], cell, mib);
+}
+
 void lte_sib1_session_observe(struct lte_sib1_session *s, uint32_t frequency_hz,
                               const struct lte_cell *cell,
                               const struct lte_mib *mib) {
-    struct lte_control_config config;
+    struct lte_sib1_cell found;
     int at;
 
     if (!s || !cell || s->borrowed)
@@ -46,9 +83,7 @@ void lte_sib1_session_observe(struct lte_sib1_session *s, uint32_t frequency_hz,
     }
     s->frequency_offset_hz = cell->frequency_offset_hz;
     s->extended_cp = cell->extended_cp;
-    for (at = 0; at < s->count; at++)
-        if (s->cells[at].cell.pci == cell->pci)
-            break;
+    at = place_of(s, cell->pci);
     if (at >= s->count || !s->have_current || s->current != at)
         memset(&s->combine, 0, sizeof(s->combine));
     s->have_current = at < s->count;
@@ -57,13 +92,8 @@ void lte_sib1_session_observe(struct lte_sib1_session *s, uint32_t frequency_hz,
     if (!mib || cell->extended_cp)
         return;
 
-    memset(&config, 0, sizeof(config));
-    config.pci = cell->pci;
-    config.prb = mib->bandwidth_prb;
-    config.ports = mib->antenna_ports;
-    config.phich_sixths = mib->phich_resource_sixths;
-    config.phich_extended = mib->phich_extended;
-    if (s->have_current && same_config(&s->cells[at].cell, &config))
+    describe(&found, cell, mib);
+    if (s->have_current && same_config(&s->cells[at].cell, &found.cell))
         return;
     if (!s->have_current) {
         if (s->count == LTE_SIB1_CELLS) {
@@ -74,10 +104,7 @@ void lte_sib1_session_observe(struct lte_sib1_session *s, uint32_t frequency_hz,
         at = s->count++;
     }
     memset(&s->combine, 0, sizeof(s->combine));
-    memset(&s->cells[at], 0, sizeof(s->cells[at]));
-    s->cells[at].cell = config;
-    s->cells[at].rate_needed_hz =
-        (uint32_t)(lte_rate_factor(config.prb) * LTE_SAMPLE_RATE_HZ);
+    s->cells[at] = found;
     s->current = at;
     s->have_current = 1;
 }

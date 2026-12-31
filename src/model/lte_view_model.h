@@ -7,6 +7,7 @@
 #include "tech/lte_findings.h"
 #include "tech/lte_mib.h"
 #include "tech/lte_scan.h"
+#include "tech/lte_session.h"
 #include "tech/lte_stats.h"
 
 /*
@@ -92,6 +93,15 @@ struct lte_view_found {
     char cell_identity[12];
 };
 
+/* A cell of the carrier tuned to. The operators are empty until it has been
+   shown long enough to be asked. */
+struct lte_view_here {
+    int pci;
+    int shown;                  /* the panels are about it */
+    int picked;                 /* and will be until another is picked */
+    char operators[LTE_VIEW_MODEL_OPERATORS];
+};
+
 struct lte_view_model {
     /* Where the receiver is, in the terms this screen uses. `earfcn` is 0
        when the tuning is not on the raster at all. */
@@ -137,6 +147,13 @@ struct lte_view_model {
     double crystal_ppm;
     int crystal_subcarriers;
     double cell_age_seconds;
+    /* The stronger cell on the same signals that was taken out of the samples
+       to measure this one, or empty. */
+    char cell_under[96];
+
+    /* Every cell of this carrier whose broadcast has been believed. */
+    int here_count;
+    struct lte_view_here here[LTE_SESSION_CARRIER_CELLS];
 
     /* What each measurement has done since the identity last changed. */
     int stats_valid;

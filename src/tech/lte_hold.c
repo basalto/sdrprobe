@@ -160,3 +160,11 @@ int lte_hold_recall(struct lte_hold *h, const struct lte_hold_block *block,
     }
     return count;
 }
+
+int lte_hold_find(struct lte_hold *h, const struct lte_hold_block *block,
+                  int pci, struct lte_cell *out) {
+    struct lte_held *held = h ? held_cell(h, pci) : NULL;
+
+    return held && block && block->place.known && out &&
+           recall_one(held, block, out);
+}

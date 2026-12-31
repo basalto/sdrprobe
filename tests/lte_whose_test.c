@@ -174,11 +174,16 @@ size_t lte_narrow_add(struct lte_narrow_run *run,
     (void)run; (void)in;
     return 0;
 }
+void lte_session_want(struct lte_session *s, uint32_t carrier_hz, int pci) {
+    (void)s; (void)carrier_hz; (void)pci;
+}
 int lte_session_feed(struct lte_session *s, const float *i_samples,
                      const float *q_samples, size_t pair_count,
                      double sample_rate, float full_scale,
                      const struct lte_place *place, double now,
-                     struct lte_trace *trace, struct lte_session_event *out) {
+                     struct lte_remainder *room, struct lte_trace *trace,
+                     struct lte_session_event *out) {
+    (void)room;
     (void)s; (void)i_samples; (void)q_samples; (void)pair_count;
     (void)sample_rate; (void)full_scale; (void)place; (void)now; (void)trace;
     (void)out;

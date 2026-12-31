@@ -145,4 +145,9 @@ int lte_hold_recall(struct lte_hold *h, const struct lte_hold_block *block,
                     const struct lte_cell *known, int known_count,
                     struct lte_cell *out, int max);
 
+/* One held cell, by its identity: 1 with `out` filled when it is in this block.
+   As above, whoever tries it says how it went. */
+int lte_hold_find(struct lte_hold *h, const struct lte_hold_block *block,
+                  int pci, struct lte_cell *out);
+
 #endif
