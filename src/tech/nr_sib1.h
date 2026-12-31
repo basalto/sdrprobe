@@ -64,4 +64,16 @@ int nr_sib1_read(const float *i_samples, const float *q_samples,
                  const struct nr_control_look *look, struct nr_shared_sum *sum,
                  struct nr_sib1_block *out);
 
+/*
+ * Take a SIB1 that nr_sib1_read() read out of the samples, and the control
+ * message that points to it. Cells of one frequency may send theirs in the same
+ * slot and on the same blocks, and then a weaker one's is under the stronger's.
+ * The rest of what the cell sends stays. Returns 0, or -1 with nothing changed
+ * when `look` and `block` are not of a SIB1 that read.
+ */
+int nr_sib1_remove(float *i_samples, float *q_samples, size_t pair_count,
+                   const struct nr_cell *cell,
+                   const struct nr_control_look *look,
+                   const struct nr_sib1_block *block);
+
 #endif

@@ -1,6 +1,6 @@
 /*
  * 5G's control channel and SIB1 out of samples: planted ones, where every
- * look's place is known, and six cells recorded on air.
+ * look's place is known, and seven cells recorded on air.
  */
 #include <math.h>
 #include <stdio.h>
@@ -359,6 +359,107 @@ static void test_planted_sib1(void) {
     plant_at(30);
 }
 
+/* What samples `from` to `to` hold. */
+static double energy(long from, long to) {
+    double sum = 0.0;
+
+    for (; from < to; from++)
+        sum += (double)air_i[from] * air_i[from] +
+               (double)air_q[from] * air_q[from];
+    return sum;
+}
+
+/* Two cells of one frequency that send in one slot and on the same blocks, the
+   second `level` times as strong: its message is found once the first's is
+   taken out. */
+static void test_a_cell_under_another(void) {
+    static const struct { int spacing, control_set; double level; } cases[] = {
+        { 15, 2, 0.25 }, { 30, 12, 0.25 }
+    };
+    static const struct nr_control_candidate at = { 8, 0 };
+    static uint8_t messages[2][NR_SHARED_BITS_MAX];
+    const double centre = 760.95e6;
+    const long frame = 100000;
+    size_t c;
+    long n;
+    int k;
+
+    for (k = 0; k < NR_SHARED_BITS_MAX; k++) {
+        messages[0][k] = k * k / 7 & 1;
+        messages[1][k] = k * k / 5 & 1;
+    }
+    for (c = 0; c < sizeof(cases) / sizeof(cases[0]); c++) {
+        struct nr_assignment sent = { 0, 6, 0, 0, 0, 0, 0, 0 };
+        struct nr_control_look first = { 0 }, second = { 0 };
+        static struct nr_sib1_block block;
+        struct nr_cell cells[2];
+        struct nr_shared shared;
+        int slot = 5 * cases[c].spacing / 15;
+        double before;
+        long place;
+
+        plant_at(cases[c].spacing);
+        place = frame + slot * slot_pairs;
+        nr_shared_from(&sent, 2, &shared);
+        quiet();
+        /* The weaker one first, and then all there is turned down. */
+        for (k = 1; k >= 0; k--) {
+            cells[k] = cell_with(cases[c].control_set, 4, 0, frame, 912);
+            cells[k].pci = k ? 146 : 144;
+            cells[k].mib.first_dmrs_symbol = 2;
+            plant(&sent, cases[c].control_set, cells[k].pci, slot, 0, &at,
+                  place, middle_of(&cells[k]));
+            plant_shared(&shared, cases[c].control_set, cells[k].pci, slot,
+                         place, middle_of(&cells[k]), centre, messages[k]);
+            for (n = place; k && n < place + slot_pairs; n++) {
+                air_i[n] *= (float)cases[c].level;
+                air_q[n] *= (float)cases[c].level;
+            }
+        }
+        for (k = look_for(&cells[1]) - 1; k >= 0; k--)
+            check_int("the weaker one is not read", looks[k].read, 0);
+        for (k = look_for(&cells[0]) - 1; k >= 0; k--)
+            if (looks[k].read)
+                first = looks[k];
+        check_int("the stronger one is", first.read, 1);
+        check_int("and its SIB1", nr_sib1_read(air_i, air_q, PAIRS, centre,
+                                               &cells[0], &first, NULL,
+                                               &block), 1);
+        check_int("which is taken out", nr_sib1_remove(air_i, air_q, PAIRS,
+                                                       &cells[0], &first,
+                                                       &block), 0);
+        for (k = look_for(&cells[1]) - 1; k >= 0; k--)
+            if (looks[k].read)
+                second = looks[k];
+        check_int("then the weaker one is read", second.read, 1);
+        check_true("as it was sent", !memcmp(&second.assignment, &sent,
+                                             sizeof(sent)));
+        check_int("and its SIB1", nr_sib1_read(air_i, air_q, PAIRS, centre,
+                                               &cells[1], &second, NULL,
+                                               &block), 1);
+        check_true("which is its own", !memcmp(block.bits, messages[1],
+                                               (size_t)shared.bits));
+
+        /* And one alone leaves next to nothing. */
+        quiet();
+        plant(&sent, cases[c].control_set, 144, slot, 0, &at, place,
+              middle_of(&cells[0]));
+        plant_shared(&shared, cases[c].control_set, 144, slot, place,
+                     middle_of(&cells[0]), centre, messages[0]);
+        before = energy(place, place + slot_pairs);
+        nr_sib1_read(air_i, air_q, PAIRS, centre, &cells[0], &first, NULL,
+                     &block);
+        nr_sib1_remove(air_i, air_q, PAIRS, &cells[0], &first, &block);
+        check_msg(energy(0, PAIRS) < 1e-3 * before,
+                  "%.4f of it is left\n", energy(0, PAIRS) / before);
+        first.read = 0;
+        check_int("nothing read, nothing taken out",
+                  nr_sib1_remove(air_i, air_q, PAIRS, &cells[0], &first,
+                                 &block), -1);
+    }
+    plant_at(30);
+}
+
 /* This search space runs from slot 14 on into the frame after. */
 static void test_a_slot_past_the_frame(void) {
     struct nr_cell cell = cell_with(12, 6, 5, 100000, 40);
@@ -409,7 +510,7 @@ static void test_what_it_will_not_look_for(void) {
 }
 
 /* The operator and the band only: the rest names a mast, and this repository is
-   public. */
+   public. What read is then taken out, for the weaker cells after it. */
 static void check_whose(const struct nr_cell *cell,
                         const struct nr_control_look *look, double centre_hz,
                         const char *network, int band) {
@@ -423,6 +524,7 @@ static void check_whose(const struct nr_cell *cell,
     check_str("country", m.plmn[0].mcc, "268");
     check_str("network", m.plmn[0].mnc, network);
     check_int("in the band it was heard in, or none", m.band, band);
+    nr_sib1_remove(air_i, air_q, PAIRS, cell, look, &block);
 }
 
 /* What a cell's strongest message says, and the SIB1 it points to. A `band`
@@ -528,9 +630,10 @@ static void test_on_air(void) {
         { 191, 640, 2, 0, 3, 29, 0, 1, "03", 28 },
     };
     /* The second of its message's two symbols is under something 90 times as
-       strong. */
+       strong, and 146's is under 144's as well. */
     static const struct said drowned[] = {
         { 144, 912, 5, 0, 0, 6, 0, 0, "06", 0 },
+        { 146, 912, 5, 0, 0, 6, 0, 0, "06", 0 },
     };
 
     static const int due_at_30[2] = { 432, 434 }, due_at_15[2] = { 640, 640 };
@@ -540,7 +643,7 @@ static void test_on_air(void) {
               due_at_30, 0);
     recording("testfiles/nr_n28_control.bin", 28, 783750000u, at_15, 2,
               due_at_15, 2);
-    recording("testfiles/nr_n28_loud_symbol.bin", 28, 760950000u, drowned, 1,
+    recording("testfiles/nr_n28_loud_symbol.bin", 28, 760950000u, drowned, 2,
               due_drowned, 0);
 }
 
@@ -552,6 +655,7 @@ int main(void) {
     test_a_planted_message();
     test_a_symbol_drowned();
     test_planted_sib1();
+    test_a_cell_under_another();
     test_a_slot_past_the_frame();
     test_a_block_in_odd_frames();
     test_what_it_will_not_look_for();

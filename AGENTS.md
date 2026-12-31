@@ -375,7 +375,8 @@ C sources and headers live in `src/`; hardware-free DSP test sources live in
   carried. SIB1 at its block's own spacing, 15 or 30 kHz, and not mixed.
 - `src/tech/nr_sib1.h` / `src/tech/nr_sib1.c` — that message out of samples at
   30.72 MS/s, for a cell whose Master Information Block has been read, and then
-  SIB1's bits out of the shared channel it points to. `--nr-scan` and `make
+  SIB1's bits out of the shared channel it points to. `nr_sib1_remove()` takes
+  both out of the samples again, for a cell under it. `--nr-scan` and `make
   probe-nr-sib1` call it.
 - `src/tech/packed_bits.h` — the bit reader LTE's and 5G's SIB1 messages share.
 - `src/tech/nr_ldpc.h` / `src/tech/nr_ldpc.c` — 5G's low-density parity-check

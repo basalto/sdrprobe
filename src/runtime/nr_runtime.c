@@ -45,8 +45,8 @@ struct nr_look {
     double limit;
     uint32_t tuned_hz, tuned_rate_hz;
     double tuned_ppm;            /* the watch's: a scan is over sooner */
-    /* As received, and as searched, which is the same samples or a copy at the
-       search's rate. */
+    /* As received, less any SIB1 taken out, and as searched, which is the same
+       samples or a copy at the search's rate. */
     float *i, *q, *magnitude;
     int spacing_khz;
     int factor;                  /* the one rate over the other */
@@ -228,53 +228,86 @@ static int look_search(const struct nr_look *look, const double *references,
 }
 
 /* What `cell` says in SIB1, if this look holds one that reads, alone or with
-   those before it. */
-static int read_sib1(const struct nr_look *look, double centre_hz,
+   those before it. With `remove` every one that reads goes out of the look's
+   samples, for the cells under it. */
+static int read_sib1(struct nr_look *look, double centre_hz,
                      const struct nr_cell *cell, struct nr_shared_sum *sum,
-                     struct nr_sib1_message *out) {
+                     int remove, struct nr_sib1_message *out) {
     static struct nr_control_look places[CONTROL_LOOKS];
     static struct nr_sib1_block block;
-    int k, pointed = 0;
+    int k, pointed = 0, removed = 0, said = 0;
     int count = nr_control_find(look->i, look->q, look->pairs, cell, places,
                                 CONTROL_LOOKS);
 
-    for (k = 0; k < count; k++) {
+    for (k = 0; k < count && (remove || !said); k++) {
         if (!places[k].read)
             continue;
         pointed++;
         if (nr_sib1_read(look->i, look->q, look->pairs, centre_hz, cell,
-                         &places[k], sum, &block) == 1 &&
-            nr_sib1_parse(block.bits, block.count, out))
-            break;
+                         &places[k], sum, &block) != 1)
+            continue;
+        if (!said)
+            said = nr_sib1_parse(block.bits, block.count, out);
+        if (remove && !nr_sib1_remove(look->i, look->q, look->pairs, cell,
+                                      &places[k], &block))
+            removed++;
     }
     /* Not the tracking area or cell identity: they name a mast. */
     debug_log_write("nr-scan", "sib1 pci %d places %d pointed %d added %d "
-                    "read %d", cell->pci, count, pointed, sum->count,
-                    k < count);
-    return k < count;
+                    "read %d removed %d", cell->pci, count, pointed,
+                    sum->count, said, removed);
+    return said;
 }
 
-/* Whose the cells of a look are, if it is wide enough to hold that. */
-static void look_ask_whose(const struct nr_look *look, double centre_hz,
+/* Whether another cell of a look, on the frequency of `known[k]`, has a SIB1
+   still to be read. */
+static int another_wanted(struct nr_found_cell *const *known, int count,
+                          int k) {
+    int n;
+
+    for (n = 0; n < count; n++)
+        if (n != k && known[n] && known[n]->gscn == known[k]->gscn &&
+            nr_scan_sib1_wanted(known[n]))
+            return 1;
+    return 0;
+}
+
+/*
+ * Whose the cells of a look are, if it is wide enough to hold that. Any of them
+ * may be under any other, since the search does not order them by level. So
+ * what reads is taken out while another on its frequency has not, and a cell
+ * that said whose it is in an earlier look is read again for that. Then those
+ * left are asked once more; a third time read no more of what was recorded.
+ */
+static void look_ask_whose(struct nr_look *look, double centre_hz,
                            const double *references, int count,
                            const struct nr_cell *cells, int found,
                            struct nr_scan_list *list) {
-    int k;
+    struct nr_found_cell *known[CELLS_A_LOOK];
+    int k, again, taken = 0;
 
     if (!look_is_wide(look))
         return;
     for (k = 0; k < count; k++)
         nr_scan_sib1_looked(list, nr_gscn_at(centre_hz + references[k]));
-    for (k = 0; k < found; k++) {
-        int gscn = nr_gscn_at(centre_hz + cells[k].reference_hz);
-        struct nr_found_cell *known = nr_scan_sib1_cell(list, gscn, &cells[k]);
-        struct nr_sib1_message said;
+    for (k = 0; k < found; k++)
+        known[k] = nr_scan_sib1_cell(
+            list, nr_gscn_at(centre_hz + cells[k].reference_hz), &cells[k]);
+    for (again = 0; again < 2 && (!again || taken); again++)
+        for (k = 0; k < found; k++) {
+            struct nr_sib1_message said;
+            int wanted = known[k] && nr_scan_sib1_wanted(known[k]);
+            int over = known[k] && another_wanted(known, found, k);
 
-        if (known && !known->sib1.plmn_count &&
-            nr_mib_has_sib1(&known->cell.mib) &&
-            read_sib1(look, centre_hz, &cells[k], &known->heard, &said))
-            known->sib1 = said;
-    }
+            if (!wanted && (again || !over || !known[k]->sib1.plmn_count))
+                continue;
+            if (!read_sib1(look, centre_hz, &cells[k], &known[k]->heard, over,
+                           &said))
+                continue;
+            taken |= over;
+            if (wanted)
+                known[k]->sib1 = said;
+        }
 }
 
 /* Tune, for the next look or after the last. `problem` is set when it does not

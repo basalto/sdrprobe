@@ -92,7 +92,7 @@ struct nr_assignment {
     int reserved;              /* 15 bits that ought to be 0 */
 };
 
-/* Message to soft bits, +1 for a 0, for a check. */
+/* Message to soft bits, +1 for a 0: for taking one out, and for a check. */
 void nr_assignment_encode(const struct nr_assignment *assignment,
                           const struct nr_control_set *set, int pci,
                           const struct nr_control_candidate *candidate,

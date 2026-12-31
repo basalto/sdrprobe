@@ -28,6 +28,9 @@ static uint32_t widest;
 /* The cells on air, and how many searches each stays silent for. */
 static struct { int gscn, pci, reads, operator, silent; } there[4];
 static int there_count;
+/* The cell not read while the SIB1 of the one over it is in the samples, and
+   that one. */
+static int under_pci, over_pci, over_out, removals;
 
 double monotonic_seconds(void) { return clock_now; }
 
@@ -79,6 +82,7 @@ int nr_cell_search(const float *i_samples, const float *q_samples,
     check_size("a look is four periods", pair_count,
                4 * nr_period_samples(spacing_khz));
     searches++;
+    over_out = 0;
     for (k = 0; k < count; k++)
         for (i = 0; i < there_count && found < max_cells; i++) {
             if (nr_gscn_at(app.applied.frequency_hz + references[k]) !=
@@ -143,7 +147,21 @@ int nr_sib1_read(const float *i_samples, const float *q_samples,
     (void)look; (void)sum;
     memset(out, 0, sizeof(*out));
     asked_pci = cell->pci;
+    if (cell->pci == under_pci && !over_out)
+        return 0;
     return there[entry_of(cell)].operator;
+}
+
+int nr_sib1_remove(float *i_samples, float *q_samples, size_t pair_count,
+                   const struct nr_cell *cell,
+                   const struct nr_control_look *look,
+                   const struct nr_sib1_block *block) {
+    (void)i_samples; (void)q_samples; (void)pair_count; (void)look;
+    (void)block;
+    removals++;
+    if (cell->pci == over_pci)
+        over_out = 1;
+    return 0;
 }
 
 int nr_sib1_parse(const uint8_t *bits, int count, struct nr_sib1_message *out) {
@@ -184,6 +202,7 @@ static void begin(void) {
     iq_ring_init(&app.acq.ring, 0.2);
     ring_follow_tuning(&app);
     refuse = retunes = searches = there_count = 0;
+    under_pci = over_pci = removals = 0;
     widest = 0;
 }
 
@@ -543,6 +562,50 @@ static void test_the_wider_rate_is_given_back(void) {
               HOME_RATE);
 }
 
+/* Two cells of one frequency send SIB1 in one slot, and one's is under the
+   other's, whichever the search puts first. */
+static void test_a_cell_under_another(void) {
+    struct nr_scan_list *list = &app.nr.scan.list;
+    int n;
+
+    for (n = 0; n < 4; n++) {
+        int late = n % 2, last = n / 2;
+
+        begin();
+        enter_nr(&app);
+        on_air(GSCN, 190, 4, 1, 0);
+        on_air(GSCN, 191, 4, 1, 0);
+        over_pci = last ? 191 : 190;
+        under_pci = last ? 190 : 191;
+        start();
+        while (app.applied.sample_rate_hz != NR_WIDE_RATE_HZ) {
+            hear(20);
+            update_nr(&app, 0);
+        }
+        /* Not in the look that reads the one over it, which is then read again
+           only to be taken out. */
+        there[!last].silent = late;
+        run_out();
+        check_int("the one over", nr_scan_find(list, GSCN, over_pci)
+                                      ->sib1.plmn_count, 1);
+        check_int("the one under", nr_scan_find(list, GSCN, under_pci)
+                                       ->sib1.plmn_count, 1);
+        check_int("in the first look with both",
+                  nr_scan_find(list, GSCN, under_pci)->sib1_looks, 1 + late);
+        check_int("one taken out, of that look alone", removals, 1);
+        leave_nr(&app);
+    }
+
+    begin();
+    enter_nr(&app);
+    on_air(GSCN, 190, 4, 1, 0);
+    on_air(GSCN + 3, 191, 4, 0, 0);
+    start();
+    run_out();
+    check_int("nothing for one on another frequency", removals, 0);
+    leave_nr(&app);
+}
+
 static void test_stopping(void) {
     begin();
     enter_nr(&app);
@@ -637,6 +700,7 @@ int main(void) {
     test_a_look_waits_for_its_samples();
     test_a_scan_that_cannot_go_on();
     test_the_wider_rate_is_given_back();
+    test_a_cell_under_another();
     test_stopping();
     test_a_cell_is_followed();
     test_a_cell_picked_during_a_scan();

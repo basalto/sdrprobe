@@ -339,6 +339,20 @@ check_nr() {
         fi
     fi
 
+    # The weaker cell's is under the stronger's, which has to be taken out.
+    under=testfiles/nr_n28_loud_symbol.bin
+    if have "$under" "${under%.bin}.json"; then
+        checked
+        said=$(run headless --nr-scan 28 --file "$under" --frequency 760.95M \
+                   --sample-rate 30720000 |
+               grep -c "^sib1 1902 14[46] read looks 1 .*operator 268-06$")
+        if [ "$said" -eq 2 ]; then
+            report "nr_n28_loud_symbol.bin" "cells 144 and 146 are 268-06's"
+        else
+            fail "nr_n28_loud_symbol.bin: $said of 2 cells said whose they are"
+        fi
+    fi
+
     # A band of 15 kHz blocks, at half the rate, and a cell with no SIB1.
     low=testfiles/nr_n28_no_sib1.bin
     if have "$low" "${low%.bin}.json"; then

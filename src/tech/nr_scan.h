@@ -511,6 +511,14 @@ static inline const char *nr_sib1_standing_name(enum nr_sib1_standing s) {
     return names[s];
 }
 
+/* Whether it has a SIB1 that can be read and has not been. */
+static inline int nr_scan_sib1_wanted(const struct nr_found_cell *found) {
+    enum nr_sib1_standing standing = nr_scan_sib1_standing(found);
+
+    return found->cell.reads && nr_sib1_readable(&found->cell) &&
+           (standing == NR_SIB1_UNASKED || standing == NR_SIB1_UNREAD);
+}
+
 /* The frequency to look at next for SIB1, the least looked at first, or -1. */
 static inline int nr_scan_next_sib1(const struct nr_scan_list *list) {
     int i, fewest = NR_SCAN_SIB1_LOOKS, gscn = -1;
@@ -518,9 +526,7 @@ static inline int nr_scan_next_sib1(const struct nr_scan_list *list) {
     for (i = 0; i < list->count; i++) {
         const struct nr_found_cell *found = &list->found[i];
 
-        if (found->cell.reads && nr_sib1_readable(&found->cell) &&
-            nr_scan_sib1_standing(found) == NR_SIB1_UNASKED &&
-            found->sib1_looks < fewest) {
+        if (nr_scan_sib1_wanted(found) && found->sib1_looks < fewest) {
             fewest = found->sib1_looks;
             gscn = found->gscn;
         }

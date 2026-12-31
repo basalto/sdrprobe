@@ -8,7 +8,9 @@
  * second argument says in hertz. Every place where a cell may say it gets a
  * line, read or not, with how much its reference signals look like themselves.
  * A block that does not read alone is added to those of its cell that did not
- * either, and one that reads so says how many went before it.
+ * either, and one that reads so says how many went before it. What reads is
+ * taken out of the samples, and the cells of which nothing did are gone through
+ * again after the rest.
  *
  * The tracking area and the cell identity name a mast, so they are printed
  * only with SHOW_SIB1=identity: this output gets pasted into tickets.
@@ -25,29 +27,32 @@
 
 #define LOOKS 80
 
-static void print_sib1(const float *i, const float *q, size_t pairs,
-                       double centre, const struct nr_cell *cell,
-                       const struct nr_control_look *look,
-                       struct nr_shared_sum *sum, int identity) {
+/* Returns 1 when it read. */
+static int print_sib1(float *i, float *q, size_t pairs, double centre,
+                      const struct nr_cell *cell,
+                      const struct nr_control_look *look,
+                      struct nr_shared_sum *sum, int identity) {
     static struct nr_sib1_block block;
     struct nr_sib1_message m;
     int before = sum->count;
     int result = nr_sib1_read(i, q, pairs, centre, cell, look, sum,
                               &block), n;
 
+    if (result == 1)
+        nr_sib1_remove(i, q, pairs, cell, look, &block);
     printf("      sib1 ");
     if (result < 0) {
         printf("not covered\n");
-        return;
+        return 0;
     }
     printf("bits %d fit %.2f ", block.count, (double)block.fit);
     if (!result) {
         printf("no parity\n");
-        return;
+        return 0;
     }
     if (!nr_sib1_parse(block.bits, block.count, &m)) {
         printf("not a message this reads\n");
-        return;
+        return 0;
     }
     if (sum->count > before)
         printf("with %d before it ", before);
@@ -59,6 +64,7 @@ static void print_sib1(const float *i, const float *q, size_t pairs,
                    (unsigned long long)m.plmn[n].cell_identity);
     }
     printf("\n");
+    return 1;
 }
 
 int main(int argc, char **argv) {
@@ -98,16 +104,20 @@ int main(int argc, char **argv) {
         return 1;
     for (part = 0; probe_capture_read(file, &device, i, q, NULL, pairs) ==
                    pairs; part++) {
-        int n, found;
+        int n, turn, found, said[16] = { 0 };
 
         lte_decimate(i, q, pairs, (int)(pairs / narrow), ni, nq, narrow);
         found = nr_cell_search(ni, nq, narrow, band->spacing_khz, references,
                                count, cells, 16, NULL);
         printf("part %d found %d\n", part, found);
-        for (n = 0; n < found; n++) {
+        for (n = 0; n < found; n++)
+            nr_broadcast_read(ni, nq, narrow, &cells[n]);
+        for (turn = 0; turn < 2 * found; turn++) {
             int taken;
 
-            nr_broadcast_read(ni, nq, narrow, &cells[n]);
+            n = turn % found;
+            if (said[n])
+                continue;
             taken = nr_control_find(i, q, pairs, &cells[n], looks, LOOKS);
             printf("  cell %d reads %d block %d looks %d\n", cells[n].pci,
                    cells[n].reads, cells[n].mib.block_index, taken);
@@ -127,8 +137,8 @@ int main(int argc, char **argv) {
                            g->blocks, g->time_allocation, g->interleaved,
                            g->modulation_coding, g->redundancy_version,
                            g->other_information, g->reserved);
-                    print_sib1(i, q, pairs, centre, &cells[n], l,
-                               &sums[cells[n].pci], argc == 4);
+                    said[n] |= print_sib1(i, q, pairs, centre, &cells[n], l,
+                                          &sums[cells[n].pci], argc == 4);
                 } else {
                     printf("no parity\n");
                 }

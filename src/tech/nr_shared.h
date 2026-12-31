@@ -39,7 +39,7 @@ int nr_shared_from(const struct nr_assignment *assignment,
 void nr_shared_dmrs(const struct nr_shared *shared, int pci, int slot,
                     int symbol, float *re, float *im);
 
-/* Message to soft bits, +1 for a 0, for a check. */
+/* Message to soft bits, +1 for a 0: for taking one out, and for a check. */
 void nr_shared_encode(const struct nr_shared *shared, int pci,
                       const uint8_t *message, float *soft);
 

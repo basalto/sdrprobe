@@ -1,6 +1,7 @@
 #include "tech/nr_sib1.h"
 
 #include <math.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "tech/lte_dsp.h"
@@ -488,4 +489,202 @@ int nr_sib1_read(const float *i_samples, const float *q_samples,
         }
     }
     return nr_shared_decode(&shared, cell->pci, soft, sum, out->bits);
+}
+
+/* One symbol of a cell, subcarrier by subcarrier of the control resource set: 0
+   where it sends nothing. */
+struct row {
+    float re[SUBCARRIERS], im[SUBCARRIERS];
+};
+
+/* How far a neighbour counts towards how a subcarrier arrived, in subcarriers.
+   Three recordings of 2 s read the same with anything from 4 to 16, and fewer
+   messages with 2 or 1, which follow the weaker cell too. */
+#define SMOOTHING 8.0
+#define SMOOTHING_REACH 24
+
+/*
+ * How each subcarrier sent on arrived, put back to what was `sent` on it: an
+ * average over its neighbours, weighted by a Gaussian about the mean delay, so
+ * that what another cell sends there is not taken for this one's. Only within
+ * its own `run` of subcarriers, since each may be sent in its own direction.
+ */
+static void as_it_arrived(const struct row *sent, const float *re,
+                          const float *im, int width, int run,
+                          struct row *out) {
+    static _Thread_local float h_re[SUBCARRIERS], h_im[SUBCARRIERS];
+    float weight[SMOOTHING_REACH + 1], cosine[SMOOTHING_REACH + 1];
+    float sine[SMOOTHING_REACH + 1];
+    double across[2] = { 0 }, slope;
+    /* A reference signal is on every other subcarrier, and what is sent on all
+       of them has those two apart as well. */
+    const int step = SHARED_STEP;
+    int k, j;
+
+    memset(out, 0, sizeof(*out));
+    for (k = 0; k < width; k++) {
+        h_re[k] = re[k] * sent->re[k] + im[k] * sent->im[k];
+        h_im[k] = im[k] * sent->re[k] - re[k] * sent->im[k];
+        if (k % run >= step)
+            add_against(across, h_re[k], h_im[k], h_re[k - step],
+                        h_im[k - step]);
+    }
+    slope = atan2(across[1], across[0]) / step;
+    for (j = 0; j <= SMOOTHING_REACH; j++) {
+        weight[j] = (float)exp(-0.5 * j * j / (SMOOTHING * SMOOTHING));
+        cosine[j] = (float)cos(slope * j);
+        sine[j] = (float)sin(slope * j);
+    }
+    for (k = 0; k < width; k++) {
+        float a = 0.0f, b = 0.0f, total = 0.0f;
+        int first = k / run * run, last = first + run - 1;
+
+        if (sent->re[k] == 0.0f && sent->im[k] == 0.0f)
+            continue;
+        if (first < k - SMOOTHING_REACH)
+            first = k - SMOOTHING_REACH;
+        if (last > k + SMOOTHING_REACH)
+            last = k + SMOOTHING_REACH;
+        for (j = first; j <= last && j < width; j++) {
+            int away = abs(k - j);
+            float w = weight[away], c = cosine[away];
+            float t = j < k ? sine[away] : -sine[away];
+
+            a += w * (h_re[j] * c - h_im[j] * t);
+            b += w * (h_re[j] * t + h_im[j] * c);
+            total += w * (sent->re[j] * sent->re[j] +
+                          sent->im[j] * sent->im[j]);
+        }
+        out->re[k] = (a * sent->re[k] - b * sent->im[k]) / total;
+        out->im[k] = (a * sent->im[k] + b * sent->re[k]) / total;
+    }
+}
+
+/* Take what was `sent` in one symbol out of the samples, with its prefix but
+   for the LONGER samples that some have, which are left.
+   `start` and `hz` are read_subcarriers()'s. */
+static void remove_symbol(const struct grid *g, float *i_samples,
+                          float *q_samples, size_t start, double hz, int width,
+                          int run, const struct row *sent) {
+    static _Thread_local struct row seen, arrived;
+    float re[SYMBOL_MAX] = { 0 }, im[SYMBOL_MAX] = { 0 };
+    double step = 2.0 * M_PI * hz / NR_WIDE_RATE_HZ;
+    int k, n;
+
+    read_subcarriers(g, i_samples, q_samples, start, hz, width, seen.re,
+                     seen.im);
+    as_it_arrived(sent, seen.re, seen.im, width, run, &arrived);
+    for (k = 0; k < width; k++) {
+        int bin = (k - width / 2 + g->symbol) % g->symbol;
+
+        re[bin] = arrived.re[k];
+        im[bin] = arrived.im[k];
+    }
+    lte_fft(re, im, g->symbol, 1);
+    /* From where the samples were read, which is `early` into the prefix. */
+    for (n = g->early - g->prefix; n < g->symbol + g->early; n++) {
+        size_t at = start - (size_t)g->early + (size_t)n;
+        float c = (float)cos(step * n), t = (float)sin(step * n);
+        int from = (n + g->symbol) % g->symbol;
+
+        i_samples[at] -= re[from] * c - im[from] * t;
+        q_samples[at] -= re[from] * t + im[from] * c;
+    }
+}
+
+static void remove_control(const struct grid *g, float *i_samples,
+                           float *q_samples, const struct nr_control_set *set,
+                           int pci, double hz,
+                           const struct nr_control_look *look) {
+    static _Thread_local struct row sent;
+    uint8_t in_use[NR_CONTROL_BLOCKS_MAX];
+    float soft[NR_CONTROL_SOFT_MAX];
+    int width = set->blocks * NR_BLOCK_SUBCARRIERS, l, k, bit = 0;
+    int run = NR_ELEMENT_BLOCKS / set->symbols * NR_BLOCK_SUBCARRIERS;
+
+    nr_control_blocks(set, pci, &look->candidate, in_use);
+    nr_assignment_encode(&look->assignment, set, pci, &look->candidate, soft);
+    for (l = look->symbol; l < look->symbol + set->symbols; l++) {
+        float p_re[DMRS_BLOCK * NR_CONTROL_BLOCKS_MAX];
+        float p_im[DMRS_BLOCK * NR_CONTROL_BLOCKS_MAX];
+
+        nr_control_dmrs(set, pci, look->slot, l, p_re, p_im);
+        memset(&sent, 0, sizeof(sent));
+        for (k = 0; k < width; k++) {
+            if (!in_use[k / NR_BLOCK_SUBCARRIERS])
+                continue;
+            if (k % DMRS_STEP == DMRS_FIRST) {
+                sent.re[k] = p_re[k / DMRS_STEP];
+                sent.im[k] = p_im[k / DMRS_STEP];
+            } else {
+                sent.re[k] = soft[bit++] * (float)M_SQRT1_2;
+                sent.im[k] = soft[bit++] * (float)M_SQRT1_2;
+            }
+        }
+        remove_symbol(g, i_samples, q_samples, look->at + symbol_at(g, l), hz,
+                      width, run, &sent);
+    }
+}
+
+static void remove_shared(const struct grid *g, float *i_samples,
+                          float *q_samples, const struct nr_control_set *set,
+                          int pci, double hz,
+                          const struct nr_control_look *look,
+                          const struct nr_shared *shared,
+                          const uint8_t *message) {
+    static _Thread_local struct row sent;
+    static _Thread_local float soft[NR_SHARED_SOFT_MAX];
+    int from = shared->first_block * NR_BLOCK_SUBCARRIERS;
+    int count = shared->blocks * NR_BLOCK_SUBCARRIERS;
+    int l, k, bit = 0, next = 0;
+
+    nr_shared_encode(shared, pci, message, soft);
+    for (l = shared->first_symbol; l < shared->first_symbol + shared->symbols;
+         l++) {
+        memset(&sent, 0, sizeof(sent));
+        if (next < shared->dmrs_count && l == shared->dmrs[next]) {
+            float p_re[SHARED_DMRS], p_im[SHARED_DMRS];
+
+            next++;
+            nr_shared_dmrs(shared, pci, look->slot, l, p_re, p_im);
+            for (k = 0; k < count / SHARED_STEP; k++) {
+                sent.re[from + SHARED_STEP * k] = p_re[k];
+                sent.im[from + SHARED_STEP * k] = p_im[k];
+            }
+        } else {
+            for (k = from; k < from + count; k++) {
+                sent.re[k] = soft[bit++] * (float)M_SQRT1_2;
+                sent.im[k] = soft[bit++] * (float)M_SQRT1_2;
+            }
+        }
+        remove_symbol(g, i_samples, q_samples, look->at + symbol_at(g, l), hz,
+                      set->blocks * NR_BLOCK_SUBCARRIERS,
+                      PAIR_DMRS * SHARED_STEP, &sent);
+    }
+}
+
+int nr_sib1_remove(float *i_samples, float *q_samples, size_t pair_count,
+                   const struct nr_cell *cell,
+                   const struct nr_control_look *look,
+                   const struct nr_sib1_block *block) {
+    struct nr_control_set set;
+    struct nr_shared shared;
+    struct grid g;
+    double hz;
+
+    if (!look->read ||
+        nr_control_set_from(cell->spacing_khz, cell->mib.control_set,
+                            &set) < 0 ||
+        nr_shared_from(&look->assignment, cell->mib.first_dmrs_symbol,
+                       &shared) < 0 ||
+        shared.bits != block->count)
+        return -1;
+    g = grid_of(cell->spacing_khz);
+    if (look->at + (size_t)g.slot > pair_count)
+        return -1;
+    hz = middle_of(cell, &set);
+    remove_control(&g, i_samples, q_samples, &set, cell->pci, hz, look);
+    remove_shared(&g, i_samples, q_samples, &set, cell->pci, hz, look, &shared,
+                  block->bits);
+    return 0;
 }

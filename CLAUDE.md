@@ -900,10 +900,13 @@ Cell 144 at 760.95 is 268-06's, barred, and sends it once in 160 ms with no
 repeat. **Something 90 times as strong is on the second of the two symbols that
 say where it is**, so each symbol counts for one over its own level
 (`symbol_weight()`); added up as they came it said `unread` for ever. Cell 146
-sends its own in the same slot, under 144's, and stays `unread`. **Whether a cell has one is in its
-broadcast**: a subcarrier offset of 23 or less points to it, and above that it
-says there is none here and sometimes where (`nr_mib_near()`, 38.213 section
-13). Here 760.95 MHz carries cell 930, which has none.
+sends its own in the same slot, under 144's, and reads once that is **taken out
+of the samples** (`nr_sib1_remove()`). In each look what reads is taken out
+while another cell there has not, and then those are asked once more: the search
+does not order cells by level. **Whether a cell has one is in its broadcast**: a
+subcarrier offset of 23 or less points to it, and above that it says there is
+none here and sometimes where (`nr_mib_near()`, 38.213 section 13). Here 760.95
+MHz carries cell 930, which has none.
 
 **The 5G tab is the same scan**, stepped by `nr_scan_step()`, which both the
 serve loop and the headless report call: it searches one look at most and never
@@ -2264,7 +2267,7 @@ share the header -- which is exactly what makes it hard to notice.
   cells **190** and **191** must say MCC 268 MNC 03 and band 28.
   `nr_n28_loud_symbol.bin` is the same at 760.95 MHz: cell **144** must say
   MCC 268 MNC 06, and names no band, from a message with one of its two symbols
-  drowned.
+  drowned, and cell **146** the same once 144's is taken out.
   `nr_n78_repeats.bin` is the same length and rate at 3727.2 MHz: cells **703**
   and **981** must say 268-06, which takes adding their transmissions up.
   `carrier_75000_bare.bin` is not a technology and that is the point: 2 s of

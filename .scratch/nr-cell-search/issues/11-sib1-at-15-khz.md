@@ -39,7 +39,7 @@ B210, home-sala-estar, 2 s at each frequency, in looks of 80 ms:
 
 - A block at one spacing with SIB1 at the other. None has been met here. Such a
   cell is not asked, and says `unasked` and "sent at a spacing not read".
-- 146 sends SIB1 and it is not read. See the comment below.
+- 146 sends SIB1 and it is not read. Done since: ticket 12.
 - Bands 3 and 7 had no 5G cell here to try.
 
 ## Comments
