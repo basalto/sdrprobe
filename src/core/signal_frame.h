@@ -58,6 +58,10 @@ struct signal_frame_input {
     int remove_dc;
     int fft_size;
     double now;                  /* for the peak hold's timestamp */
+    /* Seconds from one spectrum to the next, or 0 for one of every block. The
+       samples are converted either way; the rest is most of what a block
+       costs, and a short block does not last that long. */
+    double spectrum_every;
 };
 
 struct signal_frame {
@@ -87,6 +91,7 @@ struct signal_frame {
     int spectrum_ready;
     int spectrum_peak_ready;
     double spectrum_peak_time;
+    double spectrum_at;          /* when the last was taken */
 
     /*
      * Implementation. `magnitude_sorted` is a block-sized scratch the

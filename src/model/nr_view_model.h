@@ -4,6 +4,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "model/si_list.h"
 #include "tech/nr_scan.h"
 #include "tech/nr_watch.h"
 
@@ -92,6 +93,7 @@ struct nr_view_cell {
     /* Whether its subcarrier offset points to a SIB1, and what that means. */
     char sib1_says[NR_VIEW_MODEL_SIB1];
     char fact[NR_FACT_COUNT][32];
+    struct si_list blocks;       /* all it sends, and none until SIB1 reads */
 };
 
 /* One number of the cell being watched: now, and over the run. */

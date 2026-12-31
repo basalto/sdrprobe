@@ -19,6 +19,8 @@
 static struct app app;
 static int refuse, retunes, recording, answer;
 static double clock_now;
+static struct si_schedule listed;
+static int si_arrives;
 
 double monotonic_seconds(void) { return clock_now; }
 
@@ -64,8 +66,48 @@ int lte_sib1_find(const struct lte_sib1_samples *in,
 
 int lte_sib1_parse(const uint8_t *bits, int count,
                    struct lte_sib1_message *out) {
-    (void)bits; (void)count; (void)out;
+    (void)bits; (void)count;
+    memset(out, 0, sizeof(*out));
+    out->schedule = listed;
     return 1;
+}
+
+int lte_si_clock_set(struct lte_si_clock *clock,
+                     const struct lte_sib1_samples *in,
+                     const struct lte_sib1_block *block) {
+    (void)in; (void)block;
+    return clock->set = 1;
+}
+
+void lte_si_clock_follow(struct lte_si_clock *clock,
+                         const struct lte_sib1_samples *in) {
+    (void)clock; (void)in;
+}
+
+/* SIB2 is the only one that comes. */
+int lte_si_find(const struct lte_sib1_samples *in,
+                const struct lte_control_config *cfg,
+                const struct lte_sib1_others *others,
+                double frequency_offset_hz, struct lte_si_clock *clock,
+                const uint8_t wanted[LTE_SI_SUBFRAMES],
+                struct lte_sib1_work *work, struct lte_si_found *found) {
+    (void)in; (void)cfg; (void)others; (void)frequency_offset_hz; (void)clock;
+    (void)wanted; (void)work;
+    memset(found, 0, sizeof(*found));
+    found->count = si_arrives;
+    return si_arrives;
+}
+
+int lte_si_parse(const uint8_t *bits, int count, struct lte_si_message *out) {
+    (void)bits; (void)count;
+    memset(out, 0, sizeof(*out));
+    out->has_sib2 = 1;
+    return 1;
+}
+
+const char *lte_si_state_name(enum lte_si_state state) {
+    (void)state;
+    return "";
 }
 
 /* The view on its carrier, having borrowed the receiver from HOME, and a cell
@@ -111,7 +153,8 @@ static void test_a_read(void) {
     check_int("widening settles nothing", step_after(0), 0);
     check_int("wide", (long)app.applied.sample_rate_hz, WIDE);
     answer = 1;
-    check_int("read", step_after(0.1), 1);
+    check_int("read, with no list to go on with", step_after(0.1),
+              LTE_SETTLED_SIB1 | LTE_SETTLED_NR);
     narrow_on("back after a read", CARRIER);
     check_int("two retunes", retunes, 2);
     check_int("and it stays there", step_after(1), 0);
@@ -135,6 +178,23 @@ static void test_no_read(void) {
     refuse = 0;
     step_after(0);
     check_int("and is not tried again", retunes, 1);
+}
+
+/* The rate stays wide for SIB2 and goes back when it has come. */
+static void test_it_stays_for_5g(void) {
+    begin();
+    listed.read = 1;
+    listed.window = 10;
+    si_schedule_add(&listed, 2, 0, 1, 80, 0);
+    step_after(0);
+    answer = 1;
+    check_int("SIB1", step_after(0.1), LTE_SETTLED_SIB1);
+    check_int("still wide", (long)app.applied.sample_rate_hz, WIDE);
+    si_arrives = 1;
+    check_int("SIB2", step_after(0.1), LTE_SETTLED_NR);
+    check_int("given back", (long)app.applied.sample_rate_hz, NARROW);
+    memset(&listed, 0, sizeof(listed));
+    si_arrives = 0;
 }
 
 static void test_somebody_else_wants_it(void) {
@@ -205,6 +265,7 @@ static void test_it_waits_its_turn(void) {
 
 int main(void) {
     test_a_read();
+    test_it_stays_for_5g();
     test_no_read();
     test_somebody_else_wants_it();
     test_leaving_after_a_refusal();

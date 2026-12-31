@@ -701,6 +701,11 @@ static void test_a_view_has_its_own_controls(void) {
     check_int("chooses it", cmd.action, VIEWER_ACTION_NR_BAND);
     check_int("by number", cmd.value, 28);
     check_int("which one is needed", parse("nr band", &cmd, error), -1);
+    check_int("nr at", parse("nr at 3620640000", &cmd, error), 0);
+    check_int("looks there", cmd.action, VIEWER_ACTION_NR_AT);
+    check_true("in hertz", cmd.hz == 3620640000u);
+    check_int("which one is needed", parse("nr at", &cmd, error), -1);
+    check_int("and it is one", parse("nr at 78 5", &cmd, error), -1);
     check_int("lte cell", parse("lte cell 158", &cmd, error), 0);
     check_int("shows one", cmd.action, VIEWER_ACTION_LTE_CELL);
     check_int("by identity", cmd.value, 158);
@@ -781,6 +786,7 @@ static void test_which_commands_take_the_receiver(void) {
         { "calibrate stop", 1 },   { "scan lte", 1 },
         { "scan nr", 1 },
         { "nr cell 0", 1 },
+        { "nr at 783750000", 1 },
         { "nr band 28", 0 },
         { "select arfcn 69", 1 },  { "sweep 88M 108M 0.1", 1 },
         { "survey ask", 1 },       { "survey waterfall", 1 },

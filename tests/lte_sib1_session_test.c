@@ -16,6 +16,7 @@
 static struct lte_control_config asked_cell;
 static double asked_offset;
 static int asked, answer, parses;
+static struct si_schedule listed;           /* what SIB1 lists */
 static enum lte_sib1_status answer_status;
 
 int lte_rate_factor(int prb) { return prb == 50 ? 8 : prb == 6 ? 1 : 16; }
@@ -49,7 +50,49 @@ int lte_sib1_parse(const uint8_t *bits, int count,
     (void)bits; (void)count;
     memset(out, 0, sizeof(*out));
     out->band = 20;
+    out->schedule = listed;
     return parses;
+}
+
+int lte_si_clock_set(struct lte_si_clock *clock,
+                     const struct lte_sib1_samples *in,
+                     const struct lte_sib1_block *block) {
+    (void)in; (void)block;
+    return clock->set = 1;
+}
+
+void lte_si_clock_follow(struct lte_si_clock *clock,
+                         const struct lte_sib1_samples *in) {
+    (void)clock; (void)in;
+}
+
+/* The other messages: which subframes are asked for, and what comes. */
+static struct lte_si_message says;
+static int looked, arrives, wanted_count;
+
+int lte_si_find(const struct lte_sib1_samples *in,
+                const struct lte_control_config *cfg,
+                const struct lte_sib1_others *others,
+                double frequency_offset_hz, struct lte_si_clock *clock,
+                const uint8_t wanted[LTE_SI_SUBFRAMES],
+                struct lte_sib1_work *work, struct lte_si_found *found) {
+    int n;
+
+    (void)in; (void)cfg; (void)others; (void)frequency_offset_hz; (void)clock;
+    (void)work;
+    memset(found, 0, sizeof(*found));
+    looked++;
+    for (n = wanted_count = 0; n < LTE_SI_SUBFRAMES; n++)
+        wanted_count += wanted[n];
+    found->tried = 1;
+    found->count = arrives;
+    return arrives;
+}
+
+int lte_si_parse(const uint8_t *bits, int count, struct lte_si_message *out) {
+    (void)bits; (void)count;
+    *out = says;
+    return 1;
 }
 
 static void set_answer(int result, enum lte_sib1_status status, int parse) {
@@ -82,7 +125,7 @@ static void observe(struct lte_sib1_session *s, int pci, double offset,
 
 /* A block of 0.1 s, which is what it adds to a clock of signal tried. */
 static int feed(struct lte_sib1_session *s, double now) {
-    struct lte_sib1_samples in = {NULL, NULL, WIDE / 10, WIDE, 0.0};
+    struct lte_sib1_samples in = {NULL, NULL, WIDE / 10, WIDE, 0.0, 0};
     in.started_at = now;
     return lte_sib1_session_feed(s, &in, now, NULL);
 }
@@ -436,7 +479,144 @@ static void test_more_cells_than_it_keeps(void) {
     check_int("the oldest is not", outcome(&s), -1);
 }
 
+/* SIB2 in message 1 and SIB24 in message 2, ten subframes each. */
+static void list_both(void) {
+    memset(&listed, 0, sizeof(listed));
+    memset(&says, 0, sizeof(says));
+    listed.read = 1;
+    listed.window = 10;
+    listed.messages = 2;
+    si_schedule_add(&listed, 2, 0, 1, 80, 0);
+    si_schedule_add(&listed, 24, 0, 2, 640, 0);
+    looked = arrives = 0;
+}
+static const struct lte_says_nr *nr_of(const struct lte_sib1_session *s) {
+    return &lte_sib1_session_current(s)->nr;
+}
+
+static void test_what_it_says_about_5g(void) {
+    struct lte_sib1_session s;
+
+    lte_sib1_session_reset(&s);
+    list_both();
+    set_answer(1, LTE_SIB1_READ, 1);
+    observe(&s, 7, 0.0, 50);
+    lte_sib1_session_borrowed(&s, 0.0);
+    check_int("SIB1 is an answer at once", feed(&s, 0.1), 1);
+    check_int("the same samples are looked in", looked, 1);
+    check_int("ten subframes for each, without SIB1's own", wanted_count, 19);
+    check_int("the rate stays", lte_sib1_session_done(&s), 0);
+    check_str("and it says why", said(&s), "Reading what it says about 5G at "
+              "15.36 MS/s; the measurements are paused.");
+    arrives = 1;
+    says.has_sib2 = 1;
+    says.sib2.count = 1;
+    says.sib2.nr_offered[0] = 1;
+    check_int("no second answer", feed(&s, 0.2), 0);
+    check_int("SIB1 is not looked for again", asked, 1);
+    check_int("SIB2 is read", nr_of(&s)->offer, LTE_SI_READ);
+    check_int("and kept", nr_of(&s)->sib2.nr_offered[0], 1);
+    check_int("not over", lte_sib1_session_done(&s), 0);
+    says.has_sib2 = 0;
+    says.has_sib24 = 1;
+    says.sib24.count = 3;
+    feed(&s, 0.3);
+    check_int("only the other is asked for", wanted_count, 10);
+    check_int("read", nr_of(&s)->frequencies, LTE_SI_READ);
+    check_int("three of them", nr_of(&s)->sib24.count, 3);
+    check_int("over", lte_sib1_session_done(&s), 1);
+    lte_sib1_session_returned(&s);
+    check_int("not asked again",
+              (long)lte_sib1_session_wants(&s, NARROW, 61440000), 0);
+    memset(&listed, 0, sizeof(listed));
+}
+
+static void test_5g_that_does_not_come(void) {
+    struct lte_sib1_session s;
+
+    lte_sib1_session_reset(&s);
+    list_both();
+    set_answer(1, LTE_SIB1_READ, 1);
+    observe(&s, 7, 0.0, 50);
+    lte_sib1_session_borrowed(&s, 0.0);
+    feed(&s, 0.1);
+    feed(&s, LTE_SIB1_LIMIT_SECONDS);
+    check_int("one limit for all of it", lte_sib1_session_done(&s), 1);
+    check_int("SIB1 stands", outcome(&s), LTE_SIB1_ANSWERED);
+    check_int("SIB2 was missed", nr_of(&s)->offer, LTE_SI_MISSED);
+    check_int("and SIB24", nr_of(&s)->frequencies, LTE_SI_MISSED);
+
+    lte_sib1_session_returned(&s);
+    lte_sib1_session_again(&s);
+    check_int("asked again it starts over", nr_of(&s)->offer, LTE_SI_UNASKED);
+    lte_sib1_session_borrowed(&s, 10.0);
+    feed(&s, 10.1);
+    check_int("a stream that stopped", lte_sib1_session_overdue(&s, 20.0), 1);
+    check_int("ends it as well", nr_of(&s)->frequencies, LTE_SI_MISSED);
+
+    lte_sib1_session_returned(&s);
+    lte_sib1_session_again(&s);
+    feed(&s, 0.0);
+    lte_sib1_session_refused(&s);
+    check_int("a receiver that will not move", nr_of(&s)->offer,
+              LTE_SI_MISSED);
+    check_int("does not take SIB1 back", outcome(&s), LTE_SIB1_ANSWERED);
+    memset(&listed, 0, sizeof(listed));
+}
+
+static void test_what_the_list_leaves_out(void) {
+    struct lte_sib1_session s;
+
+    list_both();
+    listed.count = 1;
+    lte_sib1_session_reset(&s);
+    set_answer(1, LTE_SIB1_READ, 1);
+    observe(&s, 7, 0.0, 50);
+    feed(&s, 0.1);
+    check_int("no SIB24", nr_of(&s)->frequencies, LTE_SI_ABSENT);
+    check_int("SIB2 is asked for all the same", nr_of(&s)->offer,
+              LTE_SI_READING);
+    listed.more = 1;
+    observe(&s, 8, 0.0, 50);
+    feed(&s, 0.2);
+    check_int("a list that goes on might have it", nr_of(&s)->frequencies,
+              LTE_SI_UNLISTED);
+    memset(&listed, 0, sizeof(listed));
+    observe(&s, 9, 0.0, 50);
+    feed(&s, 0.3);
+    check_int("no list, no SIB2", nr_of(&s)->offer, LTE_SI_UNLISTED);
+    check_int("nothing more is open",
+              lte_sib1_cell_open(lte_sib1_session_current(&s)), 0);
+}
+
+/* Two cells taking turns each keep their own place in the eight frames, until
+   the rate they are counted at changes. */
+static void test_each_cell_has_its_clock(void) {
+    struct lte_sib1_session s;
+
+    lte_sib1_session_reset(&s);
+    list_both();
+    set_answer(1, LTE_SIB1_READ, 1);
+    observe(&s, 7, 0.0, 50);
+    feed(&s, 0.1);
+    observe(&s, 8, 0.0, 50);
+    feed(&s, 0.2);
+    observe(&s, 7, 0.0, 50);
+    looked = asked = 0;
+    feed(&s, 0.3);
+    check_int("come back to, it goes on", looked, 1);
+    check_int("without SIB1", asked, 0);
+    lte_sib1_session_borrowed(&s, 1.0);
+    check_int("another rate starts again", s.cells[0].clock.set, 0);
+    check_int("for both", s.cells[1].clock.set, 0);
+    memset(&listed, 0, sizeof(listed));
+}
+
 int main(void) {
+    test_what_it_says_about_5g();
+    test_5g_that_does_not_come();
+    test_what_the_list_leaves_out();
+    test_each_cell_has_its_clock();
     test_narrow_widen_read_give_back();
     test_two_cells_on_one_carrier();
     test_every_cell_gets_its_turn();

@@ -569,7 +569,79 @@ static void test_the_cells_of_the_carrier(void) {
     check_int("and a scan is on none", m.here_count, 0);
 }
 
+/* 5G as the cell tells it, with the frequencies the 5G tab can be sent to. */
+static void test_what_it_says_of_5g(void) {
+    static const int reaches[] = { 28, 78 };
+    struct lte_view_model m;
+    struct lte_mib mib;
+    struct lte_sib1_cell *cell = &lte.sib1.cells[0];
+
+    blank();
+    memcpy(ctx.nr_bands, reaches, sizeof(reaches));
+    ctx.nr_band_count = 2;
+    lte.session.cell_valid = 1;
+    lte.session.cell.pci = 28;
+    memset(&mib, 0, sizeof(mib));
+    mib.bandwidth_prb = 50;
+    lte_sib1_session_observe(&lte.sib1, 796000000u, &lte.session.cell, &mib);
+    m = build(796000000u);
+    check_str("not before SIB1", m.nr.offer, "--");
+    check_int("nor its blocks", m.blocks.count, 0);
+
+    cell->outcome = LTE_SIB1_ANSWERED;
+    cell->message.plmn_count = 1;
+    strcpy(cell->message.plmn[0].mcc, "001");
+    strcpy(cell->message.plmn[0].mnc, "01");
+    cell->message.schedule.read = 1;
+    cell->message.schedule.window = 10;
+    si_schedule_add(&cell->message.schedule, 2, 0, 1, 80, 0);
+    si_schedule_add(&cell->message.schedule, 24, 0, 2, 640, 0);
+    cell->nr.offer = cell->nr.frequencies = LTE_SI_READING;
+    m = build(796000000u);
+    check_int("the operators do not wait for it", m.sib1_valid, 1);
+    check_str("under way", m.nr.offer, "being read");
+    check_int("so not to be asked again yet", m.sib1_can_read_again, 0);
+    check_int("three blocks", m.blocks.count, 3);
+    check_str("SIB24 last", m.blocks.row[2].name, "SIB24");
+
+    cell->nr.offer = cell->nr.frequencies = LTE_SI_READ;
+    cell->nr.sib2.count = cell->nr.sib2.nr_offered[0] = 1;
+    cell->nr.sib24.count = 3;
+    cell->nr.sib24.frequency[0] =
+        (struct lte_nr_frequency){ 3620640000.0, 78, 30 };
+    cell->nr.sib24.frequency[1] =
+        (struct lte_nr_frequency){ 783750000.0, 0, 15 };
+    cell->nr.sib24.frequency[2] =
+        (struct lte_nr_frequency){ 2155350000.0, 1, 15 };
+    m = build(796000000u);
+    check_str("offered", m.nr.offer, "offered");
+    check_int("it can be asked again", m.sib1_can_read_again, 1);
+    check_int("three frequencies", m.nr.count, 3);
+    check_str("with their band", m.nr.frequency[0].label,
+              "3620.64 MHz, band 78, 30 kHz");
+    check_str("or without", m.nr.frequency[1].label, "783.75 MHz, 15 kHz");
+    check_str("to be opened", m.nr.frequency[1].refused, "");
+    check_str("or not", m.nr.frequency[2].refused,
+              "out of this receiver's reach");
+    ctx.receiver_mode = 0;
+    m = build(796000000u);
+    check_str("a recording opens none", m.nr.frequency[0].refused,
+              "a recording holds one tuning");
+
+    m = build(801000000u);
+    check_int("another carrier's are gone", m.nr.count + m.blocks.count, 0);
+    check_str("and its offer", m.nr.offer, "--");
+
+    lte.scan.found_count = 1;
+    lte.scan.found[0].nr = cell->nr;
+    lte.scan.found[0].sib1 = cell->message;
+    m = build(796000000u);
+    check_str("a scan's row says it too", m.found[0].nr.offer, "offered");
+    check_int("and names them", m.found[0].nr.count, 3);
+}
+
 int main(void) {
+    test_what_it_says_of_5g();
     test_the_cells_of_the_carrier();
     test_the_tuned_band_is_not_the_picked_band();
     test_the_analysis_charts_are_carried();

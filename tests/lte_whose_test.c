@@ -31,6 +31,8 @@ static int looked_while_wide, looked_under, others_told;
 static uint32_t refuse_at;
 static int neighbour, neighbour_from, neighbour_reads;
 static double clock_now;
+static struct si_schedule listed;
+static int si_arrives;
 
 double monotonic_seconds(void) { return clock_now; }
 
@@ -144,7 +146,46 @@ int lte_sib1_parse(const uint8_t *bits, int count,
     (void)bits; (void)count;
     memset(out, 0, sizeof(*out));
     out->tracking_area = here()->pci;
+    out->schedule = listed;
     return 1;
+}
+
+int lte_si_clock_set(struct lte_si_clock *clock,
+                     const struct lte_sib1_samples *in,
+                     const struct lte_sib1_block *block) {
+    (void)in; (void)block;
+    return clock->set = 1;
+}
+
+void lte_si_clock_follow(struct lte_si_clock *clock,
+                         const struct lte_sib1_samples *in) {
+    (void)clock; (void)in;
+}
+
+/* SIB2 is the only one that comes. */
+int lte_si_find(const struct lte_sib1_samples *in,
+                const struct lte_control_config *cfg,
+                const struct lte_sib1_others *others,
+                double frequency_offset_hz, struct lte_si_clock *clock,
+                const uint8_t wanted[LTE_SI_SUBFRAMES],
+                struct lte_sib1_work *work, struct lte_si_found *found) {
+    (void)in; (void)cfg; (void)others; (void)frequency_offset_hz; (void)clock;
+    (void)wanted; (void)work;
+    memset(found, 0, sizeof(*found));
+    found->count = si_arrives;
+    return si_arrives;
+}
+
+int lte_si_parse(const uint8_t *bits, int count, struct lte_si_message *out) {
+    (void)bits; (void)count;
+    memset(out, 0, sizeof(*out));
+    out->has_sib2 = 1;
+    return 1;
+}
+
+const char *lte_si_state_name(enum lte_si_state state) {
+    (void)state;
+    return "";
 }
 
 /* A band of thirty channels, 100 kHz apart from 796 MHz. */
@@ -555,7 +596,40 @@ static void test_a_drift_check_is_not_a_carrier(void) {
     check_int("and it is after", fed, 1);
 }
 
+/* The pass waits for the 5G part of a cell too, and its limit ends that. */
+static void test_what_it_says_about_5g(void) {
+    static const struct carrier band[] = {
+        { 796000000, 1, 1, 1, 0, 1 },
+        { 806000000, 2, 1, 1, 0, 1 },
+    };
+    const struct lte_found_cell *found = app.lte.scan.found;
+    double took;
+
+    listed.read = 1;
+    listed.window = 10;
+    si_schedule_add(&listed, 2, 0, 1, 80, 0);
+    si_arrives = 1;
+    begin(band, 2);
+    run(1);
+    check_int("whose", whose(0), LTE_WHOSE_READ);
+    check_int("and 5G", found[0].nr.offer, LTE_SI_READ);
+    check_int("no frequencies listed", found[0].nr.frequencies, LTE_SI_ABSENT);
+    check_int("the next as well", found[1].nr.offer, LTE_SI_READ);
+
+    si_schedule_add(&listed, 24, 0, 2, 640, 0);
+    begin(band, 2);
+    took = run(1);
+    check_int("still whose", whose(1), LTE_WHOSE_READ);
+    check_int("SIB2", found[1].nr.offer, LTE_SI_READ);
+    check_int("SIB24 was missed", found[1].nr.frequencies, LTE_SI_MISSED);
+    check_msg(took < 2 * (LTE_SCAN_SETTLE_SECONDS + LTE_SCAN_WHOSE_SECONDS),
+              "took %.1f s", took);
+    memset(&listed, 0, sizeof(listed));
+    si_arrives = 0;
+}
+
 int main(void) {
+    test_what_it_says_about_5g();
     test_a_drift_check_is_not_a_carrier();
     test_each_cell_is_asked();
     test_why_there_is_no_answer();

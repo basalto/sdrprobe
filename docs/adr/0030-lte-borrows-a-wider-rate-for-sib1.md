@@ -70,3 +70,9 @@ then borrows once for each cell it found.
 - **The time limit is 4 s**, measured over 729 live reads
   (`.scratch/lte-sib1/issues/06-borrowing-the-rate.md`). With nothing borrowed
   it is 4 s of signal, since a recording can be read at any speed.
+- *Amended 2026-12-31:* **the same excursion goes on for what the cell says about
+  5G**, in System Information Block 2 and, only when SIB1 lists it, 24. The 4 s
+  are for all of it. The pause grows by 50 to 80 ms where SIB2 comes every
+  80 ms, and SIB24 may take its whole period, 640 ms on a cell here. These come
+  in any subframe, so where they are is counted in samples from the SIB1 that
+  read (`.scratch/lte-5g-from-sib2/`).

@@ -3,6 +3,8 @@
 
 #include <stdint.h>
 
+#include "tech/si_schedule.h"
+
 /*
  * What 5G's System Information Block 1 says: whose cell this is (38.331
  * section 6.2.2). Unaligned packed encoding, as LTE's is, so every field's
@@ -32,6 +34,9 @@ struct nr_sib1_message {
      * hardly land on the band the receiver is tuned to.
      */
     int band;
+    /* The cell's other system information, on the same terms. `read` with no
+       messages is a cell that lists none. */
+    struct si_schedule schedule;
 };
 
 int nr_sib1_parse(const uint8_t *bits, int count, struct nr_sib1_message *out);

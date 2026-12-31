@@ -248,6 +248,34 @@ int decode_nr_cell(struct app *app, int entry, char *error, size_t cap) {
     return -1;
 }
 
+int decode_nr_at(struct app *app, uint32_t hz, double now, char *error,
+                 size_t cap) {
+    int bands[NR_BANDS_MAX], gscn = 0, count;
+    const struct nr_band *band = nr_band_holding((double)hz, &gscn);
+    const char *why;
+
+    if (!view_is_up(app, DECODE_LTE, "LTE", error, cap))
+        return -1;
+    count = nr_view_bands(app, bands);
+    why = nr_frequency_refused((double)hz, 0, app->receiver_mode, bands, count);
+    if (why[0]) {
+        snprintf(error, cap, "%.2f MHz: %s", hz / 1e6, why);
+        return -1;
+    }
+    /* The view it leaves, a scan of its own included, gives the receiver back
+       before the other borrows it. */
+    set_decode(app, DECODE_NR, now);
+    set_tab(app, TAB_DECODE, now);
+    app->nr.band = band->band;
+    if (nr_scan_running(app))
+        nr_scan_stop(app);
+    if (nr_scan_begin_at(app, band, gscn) < 0) {
+        snprintf(error, cap, "%s", app->nr.scan.problem);
+        return -1;
+    }
+    return 0;
+}
+
 void decode_scan_stop(struct app *app) {
     fm_scan_stop(app);
     scan_stop(app);

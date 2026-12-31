@@ -211,6 +211,8 @@ static void list_cells(const struct nr_band_scan *scan,
         say_place(&found->sib1, &cell);
         say_sib1(found, &cell);
         say_facts(found, &cell);
+        if (found->sib1.plmn_count)
+            si_list_build(&found->sib1.schedule, 1, &cell.blocks);
         for (k = out->cell_count++;
              k > 0 && goes_first(&cell, &out->cell[k - 1]); k--)
             out->cell[k] = out->cell[k - 1];
@@ -266,7 +268,8 @@ static void say_note(const struct nr_band_scan *scan,
         if (!ctx->receiver_mode)
             snprintf(note, cap, "Looking at the recording's one tuning");
         else
-            snprintf(note, cap, "%.2f MHz   %d of %d   %d found", at,
+            snprintf(note, cap, "%.2f MHz%s   %d of %d   %d found", at,
+                     scan->only ? " alone" : "",
                      scan->tuning < scan->tunings ? scan->tuning + 1
                                                   : scan->tunings,
                      scan->tunings, count);
@@ -292,7 +295,7 @@ static void say_note(const struct nr_band_scan *scan,
                  out->band, out->lower_hz / 1e6, out->upper_hz / 1e6,
                  nr_rate_hz(ctx->band->spacing_khz) / 1e6);
     } else if (!scan->band ||
-               (ctx->receiver_mode && scan->band != ctx->band)) {
+               (ctx->receiver_mode && scan->band->band != ctx->band->band)) {
         if (ctx->receiver_mode)
             snprintf(note, cap, "Press Scan: %d tunings, about %.0f s.%s",
                      nr_scan_tunings(ctx->band),
@@ -302,9 +305,14 @@ static void say_note(const struct nr_band_scan *scan,
             snprintf(note, cap, "Press Scan. A recording holds one tuning, so "
                                 "only that is looked at.");
     } else {
-        snprintf(note, cap, "%s%d cell%s found, %d not heard again",
-                 scan->stopped ? "Stopped. " : "", count, count == 1 ? "" : "s",
-                 scan->list.dropped);
+        char where[32] = "";
+
+        if (scan->only)
+            snprintf(where, sizeof(where), "Only %.2f MHz: ",
+                     nr_gscn_hz(scan->only) / 1e6);
+        snprintf(note, cap, "%s%s%d cell%s found, %d not heard again",
+                 scan->stopped ? "Stopped. " : "", where, count,
+                 count == 1 ? "" : "s", scan->list.dropped);
     }
 }
 

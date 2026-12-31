@@ -49,6 +49,7 @@ make check-lte-control # the LTE control region, laid out and read
 make check-lte-remove # an LTE cell taken out, and the one under it
 make check-lte-sib1   # a subframe 5 to a transport block, every arrangement
 make check-lte-sib1-message # whose cell SIB1 says it is
+make check-lte-si-message # what a cell says about 5G, and the blocks it lists
 make check-lte-sib1-session # when to widen for SIB1, when to stop, whose it is
 make check-lte-sib1-borrow # the borrowed rate always goes back
 make check-lte-whose  # a scan's last pass: whose each cell it found is
@@ -1562,6 +1563,15 @@ Tabs are presentation only, not the boundary (ADR-0010, ADR-0021).
   70 ms. While it lasts the narrow chain does not run, and
   the LTE view says so. `lte_view_model_build()` shows an answer only while its
   identity **and** its carrier are the ones on screen.
+  **It goes on for SIB2, and SIB24 when SIB1 lists it** (`lte_si_find()`):
+  whether 5G is offered, and on which frequencies. "Not indicated" is never "no
+  5G", which a cell has no way to say. Which subframe they come in is counted in
+  samples from the SIB1 that read, a clock kept per cell, and the primary
+  sequence only corrects it. At 30.72 MS/s 640 ms is 150 blocks to the sample,
+  so a message cut by the end of one is cut every time: `edge` joins two.
+  That needs two blocks in a row, so while the rate is borrowed `process_block()`
+  takes a spectrum only every 65 ms: one of every block costs more than a block
+  lasts.
   **A picture of that view over `lte_b20_wide.bin` or a live cell shows the
   mast**: never commit one. A capture may be at 2, 4, 8 or 16 times 1.92;
   at 16 a block holds less than half a frame, so `lte_narrow_add()` joins them
@@ -2191,6 +2201,9 @@ share the header -- which is exactly what makes it hard to notice.
   its blocks** — that identity is the check a conjugated PSS cannot pass. It was
   29 until 2026-12-29, with block 25 reading a primary sequence at 0.80 and no
   secondary one, because the search looked at one half-frame of the thirteen.
+  `lte_b7_wide_sib24.bin` is 102.4 ms of a 20 MHz cell at **30.72 MS/s** and
+  2660 MHz. It must say 5G is offered and name 3620.64 and 783.75 MHz, from a
+  SIB24 that is cut by the end of a block. A picture over it names a mast.
   `lte_b7_two_cells.bin` is 2640 MHz, where 59 and 158 share a primary sequence:
   59 must be named and read in all 22 blocks, and 158 in some by the plain
   search and in all 22 by `lte_cells_read()`.

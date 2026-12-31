@@ -15,9 +15,34 @@
  * application's state and a contract may not (ADR-0028).
  */
 
+static void say_nr(const struct lte_says_nr *nr,
+                   const struct lte_sib1_message *who,
+                   const struct lte_view_context *ctx,
+                   struct lte_view_nr *out) {
+    int i;
+
+    lte_nr_offer(nr, who, out->offer, sizeof(out->offer));
+    out->no_list = lte_nr_no_list(nr);
+    out->count = nr->frequencies == LTE_SI_READ ? nr->sib24.count : 0;
+    for (i = 0; i < out->count; i++) {
+        const struct lte_nr_frequency *f = &nr->sib24.frequency[i];
+        char band[16] = "";
+
+        if (f->band)
+            snprintf(band, sizeof(band), ", band %d", f->band);
+        out->frequency[i].hz = f->hz;
+        snprintf(out->frequency[i].label, sizeof(out->frequency[i].label),
+                 "%.2f MHz%s, %d kHz", f->hz / 1e6, band, f->spacing_khz);
+        out->frequency[i].refused =
+            nr_frequency_refused(f->hz, f->spacing_khz, ctx->receiver_mode,
+                                 ctx->nr_bands, ctx->nr_band_count);
+    }
+}
+
 /* A row of the scan's list, and whose cell it is or why that is not known. */
 static void say_found(const struct lte_found_cell *cell,
                       const struct lte_band_scan *scan,
+                      const struct lte_view_context *ctx,
                       struct lte_view_found *out) {
     const char *why = "--";
 
@@ -28,6 +53,7 @@ static void say_found(const struct lte_found_cell *cell,
     out->sss_margin = cell->sss_margin;
     snprintf(out->tracking_area, sizeof(out->tracking_area), "--");
     snprintf(out->cell_identity, sizeof(out->cell_identity), "--");
+    say_nr(&cell->nr, &cell->sib1, ctx, &out->nr);
     switch (cell->whose) {
     case LTE_WHOSE_READ:
         out->operators_read = 1;
@@ -189,6 +215,8 @@ void lte_view_model_build(const struct lte_view *lte,
     {
         const struct lte_sib1_cell *cell = lte_sib1_session_current(&lte->sib1);
 
+        snprintf(out->nr.offer, sizeof(out->nr.offer), "--");
+        out->nr.no_list = "--";
         if (!cell && s->cell_valid && s->cell.extended_cp)
             lte_sib1_session_status(&lte->sib1, out->sib1_note,
                                     sizeof(out->sib1_note));
@@ -199,7 +227,7 @@ void lte_view_model_build(const struct lte_view *lte,
             out->sib1_reading = lte_sib1_session_borrowing(&lte->sib1);
             /* A source too narrow for the cell stays too narrow. */
             out->sib1_can_read_again =
-                cell->outcome != LTE_SIB1_WAITING &&
+                !lte_sib1_cell_open(cell) &&
                 cell->outcome != LTE_SIB1_OUT_OF_REACH;
             lte_sib1_session_status(&lte->sib1, out->sib1_note,
                                     sizeof(out->sib1_note));
@@ -211,6 +239,8 @@ void lte_view_model_build(const struct lte_view *lte,
                 out->lte_cell_identity = said->cell_identity;
                 out->barred = said->barred;
                 out->sib1_band = said->band;
+                say_nr(&cell->nr, said, ctx, &out->nr);
+                si_list_build(&said->schedule, 0, &out->blocks);
             }
         }
     }
@@ -232,7 +262,7 @@ void lte_view_model_build(const struct lte_view *lte,
     if (out->found_count < 0)
         out->found_count = 0;
     for (i = 0; i < out->found_count; i++)
-        say_found(&scan->found[i], scan, &out->found[i]);
+        say_found(&scan->found[i], scan, ctx, &out->found[i]);
     out->scan_selected = (scan->selected >= 0 && scan->selected < out->found_count)
                              ? scan->selected : -1;
 

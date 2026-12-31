@@ -84,6 +84,33 @@ static void test_every_reference_once(void) {
     }
 }
 
+/* A frequency an LTE cell names, and whether the 5G tab can look there. */
+static void test_a_frequency_from_elsewhere(void) {
+    static const int all[] = { 1, 3, 7, 28, 38, 78 }, low[] = { 28 };
+    int gscn = 0;
+
+    check_true("in band 78", nr_band_holding(3620.64e6, &gscn) ==
+                                 nr_band_for_number(78));
+    check_int("at", gscn, 7930);
+    check_true("in band 28", nr_band_holding(783.75e6, &gscn) ==
+                                 nr_band_for_number(28));
+    check_close("at", nr_gscn_hz(gscn), 783.75e6, 0.5);
+    check_true("not off the raster", !nr_band_holding(3620.9e6, &gscn));
+    check_true("nor in a band it has not", !nr_band_holding(4500e6, &gscn));
+    check_true("nor nowhere", !nr_band_holding(0.0, &gscn));
+
+    check_str("no reason not to",
+              nr_frequency_refused(3620.64e6, 30, 1, all, 6), "");
+    check_str("a recording", nr_frequency_refused(3620.64e6, 30, 0, all, 6),
+              "a recording holds one tuning");
+    check_str("another band", nr_frequency_refused(4500e6, 30, 1, all, 6),
+              "the 5G tab does not cover this band");
+    check_str("another spacing", nr_frequency_refused(783.75e6, 30, 1, all, 6),
+              "the 5G tab does not look for this spacing here");
+    check_str("too far", nr_frequency_refused(3620.64e6, 30, 1, low, 1),
+              "out of this receiver's reach");
+}
+
 static void test_which_receivers(void) {
     const struct nr_band *band = nr_band_for_number(78);
 
@@ -354,6 +381,7 @@ static void test_what_was_heard_is_kept(void) {
 }
 
 int main(void) {
+    test_a_frequency_from_elsewhere();
     test_raster();
     test_the_bands();
     test_every_reference_once();

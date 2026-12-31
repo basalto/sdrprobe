@@ -427,8 +427,17 @@ int lte_assignment_parse(enum lte_dci_format format, const uint8_t *bits,
     return 1;
 }
 
-int lte_data_subcarriers(const struct lte_control_config *cfg, int cfi,
-                         const struct lte_assignment *a, int symbol,
+/* Whether the middle six blocks of a symbol are for something else: the two
+   synchronisation signals and the guard beside them, in subframes 0 and 5, and
+   the broadcast channel after them in subframe 0. */
+static int middle_is_taken(int subframe, int symbol) {
+    if (subframe == 0 && symbol >= 7 && symbol <= 10)
+        return 1;
+    return subframe % 5 == 0 && (symbol == 5 || symbol == 6);
+}
+
+int lte_data_subcarriers(const struct lte_control_config *cfg, int subframe,
+                         int cfi, const struct lte_assignment *a, int symbol,
                          int out[LTE_MAX_SUBCARRIERS]) {
     uint8_t mine[LTE_MAX_PRB] = {0};
     int middle = cfg->prb * LTE_SC_PER_PRB / 2, i, k, count = 0;
@@ -440,9 +449,8 @@ int lte_data_subcarriers(const struct lte_control_config *cfg, int cfi,
     for (k = 0; k < cfg->prb * LTE_SC_PER_PRB; k++) {
         if (!mine[k / LTE_SC_PER_PRB] || lte_is_reference(cfg, symbol, k, 0))
             continue;
-        /* The two synchronisation signals and the guard beside them, which
-           subframe 5 carries as subframe 0 does. */
-        if ((symbol == 5 || symbol == 6) && k >= middle - 36 && k < middle + 36)
+        if (k >= middle - 36 && k < middle + 36 &&
+            middle_is_taken(subframe, symbol))
             continue;
         out[count++] = k;
     }

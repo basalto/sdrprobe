@@ -14,7 +14,6 @@
 #endif
 
 #define MAX_FFT (LTE_FFT_SIZE * LTE_MAX_RATE_FACTOR)
-#define SUBFRAME5_SLOT 10
 #define TURBO_ITERATIONS 8
 
 int lte_rate_factor(int prb) {
@@ -187,8 +186,8 @@ static void estimate_channel(const struct lte_control_config *cfg, int port,
             int l = symbols[port >= 2][s], first, count;
             if (l < 0)
                 continue;
-            count = lte_crs_wide(cfg->pci, cfg->prb, SUBFRAME5_SLOT + slot, l,
-                                 port, &first, pr, pi);
+            count = lte_crs_wide(cfg->pci, cfg->prb, 2 * w->subframe + slot,
+                                 l, port, &first, pr, pi);
             if (count && first < lowest)
                 lowest = first;
             for (m = 0; m < count; m++) {
@@ -229,8 +228,9 @@ static double reference_offset(const struct lte_control_config *cfg,
             int first, count, slot;
 
             for (slot = count = 0; slot < 2; slot++)
-                count = lte_crs_wide(cfg->pci, cfg->prb, SUBFRAME5_SLOT + slot,
-                                     l, port, &first, pr[slot], pi[slot]);
+                count = lte_crs_wide(cfg->pci, cfg->prb,
+                                     2 * w->subframe + slot, l, port, &first,
+                                     pr[slot], pi[slot]);
             for (m = 0; m < count; m++) {
                 double h[2][2];
                 for (slot = 0; slot < 2; slot++) {
@@ -270,8 +270,9 @@ static double slot_wrap(const struct lte_control_config *cfg,
             for (l = 0; l < 2; l++) {
                 float pr[2 * LTE_MAX_PRB], pi[2 * LTE_MAX_PRB];
 
-                count = lte_crs_wide(cfg->pci, cfg->prb, SUBFRAME5_SLOT + slot,
-                                     4 * l, port, &first[l], pr, pi);
+                count = lte_crs_wide(cfg->pci, cfg->prb,
+                                     2 * w->subframe + slot, 4 * l, port,
+                                     &first[l], pr, pi);
                 for (m = 0; m < count; m++) {
                     float gr = w->grid_re[7 * slot + 4 * l][first[l] + 6 * m];
                     float gi = w->grid_im[7 * slot + 4 * l][first[l] + 6 * m];
@@ -381,18 +382,19 @@ static void descramble(uint32_t seed, float *soft, int count, uint8_t *c) {
 /* The three channels of the subframe, one after another.              */
 /* ------------------------------------------------------------------ */
 
-/* What each channel of subframe 5 is scrambled with. */
-static uint32_t cfi_seed(const struct lte_control_config *cfg) {
-    return (uint32_t)((SUBFRAME5_SLOT / 2 + 1) * (2 * cfg->pci + 1) * 512 +
+/* What each channel of a subframe is scrambled with. */
+static uint32_t cfi_seed(const struct lte_control_config *cfg, int subframe) {
+    return (uint32_t)((subframe + 1) * (2 * cfg->pci + 1) * 512 +
                       cfg->pci);
 }
 
-static uint32_t control_seed(const struct lte_control_config *cfg) {
-    return (uint32_t)(SUBFRAME5_SLOT / 2 * 512 + cfg->pci);
+static uint32_t control_seed(const struct lte_control_config *cfg,
+                             int subframe) {
+    return (uint32_t)(subframe * 512 + cfg->pci);
 }
 
-static uint32_t data_seed(const struct lte_control_config *cfg) {
-    return (uint32_t)(LTE_SI_RNTI * 16384u + SUBFRAME5_SLOT / 2 * 512u +
+static uint32_t data_seed(const struct lte_control_config *cfg, int subframe) {
+    return (uint32_t)(LTE_SI_RNTI * 16384u + (unsigned)subframe * 512u +
                       (unsigned)cfg->pci);
 }
 
@@ -407,7 +409,7 @@ static int read_cfi(const struct lte_control_config *cfg,
         lte_reg_at(cfg, 0, first[i], &reg);
         element_bits(cfg, w, 0, reg.subcarrier, 4, &pair, soft + 8 * i);
     }
-    descramble(cfi_seed(cfg), soft, LTE_CFI_BITS, w->sequence);
+    descramble(cfi_seed(cfg, w->subframe), soft, LTE_CFI_BITS, w->sequence);
     for (n = 0; n < LTE_CFI_BITS; n++)
         total += fabsf(soft[n]);
     for (i = 1; i <= 3; i++) {
@@ -464,12 +466,14 @@ static int assigned_bits(const struct lte_control_config *cfg, int cfi,
     int symbol, count = 0, pair = 0;
 
     for (symbol = 0; symbol < LTE_SUBFRAME_SYMBOLS; symbol++) {
-        int here = lte_data_subcarriers(cfg, cfi, a, symbol, w->subcarriers);
+        int here = lte_data_subcarriers(cfg, w->subframe, cfi, a, symbol,
+                                        w->subcarriers);
+
         element_bits(cfg, w, symbol, w->subcarriers, here, &pair,
                      w->soft + count);
         count += 2 * here;
     }
-    descramble(data_seed(cfg), w->soft, count, w->sequence);
+    descramble(data_seed(cfg, w->subframe), w->soft, count, w->sequence);
     return count;
 }
 
@@ -659,7 +663,7 @@ static int read_subframe(const struct lte_control_config *cfg,
     regs = lte_control_layout(cfg, out->cfi, w->regs);
     if (!regs)
         return 0;
-    lte_gold_sequence(control_seed(cfg), 8 * regs, w->sequence);
+    lte_gold_sequence(control_seed(cfg, w->subframe), 8 * regs, w->sequence);
     candidates = lte_common_candidates(regs / LTE_REGS_PER_CCE, first, level);
     for (c = 0; c < candidates; c++) {
         int from = first[c] * LTE_REGS_PER_CCE;
@@ -694,7 +698,8 @@ static int read_subframe(const struct lte_control_config *cfg,
             if (combine)
                 keep_assignment(combine, a);
             /* That overwrote the scrambling sequence. */
-            lte_gold_sequence(control_seed(cfg), 8 * regs, w->sequence);
+            lte_gold_sequence(control_seed(cfg, w->subframe), 8 * regs,
+                              w->sequence);
         }
     }
     return 0;
@@ -706,6 +711,7 @@ int lte_sib1_from_grid(const struct lte_control_config *cfg, double seconds,
                        struct lte_sib1_block *out) {
     struct sent_message sent;
 
+    w->subframe = 5;
     if (combine && !on_grid(combine, seconds))
         combine = NULL;
     if (read_subframe(cfg, w, combine, out, &sent))
@@ -796,7 +802,7 @@ static void subtract_cfi(const struct lte_control_config *cfg, int cfi,
     for (n = 0; n < 4; n++)
         lte_reg_at(cfg, 0, first[n], &regs[n]);
     lte_cfi_codeword(cfi, bits);
-    lte_gold_sequence(cfi_seed(cfg), LTE_CFI_BITS, w->sequence);
+    lte_gold_sequence(cfi_seed(cfg, w->subframe), LTE_CFI_BITS, w->sequence);
     for (n = 0; n < LTE_CFI_BITS; n++)
         bits[n] ^= w->sequence[n];
     subtract_groups(cfg, w, regs, 4, bits);
@@ -816,7 +822,8 @@ static void subtract_control(const struct lte_control_config *cfg,
     int count = level * LTE_REGS_PER_CCE, n;
 
     lte_dci_encode(sent->bits, sent->bit_count, LTE_SI_RNTI, bits, 8 * count);
-    lte_gold_sequence(control_seed(cfg), 8 * (from + count), w->sequence);
+    lte_gold_sequence(control_seed(cfg, w->subframe), 8 * (from + count),
+                      w->sequence);
     for (n = 0; n < 8 * count; n++)
         bits[n] ^= w->sequence[8 * from + n];
     for (n = 0; n < count; n += HALF)
@@ -845,15 +852,15 @@ static void subtract_block(const struct lte_control_config *cfg,
             (uint8_t)((parity >> (23 - n)) & 1u);
     lte_turbo_encode(whole, plan.k, d[0], d[1], d[2]);
     for (symbol = 0; symbol < LTE_SUBFRAME_SYMBOLS; symbol++)
-        count += 2 * lte_data_subcarriers(cfg, block->cfi, a, symbol,
-                                          w->subcarriers);
+        count += 2 * lte_data_subcarriers(cfg, w->subframe, block->cfi, a,
+                                          symbol, w->subcarriers);
     lte_rate_match(&plan, block->redundancy, d[0], d[1], d[2], bits, count);
-    lte_gold_sequence(data_seed(cfg), count, w->sequence);
+    lte_gold_sequence(data_seed(cfg, w->subframe), count, w->sequence);
     for (n = 0; n < count; n++)
         bits[n] ^= w->sequence[n];
     for (symbol = count = 0; symbol < LTE_SUBFRAME_SYMBOLS; symbol++) {
-        int here = lte_data_subcarriers(cfg, block->cfi, a, symbol,
-                                        w->subcarriers);
+        int here = lte_data_subcarriers(cfg, w->subframe, block->cfi, a,
+                                        symbol, w->subcarriers);
 
         for (n = 0; n < here; n++)
             symbols[n] = symbol;
@@ -871,7 +878,7 @@ static void subtract_references(const struct lte_control_config *cfg,
         for (symbol = 0; symbol < LTE_SUBFRAME_SYMBOLS; symbol++) {
             float pr[2 * LTE_MAX_PRB], pi[2 * LTE_MAX_PRB];
             int first, count = lte_crs_wide(cfg->pci, cfg->prb,
-                                            SUBFRAME5_SLOT + symbol / 7,
+                                            2 * w->subframe + symbol / 7,
                                             symbol % 7, port, &first, pr, pi);
 
             for (m = 0; m < count; m++) {
@@ -884,7 +891,7 @@ static void subtract_references(const struct lte_control_config *cfg,
         }
 }
 
-/* The strongest of the others in subframe 5, when it is stronger than `cfg`.
+/* The strongest of the others in this subframe, when it is stronger than `cfg`.
    It is their power that says so and not how well they fit: a weak cell's
    references fit best where a strong one sends nothing. */
 static const struct lte_control_config *
@@ -892,7 +899,9 @@ stronger_cell(const struct lte_control_config *cfg,
               const struct lte_sib1_others *others,
               const struct lte_sib1_work *w) {
     const struct lte_control_config *best = NULL;
-    float all, most = reference_power(cfg, SUBFRAME5_SLOT, w, &all);
+    /* One they are not in, which a cell keeping another time may be in. */
+    int slot = 2 * w->subframe, wrong = slot ? 0 : 10;
+    float all, most = reference_power(cfg, slot, w, &all);
     int n;
 
     for (n = 0; others && n < others->count; n++) {
@@ -902,8 +911,8 @@ stronger_cell(const struct lte_control_config *cfg,
         if (other->prb != cfg->prb || other->pci == cfg->pci ||
             !lte_control_config_valid(other))
             continue;
-        power = reference_power(other, SUBFRAME5_SLOT, w, &all);
-        if (power > most && power > reference_power(other, 0, w, &all)) {
+        power = reference_power(other, slot, w, &all);
+        if (power > most && power > reference_power(other, wrong, w, &all)) {
             most = power;
             best = other;
         }
@@ -958,6 +967,28 @@ static int remove_cell(const struct subframe *at,
     subtract_references(cfg, w);
     *offset = tuned;
     return 1;
+}
+
+/*
+ * The subframe into the grid, with a stronger cell taken out when there is one
+ * that reads. Returns 1 then: two cells side by side share their frequency and
+ * their time to within what a grid forgives, so what is left is read where it
+ * is. 0 leaves the subframe as it came, still to be tuned.
+ */
+static int clear_grid(const struct subframe *at,
+                      const struct lte_control_config *cfg,
+                      const struct lte_sib1_others *others, double *offset,
+                      struct lte_sib1_work *w) {
+    const struct lte_control_config *stronger;
+
+    read_grid(at->i, at->q, at->factor, *offset, at->rate, cfg->prb, w);
+    stronger = stronger_cell(cfg, others, w);
+    if (!stronger)
+        return 0;
+    if (remove_cell(at, stronger, offset, w))
+        return 1;
+    read_grid(at->i, at->q, at->factor, *offset, at->rate, cfg->prb, w);
+    return 0;
 }
 
 /* ------------------------------------------------------------------ */
@@ -1061,7 +1092,6 @@ int lte_sib1_find(const struct lte_sib1_samples *in,
          start < 0 || (size_t)start + length <= in->count;
          start += LTE_HALF_FRAME_SAMPLES * factor) {
         struct lte_sib1_block was = *out;
-        const struct lte_control_config *stronger;
         struct subframe at;
         double offset = frequency_offset_hz;
 
@@ -1071,15 +1101,9 @@ int lte_sib1_find(const struct lte_sib1_samples *in,
         at.q = in->q + start;
         at.factor = factor;
         at.rate = in->rate;
-        read_grid(at.i, at.q, factor, offset, in->rate, cfg->prb, w);
-        /* Two cells side by side share their frequency and their time to
-           within what a grid forgives, so what is left when the stronger is out
-           is read where it is. */
-        stronger = stronger_cell(cfg, others, w);
-        if (!stronger || !remove_cell(&at, stronger, &offset, w)) {
-            if (stronger)
-                read_grid(at.i, at.q, factor, offset, in->rate, cfg->prb, w);
-            if (reference_fit(cfg, SUBFRAME5_SLOT, w) <=
+        w->subframe = 5;
+        if (!clear_grid(&at, cfg, others, &offset, w)) {
+            if (reference_fit(cfg, 2 * w->subframe, w) <=
                 reference_fit(cfg, 0, w))
                 continue;
             offset = tune_grid(&at, cfg, offset, w);
@@ -1096,6 +1120,173 @@ int lte_sib1_find(const struct lte_sib1_samples *in,
         }
     }
     return 0;
+}
+
+/* ------------------------------------------------------------------ */
+/* The other system information.                                       */
+/* ------------------------------------------------------------------ */
+
+/* The recordings a stream is made of are a second and more apart in it. */
+#define BREAK_SECONDS 1.0
+
+int lte_si_clock_set(struct lte_si_clock *clock,
+                     const struct lte_sib1_samples *in,
+                     const struct lte_sib1_block *block) {
+    int turn;
+
+    for (turn = 0; turn < 4 && version_order[turn] != block->redundancy; turn++)
+        ;
+    clock->set = turn < 4;
+    clock->began = (double)in->first_pair + (double)block->subframe_start -
+                   0.001 * in->rate * (20 * turn + 5);
+    clock->heard = in->first_pair;
+    return clock->set;
+}
+
+void lte_si_clock_follow(struct lte_si_clock *clock,
+                         const struct lte_sib1_samples *in) {
+    if (in->first_pair < clock->heard ||
+        (double)(in->first_pair - clock->heard) > BREAK_SECONDS * in->rate)
+        clock->set = 0;
+    clock->heard = in->first_pair;
+}
+
+/* How far into eight frames the samples begin, in subframes. */
+static double into_eight(const struct lte_si_clock *clock,
+                         const struct lte_sib1_samples *in) {
+    double into = fmod(((double)in->first_pair - clock->began) /
+                       (0.001 * in->rate), LTE_SI_SUBFRAMES);
+
+    return into < 0.0 ? into + LTE_SI_SUBFRAMES : into;
+}
+
+int lte_si_any_wanted(const struct lte_sib1_samples *in,
+                      const struct lte_si_clock *clock,
+                      const uint8_t wanted[LTE_SI_SUBFRAMES]) {
+    double from = into_eight(clock, in);
+    int at = (int)floor(from);
+    int last = (int)ceil(from + 1e3 * (double)in->count / in->rate);
+
+    for (; at < last; at++)
+        if (wanted[at % LTE_SI_SUBFRAMES])
+            return 1;
+    return 0;
+}
+
+/* The primary sequence comes every five subframes. This far from where the
+   clock has it, in samples at 1.92 MS/s, is another cell's or none at all: it
+   is less than a cyclic prefix, and a clock 30 ppm out needs half of it from
+   one window to the next. */
+#define CLOCK_SLACK 8
+
+/* The start of the first whole subframe, and which of the eighty it is. */
+static long first_subframe(const struct lte_sib1_samples *in,
+                           struct lte_si_clock *clock, long primary,
+                           int factor, int *number) {
+    double length = LTE_SUBFRAME_SAMPLES * (double)factor;
+    double into = into_eight(clock, in);
+    double start, apart;
+    int from;
+
+    *number = (int)ceil(into);
+    start = (*number - into) * length;
+    if (primary < 0)
+        return lround(start);
+    apart = (double)(primary - LTE_PSS_USEFUL_OFFSET) * factor - start;
+    from = (int)floor(apart / length + 0.5);
+    apart -= from * length;
+    if ((*number + from) % 5 == 0 && fabs(apart) <= CLOCK_SLACK * factor) {
+        clock->began += apart;
+        start += apart;
+        if (start < 0.0) {
+            start += length;
+            ++*number;
+        }
+    }
+    return lround(start);
+}
+
+static void try_subframe(const struct subframe *at,
+                         const struct lte_control_config *cfg,
+                         const struct lte_sib1_others *others, double offset,
+                         int number, struct lte_sib1_work *w,
+                         struct lte_si_found *found) {
+    struct lte_sib1_block *block = &found->block[found->count];
+    struct sent_message sent;
+
+    if (found->count == LTE_SI_FOUND_MAX)
+        return;
+    w->subframe = number;
+    if (!clear_grid(at, cfg, others, &offset, w))
+        offset = tune_grid(at, cfg, offset, w);
+    found->tried++;
+    memset(block, 0, sizeof(*block));
+    block->frequency_offset_hz = offset;
+    if (read_subframe(cfg, w, NULL, block, &sent))
+        found->count++;
+    else if (block->status == LTE_SIB1_BAD_PARITY)
+        found->bad_parity++;
+}
+
+int lte_si_find(const struct lte_sib1_samples *in,
+                const struct lte_control_config *cfg,
+                const struct lte_sib1_others *others,
+                double frequency_offset_hz, struct lte_si_clock *clock,
+                const uint8_t wanted[LTE_SI_SUBFRAMES],
+                struct lte_sib1_work *w, struct lte_si_found *found) {
+    struct subframe at;
+    int factor = in ? lte_rate_multiple(in->rate) : 0, number;
+    size_t length = (size_t)LTE_SUBFRAME_SAMPLES * (size_t)factor, narrow;
+    long start;
+
+    memset(found, 0, sizeof(*found));
+    if (!factor || !clock->set || !lte_control_config_valid(cfg) ||
+        factor < lte_rate_factor(cfg->prb))
+        return -1;
+    if (!lte_si_any_wanted(in, clock, wanted))
+        return 0;
+    narrow = lte_decimate(in->i, in->q, in->count, factor,
+                          w->narrow_i, w->narrow_q, LTE_SIB1_NARROW_MAX);
+    start = first_subframe(in, clock,
+                           find_primary(w->narrow_i, w->narrow_q, narrow,
+                                        cfg->pci, frequency_offset_hz),
+                           factor, &number);
+    at.factor = factor;
+    at.rate = in->rate;
+
+    /* The one the samples begin in, if the rest of it was kept. */
+    if (w->edge.count && w->edge.pci == cfg->pci &&
+        w->edge.next == in->first_pair &&
+        w->edge.count + in->count >= length) {
+        size_t rest = length - w->edge.count;
+
+        memcpy(w->edge.i + w->edge.count, in->i, rest * sizeof(*in->i));
+        memcpy(w->edge.q + w->edge.count, in->q, rest * sizeof(*in->q));
+        at.i = w->edge.i;
+        at.q = w->edge.q;
+        try_subframe(&at, cfg, others, frequency_offset_hz,
+                     (number + 9) % 10, w, found);
+    }
+    w->edge.count = 0;
+    for (; (size_t)start + length <= in->count;
+         start += (long)length, number++) {
+        if (!wanted[number % LTE_SI_SUBFRAMES])
+            continue;
+        at.i = in->i + start;
+        at.q = in->q + start;
+        try_subframe(&at, cfg, others, frequency_offset_hz, number % 10, w,
+                     found);
+    }
+    /* A cell's messages keep their place among the blocks: 640 ms are 75 of
+       them, or 150. One that a block ends in would be cut every time. */
+    if ((size_t)start < in->count && wanted[number % LTE_SI_SUBFRAMES]) {
+        w->edge.count = in->count - (size_t)start;
+        w->edge.next = in->first_pair + in->count;
+        w->edge.pci = cfg->pci;
+        memcpy(w->edge.i, in->i + start, w->edge.count * sizeof(*in->i));
+        memcpy(w->edge.q, in->q + start, w->edge.count * sizeof(*in->q));
+    }
+    return found->count > 0;
 }
 
 size_t lte_narrow_add(struct lte_narrow_run *run,

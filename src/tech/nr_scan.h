@@ -56,6 +56,10 @@ static inline const struct nr_band *nr_band_for_number(int number) {
     return NULL;
 }
 
+/* The looks at a single frequency, where a band's sweep gives each tuning one:
+   somebody asked about this one. */
+#define NR_SCAN_ONLY_LOOKS 3
+
 static inline double nr_gscn_hz(int gscn) {
     if (gscn < NR_GSCN_BASE) {
         int n = (gscn + 1) / 3;
@@ -76,6 +80,23 @@ static inline int nr_gscn_at(double hz) {
         return 3 * n - 1 + (m < 0 ? 0 : m > 2 ? 2 : m);
     }
     return NR_GSCN_BASE + (int)lround((hz - NR_RASTER_BASE_HZ) / NR_RASTER_HZ);
+}
+
+/* The band a block at this frequency is in, of those looked for here, and its
+   number on the raster. NULL when there is none, or the frequency is not on
+   it. No two of the bands overlap. */
+static inline const struct nr_band *nr_band_holding(double hz, int *gscn) {
+    const struct nr_band *band;
+    int at = hz > 0.0 ? nr_gscn_at(hz) : 0, i;
+
+    if (at <= 0 || fabs(nr_gscn_hz(at) - hz) > 1e3)
+        return NULL;
+    for (i = 0; (band = nr_band_at(i)); i++)
+        if (at >= band->gscn_low && at <= band->gscn_high) {
+            *gscn = at;
+            return band;
+        }
+    return NULL;
 }
 
 /* Whether a receiver can walk the band: all of it, at the rate a block takes.
@@ -276,6 +297,7 @@ struct nr_band_scan {
     enum nr_scan_phase phase;
     int tunings, tuning;     /* in the sweep, and the one being looked at */
     int looks;               /* tunings looked at */
+    int only;                /* the one frequency a scan is of, or 0 */
     double centre_hz;        /* of the look being taken */
     int gscn;                /* the frequency asked about after the sweep */
     int stopped;             /* ended by a stop, not by running out of work */
@@ -285,6 +307,30 @@ struct nr_band_scan {
     uint64_t began;          /* the stream's position when the scan started */
     struct nr_scan_list list;
 };
+
+/*
+ * Whether a frequency an LTE cell names can be looked at in the 5G view, and an
+ * empty string, or why it cannot. `bands` are those the receiver reaches, and
+ * it has none for a recording.
+ */
+static inline const char *nr_frequency_refused(double hz, int spacing_khz,
+                                               int receiver, const int *bands,
+                                               int band_count) {
+    const struct nr_band *band;
+    int gscn, i;
+
+    if (!receiver)
+        return "a recording holds one tuning";
+    band = nr_band_holding(hz, &gscn);
+    if (!band)
+        return "the 5G tab does not cover this band";
+    if (spacing_khz && spacing_khz != band->spacing_khz)
+        return "the 5G tab does not look for this spacing here";
+    for (i = 0; i < band_count; i++)
+        if (bands[i] == band->band)
+            return "";
+    return "out of this receiver's reach";
+}
 
 /* Why a receiver that does not reach `band` cannot scan it. */
 static inline void nr_scan_say_unreachable(const struct nr_band *band,

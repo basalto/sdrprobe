@@ -3,12 +3,14 @@
 
 #include <stdint.h>
 
+#include "model/si_list.h"
 #include "tech/lte_dsp.h"       /* the trace arrays and LTE_PORT_COUNT */
 #include "tech/lte_findings.h"
 #include "tech/lte_mib.h"
 #include "tech/lte_scan.h"
 #include "tech/lte_session.h"
 #include "tech/lte_stats.h"
+#include "tech/nr_scan.h"
 
 /*
  * What the LTE screen says, as plain data (`web-visualization/07`). The last
@@ -73,10 +75,30 @@ struct lte_view_context {
     /* The bands this receiver reaches (view_lte_bands()), none on a capture. */
     int bands[LTE_BANDS_MAX];
     int band_count;
+    /* And the 5G ones (nr_view_bands()). */
+    int nr_bands[NR_BANDS_MAX];
+    int nr_band_count;
 };
 
 /* Six networks, the most a cell may list, each "268 / 001 (reserved), ". */
 #define LTE_VIEW_MODEL_OPERATORS 160
+
+/*
+ * What a cell says about 5G: whether its operators offer it around here, from
+ * System Information Block 2, and the frequencies in Block 24, or why there are
+ * none to show. A cell says "offered" or nothing at all, so nothing here ever
+ * says that there is no 5G.
+ */
+struct lte_view_nr {
+    char offer[LTE_VIEW_MODEL_OPERATORS];
+    const char *no_list;         /* empty when there is a list */
+    int count;
+    struct {
+        double hz;
+        char label[48];          /* "3620.64 MHz, band 78, 30 kHz" */
+        const char *refused;     /* why the 5G tab cannot look there, or "" */
+    } frequency[LTE_SI_NR_MAX];
+};
 
 /* A row of the scan's list. Until the cell has said whose it is, `operators`
    says why it has not, or "--" when the scan does not ask, and the last two
@@ -91,6 +113,7 @@ struct lte_view_found {
     char operators[LTE_VIEW_MODEL_OPERATORS];
     char tracking_area[12];
     char cell_identity[12];
+    struct lte_view_nr nr;
 };
 
 /* A cell of the carrier tuned to. The operators are empty until it has been
@@ -185,6 +208,8 @@ struct lte_view_model {
     char sib1_note[160];
     int sib1_reading;           /* the rate is borrowed: nothing else updates */
     int sib1_can_read_again;
+    struct lte_view_nr nr;
+    struct si_list blocks;      /* all it broadcasts, and none until then */
 
     /* And what all of it adds up to, already worded. */
     struct lte_findings findings;

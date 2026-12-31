@@ -153,6 +153,9 @@ int decode_adsb_home(struct app *app, char *error, size_t cap);
 int decode_nr_scan(struct app *app, char *error, size_t cap);
 int decode_nr_band(struct app *app, int number, char *error, size_t cap);
 int decode_nr_cell(struct app *app, int entry, char *error, size_t cap);
+/* Leave the LTE view for the 5G one and look at one frequency there. */
+int decode_nr_at(struct app *app, uint32_t hz, double now, char *error,
+                 size_t cap);
 int decode_gsm_scan(struct app *app, char *error, size_t cap);
 int decode_gsm_back(struct app *app, char *error, size_t cap);
 int decode_gsm_select(struct app *app, int arfcn, char *error, size_t cap);
@@ -230,6 +233,8 @@ void ring_follow_tuning(struct app *app);
  * samples. What was found stays when a scan ends early.
  */
 int nr_scan_begin(struct app *app, const struct nr_band *band);
+/* The same for one frequency of the band, by its number. */
+int nr_scan_begin_at(struct app *app, const struct nr_band *band, int gscn);
 int nr_scan_step(struct app *app, int ended);
 int nr_scan_running(const struct app *app);
 void nr_scan_stop(struct app *app);
@@ -252,11 +257,15 @@ void update_nr(struct app *app, int ended);
 /* Whether the receiver is on LTE's 1.92 MS/s grid, which is the one thing
    that has to be true before any of it works (ADR-0014). */
 int lte_on_grid(const struct app *app);
-/* The whole-cell rate (ADR-0030). A step takes one block and returns 1 when it
-   settled the current cell, one way or another. */
+/* The whole-cell rate (ADR-0030). A step takes one block and returns what it
+   settled of the current cell, one way or another: its SIB1, what it says about
+   5G, both together or neither. */
+#define LTE_SETTLED_SIB1 1
+#define LTE_SETTLED_NR 2
 int lte_sib1_step(struct app *app);
 /* Asked when no block came: whether a read has to be given up because none
-   does. 1 when the rate went back for it, -1 when it would not go. */
+   does. What that settled when the rate went back for it, -1 when it would not
+   go. */
 int lte_sib1_unstick(struct app *app);
 int lte_sib1_give_back(struct app *app);
 void lte_sib1_let_go(struct app *app);

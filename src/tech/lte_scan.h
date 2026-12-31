@@ -254,6 +254,7 @@ struct lte_found_cell {
     int read;                   /* its own broadcast has been read */
     enum lte_whose whose;
     struct lte_sib1_message sib1;   /* when that is LTE_WHOSE_READ */
+    struct lte_says_nr nr;          /* and with it */
 };
 
 /* Whether `a` is the better account of a carrier than `b`. A broadcast that

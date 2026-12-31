@@ -2158,10 +2158,42 @@ static int lte_stat_json(char *out, size_t cap, const char *name,
                     (double)st->max, st->count);
 }
 
+/* What a cell says about 5G. Every string of it is this program's own. */
+static int lte_nr_json(char *out, size_t cap, const struct lte_view_nr *nr) {
+    int used = snprintf(out, cap,
+                        ",\"nr\":{\"offer\":\"%s\",\"no_list\":\"%s\","
+                        "\"frequencies\":[", nr->offer,
+                        nr->no_list ? nr->no_list : "");
+    int i;
+
+    for (i = 0; i < nr->count; i++)
+        used += snprintf(out + used, cap - (size_t)used,
+                         "%s{\"hz\":%.0f,\"label\":\"%s\","
+                         "\"refused\":\"%s\"}", i ? "," : "",
+                         nr->frequency[i].hz, nr->frequency[i].label,
+                         nr->frequency[i].refused);
+    return used + snprintf(out + used, cap - (size_t)used, "]}");
+}
+
+/* A cell's blocks, a row an array in the order of its columns. */
+static int si_list_json(char *out, size_t cap, const struct si_list *list) {
+    int used = snprintf(out, cap, ",\"blocks\":{\"note\":\"%s\",\"rows\":[",
+                        list->note);
+    int i;
+
+    for (i = 0; i < list->count; i++)
+        used += snprintf(out + used, cap - (size_t)used,
+                         "%s[\"%s\",\"%s\",\"%s\",\"%s\",\"%s\"]",
+                         i ? "," : "", list->row[i].name, list->row[i].message,
+                         list->row[i].every, list->row[i].sent,
+                         list->row[i].holds);
+    return used + snprintf(out + used, cap - (size_t)used, "]}");
+}
+
 void viewer_link_publish_lte_state(struct viewer_link *link,
                                    const struct lte_view_model *lvm,
                                    uint64_t now_ms) {
-    char json[32768];
+    char json[65536];
     char status[320];
     char sib1_note[320];
     char progress[192];
@@ -2246,7 +2278,12 @@ void viewer_link_publish_lte_state(struct viewer_link *link,
                          i ? "," : "", lvm->bands[i]);
     used += snprintf(json + used, sizeof(json) - (size_t)used, "],");
     used += snprintf(json + used, sizeof(json) - (size_t)used,
-                     "\"cell_under\":\"%s\",\"here\":[", lvm->cell_under);
+                     "\"cell_under\":\"%s\"", lvm->cell_under);
+    used += lte_nr_json(json + used, sizeof(json) - (size_t)used, &lvm->nr);
+    used += si_list_json(json + used, sizeof(json) - (size_t)used,
+                         &lvm->blocks);
+    used += snprintf(json + used, sizeof(json) - (size_t)used,
+                     ",\"here\":[");
     for (i = 0; i < lvm->here_count; i++)
         used += snprintf(json + used, sizeof(json) - (size_t)used,
                          "%s{\"pci\":%d,\"shown\":%s,\"picked\":%s,"
@@ -2297,18 +2334,20 @@ void viewer_link_publish_lte_state(struct viewer_link *link,
     for (i = 0; i < lvm->found_count; i++) {
         const struct lte_view_found *f = &lvm->found[i];
 
-        if (used > (int)sizeof(json) - 512)
+        if (used > (int)sizeof(json) - 2048)
             break;
         used += snprintf(json + used, sizeof(json) - (size_t)used,
                          "%s{\"earfcn\":%u,\"hz\":%.0f,\"pci\":%d,"
                          "\"pss\":%.2f,\"sss_margin\":%.2f,"
                          "\"operators\":\"%s\",\"operators_read\":%s,"
                          "\"tracking_area\":\"%s\","
-                         "\"cell_identity\":\"%s\"}",
+                         "\"cell_identity\":\"%s\"",
                          i ? "," : "", f->earfcn, (double)f->frequency_hz,
                          f->pci, (double)f->pss, (double)f->sss_margin,
                          f->operators, f->operators_read ? "true" : "false",
                          f->tracking_area, f->cell_identity);
+        used += lte_nr_json(json + used, sizeof(json) - (size_t)used, &f->nr);
+        used += snprintf(json + used, sizeof(json) - (size_t)used, "}");
     }
     used += snprintf(json + used, sizeof(json) - (size_t)used, "]}");
 
@@ -2342,7 +2381,7 @@ void viewer_link_publish_lte_state(struct viewer_link *link,
 void viewer_link_publish_nr_state(struct viewer_link *link,
                                   const struct nr_view_model *nvm,
                                   uint64_t now_ms) {
-    char json[65536];
+    char json[131072];  /* 48 cells and the blocks of each */
     char note[sizeof(nvm->note) * 2];
     int used, i, k;
 
@@ -2393,7 +2432,7 @@ void viewer_link_publish_nr_state(struct viewer_link *link,
     for (i = 0; i < nvm->cell_count; i++) {
         const struct nr_view_cell *c = &nvm->cell[i];
 
-        if (used > (int)sizeof(json) - 2000)
+        if (used > (int)sizeof(json) - 6000)
             break;      /* stop the list rather than truncate the object */
         used += snprintf(json + used, sizeof(json) - (size_t)used,
                          "%s{\"entry\":%d,\"watched\":%s,"
@@ -2410,7 +2449,10 @@ void viewer_link_publish_nr_state(struct viewer_link *link,
         for (k = 0; k < NR_FACT_COUNT; k++)
             used += snprintf(json + used, sizeof(json) - (size_t)used,
                              "%s\"%s\"", k ? "," : "", c->fact[k]);
-        used += snprintf(json + used, sizeof(json) - (size_t)used, "]}");
+        used += snprintf(json + used, sizeof(json) - (size_t)used, "]");
+        used += si_list_json(json + used, sizeof(json) - (size_t)used,
+                             &c->blocks);
+        used += snprintf(json + used, sizeof(json) - (size_t)used, "}");
     }
     used += snprintf(json + used, sizeof(json) - (size_t)used, "]}");
     if (used <= 0 || (size_t)used >= sizeof(json))

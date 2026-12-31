@@ -421,6 +421,11 @@ int scope_requested_fft_size(const struct app *app) {
                ? app->sv.fft_size : SDR_DSP_FFT_SIZE;
 }
 
+/* While LTE has borrowed the whole-cell rate a block lasts 4 or 8 ms, and it
+   needs them one after another: a message may begin in one and end in the next.
+   A spectrum then comes as often as at the house rate. */
+#define BORROWED_SPECTRUM_SECONDS 0.065
+
 int process_block(struct app *app, double now, int fft_size) {
     struct signal_frame_input in;
     int geometry_changed = 0;
@@ -433,6 +438,8 @@ int process_block(struct app *app, double now, int fft_size) {
     in.now = now;
     in.fft_size = sdr_dsp_fft_size_valid(fft_size) ? fft_size
                                                    : SDR_DSP_FFT_SIZE;
+    if (lte_sib1_session_borrowing(&app->lte.sib1))
+        in.spectrum_every = BORROWED_SPECTRUM_SECONDS;
 
     return signal_frame_process(&app->frame, &in, &geometry_changed);
 }

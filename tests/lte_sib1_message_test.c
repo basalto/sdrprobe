@@ -102,6 +102,53 @@ static void test_everything_at_once(void) {
         check_int("a message cut short", lte_sib1_parse(bits, i, &m), 0);
 }
 
+/* Written from 36.331 by another program's encoder (asn1tools). A TDD cell with
+   three messages, the last of them in the second list at the far end of the
+   parts added since. */
+static void test_the_list_of_blocks(void) {
+    static const char message[] =
+        "5840040312340abcdef030608081885009efe13c841f01282f1840000703010203c1406"
+        "0108de0";
+    static const struct { int type; char letter; int message, period; } is[] = {
+        { 2, 0, 1, 80 }, { 3, 0, 1, 80 }, { 5, 0, 2, 640 }, { 19, 0, 2, 640 },
+        { 26, 'a', 2, 640 }, { 24, 0, 3, 160 }, { 0, 0, 3, 160 }
+    };
+    struct lte_sib1_message m;
+    struct si_schedule *s = &m.schedule;
+    uint8_t bits[MAX_BITS];
+    const char *c;
+    int n = 0, k;
+
+    for (c = message; *c; c++)
+        for (k = 3; k >= 0; k--)
+            bits[n++] = (uint8_t)(((*c <= '9' ? *c - '0' : *c - 'a' + 10) >> k)
+                                  & 1);
+    check_int("read", lte_sib1_parse(bits, n, &m), 1);
+    check_int("the band is before it", m.band, 7);
+    check_int("to its end", s->read && !s->more, 1);
+    check_int("window", s->window, 20);
+    check_int("messages", s->messages, 3);
+    check_int("blocks", s->count, 7);
+    for (k = 0; k < 7; k++) {
+        check_int("block", s->block[k].type, is[k].type);
+        check_int("its letter", s->block[k].letter, is[k].letter);
+        check_int("its message", s->block[k].message, is[k].message);
+        check_int("how often", s->block[k].period_ms, is[k].period);
+        check_int("sent without asking", s->block[k].on_demand, 0);
+    }
+    check_int("without the later part it still has the first",
+              lte_sib1_parse(bits, n - 100, &m), 1);
+    check_int("four of them", s->count, 4);
+    check_int("and says there is more", s->read && s->more, 1);
+
+    n = bits_of(plain, bits);
+    lte_sib1_parse(bits, n, &m);
+    check_int("a cell with nothing but SIB2", s->count, 1);
+    check_int("which goes without saying", s->block[0].type, 2);
+    lte_sib1_parse(bits, n - 12, &m);
+    check_int("no list when it is cut short", s->read, 0);
+}
+
 static void refuse(const char *what, int at, const char *replacement) {
     uint8_t bits[MAX_BITS];
     struct lte_sib1_message m;
@@ -141,6 +188,7 @@ static void test_operators_as_text(void) {
 }
 
 int main(void) {
+    test_the_list_of_blocks();
     test_operators_as_text();
     test_one_network();
     test_everything_at_once();
