@@ -89,7 +89,26 @@ void lte_show_cell(struct app *a, int pci) {
     a->lte.session.picked_pci = pci;
 }
 
-const struct nr_band *nr_view_band(void) {
+int nr_view_bands(const struct app *a, int out[NR_BANDS_MAX]) {
+    (void)a;
+    out[0] = 28;
+    out[1] = 78;
+    return 2;
+}
+
+int nr_scan_running(const struct app *a) {
+    return a->nr.scan.phase != NR_SCAN_IDLE;
+}
+
+int nr_show_cell(struct app *a, int entry) {
+    if (refuse)
+        return -1;
+    a->nr.watch.pci = a->nr.scan.list.found[entry].cell.pci;
+    return 0;
+}
+
+const struct nr_band *nr_view_band(const struct app *a) {
+    (void)a;
     return nr_band_for_number(78);
 }
 
@@ -210,6 +229,31 @@ static void test_5g_scans_from_its_own_view(void) {
     check_int("not from another view",
               decode_nr_scan(&app, error, sizeof(error)), -1);
     check_true("which it names", strstr(error, "5G view") != NULL);
+}
+
+static void test_5g_bands_and_cells(void) {
+    begin(DECODE_NR);
+    check_int("a band", decode_nr_band(&app, 28, error, sizeof(error)), 0);
+    check_int("is kept", app.nr.band, 28);
+    check_int("not one it does not reach",
+              decode_nr_band(&app, 1, error, sizeof(error)), -1);
+    check_true("which it names", strstr(error, "band 1") != NULL);
+    app.nr.scan.list.count = 2;
+    app.nr.scan.list.found[1].cell.pci = 402;
+    strcpy(app.nr.scan.problem, "the last one ended");
+    check_int("a cell", decode_nr_cell(&app, 1, error, sizeof(error)), 0);
+    check_int("is the one followed", app.nr.watch.pci, 402);
+    check_str("and what the scan said is over", app.nr.scan.problem, "");
+    check_int("not one past the list",
+              decode_nr_cell(&app, 2, error, sizeof(error)), -1);
+    check_int("nor before it",
+              decode_nr_cell(&app, -1, error, sizeof(error)), -1);
+    app.nr.scan.phase = NR_SCAN_SWEEP;
+    check_int("during a scan too",
+              decode_nr_cell(&app, 0, error, sizeof(error)), 0);
+    check_int("but not a band", decode_nr_band(&app, 78, error, sizeof(error)),
+              -1);
+    check_true("which says so", strstr(error, "scan") != NULL);
 }
 
 static void test_srd_walks_its_allocation(void) {
@@ -409,6 +453,7 @@ int main(void) {
     test_fm_takes_a_frequency_in_its_band();
     test_srd_walks_its_allocation();
     test_5g_scans_from_its_own_view();
+    test_5g_bands_and_cells();
     test_adsb_goes_home();
     test_a_view_without_the_receiver_refuses();
     return check_report("the decode views' controls, asked for by name");

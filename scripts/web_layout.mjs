@@ -1118,10 +1118,12 @@ async function run() {
     const cells = await evaluate(`(function(){
       const cell=(pci,hz)=>({hz,pci,pss:0.5,sss:0.5,broadcast:'read',
         operators_read:true,operators:'001-01',tracking_areas:'1',
-        cell_identities:'2',facts:['fact of '+pci]});
+        cell_identities:'2',facts:['fact of '+pci],entry:pci,
+        watched:false,sib1_says:''});
       const nr=(list)=>NrView.render({kind:'state',state:{type:'nr_state',
         band:78,lower_hz:3.3e9,upper_hz:3.8e9,can_start:true,scanning:false,
-        ended_badly:false,note:'',marks:[],fact_names:['name'],cells:list}});
+        ended_badly:false,note:'',marks:[],watch_note:'',bands:[],
+        measures:[],fact_names:['name'],cells:list}});
       const text=()=>document.getElementById('nr-which').textContent+'/'
         +document.getElementById('nr-facts').textContent;
       const n=${size.w}, a=cell(n,3.5e9), b=cell(n+1,3.6e9), said=[];
@@ -1134,6 +1136,44 @@ async function run() {
        cells === [[size.w, 5], [size.w + 1, 6], [size.w + 1, 6], [size.w, 5]]
          .map(([pci, at]) => `PCI ${pci} at 3${at}00.00 MHz/namefact of ${pci}`)
          .join('|'), cells);
+    // A pick goes to the receiver, except while a scan has it; and when the
+    // receiver goes to another cell the panel goes too.
+    const picks = await evaluate(`(function(){
+      const sent=[], send=sendCommand;
+      sendCommand=(line)=>{ sent.push(line); };
+      const cell=(pci,entry,watched)=>({hz:3.5e9,pci,pss:0.5,sss:0.5,
+        broadcast:'read',operators_read:true,operators:'001-01',
+        tracking_areas:'1',cell_identities:'2',facts:['x'],entry,watched,
+        sib1_says:'says '+pci});
+      const nr=(scanning,list)=>NrView.render({kind:'state',state:{
+        type:'nr_state',band:28,lower_hz:7.5e8,upper_hz:8e8,can_start:true,
+        scanning,ended_badly:false,note:'',marks:[],watch_note:'note',
+        other_note:'other',measured:false,bands:[28,78],measures:[['m','1','2','3','4']],fact_names:['name'],
+        cells:list}});
+      const q=(id)=>document.getElementById(id);
+      const n=${size.w}+5000;
+      nr(true,[cell(n,4,false),cell(n+1,2,false)]);
+      q('nr-rows').rows[1].click();
+      nr(false,[cell(n,4,false),cell(n+1,2,false)]);
+      q('nr-rows').rows[1].click();
+      q('nr-bands').querySelector('button').click();
+      const panel=()=>q('nr-measures').textContent+q('nr-watch').textContent;
+      const before=panel();
+      nr(false,[cell(n,4,true),cell(n+1,2,false)]);
+      const after=panel();
+      NrView.render({kind:'nr_pss',data:[0.5,1,0.5]});
+      const drawn=()=>q('nr-c-pss').series.data.length;
+      const charted=drawn();
+      nr(false,[cell(n,4,false),cell(n+1,2,true)]);
+      const cleared=drawn();
+      nr(false,[cell(n,4,true),cell(n+1,2,false)]);
+      sendCommand=send;
+      return [sent.join(),before,after,
+              q('nr-sib1').textContent,charted,cleared].join('|'); })()`);
+    ok(`${size.w}x${size.h}: a cell picked on the 5G page is measured`,
+       picks === 'nr cell 2,nr cell 2,nr band 28|m--------other|m1234note|says '
+         + `${size.w + 5000}|3|0`,
+       picks);
     ok(`${size.w}x${size.h}: and Amp and Derot are the page's own`,
        options.amp === 'false' && options.derot === 'true',
        JSON.stringify(options));

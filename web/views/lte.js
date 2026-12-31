@@ -88,10 +88,7 @@ const LteView = (function () {
     const sig = s.band + ':' + s.bands.join();
     if (sig === bandSig) return;
     bandSig = sig;
-    elements().bands.innerHTML = s.bands.map((b) =>
-      '<button data-band="' + b + '" style="' + TOOL_BUTTON + 'margin-right:8px'
-      + (b === s.band ? ';color:#63e4aa;border-color:#63e4aa' : '')
-      + '">Band ' + b + '</button>').join('');
+    elements().bands.innerHTML = bandButtons(s.bands, s.band);
   }
 
   // The cells of this carrier, as the server lists them: the one the panels

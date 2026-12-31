@@ -3,8 +3,9 @@
  *
  *     make probe-nr FILE_NR=captures/x.bin FREQ_NR=3564000000
  *
- * The recording is at 15.36 MS/s, tuned where the second argument says in
- * hertz. PERIODS_NR is how many 20 ms periods a line adds up, 4 as the scan.
+ * The recording is tuned where the second argument says in hertz, and at its
+ * band's rate: 15.36 MS/s, or 7.68 where the blocks are at 15 kHz.
+ * PERIODS_NR is how many 20 ms periods a line adds up, 4 as the scan.
  * `refused` is the best identity that did not stand, which on a recording with
  * no 5G in it is how far chance reaches.
  */
@@ -15,12 +16,24 @@
 #include "probe_capture.h"
 #include "tech/nr_scan.h"
 
+/* The band a recording is of. */
+static const struct nr_band *band_of(double hz) {
+    const struct nr_band *band;
+    int i;
+
+    for (i = 0; (band = nr_band_at(i)); i++)
+        if (hz >= nr_gscn_hz(band->gscn_low) - NR_RASTER_HZ &&
+            hz <= nr_gscn_hz(band->gscn_high) + NR_RASTER_HZ)
+            return band;
+    return NULL;
+}
+
 int main(int argc, char **argv) {
     static struct nr_cell cells[16];
-    const struct nr_band *band = nr_band_for_number(78);
+    const struct nr_band *band;
     struct device_profile device;
     double references[NR_SCAN_PER_TUNING], centre = 0.0;
-    size_t pairs = NR_SCAN_LOOK_PAIRS;
+    size_t pairs;
     float *i, *q;
     FILE *file;
     int look, count;
@@ -29,9 +42,16 @@ int main(int argc, char **argv) {
         fprintf(stderr, "usage: nr_probe capture.bin centre_hz [periods]\n");
         return 2;
     }
+    band = band_of(centre);
+    if (!band) {
+        fprintf(stderr, "no 5G band here has %.2f MHz\n", centre / 1e6);
+        return 2;
+    }
+    pairs = nr_scan_look_pairs(band->spacing_khz);
     if (argc > 3 && atoi(argv[3]) > 0)
-        pairs = (size_t)atoi(argv[3]) * NR_PERIOD_SAMPLES;
-    file = probe_capture_open(argv[1], NR_SAMPLE_RATE_HZ, &device);
+        pairs = (size_t)atoi(argv[3]) * nr_period_samples(band->spacing_khz);
+    file = probe_capture_open(argv[1], nr_rate_hz(band->spacing_khz),
+                              &device);
     i = malloc(pairs * sizeof(*i));
     q = malloc(pairs * sizeof(*q));
     if (!file || !i || !q)
@@ -41,8 +61,8 @@ int main(int argc, char **argv) {
                    pairs; look++) {
         struct nr_cell no;
         clock_t began = clock();
-        int n, found = nr_cell_search(i, q, pairs, references, count, cells,
-                                      16, &no);
+        int n, found = nr_cell_search(i, q, pairs, band->spacing_khz,
+                                      references, count, cells, 16, &no);
 
         printf("look %d found %d refused %d %.3f %.3f factor %.2f ms %.0f\n",
                look, found, no.pci, no.sss, no.sss_next,

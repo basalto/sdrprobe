@@ -97,6 +97,8 @@ static const struct {
     { "lte",  "again", VIEWER_ACTION_LTE_READ_AGAIN, ACTION_BARE },
     { "lte",  "cell", VIEWER_ACTION_LTE_CELL,  ACTION_NUMBER },
     { "lte",  "any",  VIEWER_ACTION_LTE_ANY,   ACTION_BARE },
+    { "nr",   "band", VIEWER_ACTION_NR_BAND,   ACTION_NUMBER },
+    { "nr",   "cell", VIEWER_ACTION_NR_CELL,   ACTION_NUMBER },
     { "gsm",  "record", VIEWER_ACTION_GSM_RECORD,  ACTION_BARE },
     { "lte",  "record", VIEWER_ACTION_LTE_RECORD,  ACTION_BARE },
     { "adsb", "record", VIEWER_ACTION_ADSB_RECORD, ACTION_BARE },
@@ -798,7 +800,10 @@ int viewer_command_moves_receiver(const struct viewer_command *cmd) {
         case VIEWER_ACTION_GSM_BACK:
         case VIEWER_ACTION_LTE_BAND:
         case VIEWER_ACTION_LTE_READ_AGAIN:
+        case VIEWER_ACTION_NR_CELL:
             return 1;
+        /* Which one Scan walks. */
+        case VIEWER_ACTION_NR_BAND:
         /* Which cell is shown, on the tuning there is. */
         case VIEWER_ACTION_LTE_CELL:
         case VIEWER_ACTION_LTE_ANY:

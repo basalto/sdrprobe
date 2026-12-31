@@ -241,6 +241,13 @@ every 20 ms, once for each direction it transmits in, and the **block index**
 says which direction.
 _Avoid_: SSB burst, beacon, beam packet
 
+**Subcarrier offset**:
+The number in the 5G Master Information Block that says how far the
+synchronisation block sits from the cell's resource blocks. Above 23 it is no
+distance: it says that this block has no System Information Block 1, and
+sometimes where another block has one.
+_Avoid_: SSB offset, kSSB, frequency offset
+
 **Antenna-port count**:
 Whether a cell transmits on one, two or four ports, recovered from which of
 three masks the broadcast channel's parity fits. It changes how the resource

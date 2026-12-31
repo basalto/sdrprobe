@@ -92,10 +92,12 @@ void usage(const char *program) {
             "                    28, as far as the receiver reaches)\n"
             "  --nr-scan         headless: walk a 5G band and print the cells\n"
             "                    found, what their broadcast says and whose\n"
-            "                    they are (band 78, 3.3-3.8 GHz). Needs a\n"
-            "                    receiver that samples at 15.36 MS/s, and at\n"
-            "                    30.72 for whose, or a --file at either rate\n"
-            "                    with its --frequency and --sample-rate\n"
+            "                    they are (band 1, 3, 7, 28, 38 or 78). Bands\n"
+            "                    38 and 78 need a receiver that samples at\n"
+            "                    15.36 MS/s, and at 30.72 for whose; the\n"
+            "                    others need 7.68 and do not say whose. Or a\n"
+            "                    --file at one of those rates, with its\n"
+            "                    --frequency and --sample-rate\n"
             "  --gsm-features    SCH decoder refinements to enable: any of\n"
             "                    filter,finecfo,trellis, or none (default all)\n"
             "  --dc-filter       spectrum/waterfall DC-spike removal\n"
@@ -918,11 +920,14 @@ int parse_options(int argc, char **argv, struct options *options) {
             return -1;
         if (options->file_path && !frequency_seen)
             return -1;
-        if (sample_rate_seen && !nr_scan_rate_ok(options->sample_rate))
+        if (sample_rate_seen && !nr_scan_rate_ok(
+                nr_band_for_number(options->nr_scan_band),
+                options->sample_rate))
             return -1;
         if (options->file_path) {
             if (!sample_rate_seen)
-                options->sample_rate = NR_SAMPLE_RATE_HZ;
+                options->sample_rate = (uint32_t)nr_rate_hz(
+                    nr_band_for_number(options->nr_scan_band)->spacing_khz);
             /* Asking again has to be of other samples. */
             options->play_once = 1;
         }

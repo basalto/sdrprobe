@@ -200,11 +200,52 @@ int decode_lte_cell(struct app *app, int pci, char *error, size_t cap) {
 int decode_nr_scan(struct app *app, char *error, size_t cap) {
     if (!view_is_up(app, DECODE_NR, "5G", error, cap))
         return -1;
-    if (nr_scan_begin(app, nr_view_band()) < 0) {
+    if (nr_scan_begin(app, nr_view_band(app)) < 0) {
         snprintf(error, cap, "%s", app->nr.scan.problem);
         return -1;
     }
     return 0;
+}
+
+static int nr_is_scanning(const struct app *app, char *error, size_t cap) {
+    if (!nr_scan_running(app))
+        return 0;
+    snprintf(error, cap, "a band scan is running; stop it first");
+    return 1;
+}
+
+int decode_nr_band(struct app *app, int number, char *error, size_t cap) {
+    int bands[NR_BANDS_MAX];
+    int count, i;
+
+    if (!view_has_receiver(app, DECODE_NR, "5G", error, cap) ||
+        nr_is_scanning(app, error, cap))
+        return -1;
+    count = nr_view_bands(app, bands);
+    for (i = 0; i < count; i++)
+        if (bands[i] == number) {
+            app->nr.band = number;
+            return 0;
+        }
+    snprintf(error, cap, "this receiver does not reach 5G band %d", number);
+    return -1;
+}
+
+int decode_nr_cell(struct app *app, int entry, char *error, size_t cap) {
+    if (!view_is_up(app, DECODE_NR, "5G", error, cap))
+        return -1;
+    if (entry < 0 || entry >= app->nr.scan.list.count) {
+        snprintf(error, cap, "there is no cell %d on the list", entry);
+        return -1;
+    }
+    /* It is about a scan, and this is no longer. */
+    app->nr.scan.problem[0] = '\0';
+    if (nr_show_cell(app, entry) == 0)
+        return 0;
+    if (!app->nr.scan.problem[0])
+        return refused(app, error, cap);
+    snprintf(error, cap, "%s", app->nr.scan.problem);
+    return -1;
 }
 
 void decode_scan_stop(struct app *app) {

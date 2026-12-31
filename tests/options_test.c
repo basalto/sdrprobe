@@ -258,6 +258,7 @@ static void test_conflicting_flags(void) {
     accepts("--earfcn 6200 --sample-rate 1920000");
     accepts("headless --lte-scan 20");
     accepts("headless --nr-scan 78");
+    accepts("headless --nr-scan 28");
     accepts("headless --lte-scan 3");        /* the receiver says, later */
     accepts("--view spectrum --duration 5");
     accepts("headless --lte-scan 28 --gain max");
@@ -319,6 +320,12 @@ static void test_implications(void) {
         expect(options.play_once == 1,
                "--nr-scan would read the same samples of a capture twice");
     }
+    if (parse_line("headless --nr-scan 28 --file x.bin --frequency 761M",
+                   &options) < 0)
+        fail("--nr-scan 28 was rejected for a capture");
+    else
+        expect(options.sample_rate == 7680000U,
+               "--nr-scan 28 did not set the rate of a 15 kHz band");
     if (parse_line("headless --nr-scan 78 --file x.bin --frequency 3564M"
                    " --sample-rate 30720000", &options) < 0)
         fail("--nr-scan was rejected for a capture with room for SIB1");

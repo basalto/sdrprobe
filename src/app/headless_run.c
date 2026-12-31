@@ -572,7 +572,8 @@ static int nr_scan_report(struct app *app) {
                " dmrs <symbol> control <0-15> search <0-15> sib1 <0|1>"
                " barred <0|1>\n");
         /* unread: not in all its looks. unasked: the scan ended before them,
-           or a capture is too narrow for any. */
+           a capture is too narrow for any, or the band is at 15 kHz, where
+           SIB1 is not read. */
         printf("# sib1 <gscn> <pci> <read|unread|unasked|absent> looks <n>"
                " [band <n> operator <mcc>-<mnc> ...]\n");
         for (i = 0; i < list->count; i++) {
@@ -596,9 +597,10 @@ static int nr_scan_report(struct app *app) {
                    nr_mib_has_sib1(mib), mib->barred);
             print_nr_sib1(found);
         }
-        printf("nr-scan band %d tunings %d searched %d found %d dropped %d\n",
+        printf("nr-scan band %d tunings %d searched %d found %d dropped %d "
+               "block-khz %d\n",
                band->band, scan->tunings, scan->looks, list->count,
-               list->dropped);
+               list->dropped, band->spacing_khz);
         fflush(stdout);
     }
     return stop_acquisition(app) < 0 || failed ? -1 : 0;

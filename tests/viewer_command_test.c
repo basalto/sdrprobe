@@ -694,6 +694,13 @@ static void test_a_view_has_its_own_controls(void) {
     check_int("which moves the receiver", viewer_command_moves_receiver(&cmd),
               1);
     check_int("and takes nothing", parse("lte again 20", &cmd, error), -1);
+    check_int("nr cell", parse("nr cell 3", &cmd, error), 0);
+    check_int("measures it", cmd.action, VIEWER_ACTION_NR_CELL);
+    check_int("by its place", cmd.value, 3);
+    check_int("nr band", parse("nr band 28", &cmd, error), 0);
+    check_int("chooses it", cmd.action, VIEWER_ACTION_NR_BAND);
+    check_int("by number", cmd.value, 28);
+    check_int("which one is needed", parse("nr band", &cmd, error), -1);
     check_int("lte cell", parse("lte cell 158", &cmd, error), 0);
     check_int("shows one", cmd.action, VIEWER_ACTION_LTE_CELL);
     check_int("by identity", cmd.value, 158);
@@ -773,6 +780,8 @@ static void test_which_commands_take_the_receiver(void) {
         { "view settings", 1 },    { "calibrate auto", 1 },
         { "calibrate stop", 1 },   { "scan lte", 1 },
         { "scan nr", 1 },
+        { "nr cell 0", 1 },
+        { "nr band 28", 0 },
         { "select arfcn 69", 1 },  { "sweep 88M 108M 0.1", 1 },
         { "survey ask", 1 },       { "survey waterfall", 1 },
         { "fm tune 89500000", 1 }, { "srd up", 1 },

@@ -99,6 +99,7 @@ static const char *const stream_names[VIEWER_STREAM_COUNT] = {
     "lte_state",
     "nr_state",
     "lte_pss", "lte_sss", "lte_channel", "lte_ports", "lte_scatter",
+    "nr_pss", "nr_sss", "nr_channel", "nr_index", "nr_scatter",
     "magnitude", "scatter", "fm_sound",
     "settings_state", "cal_state"
 };
@@ -1486,6 +1487,31 @@ void viewer_link_publish_lte_scatter(struct viewer_link *link,
                    lvm->element_i, lvm->element_q);
 }
 
+void viewer_link_publish_nr_charts(struct viewer_link *link,
+                                   const struct nr_view_model *nvm,
+                                   uint32_t tuning_generation,
+                                   uint64_t now_ms) {
+    const struct nr_measure *m = &nvm->chart;
+
+    if (!m->valid)
+        return;
+    publish_binary(link, VIEWER_STREAM_NR_PSS, VIEWER_MESSAGE_NR_PSS,
+                   tuning_generation, now_ms, NR_PROFILE_COUNT, m->profile,
+                   NULL);
+    publish_binary(link, VIEWER_STREAM_NR_SSS, VIEWER_MESSAGE_NR_SSS,
+                   tuning_generation, now_ms, NR_N_ID_1_COUNT, m->identity,
+                   NULL);
+    publish_binary(link, VIEWER_STREAM_NR_CHANNEL, VIEWER_MESSAGE_NR_CHANNEL,
+                   tuning_generation, now_ms, NR_SYNC_BLOCK_SUBCARRIERS,
+                   m->channel_db, NULL);
+    publish_binary(link, VIEWER_STREAM_NR_INDEX, VIEWER_MESSAGE_NR_INDEX,
+                   tuning_generation, now_ms, NR_MIB_BLOCKS, m->index_fit,
+                   NULL);
+    publish_binary(link, VIEWER_STREAM_NR_SCATTER, VIEWER_MESSAGE_NR_SCATTER,
+                   tuning_generation, now_ms, NR_BROADCAST_ELEMENTS,
+                   m->element_i, m->element_q);
+}
+
 /* One list of names somebody typed, as `,"key":["...",...]`. A name that would
    not fit is left out whole. */
 static size_t add_places(char *json, size_t cap, size_t len, const char *key,
@@ -2325,13 +2351,32 @@ void viewer_link_publish_nr_state(struct viewer_link *link,
                     "{\"type\":\"nr_state\",\"timestamp_ms\":%llu,"
                     "\"band\":%d,\"lower_hz\":%.0f,\"upper_hz\":%.0f,"
                     "\"can_start\":%s,\"scanning\":%s,"
-                    "\"ended_badly\":%s,\"note\":\"%s\",\"marks\":[",
+                    "\"ended_badly\":%s,\"note\":\"%s\","
+                    "\"measured\":%s,\"watch_note\":\"%s\","
+                    "\"other_note\":\"%s\",\"bands\":[",
                     (unsigned long long)now_ms, nvm->band, nvm->lower_hz,
                     nvm->upper_hz, nvm->can_start ? "true" : "false",
                     nvm->scanning ? "true" : "false",
-                    nvm->ended_badly ? "true" : "false", note);
+                    nvm->ended_badly ? "true" : "false", note,
+                    nvm->chart.valid ? "true" : "false", nvm->watch_note,
+                    nvm->other_note);
     if (used <= 0 || (size_t)used >= sizeof(json))
         return;
+    for (i = 0; i < nvm->band_count; i++)
+        used += snprintf(json + used, sizeof(json) - (size_t)used, "%s%d",
+                         i ? "," : "", nvm->bands[i]);
+    used += snprintf(json + used, sizeof(json) - (size_t)used,
+                     "],\"measures\":[");
+    for (i = 0; i < NR_STAT_COUNT; i++) {
+        const struct nr_view_measure *m = &nvm->measure[i];
+
+        used += snprintf(json + used, sizeof(json) - (size_t)used,
+                         "%s[\"%s\",\"%s\",\"%s\",\"%s\",\"%s\"]",
+                         i ? "," : "", m->name ? m->name : "", m->now, m->min,
+                         m->mean, m->max);
+    }
+    used += snprintf(json + used, sizeof(json) - (size_t)used,
+                     "],\"marks\":[");
     for (i = 0; i < nvm->mark_count; i++)
         used += snprintf(json + used, sizeof(json) - (size_t)used,
                          "%s{\"hz\":%.0f,\"label\":\"%s\"}", i ? "," : "",
@@ -2348,15 +2393,18 @@ void viewer_link_publish_nr_state(struct viewer_link *link,
     for (i = 0; i < nvm->cell_count; i++) {
         const struct nr_view_cell *c = &nvm->cell[i];
 
-        if (used > (int)sizeof(json) - 1400)
+        if (used > (int)sizeof(json) - 2000)
             break;      /* stop the list rather than truncate the object */
         used += snprintf(json + used, sizeof(json) - (size_t)used,
-                         "%s{\"hz\":%.0f,\"pci\":%d,\"pss\":%.2f,"
+                         "%s{\"entry\":%d,\"watched\":%s,"
+                         "\"sib1_says\":\"%s\","
+                         "\"hz\":%.0f,\"pci\":%d,\"pss\":%.2f,"
                          "\"sss\":%.2f,\"broadcast\":\"%s\","
                          "\"operators_read\":%s,\"operators\":\"%s\","
                          "\"tracking_areas\":\"%s\","
                          "\"cell_identities\":\"%s\",\"facts\":[",
-                         i ? "," : "", c->hz, c->pci, c->pss, c->sss,
+                         i ? "," : "", c->entry, c->watched ? "true" : "false",
+                         c->sib1_says, c->hz, c->pci, c->pss, c->sss,
                          c->broadcast, c->operators_read ? "true" : "false",
                          c->operators, c->tracking_areas, c->cell_identities);
         for (k = 0; k < NR_FACT_COUNT; k++)

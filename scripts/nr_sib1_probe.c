@@ -92,7 +92,7 @@ int main(int argc, char **argv) {
         int n, found;
 
         lte_decimate(i, q, pairs, 2, ni, nq, narrow);
-        found = nr_cell_search(ni, nq, narrow, references, count, cells, 16,
+        found = nr_cell_search(ni, nq, narrow, 30, references, count, cells, 16,
                                NULL);
         printf("part %d found %d\n", part, found);
         for (n = 0; n < found; n++) {

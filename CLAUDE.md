@@ -874,6 +874,7 @@ fraction of a millisecond in every twenty.
 
 ```sh
 ./sdrprobe headless --nr-scan 78           # 3.3-3.8 GHz, about 35 s, B210 only
+./sdrprobe headless --nr-scan 28           # or 1, 3, 7, 38: a few seconds each
 ./sdrprobe headless --nr-scan 78 --file captures/x.bin --frequency 3619M
 ```
 
@@ -885,12 +886,23 @@ stopped, or the capture ended, before it could be settled), a `mib` line and a
 the scan ended before that or a capture at 15.36 is too narrow for any, or
 `absent` when the cell sends none. A capture at 30.72 needs `--sample-rate 30720000`.
 
+**Bands 1, 3, 7 and 28 send their block at 15 kHz**, which takes 7.68 MS/s, and
+38 and 78 at 30, which takes 15.36. SIB1 is read at 30 kHz only, so a cell of
+the others that has one says `unasked`. **Whether a cell has one is in its
+broadcast**: a subcarrier offset of 23 or less points to it, and above that it
+says there is none here and sometimes where (`nr_mib_near()`, 38.213 section
+13). Here 760.95 MHz carries cell 930, which has none.
+
 **The 5G tab is the same scan**, stepped by `nr_scan_step()`, which both the
 serve loop and the headless report call: it searches one look at most and never
 waits for samples inside a call. A recording served to a page goes round, so a
 scan of one ends after its length: asking again has to be of other samples. The
 page lists each cell's operators, tracking area and cell identity, and a panel
-beside the list has the rest of what one cell said. **A picture of that tab over
+beside the list has the rest of what one cell said. **Between scans it stays on one
+cell**, the strongest or the row picked, and measures it twice a second
+(`src/tech/nr_watch.h`). The level is one block's and a cell's blocks differ:
+at 3620.64 MHz cell 402's first is 12 dB over its second, and the reading
+jumps between the two. **A picture of that tab over
 a live scan or either 30.72 MS/s capture names masts**: never commit one.
 `--nr-scan` and the debug log do not carry them either.
 
@@ -898,7 +910,7 @@ A cell that reads stays. Any other is asked about again in other samples and
 stays if it then reads or comes back twice in three, since chance passes the
 search in about one look of 25 at noise but names a different identity each
 time. `make probe-nr` prints a recording look by look and period by period,
-frame numbers included. The search needs 15.36 MS/s, so an RTL-SDR is refused.
+frame numbers included. The search needs 7.68 MS/s or 15.36, so an RTL-SDR is refused.
 
 `make probe-nr-sib1` prints how **whose cell it is** gets read, place by place,
 from a recording at **30.72 MS/s**: the downlink control information in control
@@ -2213,6 +2225,9 @@ share the header -- which is exactly what makes it hard to notice.
   primary sequence, and all three broadcasts with `offset 4`, `control 12` and
   `search 5`. The unit suites plant their cells with the reader's own sequences
   and tables, so this is what says they are 5G's.
+  `nr_n28_no_sib1.bin` is 0.36 s at **7.68 MS/s** and 760.95 MHz: cell 930 must
+  say it has no SIB1, and 144 and 146 that they are barred and have one. It is
+  the only capture of 15 kHz blocks.
   `nr_n78_weak_cell.bin` is 0.4 s at 3729 MHz whose first look finds cell **652**
   and does not read it: it must read when asked again, and must say `unasked`
   rather than vanish when the capture is cut to one look.
