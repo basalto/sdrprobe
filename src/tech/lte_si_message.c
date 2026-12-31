@@ -220,9 +220,9 @@ void lte_nr_offer(const struct lte_says_nr *nr,
     size_t used = 0;
     int same = 1, n;
 
-    if (nr->offer != LTE_SI_READ) {
-        snprintf(out, cap, "%s", nr->offer == LTE_SI_UNASKED   ? "--"
-                                 : nr->offer == LTE_SI_READING ? "being read"
+    if (nr->offer_state != LTE_SI_READ) {
+        snprintf(out, cap, "%s", nr->offer_state == LTE_SI_UNASKED   ? "--"
+                                 : nr->offer_state == LTE_SI_READING ? "being read"
                                                   : "SIB2 did not read");
         return;
     }
@@ -238,8 +238,17 @@ void lte_nr_offer(const struct lte_says_nr *nr,
                                  who->plmn[n].mnc, offered(&nr->sib2, n));
 }
 
+void lte_nr_label(const struct lte_nr_frequency *f, char *out, size_t cap) {
+    char band[24] = "";
+
+    if (f->band)
+        snprintf(band, sizeof(band), ", band %d", f->band);
+    snprintf(out, cap, "%.2f MHz%s, %d kHz", f->hz / 1e6, band,
+             f->spacing_khz);
+}
+
 const char *lte_nr_no_list(const struct lte_says_nr *nr) {
-    switch (nr->frequencies) {
+    switch (nr->list_state) {
     case LTE_SI_READ:
         return nr->sib24.count ? "" : "SIB24 names no frequency";
     case LTE_SI_UNASKED:  return "--";

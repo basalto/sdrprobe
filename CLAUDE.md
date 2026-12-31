@@ -850,7 +850,8 @@ button is not something a script can press:
 ./sdrprobe headless --lte-scan 20          # any band the receiver reaches; ~170 s for 20
 ```
 
-One `cell` line per identity found, a `sib1` line under it, then a summary. A
+One `cell` line per identity found, a `sib1` line under it, an `si` line under
+one that read (5G, and the blocks it lists), then a summary. A
 channel is listed when a
 cell's broadcast reads, or when one identity is seen twice in its three to five
 looks, each identity counted on its own. A confirmation pass then revisits each
@@ -881,7 +882,8 @@ fraction of a millisecond in every twenty.
 
 One `cell` line per identity, ending `read`, `unread` or `unasked` (the scan was
 stopped, or the capture ended, before it could be settled), a `mib` line and a
-`sib1` line under each that read, then a summary. **The operator is in the
+`sib1` line under each that read, an `si` line with the blocks that SIB1 lists,
+then a summary. **The operator is in the
 `sib1` line**, from a last pass that looks at each frequency again at 30.72 MS/s:
 `read` with the band and operators, `unread` after eight looks, `unasked` when
 the scan ended before that or a capture at 15.36 is too narrow for any, or

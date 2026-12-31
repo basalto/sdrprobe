@@ -105,6 +105,8 @@ static void test_a_frequency_from_elsewhere(void) {
               "a recording holds one tuning");
     check_str("another band", nr_frequency_refused(4500e6, 30, 1, all, 6),
               "the 5G tab does not cover this band");
+    check_str("between two places", nr_frequency_refused(3600e6, 30, 1, all, 6),
+              "not one of the places the 5G tab looks in this band");
     check_str("another spacing", nr_frequency_refused(783.75e6, 30, 1, all, 6),
               "the 5G tab does not look for this spacing here");
     check_str("too far", nr_frequency_refused(3620.64e6, 30, 1, low, 1),
@@ -274,6 +276,17 @@ static void test_a_read_settles_it(void) {
     cell.mib.control_set = 12;
     nr_scan_take(&list, 3564.48e6, &cell, 1);
     check_int("nothing to ask", nr_scan_next(&list), -1);
+    /* And one the first look of a sweep heard and a later one read. */
+    {
+        struct nr_scan_list twice = { 0 };
+        struct nr_cell unread = cell;
+
+        unread.reads = 0;
+        nr_scan_take(&twice, 3564.48e6, &unread, 1);
+        nr_scan_take(&twice, 3564.48e6, &cell, 1);
+        check_int("a later look of the sweep counts", nr_scan_next(&twice), -1);
+        check_int("with what it read", twice.found[0].cell.mib.control_set, 12);
+    }
     /* A louder look that did not read must not take the message away. */
     nr_scan_ask_again(&list, gscn, &louder, 1);
     check_close("the louder look is kept", list.found[0].cell.pss, 0.9, 1e-6);

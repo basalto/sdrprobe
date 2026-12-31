@@ -390,7 +390,8 @@ static void nr_watch_forget(struct app *app) {
     memset(&app->nr.watch, 0, sizeof(app->nr.watch));
 }
 
-static int begin(struct app *app, const struct nr_band *band, int only) {
+static int begin(struct app *app, const struct nr_band *band,
+                 int only_gscn) {
     struct nr_band_scan *scan = &app->nr.scan;
 
     if (nr_scan_running(app))
@@ -405,8 +406,8 @@ static int begin(struct app *app, const struct nr_band *band, int only) {
         return -1;
     }
     scan->band = band;
-    scan->only = only;
-    scan->tunings = only                 ? NR_SCAN_ONLY_LOOKS
+    scan->only_gscn = scan->gscn = only_gscn;
+    scan->tunings = only_gscn            ? NR_SCAN_ONLY_LOOKS
                     : app->receiver_mode ? nr_scan_tunings(band) : 1;
     scan->phase = NR_SCAN_SWEEP;
     scan->began = acquisition_stream_position(&app->acq);
@@ -443,8 +444,8 @@ static int next_look(struct app *app) {
 
     if (scan->phase == NR_SCAN_SWEEP) {
         if (scan->tuning < scan->tunings)
-            scan->centre_hz = scan->only
-                                  ? nr_gscn_hz(scan->only)
+            scan->centre_hz = scan->only_gscn
+                                  ? nr_gscn_hz(scan->only_gscn)
                                   : nr_scan_centre_hz(scan->band, scan->tuning);
         else
             scan->phase = NR_SCAN_CONFIRM;
@@ -483,11 +484,10 @@ static void look_done(struct app *app) {
     double centre = app->applied.frequency_hz;
     int count = 1, found;
 
-    if (scan->phase == NR_SCAN_SWEEP && !scan->only)
+    if (scan->phase == NR_SCAN_SWEEP && !scan->only_gscn)
         count = nr_scan_references(scan->band, centre, references);
     else
-        references[0] = nr_gscn_hz(scan->phase == NR_SCAN_SWEEP
-                                       ? scan->only : scan->gscn) - centre;
+        references[0] = nr_gscn_hz(scan->gscn) - centre;
     found = look_search(scan->look, references, count, cells);
     if (scan->phase == NR_SCAN_SWEEP) {
         nr_scan_take(&scan->list, centre, cells, found);

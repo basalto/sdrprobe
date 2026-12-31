@@ -1599,7 +1599,7 @@ check-lte-sib1-session: $(TESTS)/lte_sib1_session_test.c $(TESTS)/check.h \
 		$(SRC)/tech/si_schedule.c
 	$(Q)./$(BUILD)/lte_sib1_session_test
 
-check-lte-sib1-borrow: $(TESTS)/lte_sib1_borrow_test.c $(TESTS)/check.h \
+check-lte-sib1-borrow: $(TESTS)/lte_sib1_borrow_test.c $(TESTS)/check.h $(TESTS)/lte_si_stub.h \
 		$(SRC)/runtime/lte_sib1_runtime.c $(SRC)/runtime/receiver_borrow.c \
 		$(SRC)/tech/lte_sib1_session.c $(SRC)/tech/si_schedule.c $(CORE_HDR) $(DSP_HDR)
 	@mkdir -p $(BUILD)
@@ -1609,7 +1609,7 @@ check-lte-sib1-borrow: $(TESTS)/lte_sib1_borrow_test.c $(TESTS)/check.h \
 		$(SRC)/tech/si_schedule.c -lm
 	$(Q)./$(BUILD)/lte_sib1_borrow_test
 
-check-lte-whose: $(TESTS)/lte_whose_test.c $(TESTS)/check.h \
+check-lte-whose: $(TESTS)/lte_whose_test.c $(TESTS)/check.h $(TESTS)/lte_si_stub.h \
 		$(SRC)/runtime/lte_whose_runtime.c $(SRC)/runtime/lte_runtime.c \
 		$(SRC)/runtime/lte_sib1_runtime.c $(SRC)/runtime/receiver_borrow.c \
 		$(SRC)/tech/lte_sib1_session.c $(SRC)/tech/si_schedule.c $(CORE_HDR) $(DSP_HDR)

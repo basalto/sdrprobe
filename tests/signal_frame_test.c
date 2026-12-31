@@ -242,7 +242,6 @@ static void test_a_short_block_still_has_samples(void) {
     check_true("with nothing claiming a spectrum", frame.spectrum_ready == 0);
 }
 
-/* And what it refuses outright. */
 /* Every block's samples, and a spectrum of only some. */
 static void test_a_spectrum_now_and_then(void) {
     struct signal_frame_input in;
@@ -268,6 +267,7 @@ static void test_a_spectrum_now_and_then(void) {
               signal_frame_process(&frame, &in, NULL), 1);
 }
 
+/* And what it refuses outright. */
 static void test_refusals(void) {
     struct signal_frame_input in = an_input(1024, SDR_DSP_FFT_SIZE);
     int changed = -1;

@@ -158,8 +158,8 @@ int decode_lte_read_again(struct app *app, char *error, size_t cap) {
                              "receiver");
         return -1;
     }
-    if (cell->outcome == LTE_SIB1_WAITING) {
-        snprintf(error, cap, "SIB1 is already being read");
+    if (lte_sib1_cell_open(cell)) {
+        snprintf(error, cap, "this cell is already being read");
         return -1;
     }
     lte_sib1_session_again(&app->lte.sib1);
@@ -263,7 +263,7 @@ int decode_nr_at(struct app *app, uint32_t hz, double now, char *error,
         return -1;
     }
     /* The view it leaves, a scan of its own included, gives the receiver back
-       before the other borrows it. */
+       before the other borrows it. The 5G tab's list becomes this one's. */
     set_decode(app, DECODE_NR, now);
     set_tab(app, TAB_DECODE, now);
     app->nr.band = band->band;

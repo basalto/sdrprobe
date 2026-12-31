@@ -18,6 +18,7 @@ struct si_list_row {
     char message[8];             /* "2", or "--" for SIB1, which has none */
     char every[16];
     const char *sent;
+    int on_demand;
     const char *holds;
 };
 
@@ -26,6 +27,13 @@ struct si_list {
     struct si_list_row row[SI_BLOCKS_MAX + 1];
     char note[200];
 };
+
+/* Before SIB1 has been read. */
+static inline void si_list_unread(struct si_list *out) {
+    out->count = 0;
+    snprintf(out->note, sizeof(out->note),
+             "The list is in SIB1, which has not been read.");
+}
 
 static inline void si_list_build(const struct si_schedule *s, int is_nr,
                                  struct si_list *out) {
@@ -52,6 +60,7 @@ static inline void si_list_build(const struct si_schedule *s, int is_nr,
             snprintf(row->name, sizeof(row->name), "?");
         snprintf(row->message, sizeof(row->message), "%d", b->message);
         snprintf(row->every, sizeof(row->every), "%d ms", b->period_ms);
+        row->on_demand = b->on_demand;
         row->sent = b->on_demand ? "on demand" : "broadcast";
         row->holds = is_nr ? nr_si_holds(b->type)
                            : lte_si_holds(b->type, b->letter);

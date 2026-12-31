@@ -70,7 +70,7 @@ static int skip_limits_part(struct packed_bits *r, int bits) {
 }
 
 /*
- * SIB19 and later may be in a second list, and SIB24 is, which is at the end of
+ * SIB19 and later, SIB24 too, may be in a second list, which is at the end of
  * a chain of parts added release by release (v8h0 to v12j0). Returns 0 when the
  * chain does not get that far.
  */

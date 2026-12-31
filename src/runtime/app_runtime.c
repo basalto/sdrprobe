@@ -421,7 +421,7 @@ int scope_requested_fft_size(const struct app *app) {
                ? app->sv.fft_size : SDR_DSP_FFT_SIZE;
 }
 
-/* While LTE has borrowed the whole-cell rate a block lasts 4 or 8 ms, and it
+/* While LTE has borrowed the whole-cell rate a block may last only 4 ms, and it
    needs them one after another: a message may begin in one and end in the next.
    A spectrum then comes as often as at the house rate. */
 #define BORROWED_SPECTRUM_SECONDS 0.065

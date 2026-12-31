@@ -514,7 +514,7 @@ static void test_what_it_says_about_5g(void) {
     says.sib2.nr_offered[0] = 1;
     check_int("no second answer", feed(&s, 0.2), 0);
     check_int("SIB1 is not looked for again", asked, 1);
-    check_int("SIB2 is read", nr_of(&s)->offer, LTE_SI_READ);
+    check_int("SIB2 is read", nr_of(&s)->offer_state, LTE_SI_READ);
     check_int("and kept", nr_of(&s)->sib2.nr_offered[0], 1);
     check_int("not over", lte_sib1_session_done(&s), 0);
     says.has_sib2 = 0;
@@ -522,7 +522,7 @@ static void test_what_it_says_about_5g(void) {
     says.sib24.count = 3;
     feed(&s, 0.3);
     check_int("only the other is asked for", wanted_count, 10);
-    check_int("read", nr_of(&s)->frequencies, LTE_SI_READ);
+    check_int("read", nr_of(&s)->list_state, LTE_SI_READ);
     check_int("three of them", nr_of(&s)->sib24.count, 3);
     check_int("over", lte_sib1_session_done(&s), 1);
     lte_sib1_session_returned(&s);
@@ -543,22 +543,23 @@ static void test_5g_that_does_not_come(void) {
     feed(&s, LTE_SIB1_LIMIT_SECONDS);
     check_int("one limit for all of it", lte_sib1_session_done(&s), 1);
     check_int("SIB1 stands", outcome(&s), LTE_SIB1_ANSWERED);
-    check_int("SIB2 was missed", nr_of(&s)->offer, LTE_SI_MISSED);
-    check_int("and SIB24", nr_of(&s)->frequencies, LTE_SI_MISSED);
+    check_int("SIB2 was missed", nr_of(&s)->offer_state, LTE_SI_MISSED);
+    check_int("and SIB24", nr_of(&s)->list_state, LTE_SI_MISSED);
 
     lte_sib1_session_returned(&s);
     lte_sib1_session_again(&s);
-    check_int("asked again it starts over", nr_of(&s)->offer, LTE_SI_UNASKED);
+    check_int("asked again it starts over", nr_of(&s)->offer_state,
+              LTE_SI_UNASKED);
     lte_sib1_session_borrowed(&s, 10.0);
     feed(&s, 10.1);
     check_int("a stream that stopped", lte_sib1_session_overdue(&s, 20.0), 1);
-    check_int("ends it as well", nr_of(&s)->frequencies, LTE_SI_MISSED);
+    check_int("ends it as well", nr_of(&s)->list_state, LTE_SI_MISSED);
 
     lte_sib1_session_returned(&s);
     lte_sib1_session_again(&s);
     feed(&s, 0.0);
     lte_sib1_session_refused(&s);
-    check_int("a receiver that will not move", nr_of(&s)->offer,
+    check_int("a receiver that will not move", nr_of(&s)->offer_state,
               LTE_SI_MISSED);
     check_int("does not take SIB1 back", outcome(&s), LTE_SIB1_ANSWERED);
     memset(&listed, 0, sizeof(listed));
@@ -573,18 +574,18 @@ static void test_what_the_list_leaves_out(void) {
     set_answer(1, LTE_SIB1_READ, 1);
     observe(&s, 7, 0.0, 50);
     feed(&s, 0.1);
-    check_int("no SIB24", nr_of(&s)->frequencies, LTE_SI_ABSENT);
-    check_int("SIB2 is asked for all the same", nr_of(&s)->offer,
+    check_int("no SIB24", nr_of(&s)->list_state, LTE_SI_ABSENT);
+    check_int("SIB2 is asked for all the same", nr_of(&s)->offer_state,
               LTE_SI_READING);
     listed.more = 1;
     observe(&s, 8, 0.0, 50);
     feed(&s, 0.2);
-    check_int("a list that goes on might have it", nr_of(&s)->frequencies,
+    check_int("a list that goes on might have it", nr_of(&s)->list_state,
               LTE_SI_UNLISTED);
     memset(&listed, 0, sizeof(listed));
     observe(&s, 9, 0.0, 50);
     feed(&s, 0.3);
-    check_int("no list, no SIB2", nr_of(&s)->offer, LTE_SI_UNLISTED);
+    check_int("no list, no SIB2", nr_of(&s)->offer_state, LTE_SI_UNLISTED);
     check_int("nothing more is open",
               lte_sib1_cell_open(lte_sib1_session_current(&s)), 0);
 }

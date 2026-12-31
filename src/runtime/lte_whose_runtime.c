@@ -134,6 +134,6 @@ void lte_whose_keep_answer(struct app *app) {
             continue;
         entry->whose = LTE_WHOSE_READ;
         entry->sib1 = cell->message;
-        entry->nr = cell->nr;
+        lte_says_nr_keep(&entry->nr, &cell->nr);
     }
 }

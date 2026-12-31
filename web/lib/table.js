@@ -34,13 +34,12 @@ const BLOCKS_MARKUP = (id) =>
   + '<div id="' + id + '-note" style="font-size:12px;margin-top:4px;'
   + 'color:#788c9b"></div>';
 
-function renderBlocks(id, blocks, waiting) {
+function renderBlocks(id, blocks) {
   const colors = ['#e2ecf3', '#849cac', '#849cac', '#849cac', '#bbcdd8'];
   renderRows(document.getElementById(id + '-rows'),
-    blocks.rows.map((row) => row.map((text, i) =>
+    blocks.rows.map((row) => row.text.map((text, i) =>
       '<td style="vertical-align:top;' + (i < 4 ? 'white-space:nowrap;' : '')
-      + 'color:' + (text === 'on demand' ? '#fabe4a' : colors[i]) + '">'
+      + 'color:' + (i === 3 && row.on_demand ? '#fabe4a' : colors[i]) + '">'
       + escapeHtml(text) + '</td>')));
-  document.getElementById(id + '-note').textContent =
-    blocks.rows.length ? blocks.note : waiting;
+  document.getElementById(id + '-note').textContent = blocks.note;
 }

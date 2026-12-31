@@ -416,8 +416,12 @@ static void test_lte_reads_again_when_it_can(void) {
     lte_sib1_session_observe(&app.lte.sib1, 434000000, &cell, &mib);
     check_int("one being read already",
               decode_lte_read_again(&app, error, sizeof(error)), -1);
-    check_str("says that", error, "SIB1 is already being read");
+    check_str("says that", error, "this cell is already being read");
     app.lte.sib1.cells[0].outcome = LTE_SIB1_ANSWERED;
+    app.lte.sib1.cells[0].nr.list_state = LTE_SI_READING;
+    check_int("nor one still being read about 5G",
+              decode_lte_read_again(&app, error, sizeof(error)), -1);
+    app.lte.sib1.cells[0].nr.list_state = LTE_SI_READ;
     recording = 1;
     check_int("not under a recording",
               decode_lte_read_again(&app, error, sizeof(error)), -1);

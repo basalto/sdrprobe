@@ -23,16 +23,13 @@ static void say_nr(const struct lte_says_nr *nr,
 
     lte_nr_offer(nr, who, out->offer, sizeof(out->offer));
     out->no_list = lte_nr_no_list(nr);
-    out->count = nr->frequencies == LTE_SI_READ ? nr->sib24.count : 0;
+    out->count = nr->list_state == LTE_SI_READ ? nr->sib24.count : 0;
     for (i = 0; i < out->count; i++) {
         const struct lte_nr_frequency *f = &nr->sib24.frequency[i];
-        char band[16] = "";
 
-        if (f->band)
-            snprintf(band, sizeof(band), ", band %d", f->band);
         out->frequency[i].hz = f->hz;
-        snprintf(out->frequency[i].label, sizeof(out->frequency[i].label),
-                 "%.2f MHz%s, %d kHz", f->hz / 1e6, band, f->spacing_khz);
+        lte_nr_label(f, out->frequency[i].label,
+                     sizeof(out->frequency[i].label));
         out->frequency[i].refused =
             nr_frequency_refused(f->hz, f->spacing_khz, ctx->receiver_mode,
                                  ctx->nr_bands, ctx->nr_band_count);
@@ -217,6 +214,7 @@ void lte_view_model_build(const struct lte_view *lte,
 
         snprintf(out->nr.offer, sizeof(out->nr.offer), "--");
         out->nr.no_list = "--";
+        si_list_unread(&out->blocks);
         if (!cell && s->cell_valid && s->cell.extended_cp)
             lte_sib1_session_status(&lte->sib1, out->sib1_note,
                                     sizeof(out->sib1_note));

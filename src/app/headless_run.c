@@ -160,14 +160,24 @@ static void print_lte_nr(const struct app *app)
     lte_nr_offer(&cell->nr, &cell->message, offer, sizeof(offer));
     printf("5G    %s; frequencies: %s", offer, none);
     for (i = 0; !none[0] && i < cell->nr.sib24.count; i++) {
-        const struct lte_nr_frequency *f = &cell->nr.sib24.frequency[i];
+        char label[48];
 
-        printf("%s%.2f MHz (", i ? ", " : "", f->hz / 1e6);
-        if (f->band)
-            printf("band %d, ", f->band);
-        printf("%d kHz)", f->spacing_khz);
+        lte_nr_label(&cell->nr.sib24.frequency[i], label, sizeof(label));
+        printf("%s%s", i ? "; " : "", label);
     }
     printf("\n");
+}
+
+/* The run ended while SIB2 or SIB24 was still to come. SIB1 has the list. */
+static void print_lte_unfinished(struct app *app)
+{
+    const struct lte_sib1_cell *cell = lte_sib1_session_current(&app->lte.sib1);
+
+    if (!cell || cell->outcome != LTE_SIB1_ANSWERED ||
+        !lte_sib1_cell_open(cell))
+        return;
+    lte_sib1_session_refused(&app->lte.sib1);
+    print_lte_nr(app);
 }
 
 /* The same in words for a script: the two states, then 1 or 0 for each operator
@@ -176,14 +186,14 @@ static void print_nr_words(const struct lte_says_nr *nr, int operators)
 {
     int i;
 
-    printf(" sib2 %s", lte_si_state_name(nr->offer));
-    if (nr->offer == LTE_SI_READ) {
+    printf(" sib2 %s", lte_si_state_name(nr->offer_state));
+    if (nr->offer_state == LTE_SI_READ) {
         printf(" offered");
         for (i = 0; i < operators; i++)
             printf(" %d", i < nr->sib2.count && nr->sib2.nr_offered[i]);
     }
-    printf(" sib24 %s", lte_si_state_name(nr->frequencies));
-    if (nr->frequencies == LTE_SI_READ)
+    printf(" sib24 %s", lte_si_state_name(nr->list_state));
+    if (nr->list_state == LTE_SI_READ)
         for (i = 0; i < nr->sib24.count; i++)
             printf(" %.0f/%d/%d", nr->sib24.frequency[i].hz,
                    nr->sib24.frequency[i].band,
@@ -1446,7 +1456,9 @@ int run_headless(struct app *app) {
         sdr_dsp_init(&app->frame.dsp);
 
     while (!stop_requested()) {
-        struct timespec tick = { 0, 100 * 1000000L };
+        /* A block may last only 4 ms, and one is lost if another comes. */
+        struct timespec tick = { 0, app->options.decode ? 1000000L
+                                                        : 100 * 1000000L };
         struct slot_snapshot snapshot;
         uint64_t bytes = 0;
         char path[ACQUISITION_PATH_MAX];
@@ -1486,6 +1498,8 @@ int run_headless(struct app *app) {
         if (!have_new)
             nanosleep(&tick, NULL);
     }
+    if (app->options.decode && decoder == DECODE_LTE)
+        print_lte_unfinished(app);
     if (recording_started && stop_requested())
         fprintf(stderr, "Stopped early; the capture is short but its sidecar "
                         "records what was written.\n");

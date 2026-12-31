@@ -99,7 +99,7 @@ static void test_what_it_says_of_5g(void) {
     strcpy(who.plmn[1].mcc, "999");
     strcpy(who.plmn[1].mnc, "002");
     for (i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
-        nr.offer = nr.frequencies = cases[i].state;
+        nr.offer_state = nr.list_state = cases[i].state;
         lte_nr_offer(&nr, &who, said, sizeof(said));
         check_str("of the operators", said, cases[i].offer);
         check_str("of the frequencies", lte_nr_no_list(&nr), cases[i].list);
@@ -107,7 +107,7 @@ static void test_what_it_says_of_5g(void) {
                    !strchr(lte_si_state_name(cases[i].state), ' '));
     }
 
-    nr.offer = nr.frequencies = LTE_SI_READ;
+    nr.offer_state = nr.list_state = LTE_SI_READ;
     lte_nr_offer(&nr, &who, said, sizeof(said));
     check_str("no list is not a no", said, "not indicated");
     check_str("an empty SIB24", lte_nr_no_list(&nr), "SIB24 names no frequency");

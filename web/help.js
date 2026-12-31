@@ -245,8 +245,8 @@ const HELP = {
       ['5G here', 'what the cell says about 5G. Offered means that it tells '
         + 'phones they may have 5G here, and not indicated that it does not '
         + 'say so, which is not the same as there being none. A frequency is '
-        + 'one where it tells phones to look for 5G cells. Click it to look '
-        + 'there in the 5G tab, which leaves this cell.', 'lte-nr'],
+        + 'one where it tells phones to look for 5G cells. Click it, here or in '
+        + 'the scan list, to look there in the 5G tab, which leaves this cell.', 'lte-nr'],
       ['System information blocks', 'everything the cell sends to all phones, '
         + 'as SIB1 lists it: which message brings each block, how often, and '
         + 'what is in it. Blocks with the same message number come together. '

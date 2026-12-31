@@ -500,8 +500,8 @@ static int read_sib1(struct app *app) {
  * Everything the decode does is `lte_session.h`'s -- the cell search, the
  * reference power, the port coherence, the channel shape, the statistics and
  * the rule that a broadcast counts only when a second one agrees. This is the
- * adapter, and `print_lte()` in headless_run.c is the other. Returns 1 when
- * this block settled whether the current cell's SIB1 could be read.
+ * adapter, and `print_lte()` in headless_run.c is the other. Returns what this
+ * block settled of the current cell, as LTE_SETTLED_ bits.
  */
 int update_lte(struct app *app, double now) {
     struct lte_session_event event;

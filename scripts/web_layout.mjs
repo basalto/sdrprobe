@@ -1145,7 +1145,8 @@ async function run() {
         broadcast:'read',operators_read:true,operators:'001-01',
         tracking_areas:'1',cell_identities:'2',facts:['x'],entry,watched,
         sib1_says:'says '+pci,blocks:{note:'more',
-          rows:[['SIB'+pci,'1','160 ms','on demand','words']]}});
+          rows:[{on_demand:true,
+            text:['SIB'+pci,'1','160 ms','on demand','words']}]}});
       const nr=(scanning,list)=>NrView.render({kind:'state',state:{
         type:'nr_state',band:28,lower_hz:7.5e8,upper_hz:8e8,can_start:true,
         scanning,ended_badly:false,note:'',marks:[],watch_note:'note',
@@ -1315,9 +1316,12 @@ async function run() {
         tracking_area:'--',cell_identity:'--',nr:silent},more);
       show({found:[cell(1,{}),cell(2,{})]});
       show({found:[cell(1,{}),cell(2,{operators_read:true,
-        operators:'001-01',tracking_area:'7',cell_identity:'9'})]});
+        operators:'001-01',tracking_area:'7',cell_identity:'9',nr:{offer:'offered',
+          no_list:'',frequencies:[{hz:783750000,label:'x',refused:''}]}})]});
       out.listed=[...q('lte-scan-rows').children].map((tr)=>
         [...tr.children].slice(2,6).map((td)=>td.textContent).join()).join('|');
+      q('lte-scan-rows').querySelector('button').click();
+      out.row=sent.pop();
       show({});
       const here=()=>[...q('lte-here').querySelectorAll('button')];
       sent.push('/');
@@ -1336,7 +1340,8 @@ async function run() {
       show({nr:{offer:'offered',no_list:'',frequencies:[
           {hz:3620640000,label:'one',refused:''},
           {hz:4e9,label:'two',refused:'why'}]},
-        blocks:{note:'',rows:[['SIB2','1','80 ms','broadcast','words']]}});
+        blocks:{note:'',rows:[{on_demand:false,
+          text:['SIB2','1','80 ms','broadcast','words']}]}});
       const named=[...q('lte-nr').querySelectorAll('button')];
       named[0].click();
       out.nr=[named.length,sent.splice(before).join(),
@@ -1357,7 +1362,8 @@ async function run() {
        whose && whose.nr === '1|nr at 3620640000|true|true|'
          + 'SIB2180 msbroadcastwords', JSON.stringify(whose));
     ok(`${size.w}x${size.h}: an LTE scan lists whose each cell is`,
-       whose && whose.listed === '1,not asked,--,--|2,001-01,7,9',
+       whose && whose.listed === '1,not asked,--,--|2,001-01,7,9'
+         && whose.row === 'nr at 783750000',
        JSON.stringify(whose));
     ok(`${size.w}x${size.h}: LTE says whose cell it is, or why not`,
        whose && whose.reading && whose.answered && whose.gone

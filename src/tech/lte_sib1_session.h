@@ -102,8 +102,9 @@ void lte_sib1_session_know(struct lte_sib1_session *s, uint32_t frequency_hz,
 
 /* Whether there is still something to read of a cell. */
 static inline int lte_sib1_cell_open(const struct lte_sib1_cell *c) {
-    return c->outcome == LTE_SIB1_WAITING || c->nr.offer == LTE_SI_READING ||
-           c->nr.frequencies == LTE_SI_READING;
+    return c->outcome == LTE_SIB1_WAITING ||
+           c->nr.offer_state == LTE_SI_READING ||
+           c->nr.list_state == LTE_SI_READING;
 }
 
 /* What is known of the cell with this identity, or NULL. */

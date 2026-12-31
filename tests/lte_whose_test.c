@@ -1,6 +1,7 @@
 #define _POSIX_C_SOURCE 200809L
 
 #include "check.h"
+#include "lte_si_stub.h"
 
 #include "runtime/app.h"
 #include "runtime/runtime.h"
@@ -32,7 +33,6 @@ static uint32_t refuse_at;
 static int neighbour, neighbour_from, neighbour_reads;
 static double clock_now;
 static struct si_schedule listed;
-static int si_arrives;
 
 double monotonic_seconds(void) { return clock_now; }
 
@@ -148,44 +148,6 @@ int lte_sib1_parse(const uint8_t *bits, int count,
     out->tracking_area = here()->pci;
     out->schedule = listed;
     return 1;
-}
-
-int lte_si_clock_set(struct lte_si_clock *clock,
-                     const struct lte_sib1_samples *in,
-                     const struct lte_sib1_block *block) {
-    (void)in; (void)block;
-    return clock->set = 1;
-}
-
-void lte_si_clock_follow(struct lte_si_clock *clock,
-                         const struct lte_sib1_samples *in) {
-    (void)clock; (void)in;
-}
-
-/* SIB2 is the only one that comes. */
-int lte_si_find(const struct lte_sib1_samples *in,
-                const struct lte_control_config *cfg,
-                const struct lte_sib1_others *others,
-                double frequency_offset_hz, struct lte_si_clock *clock,
-                const uint8_t wanted[LTE_SI_SUBFRAMES],
-                struct lte_sib1_work *work, struct lte_si_found *found) {
-    (void)in; (void)cfg; (void)others; (void)frequency_offset_hz; (void)clock;
-    (void)wanted; (void)work;
-    memset(found, 0, sizeof(*found));
-    found->count = si_arrives;
-    return si_arrives;
-}
-
-int lte_si_parse(const uint8_t *bits, int count, struct lte_si_message *out) {
-    (void)bits; (void)count;
-    memset(out, 0, sizeof(*out));
-    out->has_sib2 = 1;
-    return 1;
-}
-
-const char *lte_si_state_name(enum lte_si_state state) {
-    (void)state;
-    return "";
 }
 
 /* A band of thirty channels, 100 kHz apart from 796 MHz. */
@@ -580,6 +542,29 @@ static void test_an_answer_after_the_scan(void) {
     check_int("with what it said", app.lte.scan.found[1].sib1.tracking_area,
               7);
     check_int("and not on another carrier", whose(0), LTE_WHOSE_UNREAD);
+
+    /* What it said of 5G stays through a try that has not got as far. */
+    app.lte.scan.found[1].nr.list_state = LTE_SI_READ;
+    app.lte.scan.found[1].nr.sib24.count = 2;
+    s->cells[s->current].nr.offer_state = LTE_SI_READING;
+    s->cells[s->current].nr.list_state = LTE_SI_READING;
+    lte_whose_keep_answer(&app);
+    check_int("an answer stays under way", app.lte.scan.found[1].nr.list_state,
+              LTE_SI_READ);
+    check_int("and nothing is left as being read",
+              app.lte.scan.found[1].nr.offer_state, LTE_SI_UNASKED);
+    s->cells[s->current].nr.offer_state = LTE_SI_MISSED;
+    s->cells[s->current].nr.list_state = LTE_SI_MISSED;
+    lte_whose_keep_answer(&app);
+    check_int("and when it is missed", app.lte.scan.found[1].nr.sib24.count,
+              2);
+    check_int("which is said where there was none",
+              app.lte.scan.found[1].nr.offer_state, LTE_SI_MISSED);
+    s->cells[s->current].nr.list_state = LTE_SI_READ;
+    s->cells[s->current].nr.sib24.count = 1;
+    lte_whose_keep_answer(&app);
+    check_int("a new answer replaces it",
+              app.lte.scan.found[1].nr.sib24.count, 1);
 }
 
 /* The receiver is on a GSM channel for the moment of a drift re-check, and the
@@ -612,16 +597,16 @@ static void test_what_it_says_about_5g(void) {
     begin(band, 2);
     run(1);
     check_int("whose", whose(0), LTE_WHOSE_READ);
-    check_int("and 5G", found[0].nr.offer, LTE_SI_READ);
-    check_int("no frequencies listed", found[0].nr.frequencies, LTE_SI_ABSENT);
-    check_int("the next as well", found[1].nr.offer, LTE_SI_READ);
+    check_int("and 5G", found[0].nr.offer_state, LTE_SI_READ);
+    check_int("no frequencies listed", found[0].nr.list_state, LTE_SI_ABSENT);
+    check_int("the next as well", found[1].nr.offer_state, LTE_SI_READ);
 
     si_schedule_add(&listed, 24, 0, 2, 640, 0);
     begin(band, 2);
     took = run(1);
     check_int("still whose", whose(1), LTE_WHOSE_READ);
-    check_int("SIB2", found[1].nr.offer, LTE_SI_READ);
-    check_int("SIB24 was missed", found[1].nr.frequencies, LTE_SI_MISSED);
+    check_int("SIB2", found[1].nr.offer_state, LTE_SI_READ);
+    check_int("SIB24 was missed", found[1].nr.list_state, LTE_SI_MISSED);
     check_msg(took < 2 * (LTE_SCAN_SETTLE_SECONDS + LTE_SCAN_WHOSE_SECONDS),
               "took %.1f s", took);
     memset(&listed, 0, sizeof(listed));

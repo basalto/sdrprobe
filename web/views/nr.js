@@ -217,8 +217,7 @@ const NrView = (function () {
         + (i ? LABEL : VALUE) + '">' + (mine ? escapeHtml(v) : '--')
         + '</td>'),
     ]));
-    renderBlocks('nr-blocks', cell ? cell.blocks : { rows: [], note: '' },
-                 'Listed once SIB1 reads.');
+    renderBlocks('nr-blocks', cell ? cell.blocks : { rows: [], note: '' });
     renderRows(e.facts, s.fact_names.map((name, i) => [
       '<td style="color:' + LABEL + '">' + escapeHtml(name) + '</td>',
       '<td style="color:' + VALUE + '">'

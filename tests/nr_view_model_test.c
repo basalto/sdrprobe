@@ -305,6 +305,12 @@ static void test_its_other_blocks(void) {
     found = cell(GSCN, 190, 0.3f);
     read_it(found);
     check_int("none before SIB1 is read", build()->cell[0].blocks.count, 0);
+    check_str("and why", said.cell[0].blocks.note,
+              "The list is in SIB1, which has not been read.");
+    found->cell.mib.subcarrier_offset = NR_MIB_LAST_OFFSET + 1;
+    check_str("or that there is no SIB1", build()->cell[0].blocks.note,
+              "The list is in SIB1, which this block does not have.");
+    found->cell.mib.subcarrier_offset = 4;
     found->sib1.plmn_count = 1;
     found->sib1.schedule.read = 1;
     found->sib1.schedule.window = 20;
@@ -313,6 +319,7 @@ static void test_its_other_blocks(void) {
     check_int("then all it lists", build()->cell[0].blocks.count, 3);
     check_str("sent", said.cell[0].blocks.row[1].sent, "broadcast");
     check_str("or asked for", said.cell[0].blocks.row[2].sent, "on demand");
+    check_int("which the page marks", said.cell[0].blocks.row[2].on_demand, 1);
 }
 
 /* A scan of the one frequency an LTE cell named says that it is that. */
@@ -324,7 +331,7 @@ static void test_a_scan_of_one_frequency(void) {
     begin();
     elsewhere = *ctx.band;
     scan.band = &elsewhere;
-    scan.only = GSCN;
+    scan.only_gscn = GSCN;
     scan.phase = NR_SCAN_SWEEP;
     scan.tunings = NR_SCAN_ONLY_LOOKS;
     scan.centre_hz = nr_gscn_hz(GSCN);

@@ -175,10 +175,10 @@ void lte_sib1_session_borrowed(struct lte_sib1_session *s, double now) {
 
 /* The time is up, or the receiver would not go on. */
 static void stop_reading(struct lte_sib1_cell *c) {
-    if (c->nr.offer == LTE_SI_READING)
-        c->nr.offer = LTE_SI_MISSED;
-    if (c->nr.frequencies == LTE_SI_READING)
-        c->nr.frequencies = LTE_SI_MISSED;
+    if (c->nr.offer_state == LTE_SI_READING)
+        c->nr.offer_state = LTE_SI_MISSED;
+    if (c->nr.list_state == LTE_SI_READING)
+        c->nr.list_state = LTE_SI_MISSED;
 }
 
 void lte_sib1_session_refused(struct lte_sib1_session *s) {
@@ -205,11 +205,11 @@ static void others_known(const struct lte_sib1_session *s,
 static void look_further(struct lte_sib1_cell *c) {
     const struct si_schedule *schedule = &c->message.schedule;
 
-    c->nr.offer = schedule->read ? LTE_SI_READING : LTE_SI_UNLISTED;
+    c->nr.offer_state = schedule->read ? LTE_SI_READING : LTE_SI_UNLISTED;
     if (si_schedule_find(schedule, 24))
-        c->nr.frequencies = LTE_SI_READING;
+        c->nr.list_state = LTE_SI_READING;
     else
-        c->nr.frequencies = schedule->read && !schedule->more
+        c->nr.list_state = schedule->read && !schedule->more
                                 ? LTE_SI_ABSENT : LTE_SI_UNLISTED;
 }
 
@@ -224,10 +224,10 @@ static void feed_further(struct lte_sib1_session *s, struct lte_sib1_cell *c,
     struct lte_si_found found;
     int i;
 
-    if (c->nr.offer == LTE_SI_READING &&
+    if (c->nr.offer_state == LTE_SI_READING &&
         (at = si_schedule_find(schedule, 2)) != NULL)
         lte_si_windows(schedule, at->message, wanted);
-    if (c->nr.frequencies == LTE_SI_READING &&
+    if (c->nr.list_state == LTE_SI_READING &&
         (at = si_schedule_find(schedule, 24)) != NULL)
         lte_si_windows(schedule, at->message, wanted);
     lte_si_find(in, &c->cell, others, s->frequency_offset_hz, &c->clock, wanted,
@@ -238,13 +238,13 @@ static void feed_further(struct lte_sib1_session *s, struct lte_sib1_cell *c,
         if (!lte_si_parse(found.block[i].bits, found.block[i].bit_count,
                           &said))
             continue;
-        if (said.has_sib2 && c->nr.offer == LTE_SI_READING) {
+        if (said.has_sib2 && c->nr.offer_state == LTE_SI_READING) {
             c->nr.sib2 = said.sib2;
-            c->nr.offer = LTE_SI_READ;
+            c->nr.offer_state = LTE_SI_READ;
         }
-        if (said.has_sib24 && c->nr.frequencies == LTE_SI_READING) {
+        if (said.has_sib24 && c->nr.list_state == LTE_SI_READING) {
             c->nr.sib24 = said.sib24;
-            c->nr.frequencies = LTE_SI_READ;
+            c->nr.list_state = LTE_SI_READ;
         }
     }
 }

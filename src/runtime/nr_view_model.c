@@ -213,6 +213,11 @@ static void list_cells(const struct nr_band_scan *scan,
         say_facts(found, &cell);
         if (found->sib1.plmn_count)
             si_list_build(&found->sib1.schedule, 1, &cell.blocks);
+        else if (found->cell.reads && !nr_mib_has_sib1(&found->cell.mib))
+            snprintf(cell.blocks.note, sizeof(cell.blocks.note),
+                     "The list is in SIB1, which this block does not have.");
+        else
+            si_list_unread(&cell.blocks);
         for (k = out->cell_count++;
              k > 0 && goes_first(&cell, &out->cell[k - 1]); k--)
             out->cell[k] = out->cell[k - 1];
@@ -269,7 +274,7 @@ static void say_note(const struct nr_band_scan *scan,
             snprintf(note, cap, "Looking at the recording's one tuning");
         else
             snprintf(note, cap, "%.2f MHz%s   %d of %d   %d found", at,
-                     scan->only ? " alone" : "",
+                     scan->only_gscn ? " alone" : "",
                      scan->tuning < scan->tunings ? scan->tuning + 1
                                                   : scan->tunings,
                      scan->tunings, count);
@@ -307,9 +312,9 @@ static void say_note(const struct nr_band_scan *scan,
     } else {
         char where[32] = "";
 
-        if (scan->only)
+        if (scan->only_gscn)
             snprintf(where, sizeof(where), "Only %.2f MHz: ",
-                     nr_gscn_hz(scan->only) / 1e6);
+                     nr_gscn_hz(scan->only_gscn) / 1e6);
         snprintf(note, cap, "%s%s%d cell%s found, %d not heard again",
                  scan->stopped ? "Stopped. " : "", where, count,
                  count == 1 ? "" : "s", scan->list.dropped);

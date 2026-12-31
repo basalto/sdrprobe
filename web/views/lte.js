@@ -77,6 +77,11 @@ const LteView = (function () {
       // that is still there rather than on the tbody mid-rebuild -- the race
       // the FM table hit.
       els.scanRows.onclick = (ev) => {
+        const button = ev.target.closest('button');
+        if (button) {
+          sendCommand('nr at ' + button.dataset.hz);
+          return;
+        }
         const tr = ev.target.closest('tr');
         if (!tr) return;
         const i = Array.prototype.indexOf.call(els.scanRows.children, tr);
@@ -115,8 +120,18 @@ const LteView = (function () {
       : '--');
   }
 
-  // The 5G frequencies the cell names: a button where the 5G view can look, and
-  // otherwise the frequency and why not. Rebuilt only when that changes, so
+  // A 5G frequency: a button where the 5G view can look, and otherwise its text
+  // and why not.
+  function nrFrequency(f, text) {
+    return f.refused
+      ? '<div>' + escapeHtml(text) + ' <span style="color:' + ROW_MUTED
+        + '">(' + escapeHtml(f.refused) + ')</span></div>'
+      : '<div><button data-hz="' + f.hz + '" title="look there in the 5G tab" '
+        + 'style="' + TOOL_BUTTON + 'font-size:12px;padding:1px 8px;margin:2px '
+        + '0">' + escapeHtml(text) + '</button></div>';
+  }
+
+  // The 5G frequencies the cell names. Rebuilt only when that changes, so
   // that a click lands on a button still there.
   let nrSig = null;
   function renderNr(nr) {
@@ -129,20 +144,18 @@ const LteView = (function () {
       + '">5G frequencies it names: '
       + (nr.no_list ? '<span style="color:' + ROW_VALUE + '">'
          + escapeHtml(nr.no_list) + '</span>' : '') + '</div>'
-      + nr.frequencies.map((f) => f.refused
-        ? '<div>' + escapeHtml(f.label) + ' <span style="color:' + ROW_MUTED
-          + '">(' + escapeHtml(f.refused) + ')</span></div>'
-        : '<div><button data-hz="' + f.hz + '" title="look there in the 5G '
-          + 'tab" style="' + TOOL_BUTTON + 'font-size:12px;padding:1px 8px;'
-          + 'margin:2px 0">' + escapeHtml(f.label) + '</button></div>')
-        .join('');
+      + nr.frequencies.map((f) => nrFrequency(f, f.label)).join('');
   }
 
-  // The scan's column: what the cell says, and its frequencies in MHz.
+  // The scan's column: what the cell says, and its frequencies in MHz or why
+  // there are none, said once when both are waited for.
   function nrCell(nr) {
-    const at = nr.frequencies.map((f) => (f.hz / 1e6).toFixed(2)).join(', ');
     return '<td style="color:' + ROW_LABEL + '">' + escapeHtml(nr.offer)
-      + (at ? '<br>' + at : '') + '</td>';
+      + (nr.no_list && nr.no_list !== nr.offer
+         ? '<div style="color:' + ROW_MUTED + '">frequencies: '
+           + escapeHtml(nr.no_list) + '</div>' : '')
+      + nr.frequencies.map((f) => nrFrequency(f, (f.hz / 1e6).toFixed(2)
+        + ' MHz')).join('') + '</td>';
   }
 
   // A signature of what the scan rows show, so they rebuild only when the
@@ -448,7 +461,7 @@ const LteView = (function () {
     }
     e.mibNote.style.color = ROW_MUTED;
     renderNr(s.nr);
-    renderBlocks('lte-blocks', s.blocks, 'Listed once SIB1 reads.');
+    renderBlocks('lte-blocks', s.blocks);
 
     // What there is instead of an operator, in the server's words. Lit while
     // the rate is borrowed, because every other number here has stopped.

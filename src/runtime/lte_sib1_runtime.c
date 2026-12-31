@@ -90,8 +90,8 @@ static int settled_since(const struct app *app,
         settled |= LTE_SETTLED_NR;
         debug_log_write("lte", "pci %d sib2 %s sib24 %s, %d 5G frequencies, "
                         "%.3f s", cell->cell.pci,
-                        lte_si_state_name(cell->nr.offer),
-                        lte_si_state_name(cell->nr.frequencies),
+                        lte_si_state_name(cell->nr.offer_state),
+                        lte_si_state_name(cell->nr.list_state),
                         cell->nr.sib24.count, cell->seconds);
     }
     return settled;

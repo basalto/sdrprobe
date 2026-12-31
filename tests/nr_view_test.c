@@ -480,7 +480,7 @@ static void test_one_frequency_alone(void) {
     on_air(7930, 402, 4, 1, 0);
     on_air(7800, 9, 4, 1, 0);
     check_int("it starts", nr_scan_begin_at(&app, band, 7930), 0);
-    check_int("as that", app.nr.scan.only, 7930);
+    check_int("as that", app.nr.scan.only_gscn, 7930);
     run_out();
     check_int("only what is there", app.nr.scan.list.count, 1);
     check_int("is found", app.nr.scan.list.found[0].cell.pci, 402);
@@ -493,7 +493,7 @@ static void test_one_frequency_alone(void) {
     check_int("takes these many looks", app.nr.scan.looks,
               NR_SCAN_ONLY_LOOKS);
     check_int("a whole scan comes after as ever", start(), 0);
-    check_int("of everything", app.nr.scan.only, 0);
+    check_int("of everything", app.nr.scan.only_gscn, 0);
     leave_nr(&app);
 }
 

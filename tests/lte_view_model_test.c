@@ -587,6 +587,8 @@ static void test_what_it_says_of_5g(void) {
     m = build(796000000u);
     check_str("not before SIB1", m.nr.offer, "--");
     check_int("nor its blocks", m.blocks.count, 0);
+    check_str("and where they are listed", m.blocks.note,
+              "The list is in SIB1, which has not been read.");
 
     cell->outcome = LTE_SIB1_ANSWERED;
     cell->message.plmn_count = 1;
@@ -596,7 +598,7 @@ static void test_what_it_says_of_5g(void) {
     cell->message.schedule.window = 10;
     si_schedule_add(&cell->message.schedule, 2, 0, 1, 80, 0);
     si_schedule_add(&cell->message.schedule, 24, 0, 2, 640, 0);
-    cell->nr.offer = cell->nr.frequencies = LTE_SI_READING;
+    cell->nr.offer_state = cell->nr.list_state = LTE_SI_READING;
     m = build(796000000u);
     check_int("the operators do not wait for it", m.sib1_valid, 1);
     check_str("under way", m.nr.offer, "being read");
@@ -604,7 +606,7 @@ static void test_what_it_says_of_5g(void) {
     check_int("three blocks", m.blocks.count, 3);
     check_str("SIB24 last", m.blocks.row[2].name, "SIB24");
 
-    cell->nr.offer = cell->nr.frequencies = LTE_SI_READ;
+    cell->nr.offer_state = cell->nr.list_state = LTE_SI_READ;
     cell->nr.sib2.count = cell->nr.sib2.nr_offered[0] = 1;
     cell->nr.sib24.count = 3;
     cell->nr.sib24.frequency[0] =

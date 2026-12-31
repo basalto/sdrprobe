@@ -2175,7 +2175,7 @@ static int lte_nr_json(char *out, size_t cap, const struct lte_view_nr *nr) {
     return used + snprintf(out + used, cap - (size_t)used, "]}");
 }
 
-/* A cell's blocks, a row an array in the order of its columns. */
+/* A cell's blocks, each with its text in the order of the columns. */
 static int si_list_json(char *out, size_t cap, const struct si_list *list) {
     int used = snprintf(out, cap, ",\"blocks\":{\"note\":\"%s\",\"rows\":[",
                         list->note);
@@ -2183,8 +2183,11 @@ static int si_list_json(char *out, size_t cap, const struct si_list *list) {
 
     for (i = 0; i < list->count; i++)
         used += snprintf(out + used, cap - (size_t)used,
-                         "%s[\"%s\",\"%s\",\"%s\",\"%s\",\"%s\"]",
-                         i ? "," : "", list->row[i].name, list->row[i].message,
+                         "%s{\"on_demand\":%s,\"text\":"
+                         "[\"%s\",\"%s\",\"%s\",\"%s\",\"%s\"]}",
+                         i ? "," : "", list->row[i].on_demand ? "true"
+                                                              : "false",
+                         list->row[i].name, list->row[i].message,
                          list->row[i].every, list->row[i].sent,
                          list->row[i].holds);
     return used + snprintf(out + used, cap - (size_t)used, "]}");

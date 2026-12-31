@@ -160,7 +160,7 @@ int lte_sib1_from_grid(const struct lte_control_config *cfg, double seconds,
 
 /*
  * The other system information messages. They come in any subframe, and the
- * synchronisation signals only say where the fifths of a frame are, so finding
+ * synchronisation signals only say where the halves of a frame are, so finding
  * them takes the frame's place in eight. SIB1 gives that: which of its four
  * redundancy versions a copy is in follows from the frame number.
  *

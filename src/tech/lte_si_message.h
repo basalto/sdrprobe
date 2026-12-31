@@ -54,11 +54,34 @@ enum lte_si_state {
 };
 
 struct lte_says_nr {
-    enum lte_si_state offer;         /* SIB2 */
-    enum lte_si_state frequencies;   /* SIB24 */
+    enum lte_si_state offer_state;   /* SIB2 */
+    enum lte_si_state list_state;    /* SIB24 */
     struct lte_sib2 sib2;
     struct lte_sib24 sib24;
 };
+
+/* Whether a state is the cell's own answer, and so not one to give up for a try
+   that did not get as far. */
+static inline int lte_si_answered(enum lte_si_state state) {
+    return state == LTE_SI_READ || state == LTE_SI_ABSENT;
+}
+
+/* Take a later read of the same cell into what is kept of it. */
+static inline void lte_says_nr_keep(struct lte_says_nr *kept,
+                                    const struct lte_says_nr *now) {
+    if (lte_si_answered(now->offer_state) ||
+        (!lte_si_answered(kept->offer_state) &&
+         now->offer_state != LTE_SI_READING)) {
+        kept->offer_state = now->offer_state;
+        kept->sib2 = now->sib2;
+    }
+    if (lte_si_answered(now->list_state) ||
+        (!lte_si_answered(kept->list_state) &&
+         now->list_state != LTE_SI_READING)) {
+        kept->list_state = now->list_state;
+        kept->sib24 = now->sib24;
+    }
+}
 
 /* A state as one word, for a report a script reads. */
 const char *lte_si_state_name(enum lte_si_state state);
@@ -68,6 +91,9 @@ const char *lte_si_state_name(enum lte_si_state state);
    that there is no 5G, which a cell has no way to say. `who` is its SIB1. */
 void lte_nr_offer(const struct lte_says_nr *nr,
                   const struct lte_sib1_message *who, char *out, size_t cap);
+
+/* "3620.64 MHz, band 78, 30 kHz", without a band the cell does not name. */
+void lte_nr_label(const struct lte_nr_frequency *f, char *out, size_t cap);
 
 /* Why there is no list of 5G frequencies, or an empty string when there is. */
 const char *lte_nr_no_list(const struct lte_says_nr *nr);
