@@ -85,6 +85,10 @@ void scan_select(struct app *a, int row) {
     a->lte.scan.selected = row;
 }
 
+void lte_show_cell(struct app *a, int pci) {
+    a->lte.session.picked_pci = pci;
+}
+
 const struct nr_band *nr_view_band(void) {
     return nr_band_for_number(78);
 }
@@ -288,6 +292,26 @@ static void test_lte_offers_only_what_it_reaches(void) {
               decode_lte_select(&app, 0, error, sizeof(error)), -1);
 }
 
+static void test_lte_shows_a_cell_it_has_read(void) {
+    begin(DECODE_LTE);
+    app.lte.session.carrier_count = 1;
+    app.lte.session.carrier[0].pci = 158;
+    check_int("158", decode_lte_cell(&app, 158, error, sizeof(error)), 0);
+    check_int("is shown", app.lte.session.picked_pci, 158);
+    check_int("157", decode_lte_cell(&app, 157, error, sizeof(error)), -1);
+    check_str("is refused", error,
+              "cell 157 is not one of the cells listed here");
+    check_int("and changes nothing", app.lte.session.picked_pci, 158);
+    check_int("any", decode_lte_cell(&app, -1, error, sizeof(error)), 0);
+    check_int("of them", app.lte.session.picked_pci, -1);
+    app.lte.scan.running = 1;
+    check_int("not during a scan",
+              decode_lte_cell(&app, 158, error, sizeof(error)), -1);
+    begin(DECODE_GSM);
+    check_int("nor from another view",
+              decode_lte_cell(&app, -1, error, sizeof(error)), -1);
+}
+
 static void test_lte_reads_again_when_it_can(void) {
     struct lte_cell cell;
     struct lte_mib mib;
@@ -380,6 +404,7 @@ int main(void) {
     test_each_view_records_as_its_button_does();
     test_gsm_scans_and_goes_back();
     test_lte_offers_only_what_it_reaches();
+    test_lte_shows_a_cell_it_has_read();
     test_lte_reads_again_when_it_can();
     test_fm_takes_a_frequency_in_its_band();
     test_srd_walks_its_allocation();

@@ -44,6 +44,12 @@ struct lte_remainder {
     float i[LTE_REMAINDER_PAIRS], q[LTE_REMAINDER_PAIRS];
 };
 
+/* Give a cell found in what is left its correlations as a share of the whole
+   block, like those of the cells found in it. */
+void lte_remainder_share(const struct lte_remainder *left,
+                         const float *i_samples, const float *q_samples,
+                         struct lte_cell *cell);
+
 /*
  * Every cell a block holds, and whether each one's broadcast reads. With
  * `under`, those that read are then taken out and what is left is searched,

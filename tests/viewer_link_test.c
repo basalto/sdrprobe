@@ -1402,6 +1402,12 @@ static void test_a_full_list_of_lte_cells_travels(void) {
         memset(f->tracking_area, 't', sizeof(f->tracking_area) - 1);
         memset(f->cell_identity, 'i', sizeof(f->cell_identity) - 1);
     }
+    lvm.here_count = LTE_SESSION_CARRIER_CELLS;
+    for (i = 0; i < LTE_SESSION_CARRIER_CELLS; i++) {
+        lvm.here[i].pci = 500;
+        lvm.here[i].picked = 1;
+        memset(lvm.here[i].operators, 'o', sizeof(lvm.here[i].operators) - 1);
+    }
     lvm.findings.count = LTE_FINDING_LINES;
     for (i = 0; i < LTE_FINDING_LINES; i++)
         memset(lvm.findings.line[i], 'f', sizeof(lvm.findings.line[i]) - 1);
@@ -1418,6 +1424,9 @@ static void test_a_full_list_of_lte_cells_travels(void) {
         listed += !memcmp(payload + at, "\"earfcn\":", 9);
     check_int("with all of them, and the tuning's own", listed,
               LTE_VIEW_MODEL_FOUND + 1);
+    check_true("and the carrier's cells", contains(payload, len,
+               "\"here\":[{\"pci\":500,\"shown\":false,\"picked\":true,"
+               "\"operators\":\"oo"));
     check_true("whose they are", contains(payload, len,
                "\"operators_read\":true,\"tracking_area\":\"tt"));
     check_true("and whole", len > 2 && !memcmp(payload + len - 2, "]}", 2));

@@ -166,7 +166,8 @@ int lte_earfcn_downlink_hz(unsigned int earfcn, uint32_t *frequency_hz) {
     return 1;
 }
 
-/* update_lte()'s own, which nothing here runs. */
+/* update_lte()'s own, of which only whether it feeds the session is asked. */
+static int fed, picked_pci;
 int lte_earfcn_for_hz(double hz) { (void)hz; return 0; }
 int lte_rate_multiple(double rate) { return (int)(rate / NARROW); }
 size_t lte_narrow_add(struct lte_narrow_run *run,
@@ -174,14 +175,21 @@ size_t lte_narrow_add(struct lte_narrow_run *run,
     (void)run; (void)in;
     return 0;
 }
+void lte_session_pick(struct lte_session *s, uint32_t carrier_hz, int pci) {
+    (void)s; (void)carrier_hz;
+    picked_pci = pci;
+}
 int lte_session_feed(struct lte_session *s, const float *i_samples,
                      const float *q_samples, size_t pair_count,
                      double sample_rate, float full_scale,
                      const struct lte_place *place, double now,
-                     struct lte_trace *trace, struct lte_session_event *out) {
+                     struct lte_remainder *room, struct lte_trace *trace,
+                     struct lte_session_event *out) {
+    (void)room;
     (void)s; (void)i_samples; (void)q_samples; (void)pair_count;
     (void)sample_rate; (void)full_scale; (void)place; (void)now; (void)trace;
-    (void)out;
+    memset(out, 0, sizeof(*out));
+    fed++;
     return 0;
 }
 
@@ -394,6 +402,10 @@ static void test_a_whole_scan(void) {
     check_int("each with its own", scan->found[1].sib1.tracking_area, 28);
     check_true("having looked under them", looked_under >= 40);
     check_int("left on the first", scan->selected, 0);
+    check_int("which is nobody's pick", picked_pci, -1);
+    scan_select(&app, 1);
+    check_int("a row chosen is one", picked_pci, 28);
+    scan_select(&app, 0);
     check_int("tuned there", (long)app.applied.frequency_hz, 798000000);
     check_int("at the narrow rate", (long)app.applied.sample_rate_hz, NARROW);
 
@@ -529,7 +541,22 @@ static void test_an_answer_after_the_scan(void) {
     check_int("and not on another carrier", whose(0), LTE_WHOSE_UNREAD);
 }
 
+/* The receiver is on a GSM channel for the moment of a drift re-check, and the
+   session forgets the picked cell on another carrier. */
+static void test_a_drift_check_is_not_a_carrier(void) {
+    begin(NULL, 0);
+    app.applied.sample_rate_hz = NARROW;
+    fed = 0;
+    app.cal.drift_phase = DRIFT_MEASURE;
+    update_lte(&app, clock_now);
+    check_int("nothing is fed while it runs", fed, 0);
+    app.cal.drift_phase = DRIFT_IDLE;
+    update_lte(&app, clock_now);
+    check_int("and it is after", fed, 1);
+}
+
 int main(void) {
+    test_a_drift_check_is_not_a_carrier();
     test_each_cell_is_asked();
     test_why_there_is_no_answer();
     test_no_blocks();

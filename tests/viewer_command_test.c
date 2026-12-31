@@ -694,6 +694,13 @@ static void test_a_view_has_its_own_controls(void) {
     check_int("which moves the receiver", viewer_command_moves_receiver(&cmd),
               1);
     check_int("and takes nothing", parse("lte again 20", &cmd, error), -1);
+    check_int("lte cell", parse("lte cell 158", &cmd, error), 0);
+    check_int("shows one", cmd.action, VIEWER_ACTION_LTE_CELL);
+    check_int("by identity", cmd.value, 158);
+    check_int("where the receiver is", viewer_command_moves_receiver(&cmd), 0);
+    check_int("which one is needed", parse("lte cell", &cmd, error), -1);
+    check_int("lte any", parse("lte any", &cmd, error), 0);
+    check_int("goes back to any", cmd.action, VIEWER_ACTION_LTE_ANY);
     check_int("scan gsm", parse("scan gsm", &cmd, error), 0);
     check_int("scans GSM", cmd.scan, VIEWER_SCAN_GSM);
 

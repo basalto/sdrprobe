@@ -786,14 +786,14 @@ check-survey-store: $(TESTS)/survey_store_test.c $(TESTS)/check.h \
 # One LTE chain walk, over both external captures. No window, no receiver.
 check-lte-chain-analysis: $(TESTS)/lte_chain_analysis_test.c $(TESTS)/check.h $(TESTS)/lte_blank.h \
 		$(SRC)/tech/lte_chain_analysis.c $(SRC)/tech/lte_chain_analysis.h \
-		$(SRC)/tech/lte_confirm.h $(SRC)/tech/lte_stats.h $(SRC)/tech/lte_session.c $(SRC)/tech/lte_hold.c \
+		$(SRC)/tech/lte_confirm.h $(SRC)/tech/lte_stats.h $(SRC)/tech/lte_session.c $(SRC)/tech/lte_hold.c $(SRC)/tech/lte_remove.c \
 		$(SRC)/tech/lte_session.h $(SRC)/tech/lte_hold.h $(SRC)/tech/lte_dsp.c $(SRC)/tech/lte_dsp.h \
 		$(SRC)/tech/lte_mib.c $(SRC)/tech/lte_mib.h $(SRC)/core/sdr_dsp.c \
 		$(SRC)/core/device_profile.h
 	@mkdir -p $(BUILD)
 	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/lte_chain_analysis_test \
 		$(TESTS)/lte_chain_analysis_test.c $(SRC)/tech/lte_chain_analysis.c \
-		$(SRC)/tech/lte_session.c $(SRC)/tech/lte_hold.c $(SRC)/tech/lte_dsp.c $(SRC)/tech/lte_mib.c \
+		$(SRC)/tech/lte_session.c $(SRC)/tech/lte_hold.c $(SRC)/tech/lte_remove.c $(SRC)/tech/lte_dsp.c $(SRC)/tech/lte_mib.c \
 		$(SRC)/core/sdr_dsp.c -lm
 	$(Q)./$(BUILD)/lte_chain_analysis_test
 
@@ -919,12 +919,12 @@ check-adsb-session: $(TESTS)/adsb_session_test.c $(TESTS)/check.h \
 	$(Q)./$(BUILD)/adsb_session_test
 
 check-lte-session: $(TESTS)/lte_session_test.c $(TESTS)/check.h $(TESTS)/lte_blank.h \
-		$(SRC)/tech/lte_session.c $(SRC)/tech/lte_hold.c $(SRC)/tech/lte_session.h $(SRC)/tech/lte_hold.h $(SRC)/tech/lte_dsp.c \
+		$(SRC)/tech/lte_session.c $(SRC)/tech/lte_hold.c $(SRC)/tech/lte_remove.c $(SRC)/tech/lte_session.h $(SRC)/tech/lte_hold.h $(SRC)/tech/lte_dsp.c \
 		$(SRC)/tech/lte_mib.c $(SRC)/tech/lte_stats.h $(SRC)/core/sdr_dsp.c \
 		$(SRC)/core/device_profile.h
 	@mkdir -p $(BUILD)
 	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/lte_session_test \
-		$(TESTS)/lte_session_test.c $(SRC)/tech/lte_session.c $(SRC)/tech/lte_hold.c $(SRC)/tech/lte_dsp.c \
+		$(TESTS)/lte_session_test.c $(SRC)/tech/lte_session.c $(SRC)/tech/lte_hold.c $(SRC)/tech/lte_remove.c $(SRC)/tech/lte_dsp.c \
 		$(SRC)/tech/lte_mib.c $(SRC)/core/sdr_dsp.c -lm
 	$(Q)./$(BUILD)/lte_session_test
 
@@ -1199,7 +1199,7 @@ check-startup-session: $(TESTS)/startup_session_test.c $(TESTS)/check.h \
 		$(SRC)/runtime/scan_plan.h $(SRC)/tech/lte_scan.h $(SRC)/runtime/calibration_gate.h \
 		$(SRC)/tech/gsm_dsp.c $(SRC)/tech/gsm_dsp.h \
 		$(SRC)/tech/lte_dsp.c $(SRC)/tech/lte_dsp.h \
-		$(SRC)/tech/lte_session.c $(SRC)/tech/lte_hold.c $(SRC)/tech/lte_mib.c \
+		$(SRC)/tech/lte_session.c $(SRC)/tech/lte_hold.c $(SRC)/tech/lte_remove.c $(SRC)/tech/lte_mib.c \
 		$(SRC)/tech/lte_session.h $(SRC)/tech/lte_mib.h \
 		$(SRC)/core/sdr_dsp.c $(SRC)/core/sdr_dsp.h \
 		$(SRC)/core/ppm.h
@@ -1207,7 +1207,7 @@ check-startup-session: $(TESTS)/startup_session_test.c $(TESTS)/check.h \
 	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/startup_session_test \
 		$(TESTS)/startup_session_test.c $(SRC)/runtime/startup_session.c \
 		$(SRC)/tech/gsm_dsp.c $(SRC)/tech/lte_dsp.c \
-		$(SRC)/tech/lte_session.c $(SRC)/tech/lte_hold.c $(SRC)/tech/lte_mib.c \
+		$(SRC)/tech/lte_session.c $(SRC)/tech/lte_hold.c $(SRC)/tech/lte_remove.c $(SRC)/tech/lte_mib.c \
 		$(SRC)/core/sdr_dsp.c -lm
 	$(Q)$(BUILD)/startup_session_test $(TEE)
 
@@ -1637,12 +1637,12 @@ probe-nbiot: scripts/nbiot_gate.c $(PROBE_HDR) $(SRC)/tech/lte_dsp.h \
 probe-lte-chain: scripts/lte_chain_probe.c $(PROBE_HDR) $(SRC)/tech/lte_dsp.c $(SRC)/tech/lte_dsp.h \
 		$(SRC)/tech/lte_mib.c $(SRC)/tech/lte_mib.h $(SRC)/tech/lte_gold.h $(SRC)/tech/lte_convolutional.h \
 		$(SRC)/tech/lte_chain_analysis.c $(SRC)/tech/lte_chain_analysis.h \
-		$(SRC)/tech/lte_session.c $(SRC)/tech/lte_hold.c $(SRC)/tech/lte_session.h $(SRC)/tech/lte_hold.h \
+		$(SRC)/tech/lte_session.c $(SRC)/tech/lte_hold.c $(SRC)/tech/lte_remove.c $(SRC)/tech/lte_session.h $(SRC)/tech/lte_hold.h \
 		$(SRC)/core/sdr_dsp.c
 	@mkdir -p $(BUILD)
 	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/lte_chain_probe \
 		scripts/lte_chain_probe.c $(SRC)/tech/lte_chain_analysis.c \
-		$(SRC)/tech/lte_session.c $(SRC)/tech/lte_hold.c $(SRC)/tech/lte_mib.c \
+		$(SRC)/tech/lte_session.c $(SRC)/tech/lte_hold.c $(SRC)/tech/lte_remove.c $(SRC)/tech/lte_mib.c \
 		$(SRC)/core/sdr_dsp.c -lm
 	$(Q)./$(BUILD)/lte_chain_probe $(FILE_LTE)
 

@@ -2337,6 +2337,40 @@ static int reference_channel(const float *i_samples, const float *q_samples,
     return count;
 }
 
+int lte_own_reference_power(const float *i_samples, const float *q_samples,
+                            size_t pair_count, double sample_rate,
+                            float sample_full_scale,
+                            const struct lte_cell *cell, float *rsrp_dbfs) {
+    static const int symbols[] = {0, 4};
+    double re[LTE_PBCH_SUBCARRIERS / 6], im[LTE_PBCH_SUBCARRIERS / 6];
+    int places[LTE_PBCH_SUBCARRIERS / 6];
+    double sum_re = 0.0, sum_im = 0.0, full_scale;
+    struct lte_cell at;
+    int steps = 0, k, m;
+
+    if (!cell || !rsrp_dbfs || !i_samples || !q_samples || cell->extended_cp ||
+        fabs(sample_rate - LTE_SAMPLE_RATE_HZ) > 1.0)
+        return 0;
+    for (at = *cell; at.subframe0_start + LTE_SUBFRAME_SAMPLES <= pair_count;
+         at.subframe0_start += LTE_FRAME_SAMPLES)
+        for (k = 0; k < 2; k++) {
+            int count = reference_channel(i_samples, q_samples, sample_rate,
+                                          &at, symbols[k], 0, places, re, im);
+
+            for (m = 0; m + 1 < count; m++) {
+                sum_re += re[m + 1] * re[m] + im[m + 1] * im[m];
+                sum_im += im[m + 1] * re[m] - re[m + 1] * im[m];
+                steps++;
+            }
+        }
+    if (!steps || (sum_re == 0.0 && sum_im == 0.0))
+        return 0;
+    full_scale = (double)sample_full_scale * LTE_FFT_SIZE;
+    *rsrp_dbfs = (float)(10.0 * log10(sqrt(sum_re * sum_re + sum_im * sum_im) /
+                                      steps / (full_scale * full_scale)));
+    return 1;
+}
+
 int lte_channel_shape(const float *i_samples, const float *q_samples,
                       size_t pair_count, double sample_rate,
                       float sample_full_scale, const struct lte_cell *cell,

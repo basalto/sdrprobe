@@ -2220,6 +2220,17 @@ void viewer_link_publish_lte_state(struct viewer_link *link,
                          i ? "," : "", lvm->bands[i]);
     used += snprintf(json + used, sizeof(json) - (size_t)used, "],");
     used += snprintf(json + used, sizeof(json) - (size_t)used,
+                     "\"cell_under\":\"%s\",\"here\":[", lvm->cell_under);
+    for (i = 0; i < lvm->here_count; i++)
+        used += snprintf(json + used, sizeof(json) - (size_t)used,
+                         "%s{\"pci\":%d,\"shown\":%s,\"picked\":%s,"
+                         "\"operators\":\"%s\"}", i ? "," : "",
+                         lvm->here[i].pci,
+                         lvm->here[i].shown ? "true" : "false",
+                         lvm->here[i].picked ? "true" : "false",
+                         lvm->here[i].operators);
+    used += snprintf(json + used, sizeof(json) - (size_t)used, "],");
+    used += snprintf(json + used, sizeof(json) - (size_t)used,
                      "\"stats_valid\":%s,\"stats_pci\":%d,\"stats\":{",
                      lvm->stats_valid ? "true" : "false", lvm->stats.pci);
     {

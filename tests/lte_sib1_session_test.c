@@ -206,6 +206,34 @@ static void test_every_cell_gets_its_turn(void) {
     check_int("with its answer kept", outcome(&s), LTE_SIB1_ANSWERED);
 }
 
+/* A cell known only so that it can be taken out. */
+static void test_one_known_beside_it(void) {
+    struct lte_sib1_session s;
+    struct lte_cell cell;
+    struct lte_mib mib;
+
+    memset(&cell, 0, sizeof(cell));
+    memset(&mib, 0, sizeof(mib));
+    cell.pci = 8;
+    mib.bandwidth_prb = 100;
+    mib.antenna_ports = 2;
+    lte_sib1_session_reset(&s);
+    observe(&s, 7, 100.0, 50);
+    lte_sib1_session_know(&s, CARRIER + 5000000, &cell, &mib);
+    check_true("not from another carrier",
+               lte_sib1_session_cell(&s, 8) == NULL);
+    lte_sib1_session_know(&s, CARRIER, &cell, &mib);
+    lte_sib1_session_know(&s, CARRIER, &cell, &mib);
+    check_int("once", s.count, 2);
+    check_int("the current one stays", lte_sib1_session_current(&s)->cell.pci,
+              7);
+    check_int("and its frequency", (long)s.frequency_offset_hz, 100);
+    check_int("the other is known by its width",
+              lte_sib1_session_cell(&s, 8)->cell.prb, 100);
+    check_int("and nobody has asked it", lte_sib1_session_cell(&s, 8)->outcome,
+              LTE_SIB1_WAITING);
+}
+
 static void test_another_carrier_forgets(void) {
     struct lte_sib1_session s;
 
@@ -412,6 +440,7 @@ int main(void) {
     test_narrow_widen_read_give_back();
     test_two_cells_on_one_carrier();
     test_every_cell_gets_its_turn();
+    test_one_known_beside_it();
     test_another_carrier_forgets();
     test_the_ways_of_not_answering();
     test_a_source_already_wide_enough();

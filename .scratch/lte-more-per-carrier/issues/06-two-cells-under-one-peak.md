@@ -130,7 +130,49 @@ it was full. The suite holds 8, 12 and 20 dB with it idle. Only one cell is
 taken out for SIB1, and only one of the same bandwidth. No recording of such a
 pair at the wide rate is in `testfiles/`, so what holds SIB1 is made up.
 
-Not done: the LTE view and `--lte-chain` still find cells with the plain search,
-though their SIB1 reading is told of the others it found. A strong
+The LTE view is the next section. `--lte-chain` still finds cells with the plain
+search, though its SIB1 reading is told of the others it found. A strong
 cell does leave something behind: PCI 28 on EARFCN 6200, taken out of its own
 recording, still read in 1 block of 30.
+
+## The live view (0.88.0, 2026-12-31)
+
+The view named one cell a block, so the weaker of two never showed, and picking
+its row in the scan's list only tuned to the frequency. Decided: look about once
+a second, list what is there, and show the one picked.
+
+- `lte_session` takes the block's cell out once in every second of signal and
+  searches what is left. A cell read for the first time is looked for again in
+  the next block. What has been believed is listed under **Cells here**, for 30
+  seconds after it last read.
+- A picked cell is the only one shown. In the blocks between looks it is found
+  where the hold says it has to be, in what is left once the other is out.
+- Taking a cell out takes some of the other with it where the two send their
+  references on the same elements: 158 lost 8 dB when 59 went, and before that
+  its references held the power of both. So RSRP there is what agrees in phase
+  with the cell's own sequence, in the whole block
+  (`lte_own_reference_power()`). It put 158 2 dB under 59 in
+  `lte_b7_two_cells.bin` and 6 dB over it in
+  `lte_earfcn2950_20261230-171842.bin`, whichever the search had named.
+- RSRQ is against the whole block, so the other cell counts there.
+- A finished scan tunes to its first row and picks nothing. A drift re-check
+  does not feed the session, which would have forgotten the pick.
+- The cells listed are told to the SIB1 reader, so that one can be read from
+  under another.
+
+With 158 picked:
+
+| recording | blocks | 158 shown | ordinary block | with a look |
+|---|---|---|---|---|
+| `lte_b7_two_cells.bin` | 22 | 22 | 45 ms | 68 ms |
+| `lte_earfcn2950_20261230-201505.bin` | 44 | 44 | 33 ms | 55 ms |
+
+Live at 2640 MHz the view listed 59 and 157, and kept to 157 in 234 states of
+235 once it was picked. 157's SIB1 did not read in 4 s, as in the wide recording
+the evening before. 158 was not there to be tried live.
+
+**What it costs.** A block lasts 68 ms and one that takes longer can lose the
+next. On the crowded 2660 MHz carrier an ordinary block took 49 ms, as before
+this, one with a look about 100, and with the weaker cell picked about 72. A
+carrier recorded wide has no places for the hold, so there a picked cell that
+the search does not name is shown once a second.

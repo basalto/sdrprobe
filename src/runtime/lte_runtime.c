@@ -252,16 +252,41 @@ static void scan_look(struct app *app, int under) {
         lte_scan_looks_saw(looks, &cells[i].cell, cells[i].read);
 }
 
-void scan_select(struct app *app, int row) {
+/* Tune to a row of the scan's list, keeping to `pci` there, or to whichever is
+   found when it is negative. */
+static void show_row(struct app *app, int row, int pci) {
     struct lte_band_scan *scan = &app->lte.scan;
     if (row < 0 || row >= scan->found_count || !app->receiver_mode)
         return;
     scan->selected = row;
     lte_sib1_give_back(app);
-    app->lte.session.cell_valid = 0;
-    app->lte.session.mib_valid = 0;
+    lte_session_pick(&app->lte.session, scan->found[row].frequency_hz, pci);
     app->lte.announced_pci = -1;
     retune_receiver(app, scan->found[row].frequency_hz, app->applied.ppm);
+}
+
+void scan_select(struct app *app, int row) {
+    /* The row is a cell and not only a frequency. */
+    if (row >= 0 && row < app->lte.scan.found_count)
+        show_row(app, row, app->lte.scan.found[row].pci);
+}
+
+/* Show this cell of the carrier tuned to, or with a negative `pci` whichever
+   the search names. The scan's row follows, where there is one. */
+void lte_show_cell(struct app *app, int pci) {
+    struct lte_band_scan *scan = &app->lte.scan;
+    int i;
+
+    lte_sib1_give_back(app);
+    lte_session_pick(&app->lte.session, app->applied.frequency_hz, pci);
+    app->lte.announced_pci = -1;
+    scan->selected = -1;
+    for (i = 0; i < scan->found_count; i++)
+        if (scan->found[i].pci == pci &&
+            scan->found[i].earfcn ==
+                (unsigned int)lte_earfcn_for_hz(
+                    (double)app->applied.frequency_hz))
+            scan->selected = i;
 }
 
 /* Every pass is over. The strongest is what the view is left on. */
@@ -277,8 +302,9 @@ static void scan_finish(struct app *app) {
     scan->running = 0;
     /* And a cell may have read for the first time since. */
     lte_scan_sort(scan->found, scan->found_count);
+    /* Somewhere to look, and nobody has picked a cell. */
     if (scan->found_count > 0)
-        scan_select(app, 0);
+        show_row(app, 0, -1);
 }
 
 /* The other cells of the carrier just confirmed, entry `index`, whose
@@ -493,7 +519,12 @@ int update_lte(struct app *app, double now) {
     size_t pairs = app->frame.pair_count;
     double rate = (double)app->applied.sample_rate_hz;
     int factor = lte_rate_multiple(rate);
+    int i;
 
+    /* A drift re-check has the receiver on a GSM channel for a moment. The
+       session would take that for a new carrier and forget the picked cell. */
+    if (app->cal.drift_phase != DRIFT_IDLE)
+        return 0;
     /* A borrowed rate is for the message alone: the narrow chain as well would
        cost more than a block of 8.5 ms has. */
     if (lte_sib1_session_borrowing(&app->lte.sib1))
@@ -513,12 +544,18 @@ int update_lte(struct app *app, double now) {
 
     app->lte.earfcn = lte_earfcn_for_hz((double)app->applied.frequency_hz);
     lte_session_feed(&app->lte.session, i_samples, q_samples, pairs, rate,
-                     app->device.full_scale, &place, now, trace, &event);
+                     app->device.full_scale, &place, now, &app->lte.remainder,
+                     trace, &event);
     if (event.cell_found)
         lte_sib1_session_observe(&app->lte.sib1, app->applied.frequency_hz,
                                  &app->lte.session.cell,
                                  event.message_confirmed ? &app->lte.session.mib
                                                          : NULL);
+    /* Its SIB1 may be under one of these. */
+    for (i = 0; i < app->lte.session.carrier_count; i++)
+        lte_sib1_session_know(&app->lte.sib1, app->applied.frequency_hz,
+                              &app->lte.session.carrier[i].cell,
+                              &app->lte.session.carrier[i].mib);
 
     if (event.cell_found) {
         if (app->lte.session.mib_valid &&

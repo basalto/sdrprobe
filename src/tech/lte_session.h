@@ -7,6 +7,7 @@
 #include "tech/lte_dsp.h"
 #include "tech/lte_hold.h"
 #include "tech/lte_mib.h"
+#include "tech/lte_remove.h"
 #include "tech/lte_stats.h"
 
 /*
@@ -67,6 +68,27 @@ int lte_broadcast_read(const float *i_samples, const float *q_samples,
                        const struct lte_cell *cell, struct lte_mib *mib,
                        int *ports, struct lte_trace *trace);
 
+/*
+ * The other cells of the carrier.
+ *
+ * The search names one cell a block, the strongest, and one under it on the
+ * same primary sequence is never named (lte_remove.h). So once in every second
+ * of signal the cell that read is taken out and what is left is searched. That
+ * costs about another search, too much for every block. A cell read for the
+ * first time is looked for again in the next block, since it takes two.
+ */
+#define LTE_SESSION_LOOK_PAIRS 1920000
+#define LTE_SESSION_CARRIER_CELLS 8
+/* A cell not read for this long is no longer listed. */
+#define LTE_SESSION_LISTED_SECONDS 30.0
+
+struct lte_carrier_cell {
+    int pci;
+    struct lte_cell cell;
+    struct lte_mib mib;
+    double read_at;
+};
+
 struct lte_session {
     struct lte_cell cell;
     int cell_valid;
@@ -74,7 +96,9 @@ struct lte_session {
 
     /* 36.214's reference-signal measurements for the cell above, filled in the
        same block it was found, so the level always belongs to the identity
-       beside it. dBFS rather than dBm -- see struct lte_reference_power. */
+       beside it. Where another cell of the carrier sends its references on
+       the same elements it is lte_own_reference_power's. dBFS rather than dBm
+       -- see struct lte_reference_power. */
     struct lte_reference_power power;
     int power_valid;
     float port_coherence[LTE_PORT_COUNT];
@@ -96,6 +120,21 @@ struct lte_session {
     /* Every cell of the carrier whose broadcast has been read, so that one
        the search passes over is still found. */
     struct lte_hold hold;
+
+    /* Every cell here whose broadcast has been believed, by identity. */
+    uint32_t carrier_hz;
+    int carrier_count;
+    struct lte_carrier_cell carrier[LTE_SESSION_CARRIER_CELLS];
+    uint64_t pairs_since_look;
+    int looked;
+
+    /* The picked cell, the only one to report, or, with `have_picked` 0,
+       whichever the search names. Forgotten with the carrier. */
+    int have_picked;
+    int picked_pci;
+    /* `cell` was measured with this one taken out. */
+    int have_over;
+    int over_pci;
 
     uint64_t blocks_seen;
     uint64_t cells_found;
@@ -129,6 +168,10 @@ struct lte_session_event {
 
 void lte_session_reset(struct lte_session *s);
 
+/* Report this cell of the carrier and no other, or with a negative `pci`
+   whichever the search names. What was measured of the last one is dropped. */
+void lte_session_pick(struct lte_session *s, uint32_t carrier_hz, int pci);
+
 /*
  * Feed one block of centred I/Q at `sample_rate`, which must be
  * LTE_SAMPLE_RATE_HZ. `full_scale` is the converter's, for the dBFS
@@ -136,7 +179,9 @@ void lte_session_reset(struct lte_session *s);
  * not known. With it, a cell whose broadcast has been read before (lte_hold.h)
  * stands in for a search that names none, or names one that does not read.
  * `trace`, when not NULL, collects what was seen of the cell -- it costs a
- * second pass, so a caller that is not drawing passes NULL.
+ * second pass, so a caller that is not drawing passes NULL. `room` is where a
+ * cell is taken out of a copy of the block; with NULL the carrier's other cells
+ * are not looked for.
  *
  * Returns 1 when a cell was found, 0 otherwise, and fills `out` either way.
  */
@@ -144,6 +189,7 @@ int lte_session_feed(struct lte_session *s, const float *i_samples,
                      const float *q_samples, size_t pair_count,
                      double sample_rate, float full_scale,
                      const struct lte_place *place, double now,
-                     struct lte_trace *trace, struct lte_session_event *out);
+                     struct lte_remainder *room, struct lte_trace *trace,
+                     struct lte_session_event *out);
 
 #endif /* LTE_SESSION_H */

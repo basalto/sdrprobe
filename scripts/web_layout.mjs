@@ -1274,8 +1274,28 @@ async function run() {
       out.listed=[...q('lte-scan-rows').children].map((tr)=>
         [...tr.children].slice(2,6).map((td)=>td.textContent).join()).join('|');
       show({});
+      const here=()=>[...q('lte-here').querySelectorAll('button')];
+      sent.push('/');
+      show({here:[{pci:59,shown:true,picked:false,operators:'001-01'},
+                  {pci:158,shown:false,picked:false,operators:''}]});
+      out.here=here().map((b)=>b.textContent).join('|');
+      here()[1].click();
+      show({cell_under:'Under 59.',
+        here:[{pci:59,shown:false,picked:false,operators:'001-01'},
+              {pci:158,shown:true,picked:true,operators:''}]});
+      out.under=q('lte-cell-note').textContent.endsWith('Under 59.');
+      here()[1].click();
+      show({});
+      out.emptied=q('lte-here').textContent;
       sendCommand=send;
-      return Object.assign(out,{sent:sent.join()}); })()`);
+      const at=sent.indexOf('/');
+      out.picks=sent.slice(at+1).join();
+      return Object.assign(out,{sent:sent.slice(0,at).join()}); })()`);
+    ok(`${size.w}x${size.h}: LTE lists the carrier's cells and shows the one `
+         + 'picked', whose && whose.here === '59 \u00b7 001-01|158'
+         && whose.under && whose.picks === 'lte cell 158,lte any'
+         && whose.emptied === 'Cells here: --',
+       JSON.stringify(whose));
     ok(`${size.w}x${size.h}: an LTE scan lists whose each cell is`,
        whose && whose.listed === '1,not asked,--,--|2,001-01,7,9',
        JSON.stringify(whose));

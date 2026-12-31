@@ -1103,6 +1103,7 @@ static void check_real_capture(const char *path, int pci, int integer_offset,
 static void test_reference_power(void) {
     struct lte_cell cell;
     struct lte_reference_power quiet, loud;
+    float own = 0.0f, other = 0.0f;
     size_t n;
 
     build_buffer(227, 2, 0.0, 0.004, 41u);
@@ -1141,6 +1142,18 @@ static void test_reference_power(void) {
         check_true("reference power: measured at twice the amplitude", 0);
         return;
     }
+
+    lte_own_reference_power(buffer_i, buffer_q, BUFFER_SAMPLES,
+                            LTE_SAMPLE_RATE_HZ, g_probe_device.full_scale,
+                            &cell, &own);
+    check_close("what is the cell's own is all of it when it is alone", own,
+                loud.rsrp_dbfs, 0.5);
+    cell.pci += 3;
+    lte_own_reference_power(buffer_i, buffer_q, BUFFER_SAMPLES,
+                            LTE_SAMPLE_RATE_HZ, g_probe_device.full_scale,
+                            &cell, &other);
+    check_msg(other < own - 6.0f, "another sequence there finds little of it: "
+              "%.1f dBFS under %.1f", (double)other, (double)own);
 
     check_close("RSRP follows the gain", loud.rsrp_dbfs,
                 quiet.rsrp_dbfs + 6.0206, 0.01);

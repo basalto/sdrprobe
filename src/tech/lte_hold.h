@@ -115,6 +115,15 @@ struct lte_hold {
 
 void lte_hold_reset(struct lte_hold *h);
 
+/* Whether two tunings are one carrier. A receiver reads one request back a
+   hertz or two apart at two sample rates. Half LTE's 100 kHz raster is another
+   carrier. */
+static inline int lte_same_carrier(uint32_t a_hz, uint32_t b_hz) {
+    long long apart = (long long)a_hz - (long long)b_hz;
+
+    return apart > -50000 && apart < 50000;
+}
+
 /* A new block. Another carrier forgets everything. `place` may be NULL or not
    known, and then nothing is recalled. */
 void lte_hold_begin(struct lte_hold *h, const struct lte_place *place);
@@ -144,5 +153,10 @@ int lte_hold_believes(const struct lte_hold *h, int pci);
 int lte_hold_recall(struct lte_hold *h, const struct lte_hold_block *block,
                     const struct lte_cell *known, int known_count,
                     struct lte_cell *out, int max);
+
+/* One held cell, by its identity: 1 with `out` filled when it is in this block.
+   As above, whoever tries it says how it went. */
+int lte_hold_find(struct lte_hold *h, const struct lte_hold_block *block,
+                  int pci, struct lte_cell *out);
 
 #endif

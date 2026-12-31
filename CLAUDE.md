@@ -1512,8 +1512,12 @@ Tabs are presentation only, not the boundary (ADR-0010, ADR-0021).
   found: at 2640 MHz PCI 158 was named beside 59 in none of 132 blocks and
   reads in all of them this way. A cell found only there is reported **only if
   it reads**. It doubles a block's search to about 75 ms, more than the 68 a
-  block lasts, so the scan's confirmation and whose-is-it passes use it and
-  nothing that runs on every block does. `lte_sib1_find()` does the same on the
+  block lasts, so nothing does it on every block. The scan's confirmation and
+  whose-is-it passes do it in each look, and `lte_session` once in every second
+  of signal, which is how the LTE view lists **every cell of the carrier**. The
+  cell a reader picks (`lte cell <pci>`, or a row of the scan) is then the only
+  one shown, with a stronger one taken out to measure it, and when it is not in
+  a block nothing stands in for it. `lte_sib1_find()` does the same on the
   wide grid with the `others` it is told of, their SIB1 included.
 - `src/tech/lte_control.{c,h}` and `src/tech/lte_sib1.{c,h}` — System
   Information Block 1 as far as a parity-checked transport block, from one

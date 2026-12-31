@@ -40,6 +40,7 @@ const LteView = (function () {
         mibNote: document.getElementById('lte-mib-note'),
         sib1Note: document.getElementById('lte-sib1-note'),
         again: document.getElementById('lte-again'),
+        here: document.getElementById('lte-here'),
         findings: document.getElementById('lte-findings'),
       };
       els.wfCtx = els.wf.getContext('2d');
@@ -53,6 +54,12 @@ const LteView = (function () {
       // like `tune` -- the program starts and stops the sweep; this only asks.
       els.scan.onclick = () =>
         sendCommand(scanning ? 'scan stop' : 'scan lte');
+      els.here.onclick = (ev) => {
+        const button = ev.target.closest('button');
+        if (!button) return;
+        sendCommand(button.dataset.picked ? 'lte any'
+          : 'lte cell ' + button.dataset.pci);
+      };
       els.again.onclick = () => sendCommand('lte again');
       els.bands.onclick = (ev) => {
         if (ev.target.dataset.band)
@@ -85,6 +92,25 @@ const LteView = (function () {
       '<button data-band="' + b + '" style="' + TOOL_BUTTON + 'margin-right:8px'
       + (b === s.band ? ';color:#63e4aa;border-color:#63e4aa' : '')
       + '">Band ' + b + '</button>').join('');
+  }
+
+  // The cells of this carrier, as the server lists them: the one the panels
+  // are about is lit, and one the reader picked is pressed. Rebuilt only when
+  // that changes, so that a click lands on a button still there.
+  let hereSig = null;
+  function renderHere(cells) {
+    const sig = JSON.stringify(cells);
+    if (sig === hereSig) return;
+    hereSig = sig;
+    elements().here.innerHTML = 'Cells here: ' + (cells.length
+      ? cells.map((c) => '<button data-pci="' + c.pci + '" data-picked="'
+          + (c.picked ? '1' : '') + '" aria-pressed="' + c.picked + '" style="'
+          + TOOL_BUTTON + 'font-size:12px;padding:1px 8px;margin-right:6px'
+          + (c.shown ? ';color:#63e4aa' : '')
+          + (c.picked ? ';border-color:#63e4aa' : '') + '">' + c.pci
+          + (c.operators ? ' &middot; ' + escapeHtml(c.operators) : '')
+          + '</button>').join('')
+      : '--');
   }
 
   // A signature of what the scan rows show, so they rebuild only when the
@@ -262,6 +288,7 @@ const LteView = (function () {
     // re-decided by nobody. `marker`/`marker_hz` are empty and 0 until a cell
     // has been found.
     renderBands(s);
+    renderHere(s.here || []);
     scanning = !!s.scanning;
     e.scan.textContent = scanning ? 'Stop' : 'Scan band';
     markerLabel = s.marker || '';
@@ -357,7 +384,8 @@ const LteView = (function () {
       ];
       renderRows(e.cellRows, rows);
       e.cellNote.textContent = st.rsrp_dbfs.count + ' blocks, last seen '
-        + s.cell_age_seconds.toFixed(1) + ' s ago';
+        + s.cell_age_seconds.toFixed(1) + ' s ago'
+        + (s.cell_under ? '. ' + s.cell_under : '');
       e.cellNote.style.color = ROW_MUTED;
     }
 
@@ -482,6 +510,8 @@ const LteView = (function () {
       + HEAD_COLOR + '">awaiting lte_state...</div>'
       + '<div id="lte-funnel" style="font-size:12px;margin-bottom:6px;'
       + 'color:' + ROW_LABEL + '"></div>'
+      + '<div id="lte-here" style="flex:0 0 auto;min-height:24px;'
+      + 'font-size:12px;margin-bottom:6px;color:' + ROW_LABEL + '"></div>'
       + '<div style="display:flex;gap:10px;flex:3 1 0;min-height:0">'
       + panel('Scan -- which cells there are, and whose',
               '<table><thead><tr><th>MHz</th><th>EARFCN</th><th>PCI</th>'
