@@ -499,6 +499,58 @@ static void test_refusals(void) {
                              &reference, 1, cells, 2, NULL), -1);
 }
 
+/* Two cells of one mast: their blocks begin together, and the weaker one's is
+   under the other's. */
+static void test_a_cell_beside_another(void) {
+    static const int known[2] = { 146, 59 };
+    struct nr_mib mib = { 0 };
+    struct nr_cell cells[8], beside[8];
+    double reference = 0.0;
+    const struct nr_cell *over;
+    int count, p, weak, k;
+
+    spacing = 15;
+    mib.common_spacing_khz = 15;
+    mib.first_dmrs_symbol = 2;
+    mib.block_index = 3;
+    for (weak = 0; weak < 2; weak++) {
+        quiet(11, 0.005f);
+        for (p = 0; p < 4; p++) {
+            mib.frame_number = 912 + 2 * p;
+            plant_block(&mib, 144, 60000 + p * (long)nr_period_samples(15),
+                        500.0, 0.6f);
+            if (weak)
+                plant_block(&mib, 146, 60000 + p * (long)nr_period_samples(15),
+                            500.0, 0.28f);
+        }
+        count = nr_cell_search(air_i, air_q, PAIRS / 2, 15, &reference, 1,
+                               cells, 8, NULL);
+        over = named(cells, count, 144);
+        check_true("the stronger one is found", over != NULL);
+        check_true("the weaker one is passed by",
+                   named(cells, count, 146) == NULL);
+        if (!over)
+            continue;
+        for (k = 0; k < 2; k++) {
+            count = nr_cells_beside(air_i, air_q, PAIRS / 2, over, known,
+                                    2 * k, beside, 8);
+            check_int("only what is there", count, weak);
+            if (count != 1)
+                continue;
+            check_int("which is it", beside[0].pci, 146);
+            check_true("by its broadcast", beside[0].reads > 0);
+            check_int("that says so", beside[0].mib.block_index, 3);
+            check_true("weaker", beside[0].pss < over->pss);
+            check_close("at the same place", beside[0].at_seconds,
+                        over->at_seconds, 1e-9);
+        }
+        check_int("no room, none", nr_cells_beside(air_i, air_q, PAIRS / 2,
+                                                   over, known, 2, beside, 0),
+                  0);
+    }
+    spacing = 30;
+}
+
 int main(void) {
     test_sequences();
     test_identities_are_distinct();
@@ -508,6 +560,7 @@ int main(void) {
     test_a_block_of_15_khz();
     test_what_a_cell_looks_like();
     test_beams_are_one_cell();
+    test_a_cell_beside_another();
     test_noise();
     test_refusals();
     return check_report("5G cells from samples: the sequences and the search");

@@ -8,20 +8,32 @@
 
 /* The address that system information is sent to. */
 #define SYSTEM_INFORMATION 0xffff
-#define ASSIGNMENT_BITS_MAX 39
+#define ASSIGNMENT_BITS_MAX 41
 
-int nr_control_set_from(int control_set, struct nr_control_set *out) {
-    /* 38.213 table 13-4. */
-    static const struct nr_control_set sets[16] = {
-        { 24, 2, 0 }, { 24, 2, 1 }, { 24, 2, 2 }, { 24, 2, 3 }, { 24, 2, 4 },
-        { 24, 3, 0 }, { 24, 3, 1 }, { 24, 3, 2 }, { 24, 3, 3 }, { 24, 3, 4 },
-        { 48, 1, 12 }, { 48, 1, 14 }, { 48, 1, 16 },
-        { 48, 2, 12 }, { 48, 2, 14 }, { 48, 2, 16 }
+int nr_control_set_from(int spacing_khz, int control_set,
+                        struct nr_control_set *out) {
+    /* 38.213 table 13-1. */
+    static const struct nr_control_set at_15[15] = {
+        { 24, 2, 0, 15 }, { 24, 2, 2, 15 }, { 24, 2, 4, 15 },
+        { 24, 3, 0, 15 }, { 24, 3, 2, 15 }, { 24, 3, 4, 15 },
+        { 48, 1, 12, 15 }, { 48, 1, 16, 15 }, { 48, 2, 12, 15 },
+        { 48, 2, 16, 15 }, { 48, 3, 12, 15 }, { 48, 3, 16, 15 },
+        { 96, 1, 38, 15 }, { 96, 2, 38, 15 }, { 96, 3, 38, 15 }
+    };
+    /* And table 13-4. */
+    static const struct nr_control_set at_30[16] = {
+        { 24, 2, 0, 30 }, { 24, 2, 1, 30 }, { 24, 2, 2, 30 },
+        { 24, 2, 3, 30 }, { 24, 2, 4, 30 }, { 24, 3, 0, 30 },
+        { 24, 3, 1, 30 }, { 24, 3, 2, 30 }, { 24, 3, 3, 30 },
+        { 24, 3, 4, 30 }, { 48, 1, 12, 30 }, { 48, 1, 14, 30 },
+        { 48, 1, 16, 30 }, { 48, 2, 12, 30 }, { 48, 2, 14, 30 },
+        { 48, 2, 16, 30 }
     };
 
-    if (control_set < 0 || control_set > 15)
+    if ((spacing_khz != 15 && spacing_khz != 30) || control_set < 0 ||
+        control_set >= (spacing_khz == 15 ? 15 : 16))
         return -1;
-    *out = sets[control_set];
+    *out = spacing_khz == 15 ? at_15[control_set] : at_30[control_set];
     return 0;
 }
 
@@ -39,15 +51,15 @@ int nr_control_time_from(int search_space, int block_index,
         { 0, 4, 0 }, { 5, 4, 0 }, { 0, 2, 1 }, { 0, 2, 2 },
         { 2, 2, 1 }, { 2, 2, 2 }, { 5, 2, 1 }, { 5, 2, 2 }
     };
-    int slot;
+    int slots = nr_frame_slots(set->spacing_khz), slot;
 
     if (search_space < 0 || search_space > 15 || block_index < 0 ||
         block_index > 7)
         return -1;
-    slot = 2 * times[search_space].after_ms +
+    slot = slots / 10 * times[search_space].after_ms +
            block_index * times[search_space].half_slots / 2;
-    out->slot = slot % NR_FRAME_SLOTS;
-    out->odd_frame = slot / NR_FRAME_SLOTS % 2;
+    out->slot = slot % slots;
+    out->odd_frame = slot / slots % 2;
     out->symbol = times[search_space].symbol;
     if (times[search_space].half_slots == 1 && block_index % 2)
         out->symbol = set->symbols;

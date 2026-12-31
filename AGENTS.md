@@ -372,10 +372,11 @@ C sources and headers live in `src/`; hardware-free DSP test sources live in
 - `src/tech/nr_control.h` / `src/tech/nr_control.c` — control resource set 0
   with no sample in it: how wide it is and when it is sent, where in it a
   message may be, and the downlink control information that says how SIB1 is
-  carried. 30 kHz spacing only.
+  carried. SIB1 at its block's own spacing, 15 or 30 kHz, and not mixed.
 - `src/tech/nr_sib1.h` / `src/tech/nr_sib1.c` — that message out of samples at
   30.72 MS/s, for a cell whose Master Information Block has been read, and then
-  SIB1's bits out of the shared channel it points to. `--nr-scan` and `make
+  SIB1's bits out of the shared channel it points to. `nr_sib1_remove()` takes
+  both out of the samples again, for a cell under it. `--nr-scan` and `make
   probe-nr-sib1` call it.
 - `src/tech/packed_bits.h` — the bit reader LTE's and 5G's SIB1 messages share.
 - `src/tech/nr_ldpc.h` / `src/tech/nr_ldpc.c` — 5G's low-density parity-check
@@ -390,7 +391,7 @@ C sources and headers live in `src/`; hardware-free DSP test sources live in
   7, 28, 38 and 78 with their block spacing, both rasters, seven or twelve
   references to a tuning, and a cell staying when its broadcast reads or
   it comes back in two of three more looks; then up to eight looks at 30.72 MS/s
-  for whose each one is, at 30 kHz only. `src/runtime/nr_runtime.c` moves the receiver and takes
+  for whose each one is. `src/runtime/nr_runtime.c` moves the receiver and takes
   each look's 80 ms from the sample ring, one step at a time, for `--nr-scan`
   and for the browser. Between scans it looks at one cell twice a second,
   `nr_show_cell()`, without clearing the ring.

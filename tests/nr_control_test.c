@@ -77,16 +77,18 @@ static void test_sizes_it_does_not_cover(void) {
 
 /* Between them the elements are the whole set, and none is in another. */
 static void test_the_elements_share_the_set(void) {
-    int number, pci, k, n;
+    int which, pci, k, n;
 
-    for (number = 0; number < 16; number++)
+    /* The sixteen at 30 kHz and the fifteen at 15. */
+    for (which = 0; which < 31; which++)
         for (pci = 0; pci < 1008; pci += 101) {
             struct nr_control_candidate one = { 1, 0 };
             uint8_t in_use[NR_CONTROL_BLOCKS_MAX];
             int times[NR_CONTROL_BLOCKS_MAX] = { 0 }, even = 1;
             struct nr_control_set set;
 
-            check_int("a set", nr_control_set_from(number, &set), 0);
+            check_int("a set", nr_control_set_from(which < 16 ? 30 : 15,
+                                                   which % 16, &set), 0);
             for (k = 0; k < set.blocks * set.symbols / 6; k++) {
                 one.first = k;
                 nr_control_blocks(&set, pci, &one, in_use);
@@ -103,7 +105,7 @@ static void test_where_a_message_may_be(void) {
     struct nr_control_candidate found[NR_CONTROL_CANDIDATES_MAX];
     struct nr_control_set set;
 
-    nr_control_set_from(12, &set);
+    nr_control_set_from(30, 12, &set);
     check_int("48 wide", set.blocks, 48);
     check_int("one symbol", set.symbols, 1);
     check_int("16 below", set.below, 16);
@@ -112,16 +114,29 @@ static void test_where_a_message_may_be(void) {
     check_int("one of eight", found[0].elements, 8);
     check_int("two of four", found[1].elements, 4);
     check_int("the second half way", found[2].first, 4);
-    nr_control_set_from(13, &set);
+    nr_control_set_from(30, 13, &set);
     check_int("sixteen hold all seven", nr_control_candidates(&set, found), 7);
-    check_int("a number that is none", nr_control_set_from(16, &set), -1);
+    check_int("a number that is none", nr_control_set_from(30, 16, &set), -1);
+
+    /* The same number is another shape at 15 kHz. */
+    nr_control_set_from(15, 7, &set);
+    check_int("48 wide", set.blocks, 48);
+    check_int("one symbol", set.symbols, 1);
+    check_int("16 below", set.below, 16);
+    nr_control_set_from(15, 14, &set);
+    check_int("the widest", set.blocks, 96);
+    check_int("sixteen, eight and four, and no more",
+              nr_control_candidates(&set, found), 7);
+    check_int("the last of the four", found[6].first, 36);
+    check_int("one fewer of them", nr_control_set_from(15, 15, &set), -1);
+    check_int("no other spacing", nr_control_set_from(60, 0, &set), -1);
 }
 
 static void test_when_it_is_sent(void) {
     struct nr_control_set set;
     struct nr_control_time at;
 
-    nr_control_set_from(12, &set);
+    nr_control_set_from(30, 12, &set);
     /* The three seen on air. */
     nr_control_time_from(5, 0, &set, &at);
     check_int("block 0", at.slot, 10);
@@ -138,6 +153,15 @@ static void test_when_it_is_sent(void) {
     check_int("which is odd", at.odd_frame, 1);
     check_int("no such block", nr_control_time_from(5, 8, &set, &at), -1);
     check_int("no such space", nr_control_time_from(16, 0, &set, &at), -1);
+
+    /* A slot is a millisecond at 15 kHz, and a frame ten of them. */
+    nr_control_set_from(15, 7, &set);
+    nr_control_time_from(5, 3, &set, &at);
+    check_int("5 ms and a slot", at.slot, 6);
+    check_int("the second in it", at.symbol, 1);
+    nr_control_time_from(9, 3, &set, &at);
+    check_int("5 ms and six slots", at.slot, 1);
+    check_int("is in the next frame", at.odd_frame, 1);
 }
 
 static const struct nr_assignment usual = { 12, 30, 0, 0, 1, 0, 0, 0 };
@@ -151,12 +175,15 @@ static int same(const struct nr_assignment *a, const struct nr_assignment *b) {
 /* Every run of blocks there is, and every other field at both its ends. */
 static void test_every_assignment(void) {
     float soft[NR_CONTROL_SOFT_MAX];
+    static const struct { int spacing, number; } sets[] = {
+        { 30, 0 }, { 30, 13 }, { 15, 13 }
+    };
     int number, first, blocks;
 
-    for (number = 0; number <= 13; number += 13) {
+    for (number = 0; number < 3; number++) {
         struct nr_control_set set;
 
-        nr_control_set_from(number, &set);
+        nr_control_set_from(sets[number].spacing, sets[number].number, &set);
         for (blocks = 1; blocks <= set.blocks; blocks++)
             for (first = 0; first + blocks <= set.blocks; first++) {
                 int odd = first & 1;
@@ -179,7 +206,7 @@ static void test_whose_it_is(void) {
     struct nr_control_set set;
     struct nr_assignment got;
 
-    nr_control_set_from(12, &set);
+    nr_control_set_from(30, 12, &set);
     nr_assignment_encode(&usual, &set, 402, &four, soft);
     check_true("its own", nr_assignment_decode(soft, &set, 402, &four, &got));
     check_true("not another cell's",
@@ -217,7 +244,7 @@ static void test_under_noise(void) {
     int k, n, read = 0, wrong = 0, chance = 0;
 
     seed = 11;
-    nr_control_set_from(12, &set);
+    nr_control_set_from(30, 12, &set);
     nr_assignment_encode(&usual, &set, 402, &four, sent);
     for (k = 0; k < 100; k++) {
         for (n = 0; n < 4 * NR_ELEMENT_BITS; n++)

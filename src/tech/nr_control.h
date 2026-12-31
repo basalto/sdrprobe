@@ -10,30 +10,36 @@
  *
  * Two four-bit fields of the Master Information Block say where. `control_set`
  * is a shape in frequency and time, `search_space` the slots to look in.
- * Only a 30 kHz block with 30 kHz for SIB1 is covered, which is what band n78
- * uses (38.213 section 13).
+ * Covered are a 30 kHz block with 30 kHz for SIB1, which is what band n78 uses,
+ * and a 15 kHz one with 15, as in bands n1 and n28 (38.213 section 13).
  */
 
 #define NR_BLOCK_SUBCARRIERS 12
 #define NR_SLOT_SYMBOLS 14
-#define NR_FRAME_SLOTS 20          /* of half a millisecond */
-#define NR_CONTROL_BLOCKS_MAX 48
+#define NR_CONTROL_BLOCKS_MAX 96
 #define NR_CONTROL_SYMBOLS_MAX 3
+
+/* Half a millisecond each at 30 kHz, and a whole one at 15. */
+static inline int nr_frame_slots(int spacing_khz) {
+    return 10 * spacing_khz / 15;
+}
 
 struct nr_control_set {
     int blocks;                /* resource blocks wide */
     int symbols;
     int below;                 /* blocks from its first to the one that holds
                                   the synchronisation block's first */
+    int spacing_khz;           /* of its subcarriers, and of the block's */
 };
 
-/* Returns 0, or -1 for a number that means nothing. */
-int nr_control_set_from(int control_set, struct nr_control_set *out);
+/* Returns 0, or -1 for a number that means nothing or another spacing. */
+int nr_control_set_from(int spacing_khz, int control_set,
+                        struct nr_control_set *out);
 
 /* When the control channel for one synchronisation block is sent: in `slot` of
    every other frame, the odd ones if `odd_frame`, and in the slot after. */
 struct nr_control_time {
-    int slot;                  /* 0 to 19 */
+    int slot;                  /* of the frame, from 0 */
     int odd_frame;
     int symbol;                /* the first one in the slot */
 };
@@ -86,7 +92,7 @@ struct nr_assignment {
     int reserved;              /* 15 bits that ought to be 0 */
 };
 
-/* Message to soft bits, +1 for a 0, for a check. */
+/* Message to soft bits, +1 for a 0: for taking one out, and for a check. */
 void nr_assignment_encode(const struct nr_assignment *assignment,
                           const struct nr_control_set *set, int pci,
                           const struct nr_control_candidate *candidate,

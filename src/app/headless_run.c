@@ -696,8 +696,8 @@ static int nr_scan_report(struct app *app) {
                " dmrs <symbol> control <0-15> search <0-15> sib1 <0|1>"
                " barred <0|1>\n");
         /* unread: not in all its looks. unasked: the scan ended before them,
-           a capture is too narrow for any, or the band is at 15 kHz, where
-           SIB1 is not read. */
+           a capture is too narrow for any, or SIB1 is not at its block's
+           spacing. */
         printf("# sib1 <gscn> <pci> <read|unread|unasked|absent> looks <n>"
                " [band <n> operator <mcc>-<mnc> ...]\n");
         printf("# si <gscn> <pci> blocks <sib>/<period_ms>[/asked]..."

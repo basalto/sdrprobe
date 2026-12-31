@@ -39,8 +39,8 @@ static void say_operators(const struct nr_found_cell *found, int scanning,
         break;
     case NR_SIB1_UNASKED:
         snprintf(out->operators, cap, "%s",
-                 !nr_sib1_readable(found->cell.spacing_khz)
-                     ? "not read at 15 kHz yet"
+                 !nr_sib1_readable(&found->cell)
+                     ? "sent at a spacing not read"
                  : !ctx->can_ask_sib1
                      ? ctx->receiver_mode ? "the receiver samples too slowly"
                                           : "the recording is too narrow"
@@ -296,9 +296,11 @@ static void say_note(const struct nr_band_scan *scan,
         nr_scan_say_unreachable(ctx->band, note, cap);
     } else if (!ctx->can_start) {
         snprintf(note, cap, "5G band %d is %.0f to %.0f MHz, and a recording "
-                            "of it has to be at %.2f MS/s or twice that.",
+                            "of it has to be at %.2f MS/s, or %.2f to say "
+                            "whose the cells are.",
                  out->band, out->lower_hz / 1e6, out->upper_hz / 1e6,
-                 nr_rate_hz(ctx->band->spacing_khz) / 1e6);
+                 nr_rate_hz(ctx->band->spacing_khz) / 1e6,
+                 NR_WIDE_RATE_HZ / 1e6);
     } else if (!scan->band ||
                (ctx->receiver_mode && scan->band->band != ctx->band->band)) {
         if (ctx->receiver_mode)

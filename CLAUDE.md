@@ -886,15 +886,34 @@ stopped, or the capture ended, before it could be settled), a `mib` line and a
 then a summary. **The operator is in the
 `sib1` line**, from a last pass that looks at each frequency again at 30.72 MS/s:
 `read` with the band and operators, `unread` after eight looks, `unasked` when
-the scan ended before that or a capture at 15.36 is too narrow for any, or
+the scan ended before that or a capture is at less than 30.72, or
 `absent` when the cell sends none. A capture at 30.72 needs `--sample-rate 30720000`.
 
 **Bands 1, 3, 7 and 28 send their block at 15 kHz**, which takes 7.68 MS/s, and
-38 and 78 at 30, which takes 15.36. SIB1 is read at 30 kHz only, so a cell of
-the others that has one says `unasked`. **Whether a cell has one is in its
-broadcast**: a subcarrier offset of 23 or less points to it, and above that it
-says there is none here and sometimes where (`nr_mib_near()`, 38.213 section
-13). Here 760.95 MHz carries cell 930, which has none.
+38 and 78 at 30, which takes 15.36. SIB1 is read at either, always at 30.72 MS/s
+because its control channel may be 17.28 MHz wide, and only when it is at its
+block's own spacing: 15 with 30 is not covered and says `unasked`. At 15 kHz the
+eighth symbol of a slot has a longer prefix as well as the first, and the
+control set numbers mean other shapes (38.213 table 13-1, not 13-4). Read on
+air here: 783.75 MHz is 268-03's, 772.85 is 268-01's and 2155.35 is 268-06's.
+Cell 144 at 760.95 is 268-06's, barred, and sends it once in 160 ms with no
+repeat. **Something 90 times as strong is on the second of the two symbols that
+say where it is**, so each symbol counts for one over its own level
+(`symbol_weight()`); added up as they came it said `unread` for ever. Cell 146
+sends its own in the same slot, under 144's, and reads once that is **taken out
+of the samples** (`nr_sib1_remove()`). In each look what reads is taken out
+while another cell there has not, and then those are asked once more: the search
+does not order cells by level. **The search passes a cell by when one of its
+own mast is over it**, since both send their block at the same instant: 146 was
+in 1 look of 8 that way. `nr_cells_beside()` asks at each found cell's place for
+the likeliest identity of the other roots and for the ones already listed, and
+takes one only if its broadcast reads. **Looks for SIB1 are spaced, not taken as
+fast as they come**: at about 330 ms apart, two of the 160 ms cycles, all eight
+could be at the half with nothing in it. `nr_scan_sib1_due()` puts each 100 ms
+further round. **Whether a cell has one is in its broadcast**: a
+subcarrier offset of 23 or less points to it, and above that it says there is
+none here and sometimes where (`nr_mib_near()`, 38.213 section 13). Here 760.95
+MHz carries cell 930, which has none.
 
 **The 5G tab is the same scan**, stepped by `nr_scan_step()`, which both the
 serve loop and the headless report call: it searches one look at most and never
@@ -2242,15 +2261,22 @@ share the header -- which is exactly what makes it hard to notice.
   and tables, so this is what says they are 5G's.
   `nr_n28_no_sib1.bin` is 0.36 s at **7.68 MS/s** and 760.95 MHz: cell 930 must
   say it has no SIB1, and 144 and 146 that they are barred and have one. It is
-  the only capture of 15 kHz blocks.
+  at the search's own rate, too narrow for SIB1.
   `nr_n78_weak_cell.bin` is 0.4 s at 3729 MHz whose first look finds cell **652**
   and does not read it: it must read when asked again, and must say `unasked`
   rather than vanish when the capture is cut to one look.
   `nr_n78_control.bin` is 80 ms at **30.72 MS/s** and 3619 MHz in which cells
   190, 191 and 402 say how SIB1 is sent, seven messages in all. `check-nr-sib1`
   holds the frame, slot and blocks of each cell's strongest, and that its SIB1
-  says MCC 268 MNC 03 and band 78: the only check there that the reader's
-  tables did not also write.
+  says MCC 268 MNC 03 and band 78. This and the next are the only checks there
+  that the reader's tables did not also write.
+  `nr_n28_control.bin` is the same at 783.75 MHz with everything at 15 kHz:
+  cells **190** and **191** must say MCC 268 MNC 03 and band 28.
+  `nr_n28_loud_symbol.bin` is the same at 760.95 MHz: cell **144** must say
+  MCC 268 MNC 06, and names no band, from a message with one of its two symbols
+  drowned, and cell **146** the same once 144's is taken out.
+  `nr_n28_passed_by.bin` is the same again, where the search alone does not name
+  **146**: it must be found beside 144 and say 268-06.
   `nr_n78_repeats.bin` is the same length and rate at 3727.2 MHz: cells **703**
   and **981** must say 268-06, which takes adding their transmissions up.
   `carrier_75000_bare.bin` is not a technology and that is the point: 2 s of

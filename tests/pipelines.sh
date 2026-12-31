@@ -325,6 +325,47 @@ check_nr() {
         fi
     fi
 
+    # And at 15 kHz, where that takes four times the search's rate.
+    slow=testfiles/nr_n28_control.bin
+    if have "$slow" "${slow%.bin}.json"; then
+        checked
+        said=$(run headless --nr-scan 28 --file "$slow" --frequency 783.75M \
+                   --sample-rate 30720000 |
+               grep -c "^sib1 1959 19[01] read looks 1 band 28 operator 268-03$")
+        if [ "$said" -eq 2 ]; then
+            report "nr_n28_control.bin" "cells 190 and 191 are 268-03's"
+        else
+            fail "nr_n28_control.bin: $said of 2 cells said whose they are"
+        fi
+    fi
+
+    # The weaker cell's is under the stronger's, which has to be taken out.
+    under=testfiles/nr_n28_loud_symbol.bin
+    if have "$under" "${under%.bin}.json"; then
+        checked
+        said=$(run headless --nr-scan 28 --file "$under" --frequency 760.95M \
+                   --sample-rate 30720000 |
+               grep -c "^sib1 1902 14[46] read looks 1 .*operator 268-06$")
+        if [ "$said" -eq 2 ]; then
+            report "nr_n28_loud_symbol.bin" "cells 144 and 146 are 268-06's"
+        else
+            fail "nr_n28_loud_symbol.bin: $said of 2 cells said whose they are"
+        fi
+    fi
+
+    # Its secondary sequence does not stand clear, so the search passes it by.
+    beside=testfiles/nr_n28_passed_by.bin
+    if have "$beside" "${beside%.bin}.json"; then
+        checked
+        if run headless --nr-scan 28 --file "$beside" --frequency 760.95M \
+               --sample-rate 30720000 |
+           grep -q "^sib1 1902 146 read looks 1 .*operator 268-06$"; then
+            report "nr_n28_passed_by.bin" "cell 146 is found beside 144"
+        else
+            fail "nr_n28_passed_by.bin: cell 146 was passed by"
+        fi
+    fi
+
     # A band of 15 kHz blocks, at half the rate, and a cell with no SIB1.
     low=testfiles/nr_n28_no_sib1.bin
     if have "$low" "${low%.bin}.json"; then

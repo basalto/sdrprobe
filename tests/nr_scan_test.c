@@ -251,6 +251,10 @@ static void test_which_captures(void) {
                !nr_scan_rate_ok(nr_band_for_number(78), 1.92e6));
     check_true("half that at 15 kHz",
                nr_scan_rate_ok(nr_band_for_number(28), 7.68e6));
+    check_true("and the one for SIB1, which is the same",
+               nr_scan_rate_ok(nr_band_for_number(28), 30.72e6));
+    check_true("and twice its own",
+               nr_scan_rate_ok(nr_band_for_number(28), 15.36e6));
     check_true("which will not do at 30",
                !nr_scan_rate_ok(nr_band_for_number(78), 7.68e6));
     check_true("a B210 can go wider",
@@ -301,6 +305,7 @@ static struct nr_cell reading(int pci) {
     struct nr_cell cell = cell_of(pci, 0.5f);
 
     cell.reads = 1;
+    cell.mib.common_spacing_khz = 30;
     return cell;
 }
 
@@ -324,7 +329,7 @@ static void test_whose_each_is(void) {
               NR_SIB1_ABSENT);
 
     check_int("one frequency", nr_scan_next_sib1(&list), here);
-    nr_scan_sib1_looked(&list, here);
+    nr_scan_sib1_looked(&list, here, 1.0);
     check_int("then the other", nr_scan_next_sib1(&list), there);
     check_int("a scan stopped here has not settled it",
               nr_scan_sib1_standing(&list.found[0]), NR_SIB1_UNASKED);
@@ -336,13 +341,34 @@ static void test_whose_each_is(void) {
 
     for (k = 1; k < NR_SCAN_SIB1_LOOKS; k++) {
         check_int("the one still not read", nr_scan_next_sib1(&list), here);
-        nr_scan_sib1_looked(&list, here);
+        nr_scan_sib1_looked(&list, here, 1.0);
     }
     check_int("until its looks run out", nr_scan_next_sib1(&list), -1);
     check_int("and only then", nr_scan_sib1_standing(&list.found[0]),
               NR_SIB1_UNREAD);
-    nr_scan_sib1_looked(&list, there);
+    nr_scan_sib1_looked(&list, there, 1.0);
     check_int("one that read counts no more", known->sib1_looks, 0);
+}
+
+/* SIB1 is asked for in a band at 15 kHz as in one at 30. */
+static void test_whose_at_15(void) {
+    static struct nr_scan_list list;
+    struct nr_cell cell = reading(190);
+
+    int gscn = nr_gscn_at(783.75e6), k;
+
+    cell.spacing_khz = 15;
+    nr_scan_take(&list, 783.75e6, &cell, 1);
+    check_int("not with SIB1 at another spacing", nr_scan_next_sib1(&list),
+              -1);
+    for (k = 0; k < NR_SCAN_SIB1_LOOKS; k++)
+        nr_scan_sib1_looked(&list, gscn, 1.0);
+    check_int("and looks for its neighbours are none at it",
+              nr_scan_sib1_standing(&list.found[0]), NR_SIB1_UNASKED);
+    memset(&list, 0, sizeof(list));
+    cell.mib.common_spacing_khz = 15;
+    nr_scan_take(&list, 783.75e6, &cell, 1);
+    check_int("asked about", nr_scan_next_sib1(&list), gscn);
 }
 
 /* A wide look sees cells the sweep did not read. Only parity lists them. */
@@ -353,8 +379,8 @@ static void test_a_wide_look_finds_more(void) {
     int gscn = nr_gscn_at(3727.20e6);
 
     nr_scan_take(&list, 3727.20e6, &weak, 1);
-    nr_scan_sib1_looked(&list, gscn);
-    nr_scan_sib1_looked(&list, gscn);
+    nr_scan_sib1_looked(&list, gscn, 1.0);
+    nr_scan_sib1_looked(&list, gscn, 1.0);
     check_int("no look counts before it reads", list.found[0].sib1_looks, 0);
     check_true("not by being found", !nr_scan_sib1_cell(&list, gscn, &chance));
     check_int("and it is not listed", list.count, 1);
@@ -393,6 +419,37 @@ static void test_what_was_heard_is_kept(void) {
     check_int("and the next begins with none", list.found[1].heard.count, 0);
 }
 
+/* However long a look takes to come and be searched, eight at one frequency
+   begin at the eight eighths of the 160 ms. */
+static void test_looks_go_round_the_cycle(void) {
+    static struct nr_scan_list list;
+    int gscn = 1902, takes, k;
+
+    for (takes = 80; takes < 700; takes += 7) {
+        double now = 5.0;
+        int seen = 0;
+
+        memset(&list, 0, sizeof(list));
+        list.count = 2;
+        list.found[0].gscn = gscn;
+        list.found[1].gscn = gscn + 1;
+        check_close("the first when it is ready",
+                    nr_scan_sib1_due(&list, gscn, now), now, 1e-9);
+        for (k = 0; k < NR_SCAN_SIB1_LOOKS; k++) {
+            double due = nr_scan_sib1_due(&list, gscn, now);
+
+            check_msg(due >= now - 1e-9 && due < now + 0.16,
+                      "%.3f s for a look ready at %.3f\n", due, now);
+            seen |= 1 << (lround((due - 5.0) / 0.02) % 8);
+            nr_scan_sib1_looked(&list, gscn, due);
+            now = due + takes / 1e3;
+        }
+        check_int("all eight", seen, 255);
+        check_close("another frequency has its own",
+                    nr_scan_sib1_due(&list, gscn + 1, now), now, 1e-9);
+    }
+}
+
 int main(void) {
     test_a_frequency_from_elsewhere();
     test_raster();
@@ -407,8 +464,10 @@ int main(void) {
     test_which_captures();
     test_a_read_settles_it();
     test_whose_each_is();
+    test_whose_at_15();
     test_a_wide_look_finds_more();
     test_what_was_heard_is_kept();
+    test_looks_go_round_the_cycle();
     return check_report("the 5G raster, "
                         "its tunings, which cells stay, and whose");
 }

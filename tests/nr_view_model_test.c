@@ -39,6 +39,7 @@ static void read_it(struct nr_found_cell *found) {
     found->cell.reads = 1;
     /* A message that says there is a SIB1: any offset below 24. */
     found->cell.mib.subcarrier_offset = 4;
+    found->cell.mib.common_spacing_khz = found->cell.spacing_khz;
 }
 
 static const struct nr_view_model *build(void) {
@@ -448,8 +449,11 @@ static void test_the_other_bands(void) {
     found = cell(1902, 930, 0.3f);
     found->cell.spacing_khz = 15;
     read_it(found);
-    check_str("why it has no operator", build()->cell[0].operators,
-              "not read at 15 kHz yet");
+    check_str("asked as any other is", build()->cell[0].operators,
+              "the scan ended first");
+    found->cell.mib.common_spacing_khz = 30;
+    check_str("but not with SIB1 at another spacing",
+              build()->cell[0].operators, "sent at a spacing not read");
     check_int("three places to a step, one mark", said.mark_count, 1);
 }
 
