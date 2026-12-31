@@ -2,7 +2,13 @@
 
 **Reopened 2026-12-29 for another band and receiver:** a B210 reads band n78,
 and the detector and the scan exist (issues 02 to 08). What follows is about
-band n28 and an RTL-SDR, and still holds there.
+band n28 and an RTL-SDR.
+
+**Corrected 2026-12-31: the synchronisation blocks of n28 are at 15 kHz here,
+not 30.** Six cells at 760.95, 772.85 and 783.75 MHz read their broadcast at 15
+kHz, and it says SIB1 is at 15 as well. An RTL-SDR is still too slow for the
+search as it is built, 7.68 MS/s, though an identity alone is 1.905 MHz wide.
+See issue 10.
 
 **Closed 2026-09-02: the occupant is NR, it runs at 30 kHz, and an RTL-SDR
 cannot capture its synchronisation block. See issue 01 for the measurements.**

@@ -151,6 +151,8 @@ int decode_srd_step(struct app *app, int direction, char *error, size_t cap);
 int decode_srd_home(struct app *app, char *error, size_t cap);
 int decode_adsb_home(struct app *app, char *error, size_t cap);
 int decode_nr_scan(struct app *app, char *error, size_t cap);
+int decode_nr_band(struct app *app, int number, char *error, size_t cap);
+int decode_nr_cell(struct app *app, int entry, char *error, size_t cap);
 int decode_gsm_scan(struct app *app, char *error, size_t cap);
 int decode_gsm_back(struct app *app, char *error, size_t cap);
 int decode_gsm_select(struct app *app, int arfcn, char *error, size_t cap);
@@ -236,8 +238,13 @@ void nr_scan_stop(struct app *app);
 int nr_scan_can_start(const struct app *app, const struct nr_band *band);
 
 /* The 5G view, which borrows the tuning and the rate. nr_view_stop() is its
-   Stop button: it leaves the receiver on what was found. */
-const struct nr_band *nr_view_band(void);
+   Stop button: it leaves the receiver on what was found. Between scans it
+   looks at one cell twice a second: the strongest, or the entry of the scan's
+   list nr_show_cell() was told, which returns -1 when it cannot. */
+const struct nr_band *nr_view_band(const struct app *app);
+/* The bands this receiver reaches, by number; none for a recording. */
+int nr_view_bands(const struct app *app, int out[NR_BANDS_MAX]);
+int nr_show_cell(struct app *app, int entry);
 void enter_nr(struct app *app);
 void leave_nr(struct app *app);
 void nr_view_stop(struct app *app);

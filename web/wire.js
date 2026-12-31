@@ -48,6 +48,16 @@ const MSG_MAGNITUDE = 25;
 const MSG_SCATTER = 26;
 // Sound: frames of left and right, 16-bit, behind their rate.
 const MSG_FM_SOUND = 27;
+// The 5G analysis charts: PSS, SSS candidates, channel and block index (one
+// array each) and the broadcast's constellation (two arrays).
+const MSG_NR_PSS = 28;
+const MSG_NR_SSS = 29;
+const MSG_NR_CHANNEL = 30;
+const MSG_NR_INDEX = 31;
+const MSG_NR_SCATTER = 32;
+const NR_SERIES = { [MSG_NR_PSS]: 'nr_pss', [MSG_NR_SSS]: 'nr_sss',
+                    [MSG_NR_CHANNEL]: 'nr_channel',
+                    [MSG_NR_INDEX]: 'nr_index' };
 const MAGNITUDE_FIGURES = 5;
 
 function gsmCloud(data, bins, which) {
@@ -222,6 +232,17 @@ function decodeMessage(ev, latestGeneration) {
   if (type === MSG_LTE_SCATTER) {
     return {
       kind: 'lte_scatter', bytes: bytes,
+      x: new Float32Array(ev.data, 20, bins),
+      y: new Float32Array(ev.data, 20 + bins * 4, bins),
+    };
+  }
+  if (NR_SERIES[type]) {
+    return { kind: NR_SERIES[type], bytes: bytes,
+             data: new Float32Array(ev.data, 20, bins) };
+  }
+  if (type === MSG_NR_SCATTER) {
+    return {
+      kind: 'nr_scatter', bytes: bytes,
       x: new Float32Array(ev.data, 20, bins),
       y: new Float32Array(ev.data, 20 + bins * 4, bins),
     };

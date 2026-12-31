@@ -16,64 +16,121 @@
  * tunings cover them all, and what stays on the list. No receiver.
  *
  * Above 3 GHz a block's reference is on a raster of 1.44 MHz: 3000 MHz + N of
- * them, numbered 7499 + N (38.104 table 5.4.3.1-1). Several fit in one
- * tuning, so a band is tens of tunings where LTE's is hundreds.
+ * them, numbered 7499 + N (38.104 table 5.4.3.1-1). Below, there are three
+ * together, at 50, 150 and 250 kHz over every 1.2 MHz, numbered 3N - 1 to
+ * 3N + 1. Several fit in one tuning, so a band is tens of tunings where LTE's
+ * is hundreds.
  */
 #define NR_RASTER_BASE_HZ 3000000000.0
 #define NR_RASTER_HZ 1440000.0
 #define NR_GSCN_BASE 7499
+#define NR_LOW_RASTER_HZ 1200000.0
+#define NR_LOW_STEP_HZ 100000.0
 
 struct nr_band {
     int band;
+    int spacing_khz;         /* of the block's subcarriers */
     int gscn_low, gscn_high; /* 38.104 table 5.4.3.3-1 */
 };
 
-static inline const struct nr_band *nr_band_for_number(int number) {
-    static const struct nr_band bands[] = { { 78, 7711, 8051 } };
-    size_t i;
+#define NR_BANDS_MAX 6
 
-    for (i = 0; i < sizeof(bands) / sizeof(bands[0]); i++)
-        if (bands[i].band == number)
-            return &bands[i];
+/* By number. Band 38 may also have blocks at 15 kHz, at ten places of their
+   own, and those are not looked for. NULL past the last. */
+static inline const struct nr_band *nr_band_at(int index) {
+    static const struct nr_band bands[NR_BANDS_MAX] = {
+        { 1, 15, 5279, 5419 }, { 3, 15, 4517, 4693 }, { 7, 15, 6554, 6718 },
+        { 28, 15, 1901, 2002 }, { 38, 30, 6437, 6538 }, { 78, 30, 7711, 8051 }
+    };
+
+    return index >= 0 && index < NR_BANDS_MAX ? &bands[index] : NULL;
+}
+
+static inline const struct nr_band *nr_band_for_number(int number) {
+    const struct nr_band *band;
+    int i;
+
+    for (i = 0; (band = nr_band_at(i)); i++)
+        if (band->band == number)
+            return band;
     return NULL;
 }
 
 static inline double nr_gscn_hz(int gscn) {
+    if (gscn < NR_GSCN_BASE) {
+        int n = (gscn + 1) / 3;
+
+        return n * NR_LOW_RASTER_HZ + 50e3 +
+               (gscn + 1 - 3 * n) * NR_LOW_STEP_HZ;
+    }
     return NR_RASTER_BASE_HZ + (gscn - NR_GSCN_BASE) * NR_RASTER_HZ;
 }
+
+/* The nearest to a frequency. */
 static inline int nr_gscn_at(double hz) {
+    if (hz < NR_RASTER_BASE_HZ - NR_LOW_RASTER_HZ / 2) {
+        int n = (int)lround((hz - 150e3) / NR_LOW_RASTER_HZ);
+        int m = (int)lround((hz - 50e3 - n * NR_LOW_RASTER_HZ) /
+                            NR_LOW_STEP_HZ);
+
+        return 3 * n - 1 + (m < 0 ? 0 : m > 2 ? 2 : m);
+    }
     return NR_GSCN_BASE + (int)lround((hz - NR_RASTER_BASE_HZ) / NR_RASTER_HZ);
 }
 
 /* Whether a receiver can walk the band: all of it, at the rate a block takes.
-   An RTL-SDR fails both. */
+   An RTL-SDR is too slow for any. */
 static inline int nr_band_reachable(const struct nr_band *band,
                                     double lower_hz, double upper_hz,
                                     double rate_max_hz) {
     return lower_hz <= nr_gscn_hz(band->gscn_low) &&
            upper_hz >= nr_gscn_hz(band->gscn_high) &&
-           rate_max_hz >= NR_SAMPLE_RATE_HZ;
+           rate_max_hz >= nr_rate_hz(band->spacing_khz);
 }
 
 /*
- * The references one tuning looks at, three either side of the middle one. The
- * furthest sequence then ends 6.24 MHz out, of 7.68 received, and a cell there
- * was found as often as one in the middle. Its broadcast is wider and ends at
- * 7.92, so that far out some of it is lost. A receiver is tuned to a cell
- * before it is asked again; a capture cannot be.
+ * The references one tuning looks at. Above 3 GHz, three either side of the
+ * middle one: the furthest sequence then ends 6.24 MHz out, of 7.68 received,
+ * and a cell there was found as often as one in the middle. Its broadcast is
+ * wider and ends at 7.92, so that far out some of it is lost. A receiver is
+ * tuned to a cell before it is asked again; a capture cannot be.
+ *
+ * Below, four threes of them, either side of the tuning. The furthest is
+ * 1.9 MHz out, so its sequence ends at 2.86 of the 3.84 received where the
+ * spacing is 15 kHz, and its broadcast at 3.7.
  */
 #define NR_SCAN_EACH_SIDE 3
-#define NR_SCAN_PER_TUNING (2 * NR_SCAN_EACH_SIDE + 1)
+#define NR_SCAN_LOW_PER_TUNING 12
+#define NR_SCAN_LOW_REACH_HZ 1900000.0
+#define NR_SCAN_PER_TUNING NR_SCAN_LOW_PER_TUNING     /* the most of either */
+
+static inline int nr_scan_per_tuning(const struct nr_band *band) {
+    return band->gscn_low < NR_GSCN_BASE ? NR_SCAN_LOW_PER_TUNING
+                                         : 2 * NR_SCAN_EACH_SIDE + 1;
+}
 
 static inline int nr_scan_tunings(const struct nr_band *band) {
     int points = band->gscn_high - band->gscn_low + 1;
+    int each = nr_scan_per_tuning(band);
 
-    return (points + NR_SCAN_PER_TUNING - 1) / NR_SCAN_PER_TUNING;
+    return (points + each - 1) / each;
 }
 
-/* The block reference a tuning is centred on. */
-static inline int nr_scan_centre(const struct nr_band *band, int tuning) {
-    return band->gscn_low + NR_SCAN_EACH_SIDE + tuning * NR_SCAN_PER_TUNING;
+/* Where a tuning is centred: on the middle reference, or between two. */
+static inline double nr_scan_centre_hz(const struct nr_band *band,
+                                       int tuning) {
+    int first = band->gscn_low + tuning * nr_scan_per_tuning(band);
+
+    return band->gscn_low < NR_GSCN_BASE
+               ? nr_gscn_hz(first) + NR_SCAN_LOW_REACH_HZ
+               : nr_gscn_hz(first + NR_SCAN_EACH_SIDE);
+}
+
+/* How far from a tuning a reference may be to be looked at. */
+static inline double nr_scan_reach_hz(const struct nr_band *band) {
+    return band->gscn_low < NR_GSCN_BASE
+               ? NR_SCAN_LOW_REACH_HZ + NR_LOW_STEP_HZ / 2
+               : (NR_SCAN_EACH_SIDE + 0.5) * NR_RASTER_HZ;
 }
 
 /* The references within reach of `centre_hz` that the band has, as offsets
@@ -81,13 +138,16 @@ static inline int nr_scan_centre(const struct nr_band *band, int tuning) {
 static inline int nr_scan_references(const struct nr_band *band,
                                      double centre_hz,
                                      double out[NR_SCAN_PER_TUNING]) {
-    int middle = nr_gscn_at(centre_hz);
+    double reach = nr_scan_reach_hz(band);
     int gscn, count = 0;
 
-    for (gscn = middle - NR_SCAN_EACH_SIDE; gscn <= middle + NR_SCAN_EACH_SIDE;
-         gscn++)
-        if (gscn >= band->gscn_low && gscn <= band->gscn_high)
-            out[count++] = nr_gscn_hz(gscn) - centre_hz;
+    for (gscn = band->gscn_low;
+         gscn <= band->gscn_high && count < nr_scan_per_tuning(band); gscn++) {
+        double away = nr_gscn_hz(gscn) - centre_hz;
+
+        if (away > -reach && away <= reach)
+            out[count++] = away;
+    }
     return count;
 }
 
@@ -95,6 +155,11 @@ static inline int nr_scan_references(const struct nr_band *band,
 #define NR_SCAN_PERIODS 4
 #define NR_SCAN_LOOK_PAIRS ((size_t)NR_SCAN_PERIODS * NR_PERIOD_SAMPLES)
 #define NR_SCAN_LOOK_SECONDS ((double)NR_SCAN_LOOK_PAIRS / NR_SAMPLE_RATE_HZ)
+
+/* The same time at the rate of either spacing. */
+static inline size_t nr_scan_look_pairs(int spacing_khz) {
+    return NR_SCAN_PERIODS * nr_period_samples(spacing_khz);
+}
 
 /* What to do about a look not yet taken, given the seconds of unbroken samples
    kept so far. */
@@ -115,10 +180,16 @@ static inline enum nr_look_step nr_look_step(int broken, double kept_seconds,
     return ended ? NR_LOOK_NO_MORE : late ? NR_LOOK_LATE : NR_LOOK_WAIT;
 }
 
-/* The rates a capture may be at: the search's, or the one that has room for
-   SIB1 as well. */
-static inline int nr_scan_rate_ok(double rate_hz) {
-    return rate_hz == NR_SAMPLE_RATE_HZ || rate_hz == NR_WIDE_RATE_HZ;
+/* The rates a capture may be at: the search's, or twice that, which at 30 kHz
+   has room for SIB1 as well. */
+static inline int nr_scan_rate_ok(const struct nr_band *band, double rate_hz) {
+    return rate_hz == nr_rate_hz(band->spacing_khz) ||
+           rate_hz == 2 * nr_rate_hz(band->spacing_khz);
+}
+
+/* SIB1 is read only from cells of 30 kHz so far. */
+static inline int nr_sib1_readable(int spacing_khz) {
+    return spacing_khz == 30;
 }
 
 /* Whether SIB1 can be asked for: a receiver goes to the wider rate for it, and
@@ -200,6 +271,7 @@ struct nr_band_scan {
     enum nr_scan_phase phase;
     int tunings, tuning;     /* in the sweep, and the one being looked at */
     int looks;               /* tunings looked at */
+    double centre_hz;        /* of the look being taken */
     int gscn;                /* the frequency asked about after the sweep */
     int stopped;             /* ended by a stop, not by running out of work */
     int moved;               /* ended by something else tuning the receiver */
@@ -215,7 +287,8 @@ static inline void nr_scan_say_unreachable(const struct nr_band *band,
     snprintf(out, cap, "This receiver cannot scan 5G band %d: that takes %.0f "
                        "to %.0f MHz at %.2f MS/s.", band->band,
              nr_gscn_hz(band->gscn_low) / 1e6,
-             nr_gscn_hz(band->gscn_high) / 1e6, NR_SAMPLE_RATE_HZ / 1e6);
+             nr_gscn_hz(band->gscn_high) / 1e6,
+             nr_rate_hz(band->spacing_khz) / 1e6);
 }
 
 /* The strongest cell on the list, or -1. */
@@ -349,7 +422,8 @@ static inline void nr_scan_settle(struct nr_scan_list *list) {
 
 enum nr_sib1_standing {
     NR_SIB1_ABSENT,          /* the cell says that it sends none */
-    NR_SIB1_UNASKED,         /* its looks are not over */
+    NR_SIB1_UNASKED,         /* its looks are not over, or it takes none:
+                                nr_sib1_readable() */
     NR_SIB1_UNREAD,          /* they are, and it did not read */
     NR_SIB1_READ
 };
@@ -378,7 +452,7 @@ static inline int nr_scan_next_sib1(const struct nr_scan_list *list) {
     for (i = 0; i < list->count; i++) {
         const struct nr_found_cell *found = &list->found[i];
 
-        if (found->cell.reads &&
+        if (found->cell.reads && nr_sib1_readable(found->cell.spacing_khz) &&
             nr_scan_sib1_standing(found) == NR_SIB1_UNASKED &&
             found->sib1_looks < fewest) {
             fewest = found->sib1_looks;

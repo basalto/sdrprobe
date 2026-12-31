@@ -317,6 +317,27 @@ check_nr() {
         fi
     fi
 
+    # A band of 15 kHz blocks, at half the rate, and a cell with no SIB1.
+    low=testfiles/nr_n28_no_sib1.bin
+    if have "$low" "${low%.bin}.json"; then
+        checked
+        out=$(run headless --nr-scan 28 --file "$low" --frequency 760.95M)
+        said=$(printf '%s\n' "$out" |
+               grep -c "^mib 1902 \(930 block [0-9] offset 31 spacing 15 .* sib1 0 barred 0\|14[46] block [0-9] offset 0 spacing 15 .* sib1 1 barred 1\)$")
+        if [ "$said" -eq 3 ]; then
+            report "nr_n28_no_sib1.bin" "930 has no SIB1, 144 and 146 are barred"
+        else
+            fail "nr_n28_no_sib1.bin: $said of 3 broadcasts read as they should"
+        fi
+        checked
+        if printf '%s\n' "$out" | grep -q "^sib1 1902 930 absent looks 0$" &&
+           printf '%s\n' "$out" | grep -q "^sib1 1902 146 unasked looks 0$"; then
+            report "nr_n28_no_sib1.bin" "absent is told from not asked for"
+        else
+            fail "nr_n28_no_sib1.bin did not say which SIB1 is absent"
+        fi
+    fi
+
     # A cell the sweep finds and does not read, so it has to be asked again.
     weak=testfiles/nr_n78_weak_cell.bin
     have "$weak" "${weak%.bin}.json" || return 0

@@ -69,13 +69,15 @@ uint64_t acquisition_stream_position(struct acquisition *acq) {
 }
 
 int nr_cell_search(const float *i_samples, const float *q_samples,
-                   size_t pair_count, const double *references, int count,
+                   size_t pair_count, int spacing_khz,
+                   const double *references, int count,
                    struct nr_cell *cells, int max_cells,
                    struct nr_cell *refused) {
     int i, k, found = 0;
 
     (void)i_samples; (void)q_samples; (void)refused;
-    check_size("a look is four periods", pair_count, NR_SCAN_LOOK_PAIRS);
+    check_size("a look is four periods", pair_count,
+               4 * nr_period_samples(spacing_khz));
     searches++;
     for (k = 0; k < count; k++)
         for (i = 0; i < there_count && found < max_cells; i++) {
@@ -86,10 +88,21 @@ int nr_cell_search(const float *i_samples, const float *q_samples,
                 continue;
             memset(&cells[found], 0, sizeof(cells[found]));
             cells[found].pci = there[i].pci;
+            cells[found].spacing_khz = spacing_khz;
             cells[found].pss = 0.1f * (float)(i + 1);
             cells[found++].reference_hz = references[k];
         }
     return found;
+}
+
+int nr_cell_measure(const float *i_samples, const float *q_samples,
+                    size_t pair_count, float full_scale,
+                    const struct nr_cell *cell, struct nr_measure *out) {
+    (void)i_samples; (void)q_samples; (void)pair_count; (void)full_scale;
+    memset(out, 0, sizeof(*out));
+    out->valid = 1;
+    out->snr_db = (float)cell->pci;
+    return 1;
 }
 
 static int entry_of(const struct nr_cell *cell) {
@@ -192,7 +205,7 @@ static void run_out(void) {
 }
 
 static int start(void) {
-    return nr_scan_begin(&app, nr_view_band());
+    return nr_scan_begin(&app, nr_view_band(&app));
 }
 
 static void test_a_scan_from_the_view(void) {
@@ -202,8 +215,8 @@ static void test_a_scan_from_the_view(void) {
     enter_nr(&app);
     check_int("the view takes the search's rate", app.applied.sample_rate_hz,
               NR_SAMPLE_RATE_HZ);
-    check_int("in the band", nr_gscn_at(app.applied.frequency_hz),
-              nr_scan_centre(nr_view_band(), 0));
+    check_close("in the band", app.applied.frequency_hz,
+                nr_scan_centre_hz(nr_view_band(&app), 0), 1.0);
 
     on_air(GSCN, 190, 4, 1, 0);
     on_air(GSCN + 74, 981, 4, 0, 0);
@@ -267,7 +280,7 @@ static void test_a_look_waits_for_its_samples(void) {
 
 static void test_a_scan_that_cannot_go_on(void) {
     begin();
-    on_air(nr_scan_centre(nr_view_band(), 0), 5, 4, 0, 0);
+    on_air(nr_gscn_at(nr_scan_centre_hz(nr_view_band(&app), 0)), 5, 4, 0, 0);
     start();
     nr_scan_step(&app, 0);
     hear(100);
@@ -294,6 +307,121 @@ static void test_a_scan_that_cannot_go_on(void) {
     check_int("a refused tuning ends it", nr_scan_running(&app), 0);
     check_true("quoting why",
                strstr(app.nr.scan.problem, "no such tune") != NULL);
+}
+
+static void look_for(int ms) {
+    for (; ms > 0; ms -= 20) {
+        hear(20);
+        update_nr(&app, 0);
+    }
+}
+
+static void test_a_cell_is_followed(void) {
+    const struct nr_watch *watch = &app.nr.watch;
+    struct nr_scan_list *list = &app.nr.scan.list;
+    int k, other = -1, looks;
+
+    begin();
+    enter_nr(&app);
+    update_nr(&app, 0);
+    check_int("no cell, no look", searches, 0);
+    on_air(GSCN, 190, 4, 1, 0);
+    on_air(GSCN + 74, 981, 4, 1, 0);
+    start();
+    check_int("none while it scans", nr_show_cell(&app, 0), -1);
+    run_out();
+    check_int("then the strongest", watch->pci, 981);
+    check_int("which is where it is tuned",
+              nr_gscn_at(app.applied.frequency_hz), GSCN + 74);
+    searches = 0;
+    look_for(2000);
+    check_true("looked at about twice a second",
+               searches >= 3 && searches <= 5);
+    check_int("each counted", watch->looks, searches);
+    check_int("and heard", watch->heard, searches);
+    check_close("and measured", watch->now[NR_STAT_SNR_DB], 981.0, 0.1);
+    check_true("its broadcasts add up",
+               nr_scan_find(list, GSCN + 74, 981)->cell.reads > 4);
+
+    for (k = 0; k < list->count; k++)
+        if (list->found[k].cell.pci == 190)
+            other = k;
+    check_int("another is picked", nr_show_cell(&app, other), 0);
+    check_int("the receiver goes there",
+              nr_gscn_at(app.applied.frequency_hz), GSCN);
+    check_int("and starts over", watch->looks, 0);
+    look_for(300);
+    check_int("one look", watch->looks, 1);
+    check_int("not past the list", nr_show_cell(&app, list->count), -1);
+
+    /* A drift re-check borrows the receiver, or a reader tunes. */
+    app.applied.frequency_hz = HOME;
+    look_for(1000);
+    check_int("nothing is looked at elsewhere", watch->looks, 1);
+    check_int("which is known", app.nr.elsewhere, 1);
+    app.applied.frequency_hz = (uint32_t)lround(nr_gscn_hz(GSCN));
+    update_nr(&app, 0);
+    check_int("back, it waits for samples from there", watch->looks, 1);
+    look_for(200);
+    check_int("and goes on", watch->looks, 2);
+    check_int("no longer elsewhere", app.nr.elsewhere, 0);
+
+    there[0].silent = 1;
+    look_for(600);
+    check_int("missed once", watch->looks - watch->heard, 1);
+    check_int("and it says so", watch->here, 0);
+
+    clock_now += 5.0;
+    position += ACQUISITION_BREAK_PAIRS;
+    update_nr(&app, 0);
+    check_int("no samples", app.nr.starved, 1);
+    look_for(200);
+    check_int("until they come", app.nr.starved, 0);
+
+    leave_nr(&app);
+    looks = watch->looks;
+    look_for(1000);
+    check_int("not while another view is up", watch->looks, looks);
+    enter_nr(&app);
+    check_int("coming back, the same cell", nr_gscn_at(
+                  app.applied.frequency_hz), GSCN);
+    look_for(200);
+    check_int("is looked at again", watch->looks, looks + 1);
+    start();
+    check_int("a new scan forgets it", watch->gscn, 0);
+    leave_nr(&app);
+}
+
+/* At 15 kHz everything takes half the rate, and no SIB1 is asked for. */
+static void test_another_band(void) {
+    int bands[NR_BANDS_MAX];
+
+    begin();
+    check_int("a B210 reaches all six", nr_view_bands(&app, bands), 6);
+    app.nr.band = 28;
+    enter_nr(&app);
+    check_int("half the rate", app.applied.sample_rate_hz, 7680000);
+    on_air(1902, 930, 4, 1, 0);
+    check_int("it starts", start(), 0);
+    run_out();
+    check_str("without a complaint", app.nr.scan.problem, "");
+    check_int("nine tunings", app.nr.scan.looks, 9);
+    check_int("found", app.nr.scan.list.count, 1);
+    check_int("not asked whose it is",
+              app.nr.scan.list.found[0].sib1_looks, 0);
+    check_int("so never faster", widest, 7680000);
+    look_for(200);
+    check_int("and followed", app.nr.watch.heard, 1);
+    app.nr.band = 78;
+    leave_nr(&app);
+    enter_nr(&app);
+    check_int("the followed one is kept when the band is changed",
+              nr_gscn_at(app.applied.frequency_hz), 1902);
+    check_int("at its own rate", app.applied.sample_rate_hz, 7680000);
+    leave_nr(&app);
+
+    app.device = device_profile_rtlsdr("", DEVICE_TUNER_R820T, NULL, 0);
+    check_int("an RTL-SDR reaches none", nr_view_bands(&app, bands), 0);
 }
 
 /* Ended while asking whose, which is at the wider rate. */
@@ -369,7 +497,8 @@ static void test_a_receiver_that_cannot(void) {
     app.device = device_profile_rtlsdr("", DEVICE_TUNER_R820T, NULL, 0);
     enter_nr(&app);
     check_int("it is left alone", retunes, 0);
-    check_int("Scan is not offered", nr_scan_can_start(&app, nr_view_band()),
+    check_int("Scan is not offered",
+              nr_scan_can_start(&app, nr_view_band(&app)),
               0);
     check_int("nor taken", start(), -1);
     check_true("and says why",
@@ -389,7 +518,8 @@ static void test_a_recording_is_heard_once(void) {
                             app.acq.bytes_per_pair;
     ring_follow_tuning(&app);
     on_air(GSCN, 190, 0, 0, 0);
-    check_int("Scan is offered", nr_scan_can_start(&app, nr_view_band()), 1);
+    check_int("Scan is offered",
+              nr_scan_can_start(&app, nr_view_band(&app)), 1);
     check_int("and taken", start(), 0);
     run_out();
     check_int("one look to find it and one to ask again", searches, 2);
@@ -422,7 +552,8 @@ static void test_a_recording_is_heard_once(void) {
     app.applied.sample_rate_hz = NR_SAMPLE_RATE_HZ;
     app.applied.frequency_hz = HOME;
     check_int("nor from another band", start(), -1);
-    check_int("which Scan knows", nr_scan_can_start(&app, nr_view_band()), 0);
+    check_int("which Scan knows",
+              nr_scan_can_start(&app, nr_view_band(&app)), 0);
 }
 
 int main(void) {
@@ -432,6 +563,8 @@ int main(void) {
     test_a_scan_that_cannot_go_on();
     test_the_wider_rate_is_given_back();
     test_stopping();
+    test_a_cell_is_followed();
+    test_another_band();
     test_a_receiver_that_cannot();
     test_a_recording_is_heard_once();
     iq_ring_free(&app.acq.ring);

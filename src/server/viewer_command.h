@@ -123,6 +123,9 @@ enum viewer_action {
        the search names. */
     VIEWER_ACTION_LTE_CELL,
     VIEWER_ACTION_LTE_ANY,
+    /* `nr cell <entry>` measures one of the cells the scan listed. */
+    VIEWER_ACTION_NR_BAND,
+    VIEWER_ACTION_NR_CELL,
     VIEWER_ACTION_GSM_RECORD,
     VIEWER_ACTION_LTE_RECORD,
     VIEWER_ACTION_ADSB_RECORD,

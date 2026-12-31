@@ -1553,6 +1553,7 @@ static void test_every_stream_name_can_be_subscribed_to(void) {
         "srd_envelope", "srd_chips",
         "lte_state", "nr_state",
         "lte_pss", "lte_sss", "lte_channel", "lte_ports", "lte_scatter",
+        "nr_pss", "nr_sss", "nr_channel", "nr_index", "nr_scatter",
         "magnitude", "scatter", "fm_sound",
         "settings_state", "cal_state"
     };
@@ -1800,6 +1801,7 @@ static void test_link_health_reports_this_clients_own_counters(void) {
             "srd_state", "srd_envelope", "srd_chips",
             "lte_state", "nr_state",
         "lte_pss", "lte_sss", "lte_channel", "lte_ports", "lte_scatter",
+        "nr_pss", "nr_sss", "nr_channel", "nr_index", "nr_scatter",
         "magnitude", "scatter", "fm_sound",
         "settings_state", "cal_state"
         };

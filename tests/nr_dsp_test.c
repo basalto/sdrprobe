@@ -15,6 +15,8 @@
 
 static float air_i[PAIRS], air_q[PAIRS];
 static unsigned int seed;
+/* What is planted, 15 or 30: how fast the samples are. */
+static int spacing = 30;
 
 /* One draw to a statement: two in an argument list have no order. */
 static float uniform(void) {
@@ -53,7 +55,7 @@ static void plant_symbol(const float *values, long start, double hz,
     for (n = -36; n < NR_SYMBOL_SAMPLES; n++) {
         int from = (n + NR_SYMBOL_SAMPLES) % NR_SYMBOL_SAMPLES;
         long at = start + n;
-        double turn = 2.0 * M_PI * hz * (double)at / NR_SAMPLE_RATE_HZ;
+        double turn = 2.0 * M_PI * hz * (double)at / nr_rate_hz(spacing);
         float c = (float)cos(turn), s = (float)sin(turn);
 
         if (at < 0 || at >= PAIRS)
@@ -158,7 +160,7 @@ static void test_cells_come_back(void) {
         quiet(7 + (unsigned int)k, 0.004f);
         plant(cases[k].pci, cases[k].reference + cases[k].offset, cases[k].at,
               0.6f);
-        count = nr_cell_search(air_i, air_q, PAIRS, references, 2, cells, 8,
+        count = nr_cell_search(air_i, air_q, PAIRS, 30, references, 2, cells, 8,
                                NULL);
         cell = named(cells, count, cases[k].pci);
         check_msg(cell && cell == cells, "cell %d is not first of %d\n",
@@ -183,13 +185,15 @@ static void test_two_on_one_frequency(void) {
     plant(402, 1500.0, 60000, 0.6f);
     plant(191, 1500.0, 75360, 0.5f);
     plant(981, 1500.0, 200000, 0.4f);
-    count = nr_cell_search(air_i, air_q, PAIRS, &reference, 1, cells, 8, NULL);
+    count = nr_cell_search(air_i, air_q, PAIRS, 30, &reference, 1, cells, 8,
+                           NULL);
     check_true("402", named(cells, count, 402) != NULL);
     check_true("191", named(cells, count, 191) != NULL);
     check_true("981, on 402's primary sequence",
                named(cells, count, 981) != NULL);
     check_int("and strongest first", count ? cells[0].pci : -1, 402);
-    count = nr_cell_search(air_i, air_q, PAIRS, &reference, 1, cells, 1, NULL);
+    count = nr_cell_search(air_i, air_q, PAIRS, 30, &reference, 1, cells, 1,
+                           NULL);
     check_int("room for one", count, 1);
     check_int("keeps the strongest", cells[0].pci, 402);
 }
@@ -219,7 +223,7 @@ static void plant_grid(float grid_re[4][240], float grid_im[4][240], long start,
         for (n = -36; n < NR_SYMBOL_SAMPLES; n++) {
             int from = (n + NR_SYMBOL_SAMPLES) % NR_SYMBOL_SAMPLES;
             long at = start + symbol * 548L + n;
-            double turn = 2.0 * M_PI * hz * (double)at / NR_SAMPLE_RATE_HZ;
+            double turn = 2.0 * M_PI * hz * (double)at / nr_rate_hz(spacing);
             float c = (float)cos(turn), s = (float)sin(turn);
 
             if (at < 0 || at >= PAIRS)
@@ -237,15 +241,17 @@ static void plant_block(const struct nr_mib *mib, int pci, long start,
     float soft[NR_MIB_SOFT_BITS];
     uint8_t c[288];
     int symbol, k, bit = 0, dmrs = 0;
-    uint32_t seed = 2048u * (uint32_t)(mib->block_index + 1) *
-                        (uint32_t)(pci / 4 + 1) +
-                    64u * (uint32_t)(mib->block_index + 1) +
-                    (uint32_t)(pci % 4);
+    /* With four blocks to choose from, the reference signal's third bit is
+       the half of the frame instead (38.211 section 7.4.1.4.1). */
+    int index = mib->block_index +
+                (spacing == 15 && mib->second_half ? 4 : 0);
+    uint32_t from = 2048u * (uint32_t)(index + 1) * (uint32_t)(pci / 4 + 1) +
+                    64u * (uint32_t)(index + 1) + (uint32_t)(pci % 4);
 
     nr_pss_sequence(pci % 3, pss);
     nr_sss_sequence(pci / 3, pci % 3, sss);
     nr_mib_encode(mib, pci, soft);
-    lte_gold_sequence(seed, 288, c);
+    lte_gold_sequence(from, 288, c);
     for (k = 0; k < NR_SEQUENCE_LENGTH; k++) {
         re[0][56 + k] = pss[k];
         re[2][56 + k] = sss[k];
@@ -280,7 +286,8 @@ static void test_the_broadcast_reads(void) {
         plant_block(&said, 703, 90000L + p * NR_PERIOD_SAMPLES,
                     reference + 900.0, 0.6f);
     }
-    count = nr_cell_search(air_i, air_q, PAIRS, &reference, 1, cells, 4, NULL);
+    count = nr_cell_search(air_i, air_q, PAIRS, 30, &reference, 1, cells, 4,
+                           NULL);
     check_int("one cell", count, 1);
     if (count < 1)
         return;
@@ -295,10 +302,145 @@ static void test_the_broadcast_reads(void) {
     /* The sequences alone, with no message around them. */
     quiet(12, 0.02f);
     plant(703, reference, 90000, 0.6f);
-    count = nr_cell_search(air_i, air_q, PAIRS, &reference, 1, cells, 4, NULL);
+    count = nr_cell_search(air_i, air_q, PAIRS, 30, &reference, 1, cells, 4,
+                           NULL);
     check_int("still a cell", count, 1);
     check_int("with nothing to read",
               nr_broadcast_read(air_i, air_q, PAIRS, &cells[0]), 0);
+}
+
+/* The other spacing: half the rate, half the samples to a period, and four
+   blocks to choose from. */
+static void test_a_block_of_15_khz(void) {
+    struct nr_mib said = { 1020, 1, 2, 31, 15, 2, 0, 0, 0, 1 };
+    size_t pairs = 4 * nr_period_samples(15);
+    double reference = -100e3;
+    struct nr_cell cells[4];
+    int count, p, half;
+
+    check_int("7.68 MS/s", nr_rate_hz(15), 7680000);
+    check_size("20 ms of it", nr_period_samples(15), 153600);
+    spacing = 15;
+    for (half = 0; half < 2; half++) {
+        quiet(21, 0.02f);
+        said.second_half = half;
+        for (p = 0; p < 4; p++) {
+            said.frame_number = (1020 + 2 * p) % 1024;
+            plant_block(&said, 930, 90000L + p * 153600L, reference - 700.0,
+                        0.6f);
+        }
+        count = nr_cell_search(air_i, air_q, pairs, 15, &reference, 1, cells,
+                               4, NULL);
+        check_int("one cell", count, 1);
+        if (count < 1)
+            break;
+        check_int("930", cells[0].pci, 930);
+        check_int("with its spacing", cells[0].spacing_khz, 15);
+        check_close("its offset in hertz", cells[0].offset_hz, -700.0, 200.0);
+        check_close("its place in seconds", cells[0].at_seconds,
+                    90000.0 / 7680000.0, 1e-6);
+        check_int("read in every period",
+                  nr_broadcast_read(air_i, air_q, pairs, &cells[0]), 4);
+        check_true("saying what was sent",
+                   !memcmp(&cells[0].mib, &said, sizeof(said)));
+    }
+    /* At its reference's neighbour, 100 kHz off, it is not heard. */
+    reference += 100e3;
+    check_int("nor is it at the next reference",
+              nr_cell_search(air_i, air_q, pairs, 15, &reference, 1, cells, 4,
+                             NULL), 0);
+    spacing = 30;
+}
+
+/* The mean power of what quiet() makes, per sample, both parts. */
+static double noise_power(float level) {
+    /* Six uniform draws of variance 1/12 to a part. */
+    return 2.0 * 0.5 * level * level;
+}
+
+static void test_what_a_cell_looks_like(void) {
+    static struct nr_measure one, two;
+    struct nr_mib said = { 100, 0, 6, 4, 30, 2, 12, 5, 0, 1 };
+    static const float full_scale = 100.0f;
+    static const float levels[] = { 0.0005f, 0.02f, 0.035f };
+    double reference = 0.0, inside = 0.0;
+    struct nr_cell cells[4];
+    int count, p, k, best, wrong, level;
+
+    for (level = 0; level < 3; level++) {
+        double expected;
+
+        quiet(31 + (unsigned int)level, levels[level]);
+        for (p = 0; p < 4; p++) {
+            said.frame_number = 100 + 2 * p;
+            plant_block(&said, 191, 90000L + p * NR_PERIOD_SAMPLES, 0.0, 1.0f);
+        }
+        count = nr_cell_search(air_i, air_q, PAIRS, 30, &reference, 1, cells,
+                               4, NULL);
+        check_int("found", count >= 1 ? cells[0].pci : -1, 191);
+        if (count < 1)
+            return;
+        nr_broadcast_read(air_i, air_q, PAIRS, &cells[0]);
+        check_int("measured", nr_cell_measure(air_i, air_q, PAIRS, full_scale,
+                                              &cells[0], &one), 1);
+        /* The planting's transform divides by its length, so a subcarrier
+           comes back with a power of one, and noise with one part for each
+           of the 512 samples. */
+        check_close("its level", one.level_dbfs,
+                    -20.0 * log10(full_scale * NR_SYMBOL_SAMPLES), 0.6);
+        expected = -10.0 * log10(NR_SYMBOL_SAMPLES *
+                                 noise_power(levels[level]));
+        /* A quiet one is as good as the channel estimate, not the noise. */
+        if (level > 0)
+            check_close("over its noise", one.snr_db, expected, 1.0);
+        else
+            check_true("far over its noise", one.snr_db > 25.0f);
+    }
+    check_true("it read at each", cells[0].reads == 4);
+
+    quiet(41, 0.0005f);
+    for (p = 0; p < 4; p++)
+        plant_block(&said, 191, 90000L + p * NR_PERIOD_SAMPLES, 0.0, 1.0f);
+    nr_cell_search(air_i, air_q, PAIRS, 30, &reference, 1, cells, 4, NULL);
+    nr_broadcast_read(air_i, air_q, PAIRS, &cells[0]);
+    nr_cell_measure(air_i, air_q, PAIRS, full_scale, &cells[0], &one);
+
+    for (k = best = 0; k < NR_PROFILE_COUNT; k++)
+        if (one.profile[k] > one.profile[best])
+            best = k;
+    check_close("the primary peaks in the middle", best, 96.0, 3.0);
+    check_close("as high as the search had it", one.profile[best],
+                cells[0].pss, 0.05);
+    check_true("and is gone at the edge", one.profile[0] < 0.3f);
+    for (k = best = 0; k < NR_N_ID_1_COUNT; k++)
+        if (one.identity[k] > one.identity[best])
+            best = k;
+    check_int("the identity's own bar is the highest", best, 191 / 3);
+    check_close("as the search had it", one.identity[best], cells[0].sss,
+                1e-4);
+    for (k = best = 0; k < NR_MIB_BLOCKS; k++)
+        if (one.index_fit[k] > one.index_fit[best])
+            best = k;
+    check_int("and so is the block's", best, 6);
+    for (k = 0; k < NR_BLOCK_SUBCARRIERS_ALL; k++)
+        inside += fabs(one.channel_db[k]) < 0.5;
+    check_close("a flat channel is flat", inside, 240.0, 0.0);
+    for (k = wrong = 0; k < NR_BROADCAST_ELEMENTS; k++)
+        wrong += fabs(fabs(one.element_i[k]) - M_SQRT1_2) > 0.1 ||
+                 fabs(fabs(one.element_q[k]) - M_SQRT1_2) > 0.1;
+    check_int("four clean clusters", wrong, 0);
+
+    /* The same air, received half as strongly by the numbers. */
+    nr_cell_measure(air_i, air_q, PAIRS, 2.0f * full_scale, &cells[0], &two);
+    check_close("a level is against full scale", two.level_dbfs,
+                one.level_dbfs - 6.02, 0.01);
+    check_close("a ratio is not", two.snr_db, one.snr_db, 1e-4);
+
+    cells[0].at_seconds = 1.0;
+    check_int("no block, no measurement",
+              nr_cell_measure(air_i, air_q, PAIRS, full_scale, &cells[0],
+                              &one), 0);
+    check_int("and it says so", one.valid, 0);
 }
 
 /* The same cell from two directions is one cell. */
@@ -310,7 +452,8 @@ static void test_beams_are_one_cell(void) {
     quiet(5, 0.02f);
     plant(59, 0.0, 60000, 0.4f);
     plant(59, 0.0, 75360, 0.6f);
-    count = nr_cell_search(air_i, air_q, PAIRS, &reference, 1, cells, 8, NULL);
+    count = nr_cell_search(air_i, air_q, PAIRS, 30, &reference, 1, cells, 8,
+                           NULL);
     check_int("listed once", count, 1);
     check_close("where it is strongest", cells[0].at_seconds *
                 NR_SAMPLE_RATE_HZ, 75360.0, 4.0);
@@ -332,7 +475,7 @@ static void test_noise(void) {
         int count;
 
         quiet(100 + (unsigned int)look, 1.0f);
-        count = nr_cell_search(air_i, air_q, PAIRS, references, 7, cells, 8,
+        count = nr_cell_search(air_i, air_q, PAIRS, 30, references, 7, cells, 8,
                                NULL);
         for (k = 0; k < count; k++)
             check_int("not the same one twice", seen[cells[k].pci]++, 0);
@@ -349,11 +492,11 @@ static void test_refusals(void) {
     memset(air_i, 0, sizeof(air_i));
     memset(air_q, 0, sizeof(air_q));
     check_int("silence has no cell",
-              nr_cell_search(air_i, air_q, PAIRS, &reference, 1, cells, 2,
+              nr_cell_search(air_i, air_q, PAIRS, 30, &reference, 1, cells, 2,
                              NULL), 0);
     check_int("less than one period",
-              nr_cell_search(air_i, air_q, NR_PERIOD_SAMPLES - 1, &reference,
-                             1, cells, 2, NULL), -1);
+              nr_cell_search(air_i, air_q, NR_PERIOD_SAMPLES - 1, 30,
+                             &reference, 1, cells, 2, NULL), -1);
 }
 
 int main(void) {
@@ -362,6 +505,8 @@ int main(void) {
     test_cells_come_back();
     test_two_on_one_frequency();
     test_the_broadcast_reads();
+    test_a_block_of_15_khz();
+    test_what_a_cell_looks_like();
     test_beams_are_one_cell();
     test_noise();
     test_refusals();

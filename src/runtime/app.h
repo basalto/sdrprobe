@@ -23,6 +23,7 @@
 #include "tech/lte_mib.h"
 #include "tech/lte_scan.h"
 #include "tech/nr_scan.h"
+#include "tech/nr_watch.h"
 #include "runtime/receiver_lease.h"
 #include "runtime/options.h"
 #include "tech/gsm_session.h"
@@ -624,10 +625,17 @@ struct lte_view {
     struct lte_trace trace;
 };
 
-/* The 5G view: its band scan, and the tuning and rate it borrowed. */
+/* The 5G view: its band scan, the tuning and rate it borrowed, and the one
+   cell it looks at between scans. */
 struct nr_view {
     struct receiver_lease_token lease_token;
+    int band;                /* the number picked, 0 before anybody has */
     struct nr_band_scan scan;
+    struct nr_watch watch;
+    struct nr_look *look;    /* nr_runtime.c's, for the watch */
+    double next_look;
+    int elsewhere;           /* the receiver is not on the watched cell */
+    int starved;             /* and it is, with no samples coming */
 };
 
 /*

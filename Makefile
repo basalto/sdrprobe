@@ -178,7 +178,7 @@ DSP_HDR=$(SRC)/tech/packed_bits.h $(SRC)/tech/lte_remove.h $(SRC)/tech/lte_block
 	$(SRC)/tech/lte_sib1.h $(SRC)/tech/lte_control.h \
 	$(SRC)/tech/lte_transport.h $(SRC)/tech/lte_turbo.h \
 	$(SRC)/tech/gsm_session.h $(SRC)/tech/tetra_session.h $(SRC)/tech/lte_session.h $(SRC)/tech/lte_hold.h $(SRC)/tech/adsb_session.h $(SRC)/tech/fm_session.h $(SRC)/core/device_profile.h $(SRC)/core/signal_probe.h $(SRC)/core/signal_findings.h $(SRC)/core/sdr_dsp.h $(SRC)/tech/gsm_dsp.h $(SRC)/tech/gsm_bcch.h $(SRC)/tech/adsb_dsp.h \
-	$(SRC)/tech/lte_dsp.h $(SRC)/tech/lte_mib.h $(SRC)/tech/lte_gold.h $(SRC)/tech/lte_convolutional.h $(SRC)/tech/lte_scan.h $(SRC)/tech/nr_dsp.h $(SRC)/tech/nr_mib.h $(SRC)/tech/nr_scan.h \
+	$(SRC)/tech/lte_dsp.h $(SRC)/tech/lte_mib.h $(SRC)/tech/lte_gold.h $(SRC)/tech/lte_convolutional.h $(SRC)/tech/lte_scan.h $(SRC)/tech/nr_dsp.h $(SRC)/tech/nr_mib.h $(SRC)/tech/nr_scan.h $(SRC)/tech/nr_watch.h \
 	$(SRC)/tech/nr_polar.h $(SRC)/tech/nr_control.h $(SRC)/tech/nr_sib1.h \
 	$(SRC)/tech/nr_ldpc.h $(SRC)/tech/nr_shared.h $(SRC)/tech/nr_sib1_message.h \
 	$(SRC)/tech/fm_dsp.h $(SRC)/tech/rds.h $(SRC)/tech/tetra_dsp.h $(SRC)/tech/tetra_sync.h \

@@ -360,9 +360,10 @@ C sources and headers live in `src/`; hardware-free DSP test sources live in
   the one a scan confirmed, `lte_scan_add_beside()`.
 - `src/tech/nr_dsp.h` / `src/tech/nr_dsp.c` — the 5G NR cell search, primary
   and secondary sequences to a physical cell identity, at 30 kHz spacing and
-  15.36 MS/s only; and the block's broadcast channel to soft bits, from its
-  demodulation reference signal, which also says which of its eight directions
-  it is.
+  15.36 MS/s or 15 kHz and 7.68; what a cell looks like, `nr_cell_measure()`:
+  its level, its signal to noise and what the charts draw; and the block's broadcast channel to soft bits, from its
+  demodulation reference signal, which also says which of its directions it is:
+  eight, or four below 3 GHz at 15 kHz.
 - `src/tech/nr_mib.h` / `src/tech/nr_mib.c` — those 864 soft bits to the 5G
   Master Information Block: two scramblings, a polar code decoded with a list
   of eight, 24 bits of parity. It names no operator; SIB1 would.
@@ -385,18 +386,26 @@ C sources and headers live in `src/`; hardware-free DSP test sources live in
   Two bits to a symbol, blocks not scattered.
 - `src/tech/nr_sib1_message.h` / `src/tech/nr_sib1_message.c` — SIB1's bits to
   its operators, tracking areas and cell identities, and the band it names.
-- `src/tech/nr_scan.h` — the 5G band scan's arithmetic and its state: the 1.44 MHz raster,
-  seven references to a tuning, and a cell staying when its broadcast reads or
+- `src/tech/nr_scan.h` — the 5G band scan's arithmetic and its state: the bands 1, 3,
+  7, 28, 38 and 78 with their block spacing, both rasters, seven or twelve
+  references to a tuning, and a cell staying when its broadcast reads or
   it comes back in two of three more looks; then up to eight looks at 30.72 MS/s
-  for whose each one is. `src/runtime/nr_runtime.c` moves the receiver and takes
+  for whose each one is, at 30 kHz only. `src/runtime/nr_runtime.c` moves the receiver and takes
   each look's 80 ms from the sample ring, one step at a time, for `--nr-scan`
-  and for the browser.
+  and for the browser. Between scans it looks at one cell twice a second,
+  `nr_show_cell()`, without clearing the ring.
+- `src/tech/nr_watch.h` — that cell's looks: how many heard it, its numbers now
+  and over the run, and which of its blocks they are of.
 - `src/model/nr_view_model.h` / `src/runtime/nr_view_model.c` — what the 5G tab
   says: where the scan is, the cells by frequency with their operators or why
   there is none, their tracking areas and cell identities, the rest of what a
-  cell said for the panel beside the list, and the marks over the waterfall. **Scan band 78** is `scan nr`
-  and Stop is `scan stop`. The view borrows the tuning and the rate, 15.36 MS/s,
-  and a scan leaves the receiver on the strongest cell it found.
+  cell said for the panel beside the list, whether its offset points to a SIB1,
+  the followed cell's numbers, and the marks over the waterfall. **Scan band N**
+  is `scan nr`, Stop is `scan stop`, a band is `nr band <n>`, and a row of the
+  list is `nr cell <entry>`, which sends the receiver there. **Show charts**
+  swaps the waterfall for the streams `nr_pss`, `nr_sss`, `nr_channel`,
+  `nr_index` and `nr_scatter`. The view borrows the tuning and the rate, 15.36
+  MS/s or 7.68, and a scan leaves the receiver on the strongest cell it found.
 - `src/tech/lte_hold.h` / `src/tech/lte_hold.c` — the cells of a carrier whose
   broadcast has been read, found again in later blocks at the place they
   have to be; and the rule for believing a message, one per identity.

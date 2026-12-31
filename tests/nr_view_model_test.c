@@ -10,6 +10,7 @@
  */
 
 static struct nr_band_scan scan;
+static struct nr_watch watch;
 static struct nr_view_context ctx;
 static struct nr_view_model said;
 
@@ -17,6 +18,7 @@ static struct nr_view_model said;
 
 static void begin(void) {
     memset(&scan, 0, sizeof(scan));
+    memset(&watch, 0, sizeof(watch));
     memset(&ctx, 0, sizeof(ctx));
     ctx.band = nr_band_for_number(78);
     ctx.centre_hz = nr_gscn_hz(GSCN);
@@ -28,6 +30,7 @@ static struct nr_found_cell *cell(int gscn, int pci, float pss) {
 
     memset(&found, 0, sizeof(found));
     found.pci = pci;
+    found.spacing_khz = 30;
     found.pss = pss;
     return nr_scan_add(&scan.list, gscn, &found);
 }
@@ -39,7 +42,7 @@ static void read_it(struct nr_found_cell *found) {
 }
 
 static const struct nr_view_model *build(void) {
-    nr_view_model_build(&scan, &ctx, &said);
+    nr_view_model_build(&scan, &watch, &ctx, &said);
     return &said;
 }
 
@@ -72,11 +75,11 @@ static void test_where_a_scan_is(void) {
     scan.phase = NR_SCAN_SWEEP;
     scan.tunings = 49;
     scan.tuning = 1;
-    scan.gscn = nr_scan_centre(ctx.band, 1);
+    scan.centre_hz = nr_scan_centre_hz(ctx.band, 1);
     check_str("in the sweep", build()->note,
               "3319.68 MHz   2 of 49   0 found");
     check_int("it runs", said.scanning, 1);
-    scan.gscn = GSCN;
+    scan.centre_hz = nr_gscn_hz(GSCN);
     scan.phase = NR_SCAN_CONFIRM;
     check_true("asking again", strstr(build()->note, "3620.64") != NULL);
     scan.phase = NR_SCAN_WHOSE;
@@ -240,9 +243,149 @@ static void test_the_rest_of_a_cell(void) {
     check_str("the band it names", fact(NR_FACT_BAND), "78");
 
     mib->subcarrier_offset = 24;
-    check_str("a cell without SIB1", fact(NR_FACT_SIB1_CHANNEL), "no SIB1");
-    check_str("has no offset", fact(NR_FACT_BLOCK_OFFSET), "--");
+    check_str("a cell without SIB1", fact(NR_FACT_SIB1), "none");
+    check_str("is not told how it is sent", fact(NR_FACT_SIB1_CHANNEL), "--");
+    check_str("has no offset but a reason", fact(NR_FACT_BLOCK_OFFSET),
+              "24: no SIB1 here");
     check_str("does not say where one is", fact(NR_FACT_SIB1_CONTROL), "--");
+}
+
+/* The one question the panel answers in words. */
+static void test_whether_there_is_a_sib1(void) {
+    struct nr_found_cell *found;
+    struct nr_mib *mib;
+    int k;
+
+    begin();
+    found = cell(GSCN, 190, 0.3f);
+    mib = &found->cell.mib;
+    check_str("not before its broadcast is read", build()->cell[0].sib1_says,
+              "Whether it has a SIB1 is in its broadcast, which has not been "
+              "read.");
+    read_it(found);
+    for (k = 0; k < 32; k++) {
+        mib->subcarrier_offset = k;
+        build();
+        check_msg((strstr(said.cell[0].sib1_says, "points to a SIB1") != NULL)
+                      == (k < 24),
+                  "offset %d: %s\n", k, said.cell[0].sib1_says);
+        check_msg(strlen(said.cell[0].sib1_says) + 1 < NR_VIEW_MODEL_SIB1,
+                  "offset %d does not fit\n", k);
+    }
+    mib->subcarrier_offset = 2;
+    check_str("sent", fact(NR_FACT_SIB1), "sent");
+    check_str("and how it is known", said.cell[0].sib1_says,
+              "This block points to a SIB1: its offset is 2, and 23 or less "
+              "does.");
+    /* 38.213 table 13-16: 24 with all eight bits clear is one step up. */
+    mib->subcarrier_offset = 24;
+    check_str("another block has one", build()->cell[0].sib1_says,
+              "This block has no SIB1: its offset is 24. It says that one is "
+              "at 3622.08 MHz.");
+    mib->subcarrier_offset = 27;
+    mib->search_space = 1;
+    check_str("or one below", build()->cell[0].sib1_says,
+              "This block has no SIB1: its offset is 27. It says that one is "
+              "at 3617.76 MHz.");
+    mib->subcarrier_offset = 31;
+    mib->control_set = 2;
+    check_str("or none is near", build()->cell[0].sib1_says,
+              "This block has no SIB1: its offset is 31. It says that none is "
+              "between 3617.76 and 3622.08 MHz either.");
+    mib->control_set = mib->search_space = 0;
+    check_str("or no more is said", build()->cell[0].sib1_says,
+              "This block has no SIB1: its offset is 31. It does not say "
+              "where there is one.");
+}
+
+static void test_the_cell_being_watched(void) {
+    struct nr_cell heard = { 0 };
+    struct nr_found_cell *found;
+    int k;
+
+    begin();
+    check_true("none yet", strstr(build()->watch_note, "strongest") != NULL);
+    for (k = 0; k < NR_STAT_COUNT; k++) {
+        check_true("every line has a name", said.measure[k].name[0]);
+        check_str("and nothing in it", said.measure[k].now, "--");
+    }
+    check_int("nor a chart", said.chart.valid, 0);
+
+    found = cell(GSCN, 190, 0.3f);
+    cell(GSCN, 191, 0.2f);
+    check_str("one to pick", build()->watch_note,
+              "Pick a cell to measure it.");
+    nr_watch_follow(&watch, found);
+    check_str("picked", build()->watch_note, "Waiting for samples.");
+    check_int("it is marked", said.cell[0].watched, 1);
+    check_int("alone", said.cell[1].watched, 0);
+    check_int("each says what a command calls it", said.cell[1].entry, 1);
+
+    heard.pci = 190;
+    heard.periods = 4;
+    heard.reads = 3;
+    heard.offset_hz = -1000.0;
+    heard.pss = 0.5f;
+    watch.measure.valid = 1;
+    watch.measure.index_fit[5] = 0.8f;
+    watch.measure.level_dbfs = -60.0f;
+    watch.measure.snr_db = 10.0f;
+    nr_watch_heard(&watch, &heard);
+    heard.pss = 0.7f;
+    heard.reads = 4;
+    watch.measure.snr_db = 14.0f;
+    nr_watch_heard(&watch, &heard);
+    check_str("heard", build()->watch_note, "Heard in 2 of 2 looks. These are of its block 5.");
+    check_str("now", said.measure[NR_STAT_SNR_DB].now, "14.0");
+    check_str("least", said.measure[NR_STAT_SNR_DB].min, "10.0");
+    check_str("mean", said.measure[NR_STAT_SNR_DB].mean, "12.0");
+    check_str("most", said.measure[NR_STAT_PSS].max, "0.70");
+    check_str("in kHz", said.measure[NR_STAT_OFFSET_KHZ].now, "-1.00");
+    check_str("in percent", said.measure[NR_STAT_READS].min, "75");
+    check_int("with its charts", said.chart.valid, 1);
+    nr_watch_missed(&watch);
+    check_str("then not", build()->watch_note,
+              "Heard in 2 of 3 looks, and not in the last. These are of "
+              "its block 5.");
+    ctx.starved = 1;
+    check_true("without samples", strstr(build()->watch_note, "80 ms") != NULL);
+    ctx.elsewhere = 1;
+    check_true("or tuned elsewhere",
+               strstr(build()->watch_note, "elsewhere") != NULL);
+    scan.band = ctx.band;
+    scan.phase = NR_SCAN_CONFIRM;
+    check_true("or in a scan", strstr(build()->watch_note, "scan") != NULL);
+    check_int("which marks none", said.cell[0].watched, 0);
+}
+
+static void test_the_other_bands(void) {
+    struct nr_found_cell *found;
+
+    begin();
+    ctx.bands[0] = 28;
+    ctx.bands[1] = 78;
+    ctx.band_count = 2;
+    check_int("both to choose from", build()->band_count, 2);
+    check_int("by number", said.bands[1], 78);
+
+    scan.band = ctx.band;
+    cell(GSCN, 190, 0.3f);
+    ctx.band = nr_band_for_number(28);
+    ctx.centre_hz = nr_gscn_hz(1902);
+    check_true("cells of the last band are said to be",
+               strstr(build()->note, "last scan") != NULL);
+    check_true("after what a scan of this one costs",
+               !strncmp(said.note, "Press Scan: 9 tunings", 21));
+
+    begin();
+    scan.band = ctx.band = nr_band_for_number(28);
+    ctx.centre_hz = nr_gscn_hz(1902);
+    found = cell(1902, 930, 0.3f);
+    found->cell.spacing_khz = 15;
+    read_it(found);
+    check_str("why it has no operator", build()->cell[0].operators,
+              "not read at 15 kHz yet");
+    check_int("three places to a step, one mark", said.mark_count, 1);
 }
 
 static void test_the_order_and_the_marks(void) {
@@ -274,7 +417,7 @@ static void test_the_order_and_the_marks(void) {
     check_int("a full list is all there", build()->cell_count,
               NR_SCAN_MAX_FOUND);
     check_int("and the marks are the ones near the tuning", said.mark_count,
-              NR_VIEW_MODEL_MARKS);
+              nr_scan_per_tuning(ctx.band));
     check_close("from one end", said.mark[0].hz, nr_gscn_hz(GSCN - 3), 1.0);
 }
 
@@ -284,6 +427,9 @@ int main(void) {
     test_whose_a_cell_is();
     test_where_a_cell_is();
     test_the_rest_of_a_cell();
+    test_whether_there_is_a_sib1();
+    test_the_cell_being_watched();
+    test_the_other_bands();
     test_the_order_and_the_marks();
     return check_report("the 5G screen's scan, cells and operators");
 }

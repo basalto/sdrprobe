@@ -159,7 +159,17 @@ enum viewer_message_type {
     VIEWER_MESSAGE_SCATTER = 26,
     /* The sound stream: `bins` is frames, then the rate as a float, then left
        and right by turns as signed 16-bit. */
-    VIEWER_MESSAGE_FM_SOUND = 27
+    VIEWER_MESSAGE_FM_SOUND = 27,
+    /* The 5G analysis charts behind "Show charts": the primary sequence's
+       score about its place, the secondary's for each N_ID_1, the channel
+       across the block's 240 subcarriers and how each block index fits (one
+       array each), and the broadcast's constellation (two arrays, i then
+       q). */
+    VIEWER_MESSAGE_NR_PSS = 28,
+    VIEWER_MESSAGE_NR_SSS = 29,
+    VIEWER_MESSAGE_NR_CHANNEL = 30,
+    VIEWER_MESSAGE_NR_INDEX = 31,
+    VIEWER_MESSAGE_NR_SCATTER = 32
 };
 
 #define VIEWER_MAGNITUDE_FIGURES 5
@@ -259,6 +269,12 @@ enum viewer_stream {
     VIEWER_STREAM_LTE_CHANNEL,
     VIEWER_STREAM_LTE_PORTS,
     VIEWER_STREAM_LTE_SCATTER,
+    /* The 5G analysis charts, paced on time at 4 Hz, the same as the rest. */
+    VIEWER_STREAM_NR_PSS,
+    VIEWER_STREAM_NR_SSS,
+    VIEWER_STREAM_NR_CHANNEL,
+    VIEWER_STREAM_NR_INDEX,
+    VIEWER_STREAM_NR_SCATTER,
     VIEWER_STREAM_MAGNITUDE,
     VIEWER_STREAM_SCATTER,
     VIEWER_STREAM_FM_SOUND,
@@ -732,6 +748,12 @@ void viewer_link_publish_lte_scatter(struct viewer_link *link,
                                      const struct lte_view_model *lvm,
                                      uint32_t tuning_generation,
                                      uint64_t now_ms);
+/* The five 5G ones, of the last look that heard the cell being watched.
+   Nothing when none has. */
+void viewer_link_publish_nr_charts(struct viewer_link *link,
+                                   const struct nr_view_model *nvm,
+                                   uint32_t tuning_generation,
+                                   uint64_t now_ms);
 
 /*
  * Ticket 08's Health panel: what only the server knows about the link itself,

@@ -10,11 +10,15 @@
  * identity, and the soft bits of the broadcast channel around it, which
  * nr_mib.c reads.
  *
- * Only the 30 kHz grid, which is the one band n78 uses. A block is four
- * symbols of 240 subcarriers; the primary sequence is in the first and the
- * secondary in the third, each on the 127 subcarriers around the block's
- * reference frequency. It lasts 143 microseconds and a direction is sent
- * once every 20 ms, which is why a survey does not see it.
+ * A block is four symbols of 240 subcarriers; the primary sequence is in the
+ * first and the secondary in the third, each on the 127 subcarriers around the
+ * block's reference frequency. Its subcarriers are 30 kHz apart, as in band
+ * n78, or 15, as in most bands below 3 GHz. A block of 30 lasts 143
+ * microseconds and a direction is sent once every 20 ms, which is why a survey
+ * does not see it.
+ *
+ * Samples are taken at 512 to a symbol, so a block of either spacing is the
+ * same samples, at 15.36 MS/s or at 7.68. Only the period differs.
  *
  * The sequences are 38.211 section 7.4.2, checked against srsRAN's
  * `pss_nr.c` and `sss_nr.c`.
@@ -24,6 +28,20 @@
 #define NR_SAMPLE_RATE_HZ 15360000
 #define NR_SUBCARRIER_HZ 30000.0
 #define NR_SYMBOL_SAMPLES 512
+
+/* The same for a spacing of 15 or 30 kHz. */
+static inline int nr_rate_hz(int spacing_khz) {
+    return NR_SYMBOL_SAMPLES * 1000 * spacing_khz;
+}
+static inline size_t nr_period_samples(int spacing_khz) {
+    return (size_t)nr_rate_hz(spacing_khz) / 50;
+}
+/* The directions a cell can send its block in, in the bands nr_scan.h has
+   (38.213 section 4.1). */
+static inline int nr_block_count(int spacing_khz) {
+    return spacing_khz == 15 ? 4 : 8;
+}
+
 /* From the start of the primary symbol to the start of the secondary: two
    symbols, each with its 36-sample prefix. */
 #define NR_PSS_TO_SSS 1096
@@ -37,6 +55,7 @@
 
 struct nr_cell {
     int pci;
+    int spacing_khz;       /* of its block's subcarriers, 15 or 30 */
     double reference_hz;   /* where its block is, from the tuned centre */
     double offset_hz;      /* how far off that the block really was: good to
                               about 450 Hz for a cell as strong as the noise,
@@ -83,7 +102,8 @@ int nr_broadcast_read(const float *i_samples, const float *q_samples,
 
 /*
  * Every cell with a synchronisation block at one of `reference_hz`, which are
- * offsets from the tuned centre. Samples are at NR_SAMPLE_RATE_HZ and unbroken.
+ * offsets from the tuned centre. Samples are at nr_rate_hz(spacing_khz) and
+ * unbroken.
  * Strongest first; returns how many, or -1 for less than one period or no
  * memory.
  *
@@ -91,8 +111,39 @@ int nr_broadcast_read(const float *i_samples, const float *q_samples,
  * stand, which is what a threshold is chosen from.
  */
 int nr_cell_search(const float *i_samples, const float *q_samples,
-                   size_t pair_count, const double *reference_hz,
-                   int reference_count, struct nr_cell *out, int max,
-                   struct nr_cell *refused);
+                   size_t pair_count, int spacing_khz,
+                   const double *reference_hz, int reference_count,
+                   struct nr_cell *out, int max, struct nr_cell *refused);
+
+/*
+ * What the samples look like where a cell was found: its strength, and what
+ * the 5G view's charts draw. The broadcast's parts are from the period last
+ * read, or the first when none was.
+ */
+#define NR_PROFILE_COUNT 193       /* the peak, and 96 samples either side */
+#define NR_N_ID_1_COUNT 336
+#define NR_BLOCK_SUBCARRIERS_ALL 240
+#define NR_BROADCAST_ELEMENTS (NR_MIB_SOFT_BITS / 2)
+
+struct nr_measure {
+    int valid;
+    /* The reference signal's power on one subcarrier, against a full-scale
+       sample: only what is the same four subcarriers on, so noise and other
+       cells are not in it. */
+    float level_dbfs;
+    float snr_db;              /* and that over all the rest */
+    float profile[NR_PROFILE_COUNT];     /* the primary's score by place */
+    float identity[NR_N_ID_1_COUNT];     /* the secondary's, by N_ID_1 */
+    float index_fit[NR_MIB_BLOCKS];      /* the reference signal's, by index */
+    float channel_db[NR_BLOCK_SUBCARRIERS_ALL];     /* about its mean */
+    float element_i[NR_BROADCAST_ELEMENTS];         /* the channel taken out */
+    float element_q[NR_BROADCAST_ELEMENTS];
+};
+
+/* Returns `out->valid`: 0 when no whole block of the cell is in the samples,
+   or there is no memory. */
+int nr_cell_measure(const float *i_samples, const float *q_samples,
+                    size_t pair_count, float full_scale,
+                    const struct nr_cell *cell, struct nr_measure *out);
 
 #endif

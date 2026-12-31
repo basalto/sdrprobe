@@ -250,8 +250,11 @@ const HELP = {
 
   nr: [
     ['5G: which cells there are, and whose', [
-      ['Scan band 78', 'listens at every place in band 78 where a cell may send '
-        + 'its synchronisation block, about 30 seconds in all. It asks again '
+      ['Band', 'which band Scan walks. Only the ones this receiver reaches are '
+        + 'here, and none for a recording. In bands 1, 3, 7 and 28 the '
+        + 'operators are not read yet.', 'nr-bands'],
+      ['Scan band 78', 'listens at every place in the band where a cell may send '
+        + 'its synchronisation block, 5 to 30 seconds in all. It asks again '
         + 'about a cell whose broadcast it could not read, and drops one that '
         + 'does not come back. Then it listens twice as wide for whose each '
         + 'cell is. The button stops a scan that is running, and what was '
@@ -271,10 +274,23 @@ const HELP = {
         + 'that was read is certain; one only heard came back when asked '
         + 'again.'],
       ['The panel beside the list', 'everything else read from one cell. '
-        + 'Click a row to choose which. Block index is which of the '
+        + 'Click a row to choose which, and the receiver goes there and '
+        + 'measures it. Block index is which of the '
         + 'cell\'s directions was heard. The frame number is from when it was '
         + 'last read. A barred cell takes no phones, and the line below it '
         + 'says whether they may then try others on its frequency.'],
+      ['Show charts', 'swaps the waterfall for what the last look at the cell '
+        + 'found: its two synchronisation signals, the channel, which of its '
+        + 'blocks was heard, and the symbols its broadcast came in.',
+        'nr-charts'],
+      ['Now, min, mean, max', 'of the cell the receiver is on, measured twice '
+        + 'a second since you picked it. The level is of its reference signals '
+        + 'against the most the receiver can take. A cell sends several blocks '
+        + 'in different directions, and each arrives at its own level, so the '
+        + 'level jumps when another one is heard best.'],
+      ['SIB1', 'the message with the operator and the cell\'s number. The '
+        + 'offset in the cell\'s broadcast says whether there is one. A cell '
+        + 'without one is mostly used beside another, usually an LTE cell.'],
       ['Marks on the waterfall', 'the cells at that frequency, the strongest '
         + 'first. When a scan ends the receiver is left on the strongest '
         + 'cell, unless you moved it.'],

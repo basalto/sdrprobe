@@ -14,31 +14,74 @@ static void test_raster(void) {
     for (gscn = 7711; gscn <= 8051; gscn++)
         check_int("there and back", nr_gscn_at(nr_gscn_hz(gscn)), gscn);
     check_true("no band 77", !nr_band_for_number(77));
+
+    /* Three of them to every 1.2 MHz below 3 GHz. */
+    check_close("GSCN 2", nr_gscn_hz(2), 1.25e6, 0.5);
+    check_close("GSCN 7498", nr_gscn_hz(7498), 2999.05e6, 0.5);
+    check_close("where cell 930 is", nr_gscn_hz(1902), 760.95e6, 0.5);
+    check_close("and 913", nr_gscn_hz(5388), 2155.35e6, 0.5);
+    check_close("and 285", nr_gscn_hz(6514), 2605.45e6, 0.5);
+    for (gscn = 2; gscn <= 7600; gscn++) {
+        check_int("there and back", nr_gscn_at(nr_gscn_hz(gscn)), gscn);
+        check_int("a little under", nr_gscn_at(nr_gscn_hz(gscn) - 4e4), gscn);
+        check_int("a little over", nr_gscn_at(nr_gscn_hz(gscn) + 4e4), gscn);
+    }
+}
+
+/* The blocks of each lie inside the band they are for (38.104 table 5.2-1). */
+static void test_the_bands(void) {
+    static const struct { int band, spacing; double low, high; } cases[] = {
+        { 1, 15, 2110e6, 2170e6 }, { 3, 15, 1805e6, 1880e6 },
+        { 7, 15, 2620e6, 2690e6 }, { 28, 15, 758e6, 803e6 },
+        { 38, 30, 2570e6, 2620e6 }, { 78, 30, 3300e6, 3800e6 }
+    };
+    int k;
+
+    for (k = 0; k < NR_BANDS_MAX; k++) {
+        const struct nr_band *band = nr_band_at(k);
+        double half = 120.0 * 1e3 * cases[k].spacing;
+
+        check_int("by number", band->band, cases[k].band);
+        check_true("found by it", nr_band_for_number(cases[k].band) == band);
+        check_int("its spacing", band->spacing_khz, cases[k].spacing);
+        check_msg(nr_gscn_hz(band->gscn_low) - half >= cases[k].low &&
+                      nr_gscn_hz(band->gscn_low) - half < cases[k].low + 2e6,
+                  "band %d does not begin at its lower edge\n", band->band);
+        check_msg(nr_gscn_hz(band->gscn_high) + half <= cases[k].high &&
+                      nr_gscn_hz(band->gscn_high) + half > cases[k].high - 2e6,
+                  "band %d does not end at its upper edge\n", band->band);
+    }
+    check_true("and no more", !nr_band_at(NR_BANDS_MAX));
 }
 
 /* Every place a block may be is looked at in exactly one tuning, with the
    whole sequence inside the part of the span the filters leave flat. */
 static void test_every_reference_once(void) {
-    const struct nr_band *band = nr_band_for_number(78);
-    int seen[400] = { 0 };
-    int t, k, gscn;
+    int b;
 
-    for (t = 0; t < nr_scan_tunings(band); t++) {
-        double centre = nr_gscn_hz(nr_scan_centre(band, t));
-        double references[NR_SCAN_PER_TUNING];
-        int count = nr_scan_references(band, centre, references);
+    for (b = 0; b < NR_BANDS_MAX; b++) {
+        const struct nr_band *band = nr_band_at(b);
+        double subcarrier = 1e3 * band->spacing_khz;
+        int seen[400] = { 0 };
+        int t, k, gscn;
 
-        check_true("a tuning looks at something", count > 0);
-        for (k = 0; k < count; k++) {
-            check_msg(fabs(references[k]) + 64 * NR_SUBCARRIER_HZ <
-                          0.5 * NR_SAMPLE_RATE_HZ,
-                      "%.0f Hz: its sequences are not all received\n",
-                      references[k]);
-            seen[nr_gscn_at(centre + references[k]) - band->gscn_low]++;
+        for (t = 0; t < nr_scan_tunings(band); t++) {
+            double centre = nr_scan_centre_hz(band, t);
+            double references[NR_SCAN_PER_TUNING];
+            int count = nr_scan_references(band, centre, references);
+
+            check_true("a tuning looks at something", count > 0);
+            for (k = 0; k < count; k++) {
+                check_msg(fabs(references[k]) + 64 * subcarrier <
+                              0.5 * nr_rate_hz(band->spacing_khz),
+                          "%.0f Hz: its sequences are not all received\n",
+                          references[k]);
+                seen[nr_gscn_at(centre + references[k]) - band->gscn_low]++;
+            }
         }
+        for (gscn = 0; gscn <= band->gscn_high - band->gscn_low; gscn++)
+            check_int("looked at once", seen[gscn], 1);
     }
-    for (gscn = 0; gscn <= band->gscn_high - band->gscn_low; gscn++)
-        check_int("looked at once", seen[gscn], 1);
 }
 
 static void test_which_receivers(void) {
@@ -67,6 +110,8 @@ static void test_a_tuning_off_the_raster(void) {
 
 static struct nr_cell cell_of(int pci, float pss) {
     struct nr_cell cell = { 0 };
+
+    cell.spacing_khz = 30;
 
     cell.pci = pci;
     cell.pss = pss;
@@ -169,9 +214,16 @@ static void test_which_captures(void) {
     check_true("an LTE one", !nr_capture_rate_ok(1.92e6, 15.36e6));
     check_true("a wide one said to be narrow",
                !nr_capture_rate_ok(30.72e6, 15.36e6));
-    check_true("the search's rate", nr_scan_rate_ok(15.36e6));
-    check_true("and the one for SIB1", nr_scan_rate_ok(30.72e6));
-    check_true("and no other", !nr_scan_rate_ok(1.92e6));
+    check_true("the search's rate",
+               nr_scan_rate_ok(nr_band_for_number(78), 15.36e6));
+    check_true("and the one for SIB1",
+               nr_scan_rate_ok(nr_band_for_number(78), 30.72e6));
+    check_true("and no other",
+               !nr_scan_rate_ok(nr_band_for_number(78), 1.92e6));
+    check_true("half that at 15 kHz",
+               nr_scan_rate_ok(nr_band_for_number(28), 7.68e6));
+    check_true("which will not do at 30",
+               !nr_scan_rate_ok(nr_band_for_number(78), 7.68e6));
     check_true("a B210 can go wider",
                nr_scan_can_ask_sib1(1, 61.44e6, 15.36e6));
     check_true("a receiver at its limit cannot",
@@ -303,6 +355,7 @@ static void test_what_was_heard_is_kept(void) {
 
 int main(void) {
     test_raster();
+    test_the_bands();
     test_every_reference_once();
     test_which_receivers();
     test_a_tuning_off_the_raster();

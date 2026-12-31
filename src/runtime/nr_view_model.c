@@ -39,7 +39,9 @@ static void say_operators(const struct nr_found_cell *found, int scanning,
         break;
     case NR_SIB1_UNASKED:
         snprintf(out->operators, cap, "%s",
-                 !ctx->can_ask_sib1
+                 !nr_sib1_readable(found->cell.spacing_khz)
+                     ? "not read at 15 kHz yet"
+                 : !ctx->can_ask_sib1
                      ? ctx->receiver_mode ? "the receiver samples too slowly"
                                           : "the recording is too narrow"
                      : scanning ? "still to be asked"
@@ -82,6 +84,47 @@ static void say_place(const struct nr_sib1_message *sib1,
              sizeof(out->cell_identities));
 }
 
+/*
+ * Whether this block points to a SIB1, from the offset its broadcast gives. An
+ * offset over 23 is no offset: it says there is none here, and sometimes where
+ * there is one (38.213 sections 4.1 and 13).
+ */
+static void say_sib1(const struct nr_found_cell *found,
+                     struct nr_view_cell *out) {
+    const struct nr_mib *mib = &found->cell.mib;
+    char *says = out->sib1_says;
+    size_t cap = sizeof(out->sib1_says);
+    int k = mib->subcarrier_offset, from, to;
+
+    if (!found->cell.reads) {
+        snprintf(says, cap, "Whether it has a SIB1 is in its broadcast, which "
+                            "has not been read.");
+        return;
+    }
+    if (nr_mib_has_sib1(mib)) {
+        snprintf(says, cap, "This block points to a SIB1: its offset is %d, "
+                            "and %d or less does.", k, NR_MIB_LAST_OFFSET);
+        return;
+    }
+    switch (nr_mib_near(mib, &from, &to)) {
+    case NR_NEAR_AT:
+        snprintf(says, cap, "This block has no SIB1: its offset is %d. It says "
+                            "that one is at %.2f MHz.", k,
+                 nr_gscn_hz(found->gscn + from) / 1e6);
+        return;
+    case NR_NEAR_NONE:
+        snprintf(says, cap, "This block has no SIB1: its offset is %d. It says "
+                            "that none is between %.2f and %.2f MHz either.",
+                 k, nr_gscn_hz(found->gscn + from) / 1e6,
+                 nr_gscn_hz(found->gscn + to) / 1e6);
+        return;
+    case NR_NEAR_UNSAID:
+        break;
+    }
+    snprintf(says, cap, "This block has no SIB1: its offset is %d. It does not "
+                        "say where there is one.", k);
+}
+
 #define FACT(which) out->fact[which], sizeof(out->fact[which])
 
 static void say_facts(const struct nr_found_cell *found,
@@ -110,9 +153,12 @@ static void say_facts(const struct nr_found_cell *found,
     snprintf(FACT(NR_FACT_BLOCK_INDEX), "%d", mib->block_index);
     if (!nr_mib_has_sib1(mib)) {
         /* What the other fields would say is where it is. */
-        snprintf(FACT(NR_FACT_SIB1_CHANNEL), "no SIB1");
+        snprintf(FACT(NR_FACT_SIB1), "none");
+        snprintf(FACT(NR_FACT_BLOCK_OFFSET), "%d: no SIB1 here",
+                 mib->subcarrier_offset);
         return;
     }
+    snprintf(FACT(NR_FACT_SIB1), "sent");
     snprintf(FACT(NR_FACT_BLOCK_OFFSET), "%d x 15 kHz",
              mib->subcarrier_offset);
     snprintf(FACT(NR_FACT_SIB1_CHANNEL), "%d kHz, DMRS symbol %d",
@@ -140,6 +186,7 @@ static int goes_first(const struct nr_view_cell *a,
 }
 
 static void list_cells(const struct nr_band_scan *scan,
+                       const struct nr_watch *watch,
                        const struct nr_view_context *ctx,
                        struct nr_view_model *out) {
     int i, k;
@@ -149,6 +196,9 @@ static void list_cells(const struct nr_band_scan *scan,
         struct nr_view_cell cell;
 
         memset(&cell, 0, sizeof(cell));
+        cell.entry = i;
+        cell.watched = !out->scanning && watch->gscn == found->gscn &&
+                       watch->pci == found->cell.pci;
         cell.hz = nr_gscn_hz(found->gscn);
         cell.pci = found->cell.pci;
         cell.pss = (double)found->cell.pss;
@@ -157,6 +207,7 @@ static void list_cells(const struct nr_band_scan *scan,
                  say_broadcast(found, out->scanning));
         say_operators(found, out->scanning, ctx, &cell);
         say_place(&found->sib1, &cell);
+        say_sib1(found, &cell);
         say_facts(found, &cell);
         for (k = out->cell_count++;
              k > 0 && goes_first(&cell, &out->cell[k - 1]); k--)
@@ -167,8 +218,8 @@ static void list_cells(const struct nr_band_scan *scan,
 
 /* One mark for each frequency near the tuning, naming its strongest cells and
    counting the others. */
-static void mark_cells(double centre_hz, struct nr_view_model *out) {
-    double reach = (NR_SCAN_EACH_SIDE + 0.5) * NR_RASTER_HZ;
+static void mark_cells(double centre_hz, double reach,
+                       struct nr_view_model *out) {
     int i, on = 0;
 
     for (i = 0; i < out->cell_count; i++) {
@@ -205,7 +256,7 @@ static void say_note(const struct nr_band_scan *scan,
                      struct nr_view_model *out) {
     char *note = out->note;
     size_t cap = sizeof(out->note);
-    double at = nr_gscn_hz(scan->gscn) / 1e6;
+    double at = scan->centre_hz / 1e6;
     int count = scan->list.count;
 
     switch (scan->phase) {
@@ -237,12 +288,14 @@ static void say_note(const struct nr_band_scan *scan,
         snprintf(note, cap, "5G band %d is %.0f to %.0f MHz, and a recording "
                             "of it has to be at %.2f MS/s or twice that.",
                  out->band, out->lower_hz / 1e6, out->upper_hz / 1e6,
-                 NR_SAMPLE_RATE_HZ / 1e6);
-    } else if (!scan->band) {
+                 nr_rate_hz(ctx->band->spacing_khz) / 1e6);
+    } else if (!scan->band ||
+               (ctx->receiver_mode && scan->band != ctx->band)) {
         if (ctx->receiver_mode)
-            snprintf(note, cap, "Press Scan: %d tunings, about %.0f s.",
+            snprintf(note, cap, "Press Scan: %d tunings, about %.0f s.%s",
                      nr_scan_tunings(ctx->band),
-                     nr_scan_tunings(ctx->band) * SCAN_SECONDS_A_TUNING);
+                     nr_scan_tunings(ctx->band) * SCAN_SECONDS_A_TUNING,
+                     count ? " The cells below are the last scan's." : "");
         else
             snprintf(note, cap, "Press Scan. A recording holds one tuning, so "
                                 "only that is looked at.");
@@ -253,16 +306,75 @@ static void say_note(const struct nr_band_scan *scan,
     }
 }
 
+/* The cell the receiver is on, by the numbers. */
+static void say_watch(const struct nr_watch *watch,
+                      const struct nr_view_context *ctx,
+                      struct nr_view_model *out) {
+    static const struct { const char *name, *format; } lines[] = {
+        { "Freq offset kHz", "%+.2f" }, { "PSS", "%.2f" }, { "SSS", "%.2f" },
+        { "Level dBFS", "%.1f" }, { "Signal to noise dB", "%.1f" },
+        { "Broadcasts read %", "%.0f" }
+    };
+    char *note = out->watch_note;
+    size_t cap = sizeof(out->watch_note);
+    int k;
+
+    for (k = 0; k < NR_STAT_COUNT; k++) {
+        struct nr_view_measure *m = &out->measure[k];
+        const struct lte_stat *stat = &watch->stat[k];
+        const char *format = lines[k].format;
+
+        m->name = lines[k].name;
+        if (!stat->count) {
+            snprintf(m->now, sizeof(m->now), "--");
+            snprintf(m->min, sizeof(m->min), "--");
+            snprintf(m->mean, sizeof(m->mean), "--");
+            snprintf(m->max, sizeof(m->max), "--");
+            continue;
+        }
+        snprintf(m->now, sizeof(m->now), format, (double)watch->now[k]);
+        snprintf(m->min, sizeof(m->min), format, (double)stat->min);
+        snprintf(m->mean, sizeof(m->mean), format,
+                 (double)lte_stat_mean(stat));
+        snprintf(m->max, sizeof(m->max), format, (double)stat->max);
+    }
+    out->chart = watch->measure;
+    if (out->scanning)
+        snprintf(note, cap, "Measured again when the scan is over.");
+    else if (!watch->gscn)
+        snprintf(note, cap, out->cell_count
+                                ? "Pick a cell to measure it."
+                                : "A scan's strongest cell is measured here.");
+    else if (ctx->elsewhere)
+        snprintf(note, cap, "Not measured: the receiver is tuned elsewhere. "
+                            "Pick the cell to go back.");
+    else if (ctx->starved)
+        snprintf(note, cap, "Not measured: no unbroken %.0f ms has come.",
+                 NR_SCAN_LOOK_SECONDS * 1e3);
+    else if (!watch->looks)
+        snprintf(note, cap, "Waiting for samples.");
+    else
+        snprintf(note, cap, "Heard in %d of %d looks%s. These are of its "
+                            "block %d.", watch->heard, watch->looks,
+                 watch->here ? "" : ", and not in the last", watch->block);
+}
+
 void nr_view_model_build(const struct nr_band_scan *scan,
+                         const struct nr_watch *watch,
                          const struct nr_view_context *ctx,
                          struct nr_view_model *out) {
+    int k;
+
     memset(out, 0, sizeof(*out));
+    for (k = 0; k < ctx->band_count && k < NR_BANDS_MAX; k++)
+        out->bands[out->band_count++] = ctx->bands[k];
     out->band = ctx->band->band;
     out->lower_hz = nr_gscn_hz(ctx->band->gscn_low);
     out->upper_hz = nr_gscn_hz(ctx->band->gscn_high);
     out->can_start = ctx->can_start;
     out->scanning = scan->phase != NR_SCAN_IDLE;
-    list_cells(scan, ctx, out);
-    mark_cells(ctx->centre_hz, out);
+    list_cells(scan, watch, ctx, out);
+    mark_cells(ctx->centre_hz, nr_scan_reach_hz(ctx->band), out);
     say_note(scan, ctx, out);
+    say_watch(watch, ctx, out);
 }

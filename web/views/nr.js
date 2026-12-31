@@ -1,11 +1,12 @@
-// The 5G view: the waterfall, a button that walks band 78, and the cells it
-// found with whose they are. Wrapped in an IIFE so `NrView` is the only name
+// The 5G view: the waterfall, a button that walks a band, the cells it found
+// with whose they are, and one of them measured while the reader looks at it.
+// Wrapped in an IIFE so `NrView` is the only name
 // this file adds to the shared global scope.
 //
 // Every sentence here arrives chosen (`model/nr_view_model.h`): where the scan
 // is, why there is none, what came of a cell's broadcast, why it has no
-// operator, and every line of the panel beside the list. This picks colours,
-// lays out rows, and keeps which row the reader is on.
+// operator, whether it has a SIB1, and every line of the panel beside the list.
+// This picks colours, lays out rows, and keeps which row the reader is on.
 const NrView = (function () {
   let els = null;
 
@@ -15,6 +16,14 @@ const NrView = (function () {
         wf: document.getElementById('nr-waterfall'),
         markers: document.getElementById('nr-markers'),
         axis: document.getElementById('nr-axis'),
+        wfWrap: document.getElementById('nr-waterfall-wrap'),
+        grid: document.getElementById('nr-charts-grid'),
+        charts: document.getElementById('nr-charts'),
+        bands: document.getElementById('nr-bands'),
+        measures: document.getElementById('nr-measures'),
+        watch: document.getElementById('nr-watch'),
+        sib1: document.getElementById('nr-sib1'),
+        cc: {},
         scan: document.getElementById('nr-scan'),
         head: document.getElementById('nr-head'),
         note: document.getElementById('nr-note'),
@@ -26,8 +35,18 @@ const NrView = (function () {
       els.rows.onclick = (ev) => {
         const tr = ev.target.closest('tr');
         if (!tr || !last) return;
-        selected = keyOf(last.cells[tr.sectionRowIndex]);
+        const cell = last.cells[tr.sectionRowIndex];
+        selected = keyOf(cell);
         renderCells(last);
+        // The receiver is walking the band while a scan runs.
+        if (!last.scanning) sendCommand('nr cell ' + cell.entry);
+      };
+      for (const key of ['pss', 'sss', 'channel', 'index', 'scatter'])
+        els.cc[key] = document.getElementById('nr-c-' + key);
+      els.charts.onclick = () => showCharts(!charting);
+      els.bands.onclick = (ev) => {
+        if (ev.target.dataset.band)
+          sendCommand('nr band ' + ev.target.dataset.band);
       };
       els.scan.onclick = () => sendCommand(scanning ? 'scan stop' : 'scan nr');
     }
@@ -43,8 +62,11 @@ const NrView = (function () {
   let scanning = false;
   let marks = [];
   // What the rows show, so that they are rebuilt only when that changes.
-  let rowSig = null;
+  let rowSig = null, bandSig = null;
   let last = null;
+  // The cell the receiver was on when the page last heard, so that the panel
+  // goes along when it moves.
+  let watched = null;
   // The cell in the panel, by what it is: rows move as a scan finds more.
   let selected = null;
 
@@ -52,11 +74,60 @@ const NrView = (function () {
 
   const chart = createFreqChart({ retune: true });
 
+  // Swapped on the toggle: nr_state is in both, and the waterfall is not sent
+  // while the charts are up. Mutated in place.
+  const SIGNAL_STREAMS = ['nr_state', 'waterfall'];
+  const CHART_STREAMS = ['nr_state', 'nr_pss', 'nr_sss', 'nr_channel',
+                         'nr_index', 'nr_scatter'];
+  const streams = SIGNAL_STREAMS.slice();
+  let charting = false;
+
+  function showCharts(on) {
+    const e = elements();
+    charting = on;
+    e.wfWrap.hidden = on;
+    e.wfWrap.style.display = on ? 'none' : 'flex';
+    e.grid.hidden = !on;
+    e.grid.style.display = on ? 'grid' : 'none';
+    e.charts.textContent = on ? 'Show waterfall' : 'Show charts';
+    streams.length = 0;
+    for (const name of on ? CHART_STREAMS : SIGNAL_STREAMS) streams.push(name);
+    if (typeof subscribeToActiveView === 'function') subscribeToActiveView();
+    resizeCanvases();
+    renderMarkers();
+  }
+
   function resizeCanvases() {
-    const { wf } = elements();
-    const box = measure(wf);
-    fitCanvas(wf, box.width, box.height);
+    const e = elements();
+    const box = measure(e.wf);
+    fitCanvas(e.wf, box.width, box.height);
     chart.resize();
+    for (const key in e.cc) {
+      const b = measure(e.cc[key]);
+      fitCanvas(e.cc[key], b.width, b.height);
+    }
+  }
+
+  // Fixed, so that a cell heard weakly looks weak.
+  const TRACE = '#5adcc8';
+  const SERIES = {
+    nr_pss: { key: 'pss', lower: 0, upper: 1, color: TRACE,
+              name: (i) => 'sample ' + (i > 96 ? '+' : '') + (i - 96)
+                + ' from where it was found' },
+    nr_sss: { key: 'sss', lower: 0, upper: 1, color: TRACE,
+              name: (i) => 'N_ID_1 ' + i },
+    nr_channel: { key: 'channel', lower: -25, upper: 15, color: TRACE,
+                  unit: ' dB',
+                  name: (i) => 'subcarrier ' + (i + 1) + ' of 240' },
+    nr_index: { key: 'index', lower: 0, upper: 1, color: '#a9c5d6',
+                bars: true, name: (i) => 'reference signal ' + i },
+  };
+
+  function chartCell(key, label) {
+    return '<div style="min-width:0;min-height:0;display:flex;'
+      + 'flex-direction:column"><div class="label">' + label + '</div>'
+      + '<canvas id="nr-c-' + key + '" style="flex:1 1 0;min-height:0;'
+      + 'width:100%"></canvas></div>';
   }
 
   function renderAxis(state) {
@@ -94,31 +165,70 @@ const NrView = (function () {
     e.note.textContent = s.note;
     e.note.style.color = scanning || s.ended_badly ? WARNING : LABEL;
     e.count.textContent = s.cells.length;
+    renderBands(s);
     marks = s.marks;
     renderMarkers();
     last = s;
     renderCells(s);
   }
 
-  function renderCells(s) {
-    const e = elements();
-    // The first until the reader picks one, and again if theirs is dropped.
-    const at = Math.max(0, s.cells.findIndex((c) => keyOf(c) === selected));
-    const sig = at + JSON.stringify(s.cells);
+  // The bands this receiver reaches, the one Scan walks lit.
+  function renderBands(s) {
+    const sig = s.band + ':' + s.bands.join();
+    if (sig === bandSig) return;
+    bandSig = sig;
+    elements().bands.innerHTML = s.bands.map((b) =>
+      '<button data-band="' + b + '" aria-pressed="' + (b === s.band)
+      + '" style="' + TOOL_BUTTON + 'margin-right:8px'
+      + (b === s.band ? ';color:#63e4aa;border-color:#63e4aa' : '')
+      + '">Band ' + b + '</button>').join('');
+  }
 
-    if (sig === rowSig) return;
-    rowSig = sig;
-    const cell = s.cells[at];
+  // One cell, beside the list. The measurements are of the watched one, so for
+  // any other they are left out.
+  function renderCell(s, cell) {
+    const e = elements();
+    const mine = cell && cell.watched;
     e.which.textContent = cell ? 'PCI ' + cell.pci + ' at '
       + (cell.hz / 1e6).toFixed(2) + ' MHz' : 'no cell yet';
+    e.sib1.textContent = cell ? cell.sib1_says : '';
+    e.watch.textContent = s.watch_note;
+    renderRows(e.measures, s.measures.map(([name, ...values]) => [
+      '<td style="color:' + LABEL + '">' + escapeHtml(name) + '</td>',
+      ...values.map((v, i) => '<td style="text-align:right;color:'
+        + (i ? LABEL : VALUE) + '">' + (mine ? escapeHtml(v) : '--')
+        + '</td>'),
+    ]));
     renderRows(e.facts, s.fact_names.map((name, i) => [
       '<td style="color:' + LABEL + '">' + escapeHtml(name) + '</td>',
       '<td style="color:' + VALUE + '">'
         + (cell ? escapeHtml(cell.facts[i]) : '--') + '</td>',
     ]));
+  }
+
+  // The list is rebuilt only when it changes, so that a click lands on a row
+  // still there. The panel changes with every look.
+  function renderCells(s) {
+    const e = elements();
+    const on = s.cells.find((c) => c.watched);
+    const now = on ? keyOf(on) : null;
+    if (now !== watched) {
+      watched = now;
+      if (now) selected = now;
+    }
+    // The first until the reader picks one, and again if theirs is dropped.
+    const at = Math.max(0, s.cells.findIndex((c) => keyOf(c) === selected));
+    renderCell(s, s.cells[at]);
+    const sig = at + JSON.stringify(s.cells.map((c) =>
+      [c.hz, c.pci, c.entry, c.operators, c.tracking_areas, c.cell_identities,
+       c.pss, c.sss, c.broadcast, c.watched]));
+
+    if (sig === rowSig) return;
+    rowSig = sig;
     renderRows(e.rows, s.cells.map((c) => [
       '<td style="color:' + VALUE + '">' + (c.hz / 1e6).toFixed(2) + '</td>',
-      '<td style="color:' + VALUE + '">' + c.pci + '</td>',
+      '<td style="color:' + (c.watched ? '#63e4aa' : VALUE) + '">' + c.pci
+        + '</td>',
       ...ownerCells(c.operators_read, c.operators, c.tracking_areas,
                     c.cell_identities),
       '<td style="color:' + LABEL + '">' + c.pss.toFixed(2) + ' / '
@@ -130,7 +240,7 @@ const NrView = (function () {
   return {
     id: 'nr',
     label: '5G',
-    streams: ['nr_state', 'waterfall'],
+    streams: streams,
     resize: resizeCanvases,
     mounted() {
       const e = elements();
@@ -138,7 +248,7 @@ const NrView = (function () {
         wfCanvas: e.wf,
         isActive: () => {
           const p = document.getElementById('panel-nr');
-          if (!p || p.hidden) return false;
+          if (!p || p.hidden || charting) return false;
           const a = document.activeElement;
           return !(a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA'));
         },
@@ -150,15 +260,27 @@ const NrView = (function () {
     // and the table would move with them.
     markup:
       '<div style="margin-bottom:8px;flex:0 0 auto">'
-      + '<button id="nr-scan" style="' + TOOL_BUTTON + '">Scan band 78</button>'
-      + '</div>'
-      + '<div style="flex:3 1 0;min-height:34%;position:relative;display:flex;'
-      + 'flex-direction:column">'
+      + '<span id="nr-bands"></span>'
+      + '<button id="nr-scan" style="' + TOOL_BUTTON
+      + 'margin-right:8px">Scan band 78</button>'
+      + '<button id="nr-charts" style="' + TOOL_BUTTON
+      + '">Show charts</button></div>'
+      + '<div id="nr-waterfall-wrap" style="flex:3 1 0;min-height:34%;'
+      + 'position:relative;display:flex;flex-direction:column">'
       + '<canvas id="nr-waterfall" style="flex:1 1 0;min-height:0;width:100%">'
       + '</canvas>'
       + '<div id="nr-markers" style="position:absolute;top:0;left:0;right:0;'
       + 'height:0;pointer-events:none"></div>'
       + '<div class="label" id="nr-axis">awaiting receiver_state...</div>'
+      + '</div>'
+      + '<div id="nr-charts-grid" hidden style="display:none;flex:3 1 0;'
+      + 'min-height:34%;grid-template-columns:repeat(3,1fr);'
+      + 'grid-template-rows:repeat(2,1fr);gap:10px">'
+      + chartCell('pss', 'PSS score around where it was found')
+      + chartCell('sss', 'SSS score of each of the 336 N_ID_1')
+      + chartCell('channel', 'Channel over the block\'s 240 subcarriers (dB)')
+      + chartCell('index', 'Fit of each of the 8 reference signals')
+      + chartCell('scatter', 'Broadcast (PBCH) constellation')
       + '</div>'
       + '<div id="nr-head" style="font-size:14px;margin:4px 0 2px;color:'
       + LABEL + '">awaiting nr_state...</div>'
@@ -177,9 +299,23 @@ const NrView = (function () {
       + '<tbody id="nr-rows"></tbody></table></div>'
       + '<div style="flex:0 0 340px;overflow:auto">'
       + '<div class="label" id="nr-which">no cell yet</div>'
+      + '<div id="nr-sib1" style="font-size:12px;margin:4px 0;'
+      + 'min-height:2.6em;color:' + VALUE + '"></div>'
+      + '<table><thead><tr><th></th>' + ['NOW', 'MIN', 'MEAN', 'MAX'].map(
+        (name) => '<th style="text-align:right">' + name + '</th>').join('')
+      + '</tr></thead><tbody id="nr-measures"></tbody></table>'
+      + '<div id="nr-watch" style="font-size:12px;margin:2px 0 6px;'
+      + 'min-height:2.6em;color:' + LABEL + '"></div>'
       + '<table><tbody id="nr-facts"></tbody></table></div></div>',
     render(msg) {
       if (msg.kind === 'waterfall_row') chart.renderRow(msg.row, msg.at);
+      else if (SERIES[msg.kind]) {
+        const as = SERIES[msg.kind];
+        drawSeriesChart(elements().cc[as.key], msg.data, as);
+      } else if (msg.kind === 'nr_scatter')
+        drawPointsChart(elements().cc.scatter, msg.x, msg.y, { xMax: 2,
+          yMax: 2, round: true, color: TRACE,
+          name: (i, q) => 'I ' + i.toFixed(2) + '   Q ' + q.toFixed(2) });
       else if (msg.kind === 'state') {
         if (msg.state.type === 'nr_state') renderState(msg.state);
         else if (msg.state.type === 'receiver_state') renderAxis(msg.state);

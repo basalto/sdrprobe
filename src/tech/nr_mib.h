@@ -47,6 +47,34 @@ static inline int nr_mib_has_sib1(const struct nr_mib *mib) {
     return mib->subcarrier_offset <= NR_MIB_LAST_OFFSET;
 }
 
+/*
+ * Where that offset says another block has one (38.213 section 13), in steps
+ * of the raster from this block. NR_NEAR_AT is one place, `from`; NR_NEAR_NONE
+ * is none between `from` and `to`; and NR_NEAR_UNSAID is no word on it.
+ */
+enum nr_near { NR_NEAR_UNSAID, NR_NEAR_AT, NR_NEAR_NONE };
+
+static inline enum nr_near nr_mib_near(const struct nr_mib *mib, int *from,
+                                       int *to) {
+    int k = mib->subcarrier_offset;
+    int said = 16 * mib->control_set + mib->search_space;
+
+    *from = *to = 0;
+    if (k >= 24 && k <= 26) {
+        *from = *to = (k - 24) * 256 + said + 1;
+        return NR_NEAR_AT;
+    }
+    if (k >= 27 && k <= 29) {
+        *from = *to = -((k - 27) * 256 + said + 1);
+        return NR_NEAR_AT;
+    }
+    if (k != 31 || !said)
+        return NR_NEAR_UNSAID;
+    *from = -mib->control_set;
+    *to = mib->search_space;
+    return NR_NEAR_NONE;
+}
+
 /* Message to 864 bits as +1 for a 0 and -1 for a 1, for a check. */
 void nr_mib_encode(const struct nr_mib *mib, int pci,
                    float soft[NR_MIB_SOFT_BITS]);

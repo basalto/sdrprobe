@@ -85,6 +85,10 @@ static int handle_action(struct app *app, const struct viewer_command *cmd,
         return decode_lte_cell(app, cmd->value, error, cap);
     case VIEWER_ACTION_LTE_ANY:
         return decode_lte_cell(app, -1, error, cap);
+    case VIEWER_ACTION_NR_BAND:
+        return decode_nr_band(app, cmd->value, error, cap);
+    case VIEWER_ACTION_NR_CELL:
+        return decode_nr_cell(app, cmd->value, error, cap);
     case VIEWER_ACTION_GSM_RECORD:
         return decode_record(app, DECODE_GSM, 0.0, error, cap);
     case VIEWER_ACTION_LTE_RECORD:
@@ -708,6 +712,9 @@ int viewer_session_run(struct app *app) {
     /* The LTE analysis charts, persisted for the same reason. */
     double lte_charts_published_at = -1.0;
     struct lte_view_model lte_svm;
+    double nr_charts_published_at = -1.0;
+    /* Too large for a stack beside the others, and there is one session. */
+    static struct nr_view_model nr_svm;
 
     memset(&fm_svm, 0, sizeof(fm_svm));
     memset(&tetra_svm, 0, sizeof(tetra_svm));
@@ -715,6 +722,7 @@ int viewer_session_run(struct app *app) {
     memset(&adsb_svm, 0, sizeof(adsb_svm));
     memset(&gsm_svm, 0, sizeof(gsm_svm));
     memset(&lte_svm, 0, sizeof(lte_svm));
+    memset(&nr_svm, 0, sizeof(nr_svm));
     process_cpu_sample_now(&cpu_previous);
     loop_watch_begin(&watch, "");
 
@@ -1068,16 +1076,19 @@ int viewer_session_run(struct app *app) {
             /* And 5G, on the same gate. */
             if (viewer_link_wanted(&link, VIEWER_STREAM_NR_STATE)) {
                 struct nr_view_context nr_ctx;
-                struct nr_view_model nr_svm;
 
-                nr_ctx.band = nr_view_band();
+                nr_ctx.band = nr_view_band(app);
+                nr_ctx.band_count = nr_view_bands(app, nr_ctx.bands);
+                nr_ctx.elsewhere = app->nr.elsewhere;
+                nr_ctx.starved = app->nr.starved;
                 nr_ctx.centre_hz = app->applied.frequency_hz;
                 nr_ctx.receiver_mode = app->receiver_mode;
                 nr_ctx.can_start = nr_scan_can_start(app, nr_ctx.band);
                 nr_ctx.can_ask_sib1 = nr_scan_can_ask_sib1(
                     app->receiver_mode, app->device.rate_max_hz,
                     app->applied.sample_rate_hz);
-                nr_view_model_build(&app->nr.scan, &nr_ctx, &nr_svm);
+                nr_view_model_build(&app->nr.scan, &app->nr.watch, &nr_ctx,
+                                    &nr_svm);
                 viewer_link_publish_nr_state(&link, &nr_svm, now_ms);
             }
         }
@@ -1234,6 +1245,15 @@ int viewer_session_run(struct app *app) {
             viewer_link_publish_lte_scatter(&link, &lte_svm,
                                             rvm->tuning_generation, now_ms);
             lte_charts_published_at = now;
+        }
+
+        /* The 5G analysis charts, the same 4 Hz heartbeat. */
+        if (viewer_publish_due(VIEWER_STREAM_NR_PSS, spectrum_updated,
+                               now, nr_charts_published_at,
+                               VIEWER_SESSION_CHART_INTERVAL_SECONDS, 0)) {
+            viewer_link_publish_nr_charts(&link, &nr_svm,
+                                          rvm->tuning_generation, now_ms);
+            nr_charts_published_at = now;
         }
 
         if (viewer_publish_due(VIEWER_STREAM_LINK_HEALTH, spectrum_updated,

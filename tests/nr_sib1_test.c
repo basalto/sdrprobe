@@ -379,7 +379,7 @@ static void test_on_air(void) {
     sdr_dsp_convert_iq(&device, raw, got, air_i, air_q, magnitude, PAIRS);
     lte_decimate(air_i, air_q, PAIRS, 2, ni, nq, NR_SCAN_LOOK_PAIRS);
     count = nr_scan_references(nr_band_for_number(78), 3619e6, references);
-    found = nr_cell_search(ni, nq, NR_SCAN_LOOK_PAIRS, references, count,
+    found = nr_cell_search(ni, nq, NR_SCAN_LOOK_PAIRS, 30, references, count,
                            cells, 8, NULL);
     for (c = 0; c < 3; c++) {
         int n, k, read = 0, taken = 0;
