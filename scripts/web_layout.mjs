@@ -1294,7 +1294,7 @@ async function run() {
     ok(`${size.w}x${size.h}: LTE lists the carrier's cells and shows the one `
          + 'picked', whose && whose.here === '59 \u00b7 001-01|158'
          && whose.under && whose.picks === 'lte cell 158,lte any'
-         && whose.emptied === 'Cells here: none read yet',
+         && whose.emptied === 'Cells here: --',
        JSON.stringify(whose));
     ok(`${size.w}x${size.h}: an LTE scan lists whose each cell is`,
        whose && whose.listed === '1,not asked,--,--|2,001-01,7,9',

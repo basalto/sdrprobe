@@ -402,6 +402,23 @@ int lte_reference_power(const float *i_samples, const float *q_samples,
                         struct lte_reference_power *out);
 
 /*
+ * Reference power of this cell alone, where another sends its references on the
+ * same elements.
+ *
+ * The one above is then the power of both. Each has its own sequence, though.
+ * Divided by it, neighbouring references of the cell agree in phase and the
+ * other cell's do not, so what the products of neighbours add up to is mostly
+ * this cell's. A delay spread makes it read low: by 2 to 3 dB on two recorded
+ * cells and by 6 on a third, so the one above is better for a cell that shares
+ * with none. A cell put 14 dB under another came out within 4 dB. Returns 1
+ * when `rsrp_dbfs` is filled.
+ */
+int lte_own_reference_power(const float *i_samples, const float *q_samples,
+                            size_t pair_count, double sample_rate,
+                            float sample_full_scale,
+                            const struct lte_cell *cell, float *rsrp_dbfs);
+
+/*
  * PSS, then SSS, then the frame boundary. Returns 1 when a cell is found.
  *
  * How many whole subcarriers either way the search will look for the part of

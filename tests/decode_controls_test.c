@@ -86,7 +86,7 @@ void scan_select(struct app *a, int row) {
 }
 
 void lte_show_cell(struct app *a, int pci) {
-    a->lte.session.wanted_pci = pci;
+    a->lte.session.picked_pci = pci;
 }
 
 const struct nr_band *nr_view_band(void) {
@@ -297,13 +297,13 @@ static void test_lte_shows_a_cell_it_has_read(void) {
     app.lte.session.carrier_count = 1;
     app.lte.session.carrier[0].pci = 158;
     check_int("158", decode_lte_cell(&app, 158, error, sizeof(error)), 0);
-    check_int("is shown", app.lte.session.wanted_pci, 158);
+    check_int("is shown", app.lte.session.picked_pci, 158);
     check_int("157", decode_lte_cell(&app, 157, error, sizeof(error)), -1);
     check_str("is refused", error,
-              "cell 157 has not been read on this carrier");
-    check_int("and changes nothing", app.lte.session.wanted_pci, 158);
+              "cell 157 is not one of the cells listed here");
+    check_int("and changes nothing", app.lte.session.picked_pci, 158);
     check_int("any", decode_lte_cell(&app, -1, error, sizeof(error)), 0);
-    check_int("of them", app.lte.session.wanted_pci, -1);
+    check_int("of them", app.lte.session.picked_pci, -1);
     app.lte.scan.running = 1;
     check_int("not during a scan",
               decode_lte_cell(&app, 158, error, sizeof(error)), -1);

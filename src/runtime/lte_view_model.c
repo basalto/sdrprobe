@@ -56,6 +56,11 @@ static void say_here(const struct lte_view *lte, uint32_t centre_hz,
     const struct lte_session *s = &lte->session;
     int i;
 
+    /* The session keeps its list until it hears another carrier, and a scan
+       feeds it nothing. */
+    out->here_count = 0;
+    if (lte->scan.running || !lte_same_carrier(s->carrier_hz, centre_hz))
+        return;
     out->here_count = s->carrier_count;
     for (i = 0; i < s->carrier_count; i++) {
         struct lte_view_here *here = &out->here[i];
@@ -65,7 +70,7 @@ static void say_here(const struct lte_view *lte, uint32_t centre_hz,
 
         here->pci = s->carrier[i].pci;
         here->shown = s->cell_valid && s->cell.pci == here->pci;
-        here->picked = s->have_wanted && s->wanted_pci == here->pci;
+        here->picked = s->have_picked && s->picked_pci == here->pci;
         if (asked && asked->outcome == LTE_SIB1_ANSWERED)
             lte_sib1_operators(&asked->message, "", "-", here->operators,
                                sizeof(here->operators));
@@ -139,7 +144,7 @@ void lte_view_model_build(const struct lte_view *lte,
 
     if (s->cell_valid && s->have_over)
         snprintf(out->cell_under, sizeof(out->cell_under),
-                 "Measured with the stronger cell %d taken out.", s->over_pci);
+                 "Measured with cell %d taken out.", s->over_pci);
     say_here(lte, centre_hz, out);
 
     out->stats_valid = s->stats.valid;

@@ -1,6 +1,5 @@
 #include "tech/lte_hold.h"
 
-#include <stdlib.h>
 #include <string.h>
 
 void lte_hold_reset(struct lte_hold *h) {
@@ -11,10 +10,7 @@ void lte_hold_reset(struct lte_hold *h) {
 void lte_hold_begin(struct lte_hold *h, const struct lte_place *place) {
     if (!h || !place || !place->known)
         return;
-    /* A receiver reads one request back a hertz or two apart at two sample
-       rates. Half LTE's 100 kHz raster is another carrier. */
-    if (llabs((long long)h->carrier_hz - (long long)place->carrier_hz) >=
-        50000) {
+    if (!lte_same_carrier(h->carrier_hz, place->carrier_hz)) {
         lte_hold_reset(h);
         h->carrier_hz = place->carrier_hz;
     }

@@ -96,7 +96,9 @@ struct lte_session {
 
     /* 36.214's reference-signal measurements for the cell above, filled in the
        same block it was found, so the level always belongs to the identity
-       beside it. dBFS rather than dBm -- see struct lte_reference_power. */
+       beside it. Where another cell of the carrier sends its references on
+       the same elements it is lte_own_reference_power's. dBFS rather than dBm
+       -- see struct lte_reference_power. */
     struct lte_reference_power power;
     int power_valid;
     float port_coherence[LTE_PORT_COUNT];
@@ -126,11 +128,11 @@ struct lte_session {
     uint64_t pairs_since_look;
     int looked;
 
-    /* The one cell to report, or, with `have_wanted` 0, whichever the search
-       names. Forgotten with the carrier. */
-    int have_wanted;
-    int wanted_pci;
-    /* `cell` was measured with this stronger one taken out. */
+    /* The picked cell, the only one to report, or, with `have_picked` 0,
+       whichever the search names. Forgotten with the carrier. */
+    int have_picked;
+    int picked_pci;
+    /* `cell` was measured with this one taken out. */
     int have_over;
     int over_pci;
 
@@ -168,7 +170,7 @@ void lte_session_reset(struct lte_session *s);
 
 /* Report this cell of the carrier and no other, or with a negative `pci`
    whichever the search names. What was measured of the last one is dropped. */
-void lte_session_want(struct lte_session *s, uint32_t carrier_hz, int pci);
+void lte_session_pick(struct lte_session *s, uint32_t carrier_hz, int pci);
 
 /*
  * Feed one block of centred I/Q at `sample_rate`, which must be

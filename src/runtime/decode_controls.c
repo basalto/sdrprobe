@@ -190,7 +190,7 @@ int decode_lte_cell(struct app *app, int pci, char *error, size_t cap) {
     for (i = 0; i < s->carrier_count && s->carrier[i].pci != pci; i++)
         ;
     if (pci >= 0 && i == s->carrier_count) {
-        snprintf(error, cap, "cell %d has not been read on this carrier", pci);
+        snprintf(error, cap, "cell %d is not one of the cells listed here", pci);
         return -1;
     }
     lte_show_cell(app, pci);

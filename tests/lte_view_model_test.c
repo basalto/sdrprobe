@@ -533,6 +533,7 @@ static void test_the_cells_of_the_carrier(void) {
     check_int("none", m.here_count, 0);
     lte.session.cell_valid = 1;
     lte.session.cell.pci = 158;
+    lte.session.carrier_hz = 796000000u;
     lte.session.carrier_count = 2;
     lte.session.carrier[0].pci = 59;
     lte.session.carrier[1].pci = 158;
@@ -544,8 +545,8 @@ static void test_the_cells_of_the_carrier(void) {
     check_str("nor has it said whose it is", m.here[1].operators, "");
     check_str("and nothing was taken out", m.cell_under, "");
 
-    lte.session.have_wanted = 1;
-    lte.session.wanted_pci = 158;
+    lte.session.have_picked = 1;
+    lte.session.picked_pci = 158;
     lte.session.have_over = 1;
     lte.session.over_pci = 59;
     memset(&mib, 0, sizeof(mib));
@@ -560,9 +561,12 @@ static void test_the_cells_of_the_carrier(void) {
     check_int("and only that one", m.here[0].picked, 0);
     check_str("whose it is", m.here[1].operators, "001-01");
     check_str("what it was under", m.cell_under,
-              "Measured with the stronger cell 59 taken out.");
+              "Measured with cell 59 taken out.");
     m = build(801000000u);
-    check_str("an answer is about one carrier", m.here[1].operators, "");
+    check_int("a list is about one carrier", m.here_count, 0);
+    lte.scan.running = 1;
+    m = build(796000000u);
+    check_int("and a scan is on none", m.here_count, 0);
 }
 
 int main(void) {

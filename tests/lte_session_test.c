@@ -51,7 +51,10 @@ static int blanking;
    and the one cell asked for, or -1. */
 static struct lte_remainder copy;
 static struct lte_remainder *room;
-static int wanted = -1;
+static struct lte_trace trace;
+/* How much more of what is under the search's cell is added to each block. */
+static float raised;
+static int picked = -1;
 #define TEST_CARRIER 927500000u
 
 struct replay {
@@ -60,6 +63,7 @@ struct replay {
     int blanked;
     int named_330;
     int over;
+    float level[2];             /* summed: as it is, and with a cell out */
     int shown[504];
     int cells_found;
     int parity_passes;
@@ -68,6 +72,25 @@ struct replay {
     int pci_changes;
     int last_pci;
 };
+
+static void raise_the_weaker(size_t pairs) {
+    static struct lte_remainder left;
+    struct lte_cell cell;
+    struct lte_mib mib;
+    size_t n;
+
+    if (lte_cell_search(I, Q, pairs, RATE, &cell, NULL) != 1 ||
+        !lte_broadcast_read(I, Q, pairs, RATE, &cell, &mib, NULL, NULL))
+        return;
+    memcpy(left.i, I, pairs * sizeof(I[0]));
+    memcpy(left.q, Q, pairs * sizeof(Q[0]));
+    if (lte_cell_remove(left.i, left.q, pairs, RATE, &cell, &mib) != 0)
+        return;
+    for (n = 0; n < pairs; n++) {
+        I[n] += raised * left.i[n];
+        Q[n] += raised * left.q[n];
+    }
+}
 
 static int replay(const char *path, double rate, struct replay *out) {
     struct device_profile profile =
@@ -80,7 +103,7 @@ static int replay(const char *path, double rate, struct replay *out) {
     memset(out, 0, sizeof(*out));
     out->last_pci = -1;
     lte_session_reset(&session);
-    lte_session_want(&session, TEST_CARRIER, wanted);
+    lte_session_pick(&session, TEST_CARRIER, picked);
     if (!f) {
         check_skip(path);
         return 0;
@@ -100,10 +123,13 @@ static int replay(const char *path, double rate, struct replay *out) {
         pairs = sdr_dsp_convert_iq(&profile, raw, got, I, Q, M, BLOCK_PAIRS);
         if (blanking && lte_blank_this((int)block))
             out->blanked += lte_blank_primary(I, Q, pairs);
+        if (raised > 0.0f)
+            raise_the_weaker(pairs);
         out->blocks_fed++;
         lte_session_feed(&session, I, Q, pairs, rate, FULL_SCALE,
                          placing == UNPLACED ? NULL : &place,
-                         out->blocks_fed * BLOCK_PAIRS / RATE, room, NULL, &event);
+                         out->blocks_fed * BLOCK_PAIRS / RATE, room, &trace,
+                         &event);
         if (event.off_grid)
             out->off_grid++;
         if (event.cell_found) {
@@ -112,6 +138,7 @@ static int replay(const char *path, double rate, struct replay *out) {
             out->named_330 += session.cell.pci == 330;
             out->shown[session.cell.pci]++;
             out->over += session.have_over;
+            out->level[session.have_over] += session.power.rsrp_dbfs;
             if (session.cell.pci != out->last_pci) {
                 out->pci_changes++;
                 out->last_pci = session.cell.pci;
@@ -367,7 +394,6 @@ static void test_when_a_cell_is_held(void) {
     check_int("dropping the oldest", hold.cells[0].cell.pci, 101);
 }
 
-/* A block too short for a half-frame is its own answer. */
 /*
  * PCI 59 and 158 send one primary sequence at one instant, and the search names
  * 59 in every block. The other is found under it.
@@ -396,14 +422,16 @@ static void test_a_cell_under_another_is_listed(void) {
 }
 
 static void test_the_cell_asked_for_is_the_one_shown(void) {
-    struct lte_reference_power beside = {0};
+    float beside = 0.0f, carrier = 0.0f;
     struct replay r;
 
     placing = PLACED;
     room = &copy;
-    if (replay(two_cells, RATE, &r))
-        beside = session.power;
-    wanted = 158;
+    if (replay(two_cells, RATE, &r)) {
+        beside = lte_stat_mean(&session.stats.rsrp_dbfs);
+        carrier = session.power.rssi_dbfs;
+    }
+    picked = 158;
     if (replay(two_cells, RATE, &r)) {
         check_int("158 in every block", r.shown[158], r.blocks_fed);
         check_msg(r.messages >= r.blocks_fed - 2, "believed in %d of %d",
@@ -411,27 +439,60 @@ static void test_the_cell_asked_for_is_the_one_shown(void) {
         check_int("nobody else", r.pci_changes, 1);
         check_int("with another taken out", session.have_over, 1);
         check_int("which is 59", session.over_pci, 59);
-        check_msg(session.power.rsrp_dbfs < beside.rsrp_dbfs - 5.0f,
+        check_msg(lte_stat_mean(&session.stats.rsrp_dbfs) <
+                      beside - 1.0f,
                   "%.1f dBFS is the weaker one's, under %.1f",
-                  (double)session.power.rsrp_dbfs, (double)beside.rsrp_dbfs);
-        check_msg(fabsf(session.power.rssi_dbfs - beside.rssi_dbfs) < 1.5f,
+                  (double)lte_stat_mean(&session.stats.rsrp_dbfs),
+                  (double)beside);
+        check_msg(fabsf(session.power.rssi_dbfs - carrier) < 1.5f,
                   "%.1f dBFS is the whole carrier's, as in %.1f",
-                  (double)session.power.rssi_dbfs, (double)beside.rssi_dbfs);
+                  (double)session.power.rssi_dbfs, (double)carrier);
     }
-    wanted = 59;
+    picked = 59;
     if (replay(two_cells, RATE, &r)) {
         check_int("59 when it is asked for", r.shown[59], r.blocks_fed);
         check_int("needs nothing taken out", r.over, 0);
     }
     /* No other cell stands in for one that is not there. */
-    wanted = 157;
+    picked = 157;
     if (replay(two_cells, RATE, &r)) {
         check_int("157 is not there", r.cells_found, 0);
+        check_msg(trace.valid == 0,
+                  "and no chart is drawn of another");
         check_str("and that is said", session.status,
                   "Cell 157 was not found in the last block.");
         check_int("the two that are, are listed", session.carrier_count, 2);
     }
-    wanted = -1;
+    picked = -1;
+    room = NULL;
+    placing = UNPLACED;
+}
+
+/* The search does not always name the stronger. With 158 raised over 59 it still
+   names 59 in some blocks, and what 158 measures to does not depend on that. */
+static void test_a_level_does_not_depend_on_the_search(void) {
+    struct replay r;
+
+    placing = PLACED;
+    room = &copy;
+    raised = 1.0f;
+    if (replay(two_cells, RATE, &r))
+        check_msg(r.shown[59] > 0 && r.shown[158] > r.shown[59],
+                  "the search names 59 in %d and 158 in %d", r.shown[59],
+                  r.shown[158]);
+    picked = 158;
+    if (replay(two_cells, RATE, &r)) {
+        check_int("158 in every block", r.shown[158], r.blocks_fed);
+        check_msg(r.over > 0 && r.over < r.blocks_fed / 2,
+                  "59 is taken out in %d", r.over);
+        check_msg(r.over && fabsf(r.level[1] / r.over -
+                                  r.level[0] / (r.cells_found - r.over)) < 4.0f,
+                  "%.1f dBFS with it out and %.1f with it there",
+                  (double)(r.level[1] / r.over),
+                  (double)(r.level[0] / (r.cells_found - r.over)));
+    }
+    raised = 0.0f;
+    picked = -1;
     room = NULL;
     placing = UNPLACED;
 }
@@ -445,30 +506,31 @@ static void test_another_carrier_starts_over(void) {
 
     room = &copy;
     placing = PLACED;
-    wanted = 158;
+    picked = 158;
     if (replay(two_cells, RATE, &r)) {
         double now = session.cell_time;
 
         lte_session_feed(&session, zero, zero, BLOCK_PAIRS, RATE, FULL_SCALE,
                          &place, now + 1.0, room, NULL, &event);
         check_int("two hertz are the same one", session.carrier_count, 2);
-        check_int("and the same choice", session.have_wanted, 1);
+        check_int("and the same choice", session.have_picked, 1);
         lte_session_feed(&session, zero, zero, BLOCK_PAIRS, RATE, FULL_SCALE,
                          &place, now + LTE_SESSION_LISTED_SECONDS + 1.0, room,
                          NULL, &event);
         check_int("a cell long unread is not listed", session.carrier_count,
                   0);
-        check_int("and may still be wanted", session.have_wanted, 1);
+        check_int("and may still be the picked one", session.have_picked, 1);
         place.carrier_hz += 5000000;
         lte_session_feed(&session, zero, zero, BLOCK_PAIRS, RATE, FULL_SCALE,
                          &place, now + 32.0, room, NULL, &event);
-        check_int("but not on another carrier", session.have_wanted, 0);
+        check_int("but not on another carrier", session.have_picked, 0);
     }
-    wanted = -1;
+    picked = -1;
     placing = UNPLACED;
     room = NULL;
 }
 
+/* A block too short for a half-frame is its own answer. */
 static void test_a_short_block(void) {
     struct lte_session_event event;
     static float zero[LTE_HALF_FRAME_SAMPLES];
@@ -629,6 +691,7 @@ int main(void) {
     test_when_a_cell_is_held();
     test_a_cell_under_another_is_listed();
     test_the_cell_asked_for_is_the_one_shown();
+    test_a_level_does_not_depend_on_the_search();
     test_another_carrier_starts_over();
     test_a_short_block();
     test_the_statistics_follow_the_identity();

@@ -601,6 +601,9 @@ struct lte_view {
        same cell in every block, and a line each would bury the message. This
        is the printer's business, not the decode's, so it stays here. */
     int announced_pci;
+    /* And the carrier's other cells it has named, on this tuning. */
+    uint8_t announced_here[LTE_PCI_COUNT];
+    uint32_t announced_here_hz;
 
     /*
      * The receiver's tuning and rate before this view took them.

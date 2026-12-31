@@ -110,7 +110,7 @@ const LteView = (function () {
           + (c.picked ? ';border-color:#63e4aa' : '') + '">' + c.pci
           + (c.operators ? ' &middot; ' + escapeHtml(c.operators) : '')
           + '</button>').join('')
-      : 'none read yet');
+      : '--');
   }
 
   // A signature of what the scan rows show, so they rebuild only when the

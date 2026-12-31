@@ -147,8 +147,16 @@ a second, list what is there, and show the one picked.
   seconds after it last read.
 - A picked cell is the only one shown. In the blocks between looks it is found
   where the hold says it has to be, in what is left once the other is out.
-- Its RSRP and RS-SINR are of what is left, and its RSRQ is against the whole
-  block, so the stronger cell counts there and not in the RS-SINR.
+- Taking a cell out takes some of the other with it where the two send their
+  references on the same elements: 158 lost 8 dB when 59 went, and before that
+  its references held the power of both. So RSRP there is what agrees in phase
+  with the cell's own sequence, in the whole block
+  (`lte_own_reference_power()`). It put 158 2 dB under 59 in
+  `lte_b7_two_cells.bin` and 6 dB over it in
+  `lte_earfcn2950_20261230-171842.bin`, whichever the search had named.
+- RSRQ is against the whole block, so the other cell counts there.
+- A finished scan tunes to its first row and picks nothing. A drift re-check
+  does not feed the session, which would have forgotten the pick.
 - The cells listed are told to the SIB1 reader, so that one can be read from
   under another.
 

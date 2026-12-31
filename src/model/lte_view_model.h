@@ -147,7 +147,7 @@ struct lte_view_model {
     double crystal_ppm;
     int crystal_subcarriers;
     double cell_age_seconds;
-    /* The stronger cell on the same signals that was taken out of the samples
+    /* The cell on the same signals that was taken out of the samples
        to measure this one, or empty. */
     char cell_under[96];
 

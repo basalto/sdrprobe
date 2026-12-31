@@ -103,27 +103,20 @@ struct view_of {
     float full_scale;
 };
 
-static int on_carrier(const struct lte_session *s, uint32_t carrier_hz) {
-    long long apart = (long long)s->carrier_hz - (long long)carrier_hz;
-
-    /* As in lte_hold_begin. */
-    return apart > -50000 && apart < 50000;
-}
-
 static void forget_carrier(struct lte_session *s, uint32_t carrier_hz) {
     s->carrier_hz = carrier_hz;
     s->carrier_count = 0;
-    s->have_wanted = 0;
+    s->have_picked = 0;
     s->looked = 0;
 }
 
-void lte_session_want(struct lte_session *s, uint32_t carrier_hz, int pci) {
+void lte_session_pick(struct lte_session *s, uint32_t carrier_hz, int pci) {
     if (!s)
         return;
-    if (!on_carrier(s, carrier_hz))
+    if (!lte_same_carrier(s->carrier_hz, carrier_hz))
         forget_carrier(s, carrier_hz);
-    s->have_wanted = pci >= 0;
-    s->wanted_pci = pci;
+    s->have_picked = pci >= 0;
+    s->picked_pci = pci;
     s->looked = 0;
     s->cell_valid = s->mib_valid = s->have_over = 0;
     s->power_valid = s->port_coherence_valid = s->shape_valid = 0;
@@ -173,7 +166,7 @@ static void read_broadcast(const struct view_of *view, struct sighting *seen,
                                     trace);
 }
 
-/* What became of a cell's broadcast, once for each cell in a block. */
+/* What became of a cell's broadcast. */
 static void note(struct lte_session *s, const struct lte_place *place,
                  struct sighting *seen, double now) {
     if (!seen->read) {
@@ -256,8 +249,8 @@ static struct sighting first_cell(struct lte_session *s,
 
 /*
  * The carrier's other cells, in what is left once the first is out: all of
- * them when a look is due, and otherwise the wanted one alone where it has to
- * be. Returns the wanted one, or with nothing found.
+ * them when a look is due, and otherwise the picked one alone where it has to
+ * be. Returns the picked one, or with nothing found.
  */
 static struct sighting other_cells(struct lte_session *s,
                                    const struct view_of *block,
@@ -266,10 +259,10 @@ static struct sighting other_cells(struct lte_session *s,
                                    const struct sighting *first, int due,
                                    struct lte_remainder *room, double now) {
     struct lte_cell cells[LTE_MAX_CELLS_PER_CARRIER];
-    struct sighting wanted;
+    struct sighting picked;
     int count = 0, i;
 
-    memset(&wanted, 0, sizeof(wanted));
+    memset(&picked, 0, sizeof(picked));
     if (due) {
         s->looked = 1;
         s->pairs_since_look = 0;
@@ -288,25 +281,45 @@ static struct sighting other_cells(struct lte_session *s,
         read_broadcast(left, &seen, NULL);
         if (first->read)
             lte_remainder_share(room, block->i, block->q, &seen.cell);
-        note(s, place, &seen, now);
-        if (s->have_wanted && seen.read && seen.cell.pci == s->wanted_pci)
-            wanted = seen;
+        if (seen.read || !s->have_picked || seen.cell.pci != s->picked_pci)
+            note(s, place, &seen, now);
+        /* The picked one is tried again below when it does not read, and noted
+           there. */
+        if (s->have_picked && seen.cell.pci == s->picked_pci)
+            picked = seen;
     }
-    if (s->have_wanted && !wanted.found && place &&
-        s->wanted_pci != first->cell.pci) {
+    if (s->have_picked && !picked.read && s->picked_pci != first->cell.pci) {
         struct lte_hold_block where = { left->i, left->q, left->count,
-                                        left->rate, *place };
+                                        left->rate, { 0, 0, 0 } };
+        struct sighting held;
 
-        wanted.held = wanted.found =
-            lte_hold_find(&s->hold, &where, s->wanted_pci, &wanted.cell);
-        if (wanted.found) {
-            read_broadcast(left, &wanted, NULL);
+        memset(&held, 0, sizeof(held));
+        if (place)
+            where.place = *place;
+        held.held = held.found = place &&
+            lte_hold_find(&s->hold, &where, s->picked_pci, &held.cell);
+        if (held.found) {
+            read_broadcast(left, &held, NULL);
             if (first->read)
-                lte_remainder_share(room, block->i, block->q, &wanted.cell);
-            note(s, place, &wanted, now);
+                lte_remainder_share(room, block->i, block->q, &held.cell);
+            picked = held;
         }
+        if (picked.found)
+            note(s, place, &picked, now);
     }
-    return wanted;
+    return picked;
+}
+
+/* Whether another cell of the carrier sends references where the one shown does.
+   Those of its first two antennas are three subcarriers apart. */
+static int shares_references(const struct lte_session *s) {
+    int i;
+
+    for (i = 0; i < s->carrier_count; i++)
+        if (s->carrier[i].pci != s->cell.pci &&
+            s->carrier[i].pci % 3 == s->cell.pci % 3)
+            return 1;
+    return 0;
 }
 
 /* What the block's cell measures to. The carrier's own power is the whole
@@ -314,6 +327,7 @@ static struct sighting other_cells(struct lte_session *s,
 static void measure(struct lte_session *s, const struct view_of *block,
                     const struct view_of *view) {
     struct lte_reference_power whole;
+    float own;
 
     s->power_valid = lte_reference_power(view->i, view->q, view->count,
                                          view->rate, view->full_scale,
@@ -323,6 +337,16 @@ static void measure(struct lte_session *s, const struct view_of *block,
                             block->full_scale, &s->cell, &whole)) {
         s->power.rsrq_db += s->power.rssi_dbfs - whole.rssi_dbfs;
         s->power.rssi_dbfs = whole.rssi_dbfs;
+    }
+    /* There the power is that of both cells, and once the other is taken out
+       some of this one is gone too. Its own does not depend on which of them
+       the search named. */
+    if (s->power_valid && shares_references(s) &&
+        lte_own_reference_power(block->i, block->q, block->count, block->rate,
+                                block->full_scale, &s->cell, &own)) {
+        s->power.rsrq_db += own - s->power.rsrp_dbfs;
+        s->power.sinr_db += own - s->power.rsrp_dbfs;
+        s->power.rsrp_dbfs = own;
     }
     s->port_coherence_valid = lte_port_coherence(view->i, view->q, view->count,
                                                  view->rate, &s->cell,
@@ -337,9 +361,9 @@ static void measure(struct lte_session *s, const struct view_of *block,
    measured even when it refuses. */
 static void say_nothing_found(struct lte_session *s,
                               const struct sighting *first) {
-    if (s->have_wanted)
+    if (s->have_picked)
         snprintf(s->status, sizeof(s->status),
-                 "Cell %d was not found in the last block.", s->wanted_pci);
+                 "Cell %d was not found in the last block.", s->picked_pci);
     else if (first->cell.pss_correlation > 0.5f)
         snprintf(s->status, sizeof(s->status),
                  "A primary sequence at %.2f, but the secondary one only "
@@ -400,7 +424,7 @@ int lte_session_feed(struct lte_session *s, const float *i_samples,
     if (!can_search(s, &block, out))
         return 0;
 
-    if (place && !on_carrier(s, place->carrier_hz))
+    if (place && !lte_same_carrier(s->carrier_hz, place->carrier_hz))
         forget_carrier(s, place->carrier_hz);
     for (at = s->carrier_count - 1; at >= 0; at--)
         if (now - s->carrier[at].read_at > LTE_SESSION_LISTED_SECONDS)
@@ -409,12 +433,12 @@ int lte_session_feed(struct lte_session *s, const float *i_samples,
     s->pairs_since_look += pair_count;
 
     shown = first_cell(s, &block, place, now, trace);
-    elsewhere = s->have_wanted &&
-                !(shown.found && shown.cell.pci == s->wanted_pci);
+    elsewhere = s->have_picked &&
+                !(shown.found && shown.cell.pci == s->picked_pci);
     due = room && shown.found &&
           (!s->looked || s->pairs_since_look >= LTE_SESSION_LOOK_PAIRS);
     if (room && pair_count <= LTE_REMAINDER_PAIRS && (due || elsewhere)) {
-        struct sighting first = shown, wanted;
+        struct sighting first = shown, picked;
 
         if (first.read) {
             memcpy(room->i, i_samples, pair_count * sizeof(room->i[0]));
@@ -427,9 +451,9 @@ int lte_session_feed(struct lte_session *s, const float *i_samples,
                 first.read = 0;
             }
         }
-        wanted = other_cells(s, &block, &left, place, &first, due, room, now);
-        if (elsewhere && wanted.found) {
-            shown = wanted;
+        picked = other_cells(s, &block, &left, place, &first, due, room, now);
+        if (elsewhere && picked.found) {
+            shown = picked;
             view = &left;
             elsewhere = 0;
             draw(view, &shown, trace);
@@ -438,6 +462,9 @@ int lte_session_feed(struct lte_session *s, const float *i_samples,
     }
     if (!shown.found || elsewhere) {
         say_nothing_found(s, &shown);
+        /* The charts would be another cell's. */
+        if (elsewhere && trace)
+            memset(trace, 0, sizeof(*trace));
         return 0;
     }
 

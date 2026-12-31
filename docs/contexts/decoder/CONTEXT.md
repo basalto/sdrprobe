@@ -196,6 +196,11 @@ a later sample block by looking where its frames have to begin instead of by a
 cell search. It is measured in that block like any other.
 _Avoid_: Tracked cell, locked cell, remembered cell, serving cell
 
+**Picked cell**:
+The one cell of a carrier a reader has asked to be shown. While there is one, no
+other cell is reported in its place.
+_Avoid_: Wanted cell, selected cell, locked cell
+
 **Cyclic prefix**:
 The copy of a symbol's tail placed in front of it, nine or ten samples under
 the normal arrangement and thirty-two under the extended one. Which of the two
