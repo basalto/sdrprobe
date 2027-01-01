@@ -29,7 +29,7 @@ const AdsbView = (function () {
         trace: document.getElementById('adsb-trace'),
       };
       els.wfCtx = els.wf.getContext('2d');
-      els.charts.onclick = () => showCharts(!charting);
+      els.charts.onclick = () => analysis.flip();
       els.hold.onclick = () =>
         sendCommand(holding ? 'adsb hold off' : 'adsb hold on');
       els.record = createRecordButton(
@@ -83,37 +83,33 @@ const AdsbView = (function () {
   const BAR = '#a9c5d6';
   /* The window's ADS-B marker colour, {80, 220, 240}. */
   const MARKER_COLOR = '#50dcf0';
-  let charting = false;
   let holding = false;        // the server's, from the last adsb_state
   // The received span and the centre from the last receiver_state -- the
   // aircraft dots all sit on the one channel (x), separated only by age (y).
   let lastLowerHz = 0, lastUpperHz = 0, channelHz = 0;
-  // The stream set, swapped on the toggle. adsb_state is in both, so the
-  // funnel and log are always fed; the four chart streams and not the
-  // waterfall are the charts view's. Mutated in place.
-  const SIGNAL_STREAMS = ['adsb_state', 'waterfall'];
-  const CHART_STREAMS = ['adsb_state', 'adsb_landscape', 'adsb_confidence',
-                         'adsb_envelope', 'adsb_scatter'];
-  const streams = SIGNAL_STREAMS.slice();
 
-  function showCharts(on) {
-    const e = elements();
-    charting = on;
-    e.wfWrap.hidden = on;
-    e.wfWrap.style.display = on ? 'none' : 'flex';
-    e.grid.hidden = !on;
-    e.grid.style.display = on ? 'grid' : 'none';
-    e.hold.style.display = on ? '' : 'none';
-    e.trace.style.display = on ? '' : 'none';
-    e.charts.textContent = on ? 'Show waterfall' : 'Show charts';
-    const want = on ? CHART_STREAMS : SIGNAL_STREAMS;
-    streams.length = 0;
-    for (const s of want) streams.push(s);
-    if (typeof subscribeToActiveView === 'function') subscribeToActiveView();
-    resizeCanvases();
-    // The dots belong to the waterfall, so they clear with the charts.
-    renderMarkers();
-  }
+  const analysis = createChartSwitch({
+    signal: ['adsb_state', 'waterfall'],
+    charts: ['adsb_state', 'adsb_landscape', 'adsb_confidence',
+             'adsb_envelope', 'adsb_scatter'],
+    els() {
+      const e = elements();
+      return { button: e.charts, signal: e.wfWrap, grid: e.grid };
+    },
+    changed(on) {
+      elements().hold.style.display = on ? '' : 'none';
+      elements().trace.style.display = on ? '' : 'none';
+      resizeCanvases();
+      // The marks belong to the waterfall, so they go with it.
+      renderMarkers();
+    },
+    clear() {
+      drawLandscape([]);
+      drawConfidence([]);
+      drawEnvelope([]);
+      drawScatter([], []);
+    },
+  });
 
   function resizeCanvases() {
     const e = elements();
@@ -186,7 +182,7 @@ const AdsbView = (function () {
   // click survives), then reposition the dots every waterfall row.
   function renderMarkers() {
     const e = elements();
-    if (charting || lastUpperHz <= lastLowerHz) {
+    if (analysis.on || lastUpperHz <= lastLowerHz) {
       e.markers.innerHTML = ''; markerSig = null; return;
     }
     const at = lastLog.indexOf(selected);
@@ -211,7 +207,7 @@ const AdsbView = (function () {
   // centre panned out of view is hidden.
   function positionMarkers() {
     const e = elements();
-    if (charting) return;
+    if (analysis.on) return;
     const sampleRate = lastUpperHz - lastLowerHz;
     const cssH = measure(e.wf).height;
     if (sampleRate <= 0 || cssH <= 0 || e.wf.height <= 0) return;
@@ -318,7 +314,7 @@ const AdsbView = (function () {
   return {
     id: 'adsb',
     label: 'ADS-B',
-    streams: streams,
+    streams: analysis.streams,
     resize: resizeCanvases,
     mounted() {
       const e = elements();
@@ -328,7 +324,7 @@ const AdsbView = (function () {
         wfCanvas: e.wf,
         isActive: () => {
           const p = document.getElementById('panel-adsb');
-          if (!p || p.hidden || charting) return false;
+          if (!p || p.hidden || analysis.on) return false;
           const a = document.activeElement;
           return !(a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA'));
         },
@@ -383,15 +379,15 @@ const AdsbView = (function () {
       if (msg.kind === 'waterfall_row') {
         // A new row is one row's worth of time; the dots step down with it,
         // positioning only (no rebuild), so a click in flight survives.
-        if (!charting) chart.renderRow(msg.row, msg.at);
+        if (!analysis.on) chart.renderRow(msg.row, msg.at);
       } else if (msg.kind === 'adsb_landscape') {
-        if (charting) drawLandscape(msg.data);
+        if (analysis.on) drawLandscape(msg.data);
       } else if (msg.kind === 'adsb_confidence') {
-        if (charting) drawConfidence(msg.data);
+        if (analysis.on) drawConfidence(msg.data);
       } else if (msg.kind === 'adsb_envelope') {
-        if (charting) drawEnvelope(msg.data);
+        if (analysis.on) drawEnvelope(msg.data);
       } else if (msg.kind === 'adsb_scatter') {
-        if (charting) drawScatter(msg.x, msg.y);
+        if (analysis.on) drawScatter(msg.x, msg.y);
       } else if (msg.kind === 'state') {
         if (msg.state.type === 'adsb_state') renderState(msg.state);
         else if (msg.state.type === 'receiver_state') {

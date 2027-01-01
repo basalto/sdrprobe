@@ -43,7 +43,7 @@ const NrView = (function () {
       };
       for (const key of ['pss', 'sss', 'channel', 'index', 'scatter'])
         els.cc[key] = document.getElementById('nr-c-' + key);
-      els.charts.onclick = () => showCharts(!charting);
+      els.charts.onclick = () => analysis.flip();
       els.bands.onclick = (ev) => {
         if (ev.target.dataset.band)
           sendCommand('nr band ' + ev.target.dataset.band);
@@ -64,8 +64,6 @@ const NrView = (function () {
   // What the rows show, so that they are rebuilt only when that changes.
   let rowSig = null, bandSig = null;
   let last = null;
-  // Whether there is anything for the charts to be of.
-  let measured = false;
   // The cell the receiver was on when the page last heard, so that the panel
   // goes along when it moves.
   let watched = null;
@@ -76,29 +74,25 @@ const NrView = (function () {
 
   const chart = createFreqChart({ retune: true });
 
-  // Swapped on the toggle: nr_state is in both, and the waterfall is not sent
-  // while the charts are up. Mutated in place.
-  const SIGNAL_STREAMS = ['nr_state', 'waterfall'];
-  const CHART_STREAMS = ['nr_state', 'nr_pss', 'nr_sss', 'nr_channel',
-                         'nr_index', 'nr_scatter'];
-  const streams = SIGNAL_STREAMS.slice();
-  let charting = false;
-
-  function showCharts(on) {
-    const e = elements();
-    charting = on;
-    e.wfWrap.hidden = on;
-    e.wfWrap.style.display = on ? 'none' : 'flex';
-    e.grid.hidden = !on;
-    e.grid.style.display = on ? 'grid' : 'none';
-    e.charts.textContent = on ? 'Show waterfall' : 'Show charts';
-    streams.length = 0;
-    for (const name of on ? CHART_STREAMS : SIGNAL_STREAMS) streams.push(name);
-    if (typeof subscribeToActiveView === 'function') subscribeToActiveView();
-    resizeCanvases();
-    if (on) clearCharts();
-    renderMarkers();
-  }
+  const analysis = createChartSwitch({
+    signal: ['nr_state', 'waterfall'],
+    charts: ['nr_state', 'nr_pss', 'nr_sss', 'nr_channel', 'nr_index',
+             'nr_scatter'],
+    els() {
+      const e = elements();
+      return { button: e.charts, signal: e.wfWrap, grid: e.grid };
+    },
+    changed() {
+      resizeCanvases();
+      // The marks belong to the waterfall, so they go with it.
+      renderMarkers();
+    },
+    clear() {
+      for (const kind in SERIES)
+        drawSeriesChart(elements().cc[SERIES[kind].key], [], SERIES[kind]);
+      drawScatter([], []);
+    },
+  });
 
   function resizeCanvases() {
     const e = elements();
@@ -133,14 +127,6 @@ const NrView = (function () {
     drawPointsChart(elements().cc.scatter, x, y, { xMax: 2, yMax: 2,
       round: true, color: TRACE,
       name: (i, q) => 'I ' + i.toFixed(2) + '   Q ' + q.toFixed(2) });
-  }
-
-  // Nothing is sent while there is nothing measured, so what a chart had of
-  // the last cell would stay under the next one's name.
-  function clearCharts() {
-    for (const kind in SERIES)
-      drawSeriesChart(elements().cc[SERIES[kind].key], [], SERIES[kind]);
-    drawScatter([], []);
   }
 
   function chartCell(key, label) {
@@ -188,8 +174,6 @@ const NrView = (function () {
     renderBands(s);
     marks = s.marks;
     renderMarkers();
-    if (measured && !s.measured) clearCharts();
-    measured = s.measured;
     last = s;
     renderCells(s);
   }
@@ -236,9 +220,9 @@ const NrView = (function () {
     const now = on ? keyOf(on) : null;
     if (now !== watched) {
       watched = now;
-      clearCharts();
       if (now) selected = now;
     }
+    analysis.of(now + (s.measured ? ' measured' : ''));
     // The first until the reader picks one, and again if theirs is dropped.
     const at = Math.max(0, s.cells.findIndex((c) => keyOf(c) === selected));
     renderCell(s, s.cells[at]);
@@ -263,7 +247,7 @@ const NrView = (function () {
   return {
     id: 'nr',
     label: '5G',
-    streams: streams,
+    streams: analysis.streams,
     resize: resizeCanvases,
     mounted() {
       const e = elements();
@@ -271,7 +255,7 @@ const NrView = (function () {
         wfCanvas: e.wf,
         isActive: () => {
           const p = document.getElementById('panel-nr');
-          if (!p || p.hidden || charting) return false;
+          if (!p || p.hidden || analysis.on) return false;
           const a = document.activeElement;
           return !(a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA'));
         },

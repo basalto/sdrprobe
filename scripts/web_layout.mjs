@@ -1369,6 +1369,82 @@ async function run() {
     ok(`${size.w}x${size.h}: LTE says whose cell it is, or why not`,
        whose && whose.reading && whose.answered && whose.gone
          && whose.sent === 'lte again', JSON.stringify(whose));
+    // Every decode view has the one switch: it changes what is drawn and what
+    // is asked for, and a chart does not outlive what it was measured on.
+    const switched = await evaluate(`(function(){
+      const q=(id)=>document.getElementById(id), out={};
+      const none={min:0,mean:0,max:0,count:0}, stats={};
+      for (const n of ['frequency_khz','pss','sss','rsrp_dbfs','rsrq_db',
+                       'sinr_db','delay_ns','spread_ns','drift_hz','ports'])
+        stats[n]=none;
+      const silent={offer:'--',no_list:'--',frequencies:[]};
+      const st=(v,o)=>v.render({kind:'state',state:o});
+      const tuned=(v)=>(n)=>st(v,{type:'receiver_state',live:true,
+        center_hz:4e8+n*1e6,sample_rate_hz:2e6,recording:{}});
+      // Another channel, or the next message about the same one.
+      const gsm=(n)=>st(GsmView,{type:'gsm_state',sch:'idle',bcch:'none',
+        channels:'',neighbours:'',arfcn:60+n,carrier_hz:9.4e8+n*2e5,
+        have_scan:false,scanning:false,step:1,step_count:9});
+      // The same carrier, and a cell the search has not named there.
+      const lte=(n)=>st(LteView,{type:'lte_state',bands:[],found:[],
+        findings:[],stats,on_grid:true,cell_valid:n===1,pci:n===1?59:0,
+        marker:n===1?'PCI 59':'',marker_hz:n===1?8e8:0,crystal_ppm:0,
+        cell_age_seconds:0,mib_valid:false,sib1_valid:false,sib1_note:'',
+        sib1_reading:false,sib1_can_read_again:false,centre_hz:8e8,nr:silent,
+        here:[],blocks:{note:'',rows:[]}});
+      const nr=(n)=>st(NrView,{type:'nr_state',band:78,lower_hz:3.3e9,
+        upper_hz:3.8e9,can_start:true,scanning:false,ended_badly:false,note:'',
+        marks:[],watch_note:'',other_note:'',measured:true,bands:[],
+        measures:[],facts_said:0,fact_names:[],cells:[{hz:3.5e9,pci:n,pss:0.5,
+        sss:0.5,broadcast:'read',operators_read:false,operators:'',
+        tracking_areas:'',cell_identities:'',facts:[],entry:0,watched:true,
+        sib1_says:'',blocks:{note:'',rows:[]}}]});
+      const views=[
+        ['gsm',GsmView,gsm,{kind:'gsm_corr',data:[0,1,0]},'gsm-c-corr'],
+        ['adsb',AdsbView,tuned(AdsbView),
+         {kind:'adsb_confidence',data:[0,1,0]},'adsb-c-conf'],
+        ['tetra',TetraView,tuned(TetraView),
+         {kind:'tetra_profile',profile:[0,1,0]},'tetra-c-profile'],
+        ['srd',SrdView,tuned(SrdView),{kind:'srd_chips',chips:[0,1,0]},
+         'srd-c-chips'],
+        ['lte',LteView,lte,{kind:'lte_pss',data:[0,1,0]},'lte-c-pss'],
+        ['nr',NrView,nr,{kind:'nr_pss',data:[0,1,0]},'nr-c-pss'],
+        ['fm',FmView,tuned(FmView),{kind:'fm_audio',wave:[0,1,0]},
+         'fm-c-wave']];
+      for (const [id,view,subject,chart,canvas] of views) {
+        const drawn=()=>(q(canvas).series||{data:[]}).data.length;
+        const main=q(id==='fm'?'fm-main':id+'-waterfall-wrap');
+        const look=()=>[main.style.display,main.hidden,
+          q(id+'-charts-grid').style.display,q(id+'-charts-grid').hidden,
+          view.streams.includes('waterfall'),
+          view.streams.includes(chart.kind),
+          q(id+'-charts').textContent].join();
+        const said=[look()];
+        subject(1);
+        q(id+'-charts').click(); said.push(look());
+        view.render(chart); said.push(drawn());
+        subject(1); said.push(drawn());
+        subject(2); said.push(drawn());
+        view.render(chart);
+        q(id+'-charts').click(); said.push(look());
+        // Nothing is drawn behind the waterfall, so what was there goes.
+        q(id+'-charts').click(); said.push(drawn());
+        q(id+'-charts').click();
+        out[id]=said.join('|');
+      }
+      return out; })()`);
+    for (const id of ['gsm', 'adsb', 'tetra', 'srd', 'lte', 'nr', 'fm']) {
+      const open = id === 'gsm' ? 'Show burst charts' : 'Show charts';
+      const back = id === 'fm' ? 'Show signal' : 'Show waterfall';
+      const signal = 'flex,false,none,true,true,false,' + open;
+      ok(`${size.w}x${size.h}: ${id} switches to its charts and back, and a `
+           + 'chart goes with what it was of',
+         switched && switched[id] === [signal,
+           'none,true,grid,false,false,true,' + back, 3, 3,
+           // These two draw the last frame heard, wherever that was.
+           id === 'adsb' || id === 'srd' ? 3 : 0, signal, 0]
+             .join('|'), JSON.stringify(switched && switched[id]));
+    }
     // Over the real link: a capture has no lock, so this is refused.
     await evaluate(`sendCommand('calibrate stage'); true`);
     await sleep(500);

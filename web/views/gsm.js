@@ -39,7 +39,7 @@ const GsmView = (function () {
       };
       els.wfCtx = els.wf.getContext('2d');
       els.scanCtx = els.scan.getContext('2d');
-      els.charts.onclick = () => showCharts(!charting);
+      els.charts.onclick = () => analysis.flip();
       els.record = createRecordButton(
         document.getElementById('gsm-record'), () => 'gsm record');
       els.rescan.onclick = () => sendCommand(
@@ -70,35 +70,33 @@ const GsmView = (function () {
   const TRACE = '#5adcc8';
   const GSMBAR = '#a9c5d6';
   const OPTIONS = ['filter', 'fncfo', 'trellis'];
-  let charting = false;
   // The window's own starting choice (view_gsm_defaults()).
   let amplitude = true, derotated = false;
   let lastSymbols = null;
-  // The stream set, swapped on the toggle. gsm_state is in both, so the
-  // readouts and scan are always fed; the four chart streams and not the
-  // waterfall are the charts view's. Mutated in place.
-  const SIGNAL_STREAMS = ['gsm_state', 'waterfall'];
-  const CHART_STREAMS = ['gsm_state', 'gsm_corr', 'gsm_soft', 'gsm_phase',
-                         'gsm_scatter'];
-  const streams = SIGNAL_STREAMS.slice();
 
-  function showCharts(on) {
-    const e = elements();
-    charting = on;
-    e.wfWrap.hidden = on;
-    e.wfWrap.style.display = on ? 'none' : 'flex';
-    e.grid.hidden = !on;
-    e.grid.style.display = on ? 'grid' : 'none';
-    e.drawing.style.display = on ? '' : 'none';
-    e.charts.textContent = on ? 'Show waterfall' : 'Show burst charts';
-    const want = on ? CHART_STREAMS : SIGNAL_STREAMS;
-    streams.length = 0;
-    for (const s of want) streams.push(s);
-    if (typeof subscribeToActiveView === 'function') subscribeToActiveView();
-    resizeCanvases();
-    // The mark belongs to the waterfall, so it clears with the charts.
-    renderMarkers();
-  }
+  const analysis = createChartSwitch({
+    signal: ['gsm_state', 'waterfall'],
+    charts: ['gsm_state', 'gsm_corr', 'gsm_soft', 'gsm_phase',
+             'gsm_scatter'],
+    open: 'Show burst charts',
+    els() {
+      const e = elements();
+      return { button: e.charts, signal: e.wfWrap, grid: e.grid };
+    },
+    changed(on) {
+      elements().drawing.style.display = on ? '' : 'none';
+      resizeCanvases();
+      // The marks belong to the waterfall, so they go with it.
+      renderMarkers();
+    },
+    clear() {
+      lastSymbols = null;
+      drawCorr([]);
+      drawSoft([]);
+      drawPhase([]);
+      drawScatter();
+    },
+  });
 
   function resizeCanvases() {
     const e = elements();
@@ -112,7 +110,7 @@ const GsmView = (function () {
       const b = measure(g.c);
       fitCanvas(g.c, b.width, b.height);
     }
-    if (charting) drawScatter();
+    if (analysis.on) drawScatter();
   }
 
   function clearChart(x, w, h) {
@@ -222,7 +220,7 @@ const GsmView = (function () {
   function renderMarkers() {
     const e = elements();
     const pct = chart.markerPercent(markerHz);
-    if (charting || !markerLabel || pct === null) {
+    if (analysis.on || !markerLabel || pct === null) {
       e.markers.innerHTML = '';
       return;
     }
@@ -303,6 +301,7 @@ const GsmView = (function () {
     // The inspected-channel mark: its frequency and a label chosen the way the
     // window chooses it -- BSIC once the SCH has decoded, ARFCN until then.
     markerHz = s.carrier_hz || 0;
+    analysis.of(markerHz);
     markerLabel = markerHz > 0
       ? (s.sch === 'decoded' ? 'BSIC ' + s.bsic : 'ARFCN ' + s.arfcn)
       : '';
@@ -372,7 +371,7 @@ const GsmView = (function () {
     // two views, rather than a `gsm_waterfall` carrying identical bytes under
     // another name. `receiver_state` gives the span that axis is labelled
     // from, and the shell always subscribes to it.
-    streams: streams,
+    streams: analysis.streams,
     resize: resizeCanvases,
     mounted() {
       const e = elements();
@@ -380,7 +379,7 @@ const GsmView = (function () {
         wfCanvas: e.wf,
         isActive: () => {
           const p = document.getElementById('panel-gsm');
-          if (!p || p.hidden || charting) return false;
+          if (!p || p.hidden || analysis.on) return false;
           const a = document.activeElement;
           return !(a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA'));
         },
@@ -443,16 +442,16 @@ const GsmView = (function () {
       + '</div>',
     render(msg) {
       if (msg.kind === 'waterfall_row') {
-        if (!charting) chart.renderRow(msg.row, msg.at);
+        if (!analysis.on) chart.renderRow(msg.row, msg.at);
       } else if (msg.kind === 'gsm_corr') {
-        if (charting) drawCorr(msg.data);
+        if (analysis.on) drawCorr(msg.data);
       } else if (msg.kind === 'gsm_soft') {
-        if (charting) drawSoft(msg.data);
+        if (analysis.on) drawSoft(msg.data);
       } else if (msg.kind === 'gsm_phase') {
-        if (charting) drawPhase(msg.data);
+        if (analysis.on) drawPhase(msg.data);
       } else if (msg.kind === 'gsm_scatter') {
         lastSymbols = msg;
-        if (charting) drawScatter();
+        if (analysis.on) drawScatter();
       } else if (msg.kind === 'state') {
         if (msg.state.type === 'gsm_state') renderState(msg.state);
         else if (msg.state.type === 'receiver_state') {

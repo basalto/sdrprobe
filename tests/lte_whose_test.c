@@ -405,6 +405,28 @@ static void test_a_tuning_refused(void) {
               "");
 }
 
+/* No block is searched for the view while a scan runs, so what its charts had
+   would be sent again all the way through it. */
+static void test_a_scan_takes_the_charts_with_the_cell(void) {
+    static const struct carrier band[] = { { 796000000, 1, 1, 1, 0, 1 } };
+    struct lte_session *s = &app.lte.session;
+    int way;
+
+    for (way = 0; way < 2; way++) {
+        begin(band, 1);
+        s->cell_valid = s->mib_valid = 1;
+        s->port_coherence_valid = app.lte.trace.valid = 1;
+        if (way == 0)
+            lte_scan_begin(&app, 20, LTE_SCAN_FOR_OPERATORS, clock_now);
+        else
+            lte_choose_band(&app, 0);
+        check_int("the cell is gone", s->cell_valid || s->mib_valid, 0);
+        check_int("its search with it", app.lte.trace.valid, 0);
+        check_int("and its antennas", s->port_coherence_valid, 0);
+        scan_stop(&app);
+    }
+}
+
 static void test_a_whole_scan(void) {
     static const struct carrier band[] = {
         { 796000000, 28, 1, 1, 0, 1 },
@@ -559,6 +581,7 @@ int main(void) {
     test_no_blocks();
     test_held_still();
     test_a_tuning_refused();
+    test_a_scan_takes_the_charts_with_the_cell();
     test_a_whole_scan();
     test_an_answer_after_the_scan();
     return check_report("an LTE band scan moving the receiver");

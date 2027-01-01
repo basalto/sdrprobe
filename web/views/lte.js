@@ -45,7 +45,7 @@ const LteView = (function () {
         nr: document.getElementById('lte-nr'),
       };
       els.wfCtx = els.wf.getContext('2d');
-      els.charts.onclick = () => showCharts(!charting);
+      els.charts.onclick = () => analysis.flip();
       els.record = createRecordButton(
         document.getElementById('lte-record'), () => 'lte record');
       // The scan list is empty
@@ -165,7 +165,6 @@ const LteView = (function () {
 
   const TRACE = '#5adcc8';
   const LTEBAR = '#a9c5d6';
-  let charting = false;
   // What the last lte_state said the band walk is doing, so the Scan button
   // knows whether its next press starts or stops one.
   let scanning = false;
@@ -175,31 +174,25 @@ const LteView = (function () {
   // found (a marker is a claim that something is there).
   let lastLowerHz = 0, lastUpperHz = 0;
   let markerHz = 0, markerLabel = '';
-  // The stream set, swapped on the toggle. lte_state is in both, so the three
-  // panels are always fed; the five chart streams and not the waterfall are
-  // the charts view's. Mutated in place.
-  const SIGNAL_STREAMS = ['lte_state', 'waterfall'];
-  const CHART_STREAMS = ['lte_state', 'lte_pss', 'lte_sss', 'lte_channel',
-                         'lte_ports', 'lte_scatter'];
-  const streams = SIGNAL_STREAMS.slice();
 
-  function showCharts(on) {
-    const e = elements();
-    charting = on;
-    e.wfWrap.hidden = on;
-    e.wfWrap.style.display = on ? 'none' : 'flex';
-    e.grid.hidden = !on;
-    e.grid.style.display = on ? 'grid' : 'none';
-    e.charts.textContent = on ? 'Show waterfall' : 'Show charts';
-    const want = on ? CHART_STREAMS : SIGNAL_STREAMS;
-    streams.length = 0;
-    for (const s of want) streams.push(s);
-    if (typeof subscribeToActiveView === 'function') subscribeToActiveView();
-    resizeCanvases();
-    // The mark belongs to the waterfall, so it clears with the charts and
-    // comes back with the signal view.
-    renderMarkers();
-  }
+  const analysis = createChartSwitch({
+    signal: ['lte_state', 'waterfall'],
+    charts: ['lte_state', 'lte_pss', 'lte_sss', 'lte_channel',
+             'lte_ports', 'lte_scatter'],
+    els() {
+      const e = elements();
+      return { button: e.charts, signal: e.wfWrap, grid: e.grid };
+    },
+    changed() {
+      resizeCanvases();
+      // The marks belong to the waterfall, so they go with it.
+      renderMarkers();
+    },
+    clear() {
+      for (const key in SERIES) drawSeries(key, []);
+      drawScatter([], []);
+    },
+  });
 
   function resizeCanvases() {
     const e = elements();
@@ -273,7 +266,7 @@ const LteView = (function () {
   function renderMarkers() {
     const e = elements();
     const pct = chart.markerPercent(markerHz);
-    if (charting || !markerLabel || pct === null) {
+    if (analysis.on || !markerLabel || pct === null) {
       e.markers.innerHTML = '';
       return;
     }
@@ -336,6 +329,8 @@ const LteView = (function () {
     markerLabel = s.marker || '';
     markerHz = s.marker_hz || 0;
     renderMarkers();
+    // The mark names the cell, and is empty where there is none.
+    analysis.of(s.centre_hz + markerLabel);
 
     e.head.textContent = 'LTE   '
       + (s.earfcn ? 'EARFCN ' + s.earfcn : 'off the EARFCN raster')
@@ -489,7 +484,7 @@ const LteView = (function () {
   return {
     id: 'lte',
     label: 'LTE',
-    streams: streams,
+    streams: analysis.streams,
     resize: resizeCanvases,
     mounted() {
       const e = elements();
@@ -497,7 +492,7 @@ const LteView = (function () {
         wfCanvas: e.wf,
         isActive: () => {
           const p = document.getElementById('panel-lte');
-          if (!p || p.hidden || charting) return false;
+          if (!p || p.hidden || analysis.on) return false;
           const a = document.activeElement;
           return !(a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA'));
         },
@@ -581,17 +576,17 @@ const LteView = (function () {
       + '</div>',
     render(msg) {
       if (msg.kind === 'waterfall_row') {
-        if (!charting) chart.renderRow(msg.row, msg.at);
+        if (!analysis.on) chart.renderRow(msg.row, msg.at);
       } else if (msg.kind === 'lte_pss') {
-        if (charting) drawSeries('pss', msg.data);
+        if (analysis.on) drawSeries('pss', msg.data);
       } else if (msg.kind === 'lte_sss') {
-        if (charting) drawSeries('sss', msg.data);
+        if (analysis.on) drawSeries('sss', msg.data);
       } else if (msg.kind === 'lte_channel') {
-        if (charting) drawSeries('channel', msg.data);
+        if (analysis.on) drawSeries('channel', msg.data);
       } else if (msg.kind === 'lte_ports') {
-        if (charting) drawSeries('ports', msg.data);
+        if (analysis.on) drawSeries('ports', msg.data);
       } else if (msg.kind === 'lte_scatter') {
-        if (charting) drawScatter(msg.x, msg.y);
+        if (analysis.on) drawScatter(msg.x, msg.y);
       } else if (msg.kind === 'state') {
         if (msg.state.type === 'lte_state') renderState(msg.state);
         else if (msg.state.type === 'receiver_state') {

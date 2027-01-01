@@ -31,7 +31,7 @@ const TetraView = (function () {
         rows: document.getElementById('tetra-rows'),
         count: document.getElementById('tetra-count'),
       };
-      els.charts.onclick = () => showCharts(!charting);
+      els.charts.onclick = () => analysis.flip();
       // Click an identity row to select it -- the window's own log-row click
       // (`selected_log`), a reader's cursor that touches nothing on the air, so
       // it stays in the browser rather than travelling as a command. The rows
@@ -66,43 +66,35 @@ const TetraView = (function () {
   const TRACE = '#5adcc8';
   const BAR = '#a9c5d6';
 
-  let charting = false;
   /* The window's TETRA marker colour, {80, 220, 240}. */
   const MARKER_COLOR = '#50dcf0';
   // The carrier frequency the single mark sits on, and the identity label from
   // the last tetra_state. The mark is placed through the chart so it follows a
   // zoom; lastLowerHz/Upper feed only the text caption.
   let lastLowerHz = 0, lastUpperHz = 0, markerHz = 0, markerLabel = '';
-  // The stream set, swapped on the toggle: the signal view wants the
-  // waterfall, the charts view the two analysis streams -- and not the
-  // waterfall, hidden then and the page's largest stream. tetra_state is in
-  // both, so the identity and log are always fed. Mutated in place so the
-  // registry's reference stays valid.
-  const SIGNAL_STREAMS = ['tetra_state', 'waterfall'];
-  const CHART_STREAMS = ['tetra_state', 'tetra_scatter', 'tetra_profile'];
-  const streams = SIGNAL_STREAMS.slice();
 
   // The waterfall, its axes and the zoom/pan/scale gestures (lib/freqchart.js),
   // the same controller the Scope uses -- retune on, so a pan past the edge
   // moves the receiver (the server refuses it over a capture).
   const chart = createFreqChart({ retune: true });
 
-  function showCharts(on) {
-    const e = elements();
-    charting = on;
-    e.wfWrap.hidden = on;
-    e.wfWrap.style.display = on ? 'none' : 'flex';
-    e.grid.hidden = !on;
-    e.grid.style.display = on ? 'grid' : 'none';
-    e.charts.textContent = on ? 'Show waterfall' : 'Show charts';
-    const want = on ? CHART_STREAMS : SIGNAL_STREAMS;
-    streams.length = 0;
-    for (const s of want) streams.push(s);
-    if (typeof subscribeToActiveView === 'function') subscribeToActiveView();
-    resizeCanvases();
-    // The mark belongs to the waterfall, so it clears with the charts.
-    renderMarkers();
-  }
+  const analysis = createChartSwitch({
+    signal: ['tetra_state', 'waterfall'],
+    charts: ['tetra_state', 'tetra_scatter', 'tetra_profile'],
+    els() {
+      const e = elements();
+      return { button: e.charts, signal: e.wfWrap, grid: e.grid };
+    },
+    changed() {
+      resizeCanvases();
+      // The marks belong to the waterfall, so they go with it.
+      renderMarkers();
+    },
+    clear() {
+      drawPhase([], []);
+      drawProfile([]);
+    },
+  });
 
   function resizeCanvases() {
     const e = elements();
@@ -140,6 +132,7 @@ const TetraView = (function () {
     chart.setCaption(axis, (lastLowerHz / 1e6).toFixed(3) + ' - '
       + (lastUpperHz / 1e6).toFixed(3) + ' MHz   (newest at top)');
     chart.onReceiver(state);
+    analysis.of(state.center_hz);
     renderMarkers();
   }
 
@@ -151,7 +144,7 @@ const TetraView = (function () {
   function renderMarkers() {
     const e = elements();
     const pct = chart.markerPercent(markerHz);
-    if (charting || !markerLabel || pct === null) {
+    if (analysis.on || !markerLabel || pct === null) {
       e.markers.innerHTML = '';
       return;
     }
@@ -241,7 +234,7 @@ const TetraView = (function () {
   return {
     id: 'tetra',
     label: 'TETRA',
-    streams: streams,
+    streams: analysis.streams,
     resize: resizeCanvases,
     mounted() {
       const e = elements();
@@ -249,7 +242,7 @@ const TetraView = (function () {
         wfCanvas: e.wf,
         isActive: () => {
           const p = document.getElementById('panel-tetra');
-          if (!p || p.hidden || charting) return false;
+          if (!p || p.hidden || analysis.on) return false;
           const a = document.activeElement;
           return !(a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA'));
         },
@@ -298,11 +291,11 @@ const TetraView = (function () {
       + '<tbody id="tetra-rows"></tbody></table></div>',
     render(msg) {
       if (msg.kind === 'waterfall_row') {
-        if (!charting) chart.renderRow(msg.row, msg.at);
+        if (!analysis.on) chart.renderRow(msg.row, msg.at);
       } else if (msg.kind === 'tetra_scatter') {
-        if (charting) drawPhase(msg.x, msg.y);
+        if (analysis.on) drawPhase(msg.x, msg.y);
       } else if (msg.kind === 'tetra_profile') {
-        if (charting) drawProfile(msg.profile);
+        if (analysis.on) drawProfile(msg.profile);
       } else if (msg.kind === 'state') {
         if (msg.state.type === 'tetra_state') renderState(msg.state);
         else if (msg.state.type === 'receiver_state') renderAxis(msg.state);

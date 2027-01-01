@@ -25,7 +25,7 @@ const SrdView = (function () {
         count: document.getElementById('srd-count'),
       };
       els.wfCtx = els.wf.getContext('2d');
-      els.charts.onclick = () => showCharts(!charting);
+      els.charts.onclick = () => analysis.flip();
       els.record = createRecordButton(document.getElementById('srd-record'),
         () => 'srd record '
           + document.getElementById('srd-seconds').value.trim(), 'Record');
@@ -78,7 +78,6 @@ const SrdView = (function () {
 
   const TRACE = '#5adcc8';
   const BAR = '#a9c5d6';
-  let charting = false;
   let tuneField = null;
   // The received span, from the last receiver_state -- the transmission marks
   // are positioned against it.
@@ -99,33 +98,28 @@ const SrdView = (function () {
   function now() {
     return lastNowSeconds + (performance.now() - lastNowStamp) / 1000;
   }
-  // The stream set, swapped on the toggle: the charts view wants the two
-  // analysis streams and not the waterfall (hidden then). srd_state is in
-  // both, so the frame table is always fed. Mutated in place.
-  const SIGNAL_STREAMS = ['srd_state', 'waterfall'];
-  const CHART_STREAMS = ['srd_state', 'srd_envelope', 'srd_chips'];
-  const streams = SIGNAL_STREAMS.slice();
 
-  function showCharts(on) {
-    const e = elements();
-    charting = on;
-    e.wfWrap.hidden = on;
-    e.wfWrap.style.display = on ? 'none' : 'flex';
-    e.grid.hidden = !on;
-    e.grid.style.display = on ? 'grid' : 'none';
-    // The Parameters panel belongs to the charts arrangement, beside the log.
-    e.params.hidden = !on;
-    e.params.style.display = on ? 'block' : 'none';
-    e.charts.textContent = on ? 'Show waterfall' : 'Show charts';
-    const want = on ? CHART_STREAMS : SIGNAL_STREAMS;
-    streams.length = 0;
-    for (const s of want) streams.push(s);
-    if (typeof subscribeToActiveView === 'function') subscribeToActiveView();
-    resizeCanvases();
-    // The marks belong to the waterfall, so they clear with the charts and
-    // come back with the signal view.
-    renderMarkers();
-  }
+  const analysis = createChartSwitch({
+    signal: ['srd_state', 'waterfall'],
+    charts: ['srd_state', 'srd_envelope', 'srd_chips'],
+    els() {
+      const e = elements();
+      return { button: e.charts, signal: e.wfWrap, grid: e.grid };
+    },
+    changed(on) {
+      // The Parameters panel stands beside the log while the charts are up.
+      const { params } = elements();
+      params.hidden = !on;
+      params.style.display = on ? 'block' : 'none';
+      resizeCanvases();
+      // The marks belong to the waterfall, so they go with it.
+      renderMarkers();
+    },
+    clear() {
+      drawEnvelope([]);
+      drawChips([]);
+    },
+  });
 
   function resizeCanvases() {
     const e = elements();
@@ -301,7 +295,7 @@ const SrdView = (function () {
   // at build time; only the y (age) changes between builds.
   function renderMarkers() {
     const e = elements();
-    if (charting) { e.markers.innerHTML = ''; markerSig = null; return; }
+    if (analysis.on) { e.markers.innerHTML = ''; markerSig = null; return; }
     // Rebuilt only when the transmissions or the selection change -- the
     // frequency (x) is placed through the chart in positionMarkers now, so a
     // zoom moves the pills without a rebuild and the span no longer enters the
@@ -336,7 +330,7 @@ const SrdView = (function () {
   // the future, is hidden rather than clamped where it would lie.
   function positionMarkers() {
     const e = elements();
-    if (charting) return;
+    if (analysis.on) return;
     const sampleRate = lastUpperHz - lastLowerHz;
     const cssH = measure(e.wf).height;
     if (sampleRate <= 0 || cssH <= 0 || e.wf.height <= 0) return;
@@ -389,7 +383,7 @@ const SrdView = (function () {
   return {
     id: 'srd',
     label: 'SRD',
-    streams: streams,
+    streams: analysis.streams,
     resize: resizeCanvases,
     mounted() {
       const e = elements();
@@ -404,7 +398,7 @@ const SrdView = (function () {
         wfCanvas: e.wf,
         isActive: () => {
           const p = document.getElementById('panel-srd');
-          if (!p || p.hidden || charting) return false;
+          if (!p || p.hidden || analysis.on) return false;
           const a = document.activeElement;
           return !(a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA'));
         },
@@ -482,11 +476,11 @@ const SrdView = (function () {
         // A new row is one row's worth of time passing, so the marks step
         // down with it -- positioning only, never a rebuild, so a click in
         // flight survives.
-        if (!charting) chart.renderRow(msg.row, msg.at);
+        if (!analysis.on) chart.renderRow(msg.row, msg.at);
       } else if (msg.kind === 'srd_envelope') {
-        if (charting) drawEnvelope(msg.envelope);
+        if (analysis.on) drawEnvelope(msg.envelope);
       } else if (msg.kind === 'srd_chips') {
-        if (charting) drawChips(msg.chips);
+        if (analysis.on) drawChips(msg.chips);
       } else if (msg.kind === 'state') {
         if (msg.state.type === 'srd_state') renderState(msg.state);
         else if (msg.state.type === 'receiver_state') {

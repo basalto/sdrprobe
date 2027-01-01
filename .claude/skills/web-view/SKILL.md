@@ -72,10 +72,11 @@ file runs: `viewer.js` is concatenated last and inserts it at
   the shared controls: `tunefield.js`, `record.js`, `signalmenu.js`,
   `scanchart.js`, `scopecharts.js` (`drawSeriesChart` and
   `drawPointsChart`: an analysis chart drawn through one of these answers the
-  pointer, one drawn by hand does not), `sound.js`. Look there before writing a
+  pointer, one drawn by hand does not), `chartswitch.js`, `sound.js`. Look there before writing a
   control; `escapeHtml` is in `format.js`. A drawing there takes plain data;
-  a shared control may also call `sendCommand`, and nothing else of the
-  shell's.
+  a shared control may also call `sendCommand`, and the chart switch
+  `subscribeToActiveView`, and nothing else of the shell's. The switch is
+  handed the stream names and reads none.
 - `web/views/` never opens a socket and never names a message type.
 - `web/viewer.js` owns everything that is not drawing: the socket, the
   reconnect, ADR-0027's generation rule, the registry, tab routing, the
@@ -305,20 +306,21 @@ the failure these exist for.
   model outlives the pass that filled it: they are all static in
   `viewer_session_run()`. `check-viewer-session` counts each family, so a stream
   added has to be put in one.
-- **A view can swap its own stream set.** `streams` can be a mutable array the
-  view rewrites on an internal toggle, calling viewer.js's
-  `subscribeToActiveView()` after. FM's "Show charts" does this: the signal
-  view subscribes the waterfall, the charts view subscribes the three analysis
-  streams and **drops the waterfall** (hidden then, and the page's largest
-  stream), so the swap is close to throughput-neutral and the charts cost
-  nothing while the signal view is up. Mutate the array in place — the
-  registry holds that reference.
+- **The switch between a view's waterfall and its charts is
+  `createChartSwitch()`**, `lib/chartswitch.js`. A view gives its two lists of
+  streams and what is its own to show; the switch hides one and shows the
+  other, and asks the server for the new list, so the waterfall, the page's
+  largest stream, is not sent while it is hidden. A view reads `.on`, and its
+  `streams` is the switch's array, which is changed in place because the shell
+  holds it.
 - **Every decode view now has its analysis charts**, each the FM pattern
   repeated: FM (6), TETRA (2), SRD (2), ADS-B (4), GSM (4), LTE (5), 5G (5).
-  Four things recurred and are worth knowing before porting another:
-  - **Clear a chart when what it is of changes.** Nothing is published while
-    there is nothing measured, so 5G's charts of one cell stayed up under the
-    next one's name until the page was told there was no measurement.
+  Three things recurred and are worth knowing before porting another:
+  - **Clear a chart when what it is of changes**: tell the switch, with
+    `.of(...)`. Nothing is published while there is nothing measured, so a chart
+    of one cell stays up under the next one's name. It takes the server too: a
+    view model that still holds the old arrays sends them again within a quarter
+    of a second.
   - **The chart data is usually computed already, sometimes behind a gate.**
     TETRA's and SRD's and ADS-B's arrays are filled by the decode every block;
     FM's audio spectrum, FM's timing, and **LTE's whole trace** were gated on
@@ -331,9 +333,6 @@ the failure these exist for.
     the points already projected (GSM onto the unit
     circle; ADS-B's bit-decision y centred on the expected amplitude), so the
     browser only plots.
-  - **One caveat that is faithful, not a bug:** LTE's PSS-correlation chart
-    is empty on a latched capture, because the session skips the full PSS
-    search once it has a cell. It fills during acquisition.
 - **A new decode view is a row in `views[]`**, in `src/runtime/decode_view.c`:
   what it does when shown, when left, and while it is up. Give it its name in
   `decode_screens[]` (`receiver_view_model.c`), and the same name in

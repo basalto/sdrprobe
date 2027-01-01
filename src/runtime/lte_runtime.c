@@ -178,6 +178,15 @@ void scan_stop(struct app *app) {
     lte_scan_session_stop(&app->lte.scan);
 }
 
+/* The cell on screen, and what its charts are drawn from: nothing searches a
+   block for the view while a scan runs, so they would not be replaced. */
+static void drop_cell(struct app *app) {
+    app->lte.session.cell_valid = 0;
+    app->lte.session.mib_valid = 0;
+    app->lte.session.port_coherence_valid = 0;
+    memset(&app->lte.trace, 0, sizeof(app->lte.trace));
+}
+
 /*
  * Choosing a band abandons what the last one found: the list is this band's,
  * and leaving a neighbour's cells in it would invite tuning to a frequency
@@ -188,8 +197,7 @@ void lte_choose_band(struct app *app, int index) {
     lte_sib1_give_back(app);
     app->lte.band_index = index;
     lte_scan_session_clear(&app->lte.scan);
-    app->lte.session.cell_valid = 0;
-    app->lte.session.mib_valid = 0;
+    drop_cell(app);
     park_in_band(app);
 }
 
@@ -207,8 +215,7 @@ int scan_start(struct app *app, enum lte_scan_purpose purpose, double now) {
                  app->applied.sample_rate_hz / 1e6);
         return -1;
     }
-    app->lte.session.cell_valid = 0;
-    app->lte.session.mib_valid = 0;
+    drop_cell(app);
     debug_log_write("lte-scan", "begin band %d, %d channels, ~%.0f s",
                     band->band, lte_scan_count(band), lte_scan_seconds(band));
     lte_scan_session_begin(&app->lte.scan, band, purpose, now, &event);

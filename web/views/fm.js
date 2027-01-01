@@ -58,7 +58,7 @@ const FmView = (function () {
       // Wired here rather than at load: `markup` is not in the document
       // until viewer.js's mountViews() inserts it, which happens after
       // every view file has already run.
-      els.charts.onclick = () => showCharts(!charting);
+      els.charts.onclick = () => analysis.flip();
       els.play.onclick = () => listen(!sound.wanted());
       // The Band II table and the waterfall marks are empty until a scan runs. It toggles on what the
       // last fm_state said is happening, so the same button stops a sweep.
@@ -81,18 +81,6 @@ const FmView = (function () {
     return els;
   }
 
-  // The window's "Show charts" toggle, which swaps its waterfall for the
-  // analysis arrangement. Here it swaps the waterfall for the multiplex,
-  // which is the one chart of that arrangement a browser has data for.
-  // `hidden` alone is not enough here and that is worth saying, because it
-  // silently was not: both wrappers carry an inline `display:flex` so their
-  // canvas can take the room left in the column, and an inline `display`
-  // beats the `hidden` attribute's own UA rule. The wrapper stayed laid out
-  // -- an empty chart quietly eating 136 px of the waterfall's height,
-  // which no fake DOM can show and a real browser reported at once. So the
-  // display is set alongside the attribute, not instead of it: `hidden`
-  // stays for what it means to a reader and to anything asking.
-  let charting = false;
   let tuneField = null;
   // What the last fm_state said the band walk is doing, so the Scan button
   // knows whether its next press starts or stops one.
@@ -109,57 +97,38 @@ const FmView = (function () {
   // only when it changes rather than on every fm_state -- which is what keeps
   // a click landing on a row that is still there (see renderBandII).
   let bandiiSig = null;
-  // What this view asks the server for. Two sets, swapped on the toggle: the
-  // signal view wants the waterfall (and nothing else binary), the charts view
-  // wants the three analysis streams and the multiplex -- and *not* the
-  // waterfall, which is hidden then and is the page's largest stream, so the
-  // swap is close to throughput-neutral. `fm_state` is in both, so the Band II
-  // marks and the timing/groups charts (which ride it) are always fed.
-  const SIGNAL_STREAMS = ['fm_state', 'waterfall'];
-  const CHART_STREAMS = ['fm_state', 'fm_spectrum', 'fm_audio',
-                         'fm_audio_spectrum', 'fm_scatter'];
-  // The live array the shell reads (viewer.js subscribes `activeView.streams`).
-  // Mutated in place so the reference the registry holds stays valid.
-  const streams = SIGNAL_STREAMS.slice();
 
   // The station's sound, in this browser. The server sends it only to a page
   // that has asked, which subscribing is.
   const sound = createSound();
-  function subscribeStreams() {
-    streams.length = 0;
-    for (const s of charting ? CHART_STREAMS : SIGNAL_STREAMS) streams.push(s);
-    if (sound.wanted()) streams.push('fm_sound');
-    if (typeof subscribeToActiveView === 'function') subscribeToActiveView();
-  }
   function listen(on) {
     if (on) sound.play(); else sound.stop();
     elements().play.textContent = on ? 'Stop' : 'Play';
     setSwitch(elements().play, on);
-    subscribeStreams();
+    analysis.subscribe();
   }
 
-  function showCharts(on) {
-    const e = elements();
-    charting = on;
-    e.main.hidden = on;
-    e.main.style.display = on ? 'none' : 'flex';
-    e.grid.hidden = !on;
-    e.grid.style.display = on ? 'grid' : 'none';
-    e.charts.textContent = on ? 'Show signal' : 'Show charts';
-
-    // Ask the server for the set this view now needs, so the chart streams
-    // cost nothing while the signal view is up and the waterfall costs nothing
-    // while the charts are. `subscribeToActiveView` is viewer.js's and reads
-    // `activeView.streams`, which is this same array.
-    subscribeStreams();
-
-    // The canvases coming into view were last sized against a layout they were
-    // not part of; give them the one they are in now.
-    resizeCanvases();
-    // The marks belong to the waterfall, so they clear with the charts and
-    // come back with the signal view.
-    renderMarkers();
-  }
+  const analysis = createChartSwitch({
+    signal: ['fm_state', 'waterfall'],
+    charts: ['fm_state', 'fm_spectrum', 'fm_audio', 'fm_audio_spectrum',
+             'fm_scatter'],
+    back: 'Show signal',
+    also: () => sound.wanted() ? ['fm_sound'] : [],
+    els() {
+      const e = elements();
+      return { button: e.charts, signal: e.main, grid: e.grid };
+    },
+    changed() {
+      resizeCanvases();
+      // The marks belong to the waterfall, so they go with it.
+      renderMarkers();
+    },
+    clear() {
+      // Its two spectra are drawn again with every block of any station.
+      drawWave([]);
+      drawScatter([], []);
+    },
+  });
 
   // Matches each canvas's backing store to whatever CSS laid it out at --
   // the layout already decides how much room is left once the toolbar, the
@@ -332,7 +301,7 @@ const FmView = (function () {
 
     // The two small analysis charts ride fm_state (sixteen numbers each), so
     // they are drawn from it here -- only while the charts are showing.
-    if (charting) {
+    if (analysis.on) {
       audioMs = (s.audio_seconds || 0) * 1000;
       elements().waveCap.textContent = 'audio: the last '
         + audioMs.toFixed(0) + ' ms';
@@ -430,7 +399,7 @@ const FmView = (function () {
   // shifts it sideways with a leader, which wants more width than this has.
   function renderMarkers() {
     const e = elements();
-    if (charting) { e.markers.innerHTML = ''; return; }
+    if (analysis.on) { e.markers.innerHTML = ''; return; }
     const width = e.markers.clientWidth;
     const px = (hz) => width * chart.markerPercent(hz) / 100;
     const left = px(chart.viewLowerHz()), right = px(chart.viewUpperHz());
@@ -483,6 +452,7 @@ const FmView = (function () {
     // The span moved, so the marks move with it, and the row highlight
     // follows the new tuning without waiting for the next fm_state.
     chart.onReceiver(state);
+    analysis.of(state.center_hz);
     renderMarkers();
   }
 
@@ -602,13 +572,9 @@ const FmView = (function () {
   return {
     id: 'fm',
     label: 'FM',
-    // The live stream set, swapped by `showCharts()` between the signal view's
-    // (waterfall + fm_state) and the charts view's (the three analysis streams
-    // + the multiplex + fm_state). `waterfall` is the Scope's own stream --
-    // one stream, two views, rather than an `fm_waterfall` carrying identical
-    // bytes under another name. Mutated in place so this reference stays the
-    // one the shell reads.
-    streams: streams,
+    // `waterfall` is the Scope's own stream: one stream, two views, rather
+    // than an `fm_waterfall` carrying identical bytes under another name.
+    streams: analysis.streams,
     // The window gives its waterfall the whole width and the room left
     // above the panels; this takes the width the shell measured and about
     // two fifths of the viewport, with a floor so a short window still
@@ -625,7 +591,7 @@ const FmView = (function () {
         wfCanvas: e.wf,
         isActive: () => {
           const p = document.getElementById('panel-fm');
-          if (!p || p.hidden || charting) return false;
+          if (!p || p.hidden || analysis.on) return false;
           const a = document.activeElement;
           return !(a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA'));
         },
@@ -635,7 +601,7 @@ const FmView = (function () {
       // while the charts are shown.
       const chartsActive = () => {
         const p = document.getElementById('panel-fm');
-        if (!p || p.hidden || !charting) return false;
+        if (!p || p.hidden || !analysis.on) return false;
         const a = document.activeElement;
         return !(a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA'));
       };
@@ -737,15 +703,15 @@ const FmView = (function () {
     render(msg) {
       if (msg.kind === 'fm_sound') { sound.push(msg); return; }
       if (msg.kind === 'waterfall_row') {
-        if (!charting) chart.renderRow(msg.row, msg.at);
+        if (!analysis.on) chart.renderRow(msg.row, msg.at);
       } else if (msg.kind === 'fm_spectrum') {
-        if (charting) drawMultiplex(msg.lowerHz, msg.upperHz, msg.power);
+        if (analysis.on) drawMultiplex(msg.lowerHz, msg.upperHz, msg.power);
       } else if (msg.kind === 'fm_audio') {
-        if (charting) drawWave(msg.wave);
+        if (analysis.on) drawWave(msg.wave);
       } else if (msg.kind === 'fm_audio_spectrum') {
-        if (charting) drawAudioSpectrum(msg.lowerHz, msg.upperHz, msg.power);
+        if (analysis.on) drawAudioSpectrum(msg.lowerHz, msg.upperHz, msg.power);
       } else if (msg.kind === 'fm_scatter') {
-        if (charting) drawScatter(msg.i, msg.q);
+        if (analysis.on) drawScatter(msg.i, msg.q);
       } else if (msg.kind === 'state') {
         if (msg.state.type === 'fm_state') renderState(msg.state);
         else if (msg.state.type === 'receiver_state') {
