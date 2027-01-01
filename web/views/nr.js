@@ -5,7 +5,7 @@
 //
 // Every sentence here arrives chosen (`model/nr_view_model.h`): where the scan
 // is, why there is none, what came of a cell's broadcast, why it has no
-// operator, whether it has a SIB1, and every line of the panel beside the list.
+// operator, whether it has a SIB1, and every line of the panels beside the list.
 // This picks colours, lays out rows, and keeps which row the reader is on.
 const NrView = (function () {
   let els = null;
@@ -31,6 +31,7 @@ const NrView = (function () {
         count: document.getElementById('nr-count'),
         which: document.getElementById('nr-which'),
         facts: document.getElementById('nr-facts'),
+        searchFacts: document.getElementById('nr-search-facts'),
       };
       els.rows.onclick = (ev) => {
         const tr = ev.target.closest('tr');
@@ -201,7 +202,7 @@ const NrView = (function () {
     elements().bands.innerHTML = bandButtons(s.bands, s.band);
   }
 
-  // One cell, beside the list. The measurements are of the watched one, so for
+  // One cell, in the two panels beside the list. The measurements are of the watched one, so for
   // any other they are left out.
   function renderCell(s, cell) {
     const e = elements();
@@ -218,11 +219,13 @@ const NrView = (function () {
         + '</td>'),
     ]));
     renderBlocks('nr-blocks', cell ? cell.blocks : { rows: [], note: '' });
-    renderRows(e.facts, s.fact_names.map((name, i) => [
+    const facts = s.fact_names.map((name, i) => [
       '<td style="color:' + LABEL + '">' + escapeHtml(name) + '</td>',
       '<td style="color:' + VALUE + '">'
         + (cell ? escapeHtml(cell.facts[i]) : '--') + '</td>',
-    ]));
+    ]);
+    renderRows(e.facts, facts.slice(0, s.facts_said));
+    renderRows(e.searchFacts, facts.slice(s.facts_said));
   }
 
   // The list is rebuilt only when it changes, so that a click lands on a row
@@ -275,9 +278,10 @@ const NrView = (function () {
         onRedraw: renderMarkers,
       });
     },
-    // A band here fills about ten rows, so the waterfall takes the larger
-    // share. The columns are fixed: a cell's words change while a scan runs,
-    // and the table would move with them.
+    // Three panels across the bottom, as in the LTE view: what the scan found,
+    // how one cell is heard, and what it says. The columns are fixed: a cell's
+    // words change while a scan runs, and the table would move with them. The
+    // operator has what the numbers leave, since it may be a sentence.
     markup:
       '<div style="margin-bottom:8px;flex:0 0 auto">'
       + '<span id="nr-bands"></span>'
@@ -285,7 +289,7 @@ const NrView = (function () {
       + 'margin-right:8px">Scan band 78</button>'
       + '<button id="nr-charts" style="' + TOOL_BUTTON
       + '">Show charts</button></div>'
-      + '<div id="nr-waterfall-wrap" style="flex:3 1 0;min-height:34%;'
+      + '<div id="nr-waterfall-wrap" style="flex:2 1 0;min-height:34%;'
       + 'position:relative;display:flex;flex-direction:column">'
       + '<canvas id="nr-waterfall" style="flex:1 1 0;min-height:0;width:100%">'
       + '</canvas>'
@@ -293,7 +297,7 @@ const NrView = (function () {
       + 'height:0;pointer-events:none"></div>'
       + '<div class="label" id="nr-axis">awaiting receiver_state...</div>'
       + '</div>'
-      + '<div id="nr-charts-grid" hidden style="display:none;flex:3 1 0;'
+      + '<div id="nr-charts-grid" hidden style="display:none;flex:2 1 0;'
       + 'min-height:34%;grid-template-columns:repeat(3,1fr);'
       + 'grid-template-rows:repeat(2,1fr);gap:10px">'
       + chartCell('pss', 'PSS score around where it was found')
@@ -306,29 +310,31 @@ const NrView = (function () {
       + LABEL + '">awaiting nr_state...</div>'
       + '<div id="nr-note" style="font-size:12px;margin-bottom:6px;'
       + 'min-height:2.6em;color:' + LABEL + '"></div>'
-      + '<div style="flex:2 1 0;min-height:0;display:flex;gap:16px">'
-      + '<div style="flex:1 1 0;min-width:0;overflow:auto">'
-      + '<div class="label">cells (<span id="nr-count">0</span>)</div>'
-      + '<table style="table-layout:fixed;width:100%"><colgroup>'
-      + '<col style="width:11%"><col style="width:7%"><col style="width:21%">'
-      + '<col style="width:12%"><col style="width:17%"><col style="width:14%">'
-      + '<col style="width:18%"></colgroup>'
-      + '<thead><tr><th>MHz</th><th>PCI</th><th>OPERATOR</th>'
-      + '<th>TAC</th><th>CELL IDENTITY</th>'
-      + '<th>PSS / SSS</th><th>BROADCAST</th></tr></thead>'
-      + '<tbody id="nr-rows"></tbody></table></div>'
-      + '<div style="flex:0 0 340px;overflow:auto">'
-      + '<div class="label" id="nr-which">no cell yet</div>'
-      + '<div id="nr-sib1" style="font-size:12px;margin:4px 0;'
-      + 'min-height:2.6em;color:' + VALUE + '"></div>'
-      + '<table><thead><tr><th></th>' + ['NOW', 'MIN', 'MEAN', 'MAX'].map(
-        (name) => '<th style="text-align:right">' + name + '</th>').join('')
-      + '</tr></thead><tbody id="nr-measures"></tbody></table>'
-      + '<div id="nr-watch" style="font-size:12px;margin:2px 0 6px;'
-      + 'min-height:2.6em;color:' + LABEL + '"></div>'
-      + '<table><tbody id="nr-facts"></tbody></table>'
-      + '<div class="label" style="margin-top:8px">system information blocks'
-      + '</div>' + BLOCKS_MARKUP('nr-blocks') + '</div></div>',
+      + '<div style="display:flex;gap:10px;flex:3 1 0;min-height:0">'
+      + panelMarkup('Scan -- which cells there are, and whose '
+          + '(<span id="nr-count">0</span>)',
+          '<table style="table-layout:fixed;width:100%;min-width:500px">'
+          + '<colgroup><col style="width:58px"><col style="width:38px"><col>'
+          + '<col style="width:58px"><col style="width:96px">'
+          + '<col style="width:84px"><col style="width:80px"></colgroup>'
+          + '<thead><tr><th>MHz</th><th>PCI</th><th>OPERATOR</th>'
+          + '<th>TAC</th><th>CELL IDENTITY</th>'
+          + '<th>PSS / SSS</th><th>BROADCAST</th></tr></thead>'
+          + '<tbody id="nr-rows"></tbody></table>', 2)
+      + panelMarkup('Cell search -- <span id="nr-which">no cell yet</span>',
+          '<table><thead><tr><th></th>' + ['NOW', 'MIN', 'MEAN', 'MAX'].map(
+            (name) => '<th style="text-align:right">' + name + '</th>').join('')
+          + '</tr></thead><tbody id="nr-measures"></tbody></table>'
+          + '<div id="nr-watch" style="flex:0 0 auto;font-size:12px;margin:6px 0;'
+          + 'min-height:2.6em;color:' + LABEL + '"></div>'
+          + '<table><tbody id="nr-search-facts"></tbody></table>', 1)
+      + panelMarkup('Broadcast -- what the cell says',
+          '<div id="nr-sib1" style="flex:0 0 auto;font-size:12px;margin-bottom:6px;'
+          + 'min-height:2.6em;color:' + VALUE + '"></div>'
+          + '<table><tbody id="nr-facts"></tbody></table>'
+          + '<div style="height:10px;flex:0 0 auto"></div>'
+          + BLOCKS_MARKUP('nr-blocks'), 1)
+      + '</div>',
     render(msg) {
       if (msg.kind === 'waterfall_row') chart.renderRow(msg.row, msg.at);
       else if (SERIES[msg.kind]) {

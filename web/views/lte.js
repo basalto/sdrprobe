@@ -237,9 +237,6 @@ const LteView = (function () {
   }
 
   // view_lte.c's own Color constants, as the hex of their exact RGB.
-  const PANEL_FILL = '#111a25';
-  const PANEL_EDGE = '#2c3e50';    /* 44, 62, 80 */
-  const PANEL_CAPTION = '#bbcdd8'; /* 187, 205, 216 */
   const ROW_LABEL = '#849cac';     /* 132, 156, 172 */
   const ROW_VALUE = '#e2ecf3';     /* 226, 236, 243 */
   const ROW_MUTED = '#788c9b';     /* 120, 140, 155 */
@@ -489,16 +486,6 @@ const LteView = (function () {
       + 'width:100%"></canvas></div>';
   }
 
-  function panel(caption, bodyHtml, grow) {
-    return '<div style="flex:' + grow + ' 1 0;min-width:0;background:'
-      + PANEL_FILL + ';border:1px solid ' + PANEL_EDGE
-      + ';padding:8px 10px 10px;overflow:auto;display:flex;'
-      + 'flex-direction:column">'
-      + '<div style="color:' + PANEL_CAPTION
-      + ';font-size:14px;margin-bottom:6px">' + caption + '</div>'
-      + bodyHtml + '</div>';
-  }
-
   return {
     id: 'lte',
     label: 'LTE',
@@ -561,19 +548,19 @@ const LteView = (function () {
       + '<div id="lte-here" style="flex:0 0 auto;min-height:24px;'
       + 'font-size:12px;margin-bottom:6px;color:' + ROW_LABEL + '"></div>'
       + '<div style="display:flex;gap:10px;flex:3 1 0;min-height:0">'
-      + panel('Scan -- which cells there are, and whose',
+      + panelMarkup('Scan -- which cells there are, and whose',
               '<table><thead><tr><th>MHz</th><th>EARFCN</th><th>PCI</th>'
               + '<th>OPERATOR</th><th>TAC</th><th>CELL IDENTITY</th>'
               + '<th>5G</th><th>PSS / MARGIN</th></tr></thead>'
               + '<tbody id="lte-scan-rows"></tbody></table>'
               + '<div id="lte-scan-note" style="font-size:12px;'
               + 'margin-top:6px;color:' + ROW_MUTED + '"></div>', 4)
-      + panel('Cell search -- what PSS and SSS found',
+      + panelMarkup('Cell search -- what PSS and SSS found',
               '<table style="table-layout:fixed;width:100%">' + COLS
               + '<tbody id="lte-cell-rows"></tbody></table>'
               + '<div id="lte-cell-note" style="font-size:12px;'
               + 'margin-top:6px;color:' + ROW_MUTED + '"></div>', 3)
-      + panel('Broadcast -- what the cell says about itself',
+      + panelMarkup('Broadcast -- what the cell says about itself',
               '<table style="table-layout:fixed;width:100%">' + COLS
               + '<tbody id="lte-mib-rows"></tbody></table>'
               + '<div style="flex:0 0 auto;display:flex;align-items:center;'

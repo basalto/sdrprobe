@@ -1118,14 +1118,15 @@ async function run() {
     const cells = await evaluate(`(function(){
       const cell=(pci,hz)=>({hz,pci,pss:0.5,sss:0.5,broadcast:'read',
         operators_read:true,operators:'001-01',tracking_areas:'1',
-        cell_identities:'2',facts:['fact of '+pci],entry:pci,
+        cell_identities:'2',facts:['fact of '+pci,'so'],entry:pci,
         watched:false,sib1_says:'',blocks:{note:'',rows:[]}});
       const nr=(list)=>NrView.render({kind:'state',state:{type:'nr_state',
         band:78,lower_hz:3.3e9,upper_hz:3.8e9,can_start:true,scanning:false,
         ended_badly:false,note:'',marks:[],watch_note:'',bands:[],
-        measures:[],fact_names:['name'],cells:list}});
+        measures:[],facts_said:1,fact_names:['name','heard'],cells:list}});
       const text=()=>document.getElementById('nr-which').textContent+'/'
-        +document.getElementById('nr-facts').textContent;
+        +document.getElementById('nr-facts').textContent+'/'
+        +document.getElementById('nr-search-facts').textContent;
       const n=${size.w}, a=cell(n,3.5e9), b=cell(n+1,3.6e9), said=[];
       nr([a,b]); said.push(text());
       document.getElementById('nr-rows').rows[1].click(); said.push(text());
@@ -1134,7 +1135,7 @@ async function run() {
       return said.join('|'); })()`);
     ok(`${size.w}x${size.h}: the 5G panel follows the row picked`,
        cells === [[size.w, 5], [size.w + 1, 6], [size.w + 1, 6], [size.w, 5]]
-         .map(([pci, at]) => `PCI ${pci} at 3${at}00.00 MHz/namefact of ${pci}`)
+         .map(([pci, at]) => `PCI ${pci} at 3${at}00.00 MHz/namefact of ${pci}/heardso`)
          .join('|'), cells);
     // A pick goes to the receiver, except while a scan has it; and when the
     // receiver goes to another cell the panel goes too.
@@ -1143,14 +1144,14 @@ async function run() {
       sendCommand=(line)=>{ sent.push(line); };
       const cell=(pci,entry,watched)=>({hz:3.5e9,pci,pss:0.5,sss:0.5,
         broadcast:'read',operators_read:true,operators:'001-01',
-        tracking_areas:'1',cell_identities:'2',facts:['x'],entry,watched,
+        tracking_areas:'1',cell_identities:'2',facts:['x','y'],entry,watched,
         sib1_says:'says '+pci,blocks:{note:'more',
           rows:[{on_demand:true,
             text:['SIB'+pci,'1','160 ms','on demand','words']}]}});
       const nr=(scanning,list)=>NrView.render({kind:'state',state:{
         type:'nr_state',band:28,lower_hz:7.5e8,upper_hz:8e8,can_start:true,
         scanning,ended_badly:false,note:'',marks:[],watch_note:'note',
-        other_note:'other',measured:false,bands:[28,78],measures:[['m','1','2','3','4']],fact_names:['name'],
+        other_note:'other',measured:false,bands:[28,78],measures:[['m','1','2','3','4']],facts_said:1,fact_names:['name','heard'],
         cells:list}});
       const q=(id)=>document.getElementById(id);
       const n=${size.w}+5000;

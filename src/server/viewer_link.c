@@ -2425,7 +2425,7 @@ void viewer_link_publish_nr_state(struct viewer_link *link,
                          nvm->mark[i].hz, nvm->mark[i].label);
     /* Once, and each cell's values in the same order. */
     used += snprintf(json + used, sizeof(json) - (size_t)used,
-                     "],\"fact_names\":[");
+                     "],\"facts_said\":%d,\"fact_names\":[", NR_FACTS_SAID);
     for (k = 0; k < NR_FACT_COUNT; k++)
         used += snprintf(json + used, sizeof(json) - (size_t)used,
                          "%s\"%s\"", k ? "," : "",
