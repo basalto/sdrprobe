@@ -627,7 +627,7 @@ struct survey_view {
     /* The setup changed while Calibration had the receiver, so what was under
        way starts over once it is closed. */
     int restart_due;
-    /* A drift re-check has the receiver between two sweeps of a watch. */
+    /* A drift re-check had the receiver between two sweeps of a watch. */
     int lent;
 
     int selected;               /* index into the session's peaks, -1 for none */
@@ -777,5 +777,11 @@ struct app {
 
 
 };
+
+/* Whether a drift re-check has the receiver, for a few seconds at a time and
+   not because anybody asked. No block is anybody else's until it is back. */
+static inline int receiver_lent_to_recheck(const struct app *app) {
+    return app->cal.drift_phase != DRIFT_IDLE;
+}
 
 #endif

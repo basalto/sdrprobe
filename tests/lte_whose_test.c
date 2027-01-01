@@ -549,20 +549,6 @@ static void test_an_answer_after_the_scan(void) {
               row(1)->nr.sib24.count, 1);
 }
 
-/* The receiver is on a GSM channel for the moment of a drift re-check, and the
-   session forgets the picked cell on another carrier. */
-static void test_a_drift_check_is_not_a_carrier(void) {
-    begin(NULL, 0);
-    app.applied.sample_rate_hz = NARROW;
-    fed = 0;
-    app.cal.drift_phase = DRIFT_MEASURE;
-    update_lte(&app, clock_now);
-    check_int("nothing is fed while it runs", fed, 0);
-    app.cal.drift_phase = DRIFT_IDLE;
-    update_lte(&app, clock_now);
-    check_int("and it is after", fed, 1);
-}
-
 /* The view was entered with a receiver that would not take LTE's rate. */
 static void test_a_scan_at_another_rate(void) {
     begin(NULL, 0);
@@ -575,7 +561,6 @@ static void test_a_scan_at_another_rate(void) {
 
 int main(void) {
     test_a_scan_at_another_rate();
-    test_a_drift_check_is_not_a_carrier();
     test_each_cell_is_asked();
     test_why_there_is_no_answer();
     test_no_blocks();

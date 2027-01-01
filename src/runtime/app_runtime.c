@@ -772,7 +772,7 @@ int start_capture_record(struct app *app, const char *basename,
                          double carrier_offset_hz, double seconds) {
     /* The receiver is on the calibration reference for a few seconds, not on
        what this view shows, and is about to be retuned back. */
-    if (app->cal.drift_phase != DRIFT_IDLE) {
+    if (receiver_lent_to_recheck(app)) {
         acquisition_refuse_recording(&app->acq, RECORD_DRIFT_REFUSAL);
         fprintf(stderr, "Not recording: %s\n", RECORD_DRIFT_REFUSAL);
         return -1;

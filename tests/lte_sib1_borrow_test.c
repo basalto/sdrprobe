@@ -219,10 +219,6 @@ static void test_it_waits_its_turn(void) {
     step_after(0);
     check_int("a recording is not cut short", retunes, 0);
     recording = 0;
-    app.cal.drift_phase = DRIFT_MEASURE;
-    step_after(0);
-    check_int("nor the drift check", retunes, 0);
-    app.cal.drift_phase = DRIFT_IDLE;
     step_after(0);
     check_int("then it goes", (long)app.applied.sample_rate_hz, WIDE);
 }

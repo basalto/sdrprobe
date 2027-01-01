@@ -143,7 +143,6 @@ int lte_sib1_step(struct app *app) {
 
     /* Nobody asked for this retune, so it waits for a recording. */
     if (!acquisition_recording_status(&app->acq, NULL, NULL, 0) &&
-        app->cal.drift_phase == DRIFT_IDLE &&
         (want = lte_sib1_session_wants(s, app->applied.sample_rate_hz,
                                        app->device.rate_max_hz)) != 0) {
         /* The time starts when the receiver has moved, not when asked. */

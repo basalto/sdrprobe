@@ -712,8 +712,7 @@ static void watch_step(struct app *app) {
 
     if (!nr->watch.gscn || !nr->look)
         return;
-    /* A drift re-check brings it back by itself, and a reader who tuned away
-       may come back. */
+    /* A reader who tuned away may come back. */
     if (receiver_moved(app, &app->nr.lease_token)) {
         nr->elsewhere = 1;
         return;

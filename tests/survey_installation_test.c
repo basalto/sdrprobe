@@ -380,7 +380,7 @@ static void test_a_sweep_under_way_starts_again(void) {
 /* One frame of the serve loop, with nothing new from the receiver. */
 static void a_frame(void) {
     clock_now += 0.001;
-    if (!app.cal.open)
+    if (!app.cal.open && !receiver_lent_to_recheck(&app))
         update_survey(&app, clock_now, 0);
 }
 

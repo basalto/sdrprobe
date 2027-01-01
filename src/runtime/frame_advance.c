@@ -23,9 +23,12 @@ int frame_advance(struct app *app, struct slot_snapshot *snapshot, double now,
      * something is over on time alone.
      */
     update_startup(app, spectrum_updated);
-    if (app->tab == TAB_SURVEY && !app->cal.open)
-        update_survey(app, now, spectrum_updated);
-    decode_view_step(app, now, have_new, snapshot->worker_done);
+    /* A block belongs to whoever has the receiver. */
+    if (!receiver_lent_to_recheck(app)) {
+        if (app->tab == TAB_SURVEY && !app->cal.open)
+            update_survey(app, now, spectrum_updated);
+        decode_view_step(app, now, have_new, snapshot->worker_done);
+    }
     update_drift_check(app, spectrum_updated);
 
     return spectrum_updated;

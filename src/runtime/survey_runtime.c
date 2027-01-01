@@ -86,7 +86,7 @@ struct survey_block survey_block_of(struct app *app) {
 }
 
 /* A watch never ends, so a drift re-check has to fit between two of its
-   sweeps; `update_survey()` waits meanwhile. */
+   sweeps; `frame_advance()` feeds nobody meanwhile. */
 static int survey_walking(const struct app *app) {
     const struct survey_session *ss = &app->survey.session;
 
@@ -314,13 +314,8 @@ void update_survey(struct app *app, double now, int spectrum_updated) {
     int busy = was_sweeping || survey_session_confirming(ss) ||
                survey_session_measuring(ss);
 
-    /* Lent to a drift re-check between two sweeps of a watch: these blocks are
-       the calibration channel's, and the step's settle starts when the
-       receiver is back. */
-    if (app->cal.drift_phase != DRIFT_IDLE) {
-        s->lent = 1;
-        return;
-    }
+    /* Back from a drift re-check between two sweeps of a watch, so the step's
+       settle starts here. */
     if (s->lent) {
         s->lent = 0;
         survey_session_retuned(ss, now);

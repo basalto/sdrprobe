@@ -335,6 +335,47 @@ static void test_have_new_without_spectrum_updated(void) {
               fake.update_adsb_calls, 1);
 }
 
+/* For a few seconds a drift re-check has the receiver on the calibration's
+   channel, and a block from there is nobody else's: a cell read in it would go
+   under the name of the channel the view is on. */
+static void test_a_lent_receiver_feeds_nobody(void) {
+    static struct app app;
+    struct slot_snapshot snapshot;
+    int kind, phase;
+
+    for (phase = DRIFT_IDLE; phase <= DRIFT_MEASURE; phase++) {
+        int lent = phase != DRIFT_IDLE;
+
+        for (kind = 0; kind < DECODE_KIND_COUNT; kind++) {
+            int calls;
+
+            zero_app(&app);
+            fake_reset();
+            app.tab = TAB_DECODE;
+            app.decode = (enum decode_kind)kind;
+            app.cal.drift_phase = phase;
+            app.frame.pair_count = 0;
+            frame_advance(&app, &snapshot, 3.0, 2048);
+            calls = fake.update_adsb_calls + fake.update_gsm_sch_calls +
+                    fake.update_tetra_calls + fake.update_srd_calls +
+                    fake.update_lte_calls + fake.update_lte_scan_calls +
+                    fake.update_nr_calls;
+            if (kind != DECODE_FM)
+                check_msg(lent ? calls == 0 : calls > 0,
+                          "decoder %d in phase %d: %d calls\n", kind,
+                          phase, calls);
+            check_int("the re-check itself goes on", fake.update_drift_calls,
+                      1);
+        }
+        zero_app(&app);
+        fake_reset();
+        app.tab = TAB_SURVEY;
+        app.cal.drift_phase = phase;
+        frame_advance(&app, &snapshot, 3.0, 2048);
+        check_int("nor the survey", fake.update_survey_calls, !lent);
+    }
+}
+
 /* Each decode technology fires only on its own tab/decode pair, and only
    while calibration is not open -- except FM, which runs regardless. That
    asymmetry is in the code this ticket copied verbatim and is pinned here
@@ -650,6 +691,7 @@ int main(void) {
     test_no_new_block();
     test_spectrum_updated_gates_two_calls();
     test_have_new_without_spectrum_updated();
+    test_a_lent_receiver_feeds_nobody();
     test_decode_dispatch_by_tab_and_kind();
     test_each_view_is_entered_and_left_as_itself();
     test_lte_dispatch();

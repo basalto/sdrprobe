@@ -326,10 +326,6 @@ int update_lte(struct app *app, double now) {
     int factor = lte_rate_multiple(rate);
     int i;
 
-    /* A drift re-check has the receiver on a GSM channel for a moment. The
-       session would take that for a new carrier and forget the picked cell. */
-    if (app->cal.drift_phase != DRIFT_IDLE)
-        return 0;
     /* A borrowed rate is for the message alone: the narrow chain as well would
        cost more than a block of 8.5 ms has. */
     if (lte_sib1_session_borrowing(&app->lte.sib1))

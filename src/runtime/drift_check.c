@@ -65,6 +65,10 @@ void update_drift_check(struct app *app, int have_block) {
             app->cal.drift_last_check_at = now; /* retry next interval */
             return;
         }
+        /* They are not fed until it is back, and these two have to know that
+           it was away: a settle to time again, and samples not to use. */
+        app->survey.lent = 1;
+        app->nr.elsewhere = 1;
         app->cal.drift_recent_count = 0;
         app->cal.drift_phase = DRIFT_SETTLE;
         app->cal.drift_phase_started_at = now;
