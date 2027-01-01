@@ -1,6 +1,6 @@
 # Cell 146 stays unread in live scans
 
-Status: done
+Status: resolved, 2026-12-31
 
 Ticket 12 left cell 146 at 760.95 MHz `unread` in live scans although its SIB1
 could be read from recordings. There were three causes, and each look of a
@@ -15,7 +15,7 @@ look of 8, and in one recording in 15 of 70, where its broadcast reads in 48
 when asked for by identity at 144's place.
 
 Lowering the factor would let chance in: it already passes about one look in 25
-of noise. `nr_cells_beside()` goes by the broadcast's parity instead, for the
+of noise. `nr_cell_search_all()` goes by the broadcast's parity instead, for the
 likeliest identity of each other root and for those already listed there.
 
 | recording | looks | found before | after | broadcast read by identity |
@@ -74,3 +74,22 @@ between them:
 - `check-nr-view`: a cell passed by is listed and followed; and SIB1 sent every
   160 ms reads within 4 looks for any search time. That last read 0 in 8 before.
 - `check-pipelines`: `nr_n28_passed_by.bin`, where 146 was not named before.
+
+## Comments
+
+2027-01-01, after a review of the change:
+
+- The search, what is beside each cell, and the broadcast are one call now,
+  `nr_cell_search_all()`. The scan and `make probe-nr-sib1` had a copy each, and
+  the probe's asked for nothing by name, so it found 146 in fewer looks of
+  204525 than the table above says.
+- `check-nr-dsp` had one pair of levels, 0.6 and 0.28. Over eight draws the plain
+  search names the weaker cell in none at 0.29 and in all at 0.33, and its
+  broadcast reads in all from 0.28. So it counts over 0.28 to 0.33 and four
+  draws. It also has a third cell, over the second and of its root: the second
+  is then found only when it is asked for by name.
+- `check-nr-view` took 105 s, for 512 scans of the whole band. It looks at one
+  frequency alone in all but four of them, and takes 18 s. Without the spacing it
+  still fails.
+- "About 6 ms for each cell found" was measured on an idle machine. The review
+  measured 8.5 to 11.8 ms with other work running.

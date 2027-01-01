@@ -905,9 +905,9 @@ of the samples** (`nr_sib1_remove()`). In each look what reads is taken out
 while another cell there has not, and then those are asked once more: the search
 does not order cells by level. **The search passes a cell by when one of its
 own mast is over it**, since both send their block at the same instant: 146 was
-in 1 look of 8 that way. `nr_cells_beside()` asks at each found cell's place for
-the likeliest identity of the other roots and for the ones already listed, and
-takes one only if its broadcast reads. **Looks for SIB1 are spaced, not taken as
+in 1 look of 8 that way. `nr_cell_search_all()` asks at each found cell's place
+for the likeliest identity of the other roots and for the ones already listed,
+and takes one only if its broadcast reads. **Looks for SIB1 are spaced, not taken as
 fast as they come**: at about 330 ms apart, two of the 160 ms cycles, all eight
 could be at the half with nothing in it. `nr_scan_sib1_due()` puts each 100 ms
 further round. **Whether a cell has one is in its broadcast**: a
@@ -2362,7 +2362,7 @@ share the header -- which is exactly what makes it hard to notice.
 - **Issues are local markdown** under `.scratch/<feature-slug>/`: `spec.md` plus
   one file per ticket at `issues/NN-<slug>.md`, with a `Status:` line
   (`needs-triage` / `needs-info` / `ready-for-agent` / `ready-for-human` /
-  `wontfix`) and conversation appended under `## Comments`. See
+  `wontfix` / `resolved`) and conversation appended under `## Comments`. See
   `docs/agents/issue-tracker.md`.
 - Deep-dive references: `docs/ARCHITECTURE.md` (this program's layers and state),
   `docs/dump1090-reference.md` (dump1090 internals — that source is *not* in

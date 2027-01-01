@@ -10,4 +10,7 @@ The skills speak in terms of five canonical triage roles. This file maps those r
 | `ready-for-human`          | `ready-for-human`     | Requires human implementation            |
 | `wontfix`                  | `wontfix`             | Will not be actioned                     |
 
+A ticket whose work is finished is `resolved`, with the date. Some older ones say
+`done`, which means the same.
+
 When a skill mentions a role, use the corresponding status string from this table.

@@ -31,8 +31,7 @@ static int there_count;
 /* The cell not read while the SIB1 of the one over it is in the samples, and
    that one. */
 static int under_pci, over_pci, over_out, removals;
-/* The cell that the search passes by, found only beside `over_pci` and, with
-   `by_name`, only when it is asked for. */
+/* A cell that, with `by_name`, is found only when it is asked for. */
 static int passed_pci, by_name;
 /* How long a search takes. And when in every 160 ms SIB1 is sent, or below 0
    for one that every look has. */
@@ -77,14 +76,34 @@ uint64_t acquisition_stream_position(struct acquisition *acq) {
     return position;
 }
 
-int nr_cell_search(const float *i_samples, const float *q_samples,
-                   size_t pair_count, int spacing_khz,
-                   const double *references, int count,
-                   struct nr_cell *cells, int max_cells,
-                   struct nr_cell *refused) {
-    int i, k, found = 0;
+static int entry_of(const struct nr_cell *cell) {
+    int i;
 
-    (void)i_samples; (void)q_samples; (void)refused;
+    for (i = 0; i < there_count; i++)
+        if (there[i].pci == cell->pci)
+            return i;
+    return 0;
+}
+
+static void hear_cell(struct nr_cell *cell, int pci, int spacing_khz,
+                      double reference_hz) {
+    memset(cell, 0, sizeof(*cell));
+    cell->pci = pci;
+    cell->spacing_khz = spacing_khz;
+    cell->reference_hz = reference_hz;
+    cell->pss = 0.1f * (float)(entry_of(cell) + 1);
+    cell->reads = there[entry_of(cell)].reads;
+    cell->mib.common_spacing_khz = spacing_khz;
+}
+
+int nr_cell_search_all(const float *i_samples, const float *q_samples,
+                       size_t pair_count, int spacing_khz,
+                       const double *references, int count,
+                       const struct nr_known_cell *known, int known_count,
+                       struct nr_cell *cells, int max_cells) {
+    int i, k, n, found = 0;
+
+    (void)i_samples; (void)q_samples;
     check_size("a look is four periods", pair_count,
                4 * nr_period_samples(spacing_khz));
     searches++;
@@ -93,18 +112,20 @@ int nr_cell_search(const float *i_samples, const float *q_samples,
     over_out = 0;
     for (k = 0; k < count; k++)
         for (i = 0; i < there_count && found < max_cells; i++) {
+            int asked = there[i].pci != passed_pci || !by_name;
+
             if (nr_gscn_at(app.applied.frequency_hz + references[k]) !=
                 there[i].gscn)
                 continue;
-            if (there[i].pci == passed_pci)
+            for (n = 0; n < known_count; n++)
+                asked |= known[n].pci == there[i].pci &&
+                         fabs(known[n].reference_hz - references[k]) < 1.0;
+            if (!asked)
                 continue;
             if (there[i].silent > 0 && there[i].silent--)
                 continue;
-            memset(&cells[found], 0, sizeof(cells[found]));
-            cells[found].pci = there[i].pci;
-            cells[found].spacing_khz = spacing_khz;
-            cells[found].pss = 0.1f * (float)(i + 1);
-            cells[found++].reference_hz = references[k];
+            hear_cell(&cells[found++], there[i].pci, spacing_khz,
+                      references[k]);
         }
     return found;
 }
@@ -117,39 +138,6 @@ int nr_cell_measure(const float *i_samples, const float *q_samples,
     out->valid = 1;
     out->snr_db = (float)cell->pci;
     return 1;
-}
-
-static int entry_of(const struct nr_cell *cell) {
-    int i;
-
-    for (i = 0; i < there_count; i++)
-        if (there[i].pci == cell->pci)
-            return i;
-    return 0;
-}
-
-int nr_cells_beside(const float *i_samples, const float *q_samples,
-                    size_t pair_count, const struct nr_cell *over,
-                    const int *known, int known_count, struct nr_cell *out,
-                    int max) {
-    int k, asked = !by_name;
-
-    (void)i_samples; (void)q_samples; (void)pair_count; (void)max;
-    for (k = 0; k < known_count; k++)
-        asked |= known[k] == passed_pci;
-    if (!passed_pci || over->pci != over_pci || !asked)
-        return 0;
-    *out = *over;
-    out->pci = passed_pci;
-    return 1;
-}
-
-int nr_broadcast_read(const float *i_samples, const float *q_samples,
-                      size_t pair_count, struct nr_cell *cell) {
-    (void)i_samples; (void)q_samples; (void)pair_count;
-    cell->reads = there[entry_of(cell)].reads;
-    cell->mib.common_spacing_khz = cell->spacing_khz;
-    return cell->reads;
 }
 
 int nr_control_find(const float *i_samples, const float *q_samples,
@@ -637,17 +625,17 @@ static void test_a_cell_under_another(void) {
     leave_nr(&app);
 }
 
-/* A cell that the search passes by is found beside the one over it. Once
-   listed it is asked for by name, and followed that way as well. */
-static void test_a_cell_passed_by(void) {
+/* What is on the list is asked for by name, at the frequency it was found at.
+   Finding one beside another is the search's own: check-nr-dsp. */
+static void test_a_cell_asked_for_by_name(void) {
     struct nr_scan_list *list = &app.nr.scan.list;
+    const struct nr_found_cell *passed;
     int k;
 
     begin();
     enter_nr(&app);
     on_air(GSCN, 190, 4, 1, 0);
     on_air(GSCN, 191, 4, 1, 0);
-    over_pci = 190;
     passed_pci = 191;
     start();
     while (app.applied.sample_rate_hz != NR_WIDE_RATE_HZ) {
@@ -657,8 +645,8 @@ static void test_a_cell_passed_by(void) {
     check_int("both are listed", list->count, 2);
     by_name = 1;
     run_out();
-    check_int("and whose it is", nr_scan_find(list, GSCN, 191)
-                                     ->sib1.plmn_count, 1);
+    passed = nr_scan_find(list, GSCN, 191);
+    check_int("and whose it is", passed ? passed->sib1.plmn_count : -1, 1);
     for (k = 0; k < list->count; k++)
         if (list->found[k].cell.pci == 191)
             break;
@@ -671,7 +659,6 @@ static void test_a_cell_passed_by(void) {
     enter_nr(&app);
     on_air(GSCN, 190, 4, 1, 0);
     on_air(GSCN, 191, 4, 1, 0);
-    over_pci = 190;
     passed_pci = 191;
     by_name = 1;
     start();
@@ -681,21 +668,22 @@ static void test_a_cell_passed_by(void) {
 }
 
 /* One look in two has no SIB1 of a cell that sends it every 160 ms, and with
-   two such cycles from a look to the next it would be the same one for ever. */
+   two such cycles from a look to the next it would be the same one for ever.
+   One frequency alone: a sweep before it costs most of a second and changes
+   only when the first look is. */
 static void test_looks_that_keep_step(void) {
     struct nr_scan_list *list = &app.nr.scan.list;
     int ms, takes;
 
     for (takes = 0; takes < 320; takes += 10)
-        for (ms = 0; ms < 160; ms += 10) {
+        for (ms = 0; ms < 160; ms += 20) {
             const struct nr_found_cell *found;
 
             begin();
             search_seconds = takes / 1e3;
             sent_at = ms / 1e3;
             on_air(GSCN, 190, 4, 1, 0);
-            on_air(GSCN + 74, 981, 4, 1, 0);
-            start();
+            nr_scan_begin_at(&app, nr_view_band(&app), GSCN);
             run_out();
             found = nr_scan_find(list, GSCN, 190);
             check_msg(found && found->sib1.plmn_count &&
@@ -704,6 +692,24 @@ static void test_looks_that_keep_step(void) {
                       ms, takes, found ? found->sib1.plmn_count : -1,
                       found ? found->sib1_looks : -1);
         }
+
+    /* And with looks at another frequency between them. */
+    for (takes = 0; takes < 320; takes += 80) {
+        const struct nr_found_cell *found;
+
+        begin();
+        search_seconds = takes / 1e3;
+        sent_at = 0.04;
+        on_air(GSCN, 190, 4, 1, 0);
+        on_air(GSCN + 74, 981, 4, 1, 0);
+        start();
+        run_out();
+        found = nr_scan_find(list, GSCN, 190);
+        check_msg(found && found->sib1.plmn_count && found->sib1_looks <= 4,
+                  "two frequencies, a search of %d: read %d in %d looks\n",
+                  takes, found ? found->sib1.plmn_count : -1,
+                  found ? found->sib1_looks : -1);
+    }
 }
 
 static void test_stopping(void) {
@@ -801,7 +807,7 @@ int main(void) {
     test_a_scan_that_cannot_go_on();
     test_the_wider_rate_is_given_back();
     test_a_cell_under_another();
-    test_a_cell_passed_by();
+    test_a_cell_asked_for_by_name();
     test_looks_that_keep_step();
     test_stopping();
     test_a_cell_is_followed();

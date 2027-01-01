@@ -26,6 +26,7 @@
 #include "tech/nr_sib1_message.h"
 
 #define LOOKS 80
+#define KNOWN 48
 
 /* Returns 1 when it read. */
 static int print_sib1(float *i, float *q, size_t pairs, double centre,
@@ -69,6 +70,7 @@ static int print_sib1(float *i, float *q, size_t pairs, double centre,
 
 int main(int argc, char **argv) {
     static struct nr_cell cells[16];
+    static struct nr_known_cell known[KNOWN];
     static struct nr_control_look looks[LOOKS];
     const struct nr_band *band;
     double references[NR_SCAN_PER_TUNING], centre = 0.0;
@@ -77,7 +79,7 @@ int main(int argc, char **argv) {
     float *i, *q, *ni, *nq;
     FILE *file;
     size_t narrow, pairs;
-    int part, count = 0, k;
+    int part, count = 0, known_count = 0, k;
 
     if (argc < 3 || argc > 4 || (argc == 4 && strcmp(argv[3], "identity")) ||
         !(centre = atof(argv[2]))) {
@@ -107,23 +109,21 @@ int main(int argc, char **argv) {
         int n, turn, found, said[16] = { 0 };
 
         lte_decimate(i, q, pairs, (int)(pairs / narrow), ni, nq, narrow);
-        found = nr_cell_search(ni, nq, narrow, band->spacing_khz, references,
-                               count, cells, 16, NULL);
-        for (n = 0, k = found; n < k; n++) {
-            struct nr_cell beside[4];
-            int more = nr_cells_beside(ni, nq, narrow, &cells[n], NULL, 0,
-                                       beside, 4), m, j;
-
-            for (m = 0; m < more && found < 16; m++) {
-                for (j = 0; j < found && cells[j].pci != beside[m].pci; j++)
-                    ;
-                if (j == found)
-                    cells[found++] = beside[m];
+        found = nr_cell_search_all(ni, nq, narrow, band->spacing_khz,
+                                   references, count, known, known_count,
+                                   cells, 16);
+        /* As a scan does, which asks for those on its list by name. */
+        for (n = 0; n < found; n++) {
+            for (k = 0; k < known_count &&
+                        (known[k].pci != cells[n].pci ||
+                         known[k].reference_hz != cells[n].reference_hz); k++)
+                ;
+            if (k == known_count && cells[n].reads && known_count < KNOWN) {
+                known[known_count].pci = cells[n].pci;
+                known[known_count++].reference_hz = cells[n].reference_hz;
             }
         }
         printf("part %d found %d\n", part, found);
-        for (n = 0; n < found; n++)
-            nr_broadcast_read(ni, nq, narrow, &cells[n]);
         for (turn = 0; turn < 2 * found; turn++) {
             int taken;
 

@@ -115,19 +115,28 @@ int nr_cell_search(const float *i_samples, const float *q_samples,
                    const double *reference_hz, int reference_count,
                    struct nr_cell *out, int max, struct nr_cell *refused);
 
+/* A cell heard before, and the reference it was heard at. */
+struct nr_known_cell {
+    int pci;
+    double reference_hz;
+};
+
 /*
- * Cells that send their block at the same instant as `over`, which
- * nr_cell_search() found: those of one mast do, and a weaker one's is then
- * under the stronger's and stands clear of nothing. So this goes by whether
- * the broadcast reads, which chance does not: of the likeliest identity of
- * each other root, and of the `known` ones, which the caller has heard before.
- * What is reported has its `reads` and `mib`, and the offset of `over`.
- * Returns how many, `over` not among them.
+ * The cells of nr_cell_search(), and those it passes by: cells of one mast send
+ * their block at the same instant, and a weaker one's is then under the
+ * stronger's and stands clear of nothing. So at the place of each cell found
+ * this asks for the likeliest identity of each other root and for the `known`
+ * ones, and goes by whether the broadcast reads, which chance does not.
+ * One found that way has the offset of the cell it is beside.
+ *
+ * All have what their broadcast says, whether it read or not. Returns how many,
+ * or -1 for what nr_cell_search() refuses.
  */
-int nr_cells_beside(const float *i_samples, const float *q_samples,
-                    size_t pair_count, const struct nr_cell *over,
-                    const int *known, int known_count, struct nr_cell *out,
-                    int max);
+int nr_cell_search_all(const float *i_samples, const float *q_samples,
+                       size_t pair_count, int spacing_khz,
+                       const double *reference_hz, int reference_count,
+                       const struct nr_known_cell *known, int known_count,
+                       struct nr_cell *out, int max);
 
 /*
  * What the samples look like where a cell was found: its strength, and what

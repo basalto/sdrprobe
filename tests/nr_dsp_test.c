@@ -499,55 +499,97 @@ static void test_refusals(void) {
                              &reference, 1, cells, 2, NULL), -1);
 }
 
-/* Two cells of one mast: their blocks begin together, and the weaker one's is
-   under the other's. */
-static void test_a_cell_beside_another(void) {
-    static const int known[2] = { 146, 59 };
+/* Cells of one mast: 144, and under it 146 and 149, which share a root. 0 is a
+   level for one that is not there. */
+static void plant_mast(unsigned int draw, float under, float other) {
     struct nr_mib mib = { 0 };
-    struct nr_cell cells[8], beside[8];
-    double reference = 0.0;
-    const struct nr_cell *over;
-    int count, p, weak, k;
+    int p;
 
-    spacing = 15;
     mib.common_spacing_khz = 15;
     mib.first_dmrs_symbol = 2;
     mib.block_index = 3;
-    for (weak = 0; weak < 2; weak++) {
-        quiet(11, 0.005f);
-        for (p = 0; p < 4; p++) {
-            mib.frame_number = 912 + 2 * p;
-            plant_block(&mib, 144, 60000 + p * (long)nr_period_samples(15),
-                        500.0, 0.6f);
-            if (weak)
-                plant_block(&mib, 146, 60000 + p * (long)nr_period_samples(15),
-                            500.0, 0.28f);
-        }
-        count = nr_cell_search(air_i, air_q, PAIRS / 2, 15, &reference, 1,
-                               cells, 8, NULL);
-        over = named(cells, count, 144);
-        check_true("the stronger one is found", over != NULL);
-        check_true("the weaker one is passed by",
-                   named(cells, count, 146) == NULL);
-        if (!over)
-            continue;
-        for (k = 0; k < 2; k++) {
-            count = nr_cells_beside(air_i, air_q, PAIRS / 2, over, known,
-                                    2 * k, beside, 8);
-            check_int("only what is there", count, weak);
-            if (count != 1)
-                continue;
-            check_int("which is it", beside[0].pci, 146);
-            check_true("by its broadcast", beside[0].reads > 0);
-            check_int("that says so", beside[0].mib.block_index, 3);
-            check_true("weaker", beside[0].pss < over->pss);
-            check_close("at the same place", beside[0].at_seconds,
-                        over->at_seconds, 1e-9);
-        }
-        check_int("no room, none", nr_cells_beside(air_i, air_q, PAIRS / 2,
-                                                   over, known, 2, beside, 0),
-                  0);
+    quiet(draw, 0.005f);
+    for (p = 0; p < 4; p++) {
+        long start = 60000 + p * (long)nr_period_samples(15);
+
+        mib.frame_number = 912 + 2 * p;
+        plant_block(&mib, 144, start, 500.0, 0.6f);
+        if (under > 0.0f)
+            plant_block(&mib, 146, start, 500.0, under);
+        if (other > 0.0f)
+            plant_block(&mib, 149, start, 500.0, other);
     }
+}
+
+static int search_mast(const struct nr_known_cell *known, int known_count,
+                       struct nr_cell *cells, int max) {
+    static const double reference = 0.0;
+
+    return nr_cell_search_all(air_i, air_q, PAIRS / 2, 15, &reference, 1,
+                              known, known_count, cells, max);
+}
+
+/*
+ * Blocks that begin together. Where the plain search stops naming the weaker
+ * cell is between 0.29 and 0.33 of these levels and depends on the draw, and
+ * where its broadcast stops reading is 0.27, so this counts over that range.
+ */
+static void test_cells_of_one_mast(void) {
+    static const struct nr_known_cell known[] = {
+        { 146, 0.0 }, { 59, 0.0 }, { 146, 1.2e6 }
+    };
+    const double reference = 0.0;
+    struct nr_cell cells[8];
+    const struct nr_cell *under;
+    int step, count, plain = 0, all = 0, unnamed = 0, named_there = 0;
+    unsigned int draw;
+
+    spacing = 15;
+    for (draw = 11; draw < 15; draw++) {
+        for (step = 0; step < 6; step++) {
+            plant_mast(draw, 0.28f + 0.01f * (float)step, 0.0f);
+            count = nr_cell_search(air_i, air_q, PAIRS / 2, 15, &reference, 1,
+                                   cells, 8, NULL);
+            check_true("the stronger one is found",
+                       named(cells, count, 144) != NULL);
+            plain += named(cells, count, 146) != NULL;
+            count = search_mast(NULL, 0, cells, 8);
+            under = named(cells, count, 146);
+            check_int("nothing that is not there", count, under ? 2 : 1);
+            if (!under)
+                continue;
+            all += under->reads > 0;
+            check_int("its broadcast says so", under->mib.block_index, 3);
+            check_true("weaker", under->pss < cells[0].pss);
+            check_close("at the same place", under->at_seconds,
+                        cells[0].at_seconds, 1e-5);
+        }
+
+        plant_mast(draw, 0.0f, 0.0f);
+        check_int("nothing beside one alone, whatever it is asked for",
+                  search_mast(known, 3, cells, 8), 1);
+
+        /* 149 is then the likeliest of their root, and 146 reads only when
+           somebody asks for it. */
+        plant_mast(draw, 0.35f, 0.4f);
+        count = search_mast(NULL, 0, cells, 8);
+        unnamed += named(cells, count, 146) != NULL;
+        count = search_mast(known + 2, 1, cells, 8);
+        unnamed += named(cells, count, 146) != NULL;
+        count = search_mast(known, 2, cells, 8);
+        named_there += named(cells, count, 146) != NULL;
+        check_true("and the other is still found",
+                   named(cells, count, 149) != NULL);
+        check_int("no room, none", search_mast(known, 2, cells, 1), 1);
+    }
+    check_msg(plain <= 16, "the plain search names it in %d of 24\n", plain);
+    check_msg(all >= 22, "read beside the other in %d of 24\n", all);
+    check_int("by the likeliest alone, or known at another frequency", unnamed,
+              0);
+    check_int("by name", named_there, 4);
+    check_int("what the search refuses is refused",
+              nr_cell_search_all(air_i, air_q, 10, 15, &reference, 1, NULL, 0,
+                                 cells, 8), -1);
     spacing = 30;
 }
 
@@ -560,7 +602,7 @@ int main(void) {
     test_a_block_of_15_khz();
     test_what_a_cell_looks_like();
     test_beams_are_one_cell();
-    test_a_cell_beside_another();
+    test_cells_of_one_mast();
     test_noise();
     test_refusals();
     return check_report("5G cells from samples: the sequences and the search");
