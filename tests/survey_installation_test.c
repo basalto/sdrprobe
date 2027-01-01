@@ -390,10 +390,10 @@ static void test_a_change_under_calibration_leaves_it_the_receiver(void) {
     struct survey_session *ss = &app.survey.session;
 
     begin_watching();
-    receiver_borrow_at(&app, &app.survey.lease_token,
+    receiver_borrow_at(&app, &app.survey.lease_token, NULL,
                        app.applied.frequency_hz, 0);
     app.cal.open = 1;
-    receiver_borrow_at(&app, &app.cal.lease_token, 957200000, 0);
+    receiver_borrow_at(&app, &app.cal.lease_token, NULL, 957200000, 0);
     listen_on("discone");
     check_int("the measurement keeps the receiver",
               (int)app.applied.frequency_hz, 957200000);
@@ -487,7 +487,7 @@ static void test_moving_during_a_drift_recheck(void) {
     app.cal.gsm_tune_hz = 957200000;
     app.cal.drift_health = CAL_HEALTH_GOOD;
     clock_now = 1000.0;
-    receiver_borrow_at(&app, &view, 1090000000, 0);
+    receiver_borrow_at(&app, &view, NULL, 1090000000, 0);
     update_drift_check(&app, 0);
     check_int("the re-check has the receiver",
               (int)app.applied.frequency_hz, 957200000);
@@ -540,7 +540,11 @@ static void it_waits_for(const char *walk) {
               "a re-check started during %s\n", walk);
 }
 
+static int walking_now;
+static int walking(const struct app *a) { (void)a; return walking_now; }
+
 static void test_a_recheck_waits_for_a_walk(void) {
+    struct receiver_lease_token walk = { 0 }, still = { 0 };
     struct survey_session *ss = &app.survey.session;
     struct survey_session_event event;
     int i;
@@ -548,18 +552,12 @@ static void test_a_recheck_waits_for_a_walk(void) {
     begin();
     clock_now = 1000.0;
     a_recheck_is_due();
-    app.bandscan.running = 1;
-    it_waits_for("a GSM scan");
-    app.bandscan.running = 0;
-    app.lte.scan.phase = LTE_SCAN_SWEEP;
-    it_waits_for("an LTE scan");
-    app.lte.scan.phase = LTE_SCAN_IDLE;
-    app.fm.scan.running = 1;
-    it_waits_for("an FM scan");
-    app.fm.scan.running = 0;
-    app.nr.scan.phase = NR_SCAN_SWEEP;
-    it_waits_for("a 5G scan");
-    app.nr.scan.phase = NR_SCAN_IDLE;
+    /* Which scans say so is `check-scripted-runs`'s. */
+    receiver_borrow(&app, &walk, walking);
+    receiver_borrow(&app, &still, NULL);
+    walking_now = 1;
+    it_waits_for("a walk with another claim on it");
+    walking_now = 0;
     update_drift_check(&app, 0);
     check_int("and then starts", (int)app.applied.frequency_hz, 957200000);
 

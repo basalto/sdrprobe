@@ -27,25 +27,6 @@ int drift_check_end(struct app *app) {
     return 0;
 }
 
-/*
- * Whether something is walking the receiver, and would be cut in two.
- *
- * Its next step would take the receiver off the calibration's channel, and
- * the check would then put back a step the walk has left. A watch never ends,
- * so it is asked between two of its sweeps; `update_survey()` waits meanwhile.
- */
-static int receiver_walking(const struct app *app) {
-    const struct survey_session *ss = &app->survey.session;
-
-    if (app->bandscan.running || lte_scan_session_running(&app->lte.scan) ||
-        lte_sib1_session_borrowing(&app->lte.sib1) ||
-        app->fm.scan.running || nr_scan_running(app))
-        return 1;
-    return (survey_session_sweeping(ss) &&
-            !survey_session_between_sweeps(ss)) ||
-           survey_session_confirming(ss) || survey_session_measuring(ss);
-}
-
 /* Periodically verify the applied PPM against the calibrated GSM carrier. Each
    check briefly retunes to the calibrated channel, measures the FCCH residual,
    then retunes back to the view frequency, so it only runs when enabled, a
@@ -62,15 +43,17 @@ void update_drift_check(struct app *app, int have_block) {
     if (app->cal.drift_phase == DRIFT_IDLE) {
         if (now - app->cal.drift_last_check_at < DRIFT_CHECK_INTERVAL_SECONDS)
             return;
-        /* Nobody asked for this retune, so it waits for a recording or a walk
-           rather than cutting it short. */
+        /* Nobody asked for this retune, so it waits for a recording, or for
+           whoever is walking the receiver: the walk's next step would take it
+           off the calibration's channel, and this would then put back a step
+           the walk has left. */
         if (acquisition_recording_status(&app->acq, NULL, NULL, 0) ||
-            receiver_walking(app))
+            receiver_busy(app))
             return;
         app->cal.drift_health_prev = app->cal.drift_health;
         /* Borrowed from whichever decode view is on screen, and given back
            before that view can leave. */
-        if (receiver_borrow(app, &app->cal.drift_token) < 0) {
+        if (receiver_borrow(app, &app->cal.drift_token, NULL) < 0) {
             app->cal.drift_last_check_at = now;
             return;
         }

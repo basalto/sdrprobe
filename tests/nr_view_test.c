@@ -23,6 +23,7 @@ static struct app app;
 static double clock_now, look_ended;
 static uint64_t position;
 static int refuse, retunes, searches;
+static uint32_t inexact;            /* a rate it gives a little less than */
 static uint32_t widest;
 
 /* The cells on air, and how many searches each stays silent for. */
@@ -60,7 +61,7 @@ int retune_receiver_at_rate(struct app *a, uint32_t frequency, uint32_t rate,
         return -1;
     }
     a->applied.frequency_hz = frequency;
-    a->applied.sample_rate_hz = rate;
+    a->applied.sample_rate_hz = rate == inexact ? rate - 720000 : rate;
     if (rate > widest)
         widest = rate;
     return 0;
@@ -218,6 +219,7 @@ static void begin(void) {
     iq_ring_init(&app.acq.ring, 0.2);
     ring_follow_tuning(&app);
     refuse = retunes = searches = there_count = 0;
+    inexact = 0;
     under_pci = over_pci = removals = 0;
     passed_pci = by_name = 0;
     search_seconds = 0.0;
@@ -319,6 +321,7 @@ static void test_a_look_waits_for_its_samples(void) {
 
 static void test_a_scan_that_cannot_go_on(void) {
     begin();
+    enter_nr(&app);
     on_air(nr_gscn_at(nr_scan_centre_hz(nr_view_band(&app), 0)), 5, 4, 0, 0);
     start();
     nr_scan_step(&app, 0);
@@ -330,6 +333,37 @@ static void test_a_scan_that_cannot_go_on(void) {
     check_int("moved by somebody else, it ends", nr_scan_running(&app), 0);
     check_true("and says so", strstr(app.nr.scan.problem, "moved") != NULL);
     check_int("keeping what it had", app.nr.scan.list.count, 1);
+
+    /* Between one look and the next. */
+    begin();
+    enter_nr(&app);
+    app.applied.frequency_hz = HOME;
+    start();
+    nr_scan_step(&app, 0);
+    check_int("where it was before the scan is no matter",
+              nr_scan_running(&app), 1);
+    hear(100);
+    nr_scan_step(&app, 0);
+    check_int("one look", app.nr.scan.looks, 1);
+    app.applied.frequency_hz = HOME;
+    nr_scan_step(&app, 0);
+    check_int("moved after it, the scan ends", nr_scan_running(&app), 0);
+    check_int("and does not take it back", (int)app.applied.frequency_hz,
+              HOME);
+
+    /* Stopped before the next step could see it. */
+    begin();
+    enter_nr(&app);
+    start();
+    nr_scan_step(&app, 0);
+    app.applied.frequency_hz = HOME;
+    app.applied.sample_rate_hz = NR_WIDE_RATE_HZ;
+    nr_view_stop(&app);
+    check_int("a stop leaves it where somebody put it",
+              (int)app.applied.frequency_hz, HOME);
+    check_int("without the wider rate", (int)app.applied.sample_rate_hz,
+              NR_SAMPLE_RATE_HZ);
+    check_int("which is known", app.nr.elsewhere, 1);
 
     begin();
     start();
@@ -346,6 +380,23 @@ static void test_a_scan_that_cannot_go_on(void) {
     check_int("a refused tuning ends it", nr_scan_running(&app), 0);
     check_true("quoting why",
                strstr(app.nr.scan.problem, "no such tune") != NULL);
+}
+
+/* One that cannot do the wider rate exactly loses whose the cells are. */
+static void test_an_inexact_wide_rate(void) {
+    begin();
+    enter_nr(&app);
+    on_air(GSCN, 190, 4, 1, 0);
+    inexact = NR_WIDE_RATE_HZ;
+    start();
+    run_out();
+    check_true("it says why",
+               strstr(app.nr.scan.problem, "samples at 30000000") != NULL);
+    check_int("the cell is listed", app.nr.scan.list.count, 1);
+    check_int("and followed", app.nr.watch.pci, 190);
+    check_int("at the search's rate", (int)app.applied.sample_rate_hz,
+              NR_SAMPLE_RATE_HZ);
+    check_int("not elsewhere", app.nr.elsewhere, 0);
 }
 
 static void look_for(int ms) {
@@ -805,6 +856,7 @@ int main(void) {
     test_what_does_not_come_back_is_dropped();
     test_a_look_waits_for_its_samples();
     test_a_scan_that_cannot_go_on();
+    test_an_inexact_wide_rate();
     test_the_wider_rate_is_given_back();
     test_a_cell_under_another();
     test_a_cell_asked_for_by_name();

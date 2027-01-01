@@ -15,7 +15,8 @@
 /*
  * Every scripted run, whole, on a receiver that fails part of the way or will
  * not tune: whether each says what it had got to, and whether what it exits
- * with agrees. The program is all here but its server and its `main()`.
+ * with agrees. The program is all here but its server and its `main()`, so what
+ * every scan of a view tells its claim on the receiver is asked here too.
  */
 
 static struct app app;
@@ -78,6 +79,15 @@ static void plug_in(int blocks) {
     app.applied.sample_rate_hz = 2000000;
 }
 
+static void unplug(void) {
+    if (app.acq.worker_started) {
+        request_worker_stop(&app.acq);
+        atomic_store(&stopping, 1);
+        pthread_join(app.acq.worker, NULL);
+    }
+    acquisition_destroy(&app.acq);
+}
+
 /* What `main()` does around it, with what it prints kept. */
 static int run(void) {
     FILE *kept = tmpfile();
@@ -97,12 +107,7 @@ static int run(void) {
     dup2(err, STDERR_FILENO);
     close(out);
     close(err);
-    if (app.acq.worker_started) {
-        request_worker_stop(&app.acq);
-        atomic_store(&stopping, 1);
-        pthread_join(app.acq.worker, NULL);
-    }
-    acquisition_destroy(&app.acq);
+    unplug();
     rewind(kept);
     got = fread(printed, 1, sizeof(printed) - 1, kept);
     printed[got] = '\0';
@@ -127,7 +132,11 @@ static void gps_with_a_fix(void) {
     f->clock.has_pulse = 1;
 }
 
-static void as_lte_scan(void) { app.options.lte_scan_band = 20; }
+/* At the rate options.c gives it. */
+static void as_lte_scan(void) {
+    app.options.lte_scan_band = 20;
+    app.applied.sample_rate_hz = (uint32_t)LTE_SAMPLE_RATE_HZ;
+}
 static void as_nr_scan(void) { app.options.nr_scan_band = 78; }
 
 static void as_lte_chain(void) {
@@ -253,9 +262,67 @@ static void test_a_receiver_that_goes_on(void) {
     check_run("--decode", 0, "");
 }
 
+static void gsm_scan(void) { enter_gsm(&app); start_scan(&app); }
+static void gsm_end(void) { gsm_scan_stop(&app); }
+static void fm_scan(void) { fm_scan_begin(&app, monotonic_seconds()); }
+static void fm_end(void) { fm_scan_stop(&app); }
+
+static void lte_scan(void) {
+    enter_lte(&app);
+    scan_start(&app, LTE_SCAN_FOR_OPERATORS, monotonic_seconds());
+}
+static void lte_end(void) { scan_stop(&app); }
+
+static void nr_scan(void) {
+    enter_nr(&app);
+    nr_scan_begin(&app, nr_view_band(&app));
+}
+static void nr_end(void) { nr_view_stop(&app); }
+
+static void sweep(void) {
+    view_survey_enter(&app, monotonic_seconds());
+    survey_start(&app, monotonic_seconds());
+}
+static void sweep_end(void) { survey_session_stop(&app.survey.session, NULL); }
+
+static void search(void) { startup_begin(&app, 1); }
+static void search_end(void) {
+    struct startup_session_event event;
+
+    startup_session_skip(&app.startup.session, &event);
+}
+
+/* The drift re-check waits for these, and has no list of its own. */
+static void test_a_scan_says_it_is_busy(void) {
+    static const struct {
+        const char *name;
+        void (*begin)(void), (*end)(void);
+    } walks[] = {
+        { "a GSM scan", gsm_scan, gsm_end },
+        { "an FM scan", fm_scan, fm_end },
+        { "an LTE scan", lte_scan, lte_end },
+        { "a 5G scan", nr_scan, nr_end },
+        { "a survey", sweep, sweep_end },
+        { "Auto calibration", search, search_end },
+    };
+    size_t i;
+
+    for (i = 0; i < sizeof(walks) / sizeof(walks[0]); i++) {
+        plug_in(1 << 20);
+        walks[i].begin();
+        check_msg(receiver_busy(&app), "%s: does not say so\n",
+                  walks[i].name);
+        walks[i].end();
+        check_msg(!receiver_busy(&app), "%s: still says so after it\n",
+                  walks[i].name);
+        unplug();
+    }
+}
+
 int main(void) {
+    test_a_scan_says_it_is_busy();
     test_a_receiver_that_fails();
     test_a_receiver_that_will_not_tune();
     test_a_receiver_that_goes_on();
-    return check_report("what a scripted run says and exits with");
+    return check_report("what a scripted run says and exits with, and which scans are busy");
 }

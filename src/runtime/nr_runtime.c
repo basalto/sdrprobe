@@ -45,7 +45,7 @@ struct nr_look {
     double limit;
     double due;                  /* when it should end, or 0 */
     double ended_at;             /* and when it did */
-    uint32_t tuned_hz, tuned_rate_hz;
+    uint32_t tuned_hz;           /* where its samples were received */
     /* Where a cell may be, from what is tuned. */
     double references[NR_SCAN_PER_TUNING];
     int reference_count;
@@ -148,6 +148,7 @@ static int look_fill(const struct app *app, struct nr_look *look,
     iq_snapshot_free(held);
     if (got != look->pairs)
         return 0;
+    look->tuned_hz = app->applied.frequency_hz;
     look->search_i = look->i;
     look->search_q = look->q;
     if (look->factor > 1) {
@@ -334,21 +335,15 @@ static void look_ask_whose(struct nr_look *look, const struct nr_cell *cells,
    go, unless it already says why the scan ended. */
 static int tune(struct app *app, double hz, uint32_t rate_hz) {
     struct nr_band_scan *scan = &app->nr.scan;
-    char why[sizeof(scan->problem)] = "";
 
-    if (app->receiver_mode) {
-        if (retune_receiver_at_rate(app, (uint32_t)lround(hz), rate_hz,
-                                    app->applied.ppm) < 0)
-            snprintf(why, sizeof(why),
-                     "Could not tune %.3f MHz at %.2f MS/s: %.120s", hz / 1e6,
-                     rate_hz / 1e6, app->receiver_error);
-        else if (app->applied.sample_rate_hz != rate_hz)
-            snprintf(why, sizeof(why), "The receiver samples at %u and not %u.",
-                     app->applied.sample_rate_hz, rate_hz);
-    }
-    if (why[0] && !scan->problem[0])
-        memcpy(scan->problem, why, sizeof(why));
-    return why[0] ? -1 : 0;
+    if (receiver_tune_held(app, &app->nr.lease_token, (uint32_t)lround(hz),
+                           rate_hz) == 0)
+        return 0;
+    if (!scan->problem[0])
+        snprintf(scan->problem, sizeof(scan->problem),
+                 "Could not tune %.3f MHz at %.2f MS/s: %.120s", hz / 1e6,
+                 rate_hz / 1e6, app->receiver_error);
+    return -1;
 }
 
 /* What the capture's sidecar says against the scan, if anything. */
@@ -529,8 +524,6 @@ static int next_look(struct app *app) {
         scan->centre_hz = nr_gscn_hz(scan->gscn);
     if (tune(app, scan->centre_hz, rate) < 0)
         return 0;
-    scan->look->tuned_hz = app->applied.frequency_hz;
-    scan->look->tuned_rate_hz = app->applied.sample_rate_hz;
     look_start(app);
     return 1;
 }
@@ -566,23 +559,27 @@ static void look_done(struct app *app) {
     look_ask_whose(look, cells, found, &scan->list);
 }
 
+/* Whether the scan has tuned yet: until then it is wherever it was. */
+static int look_begun(const struct nr_look *look) {
+    return look->limit > 0.0;
+}
+
 int nr_scan_step(struct app *app, int ended) {
     struct nr_band_scan *scan = &app->nr.scan;
     int taken;
 
     if (!nr_scan_running(app))
         return 0;
-    if (!scan->look->waiting) {
-        if (!next_look(app))
-            finish(app);
-        return 1;
-    }
-    if (app->applied.frequency_hz != scan->look->tuned_hz ||
-        app->applied.sample_rate_hz != scan->look->tuned_rate_hz) {
-        scan->moved = 1;
+    if (look_begun(scan->look) &&
+        receiver_moved(app, &app->nr.lease_token)) {
         snprintf(scan->problem, sizeof(scan->problem),
                  "The scan ended because the receiver was moved.");
         finish(app);
+        return 1;
+    }
+    if (!scan->look->waiting) {
+        if (!next_look(app))
+            finish(app);
         return 1;
     }
     taken = look_take(app, ended);
@@ -637,8 +634,6 @@ static int watch_from_here(struct app *app) {
     }
     if (tune(app, nr_gscn_hz(nr->watch.gscn), rate) < 0)
         return -1;
-    nr->look->tuned_hz = app->applied.frequency_hz;
-    nr->look->tuned_rate_hz = app->applied.sample_rate_hz;
     nr->look->tuned_ppm = app->applied.ppm;
     nr->look->kept_from = acquisition_stream_position(&app->acq);
     nr->look->limit = monotonic_seconds() + LOOK_LIMIT_SECONDS;
@@ -677,9 +672,11 @@ static void park(struct app *app, const struct nr_band *band) {
     int rate = nr_rate_hz(band->spacing_khz);
     double hz = app->applied.frequency_hz;
 
-    if (scan->moved) {
+    if (receiver_moved(app, &app->nr.lease_token)) {
+        /* Not under the claim, which did not choose this place. */
         if (app->applied.sample_rate_hz == NR_WIDE_RATE_HZ)
-            tune(app, hz, (uint32_t)rate);
+            retune_receiver_at_rate(app, app->applied.frequency_hz,
+                                    (uint32_t)rate, app->applied.ppm);
         app->nr.elsewhere = 1;
         return;
     }
@@ -702,9 +699,8 @@ static void park(struct app *app, const struct nr_band *band) {
 }
 
 void enter_nr(struct app *app) {
-    if (receiver_borrow(app, &app->nr.lease_token) < 0)
+    if (receiver_borrow(app, &app->nr.lease_token, nr_scan_running) < 0)
         return;
-    app->nr.scan.moved = 0;
     park(app, nr_view_band(app));
 }
 
@@ -779,8 +775,7 @@ static void watch_step(struct app *app) {
         return;
     /* A drift re-check brings it back by itself, and a reader who tuned away
        may come back. */
-    if (app->applied.frequency_hz != nr->look->tuned_hz ||
-        app->applied.sample_rate_hz != nr->look->tuned_rate_hz) {
+    if (receiver_moved(app, &app->nr.lease_token)) {
         nr->elsewhere = 1;
         return;
     }

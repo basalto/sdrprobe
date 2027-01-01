@@ -281,7 +281,7 @@ static void test_what_is_refused(void) {
 
         begin();
         measured_at(94400000.0);
-        receiver_borrow(&app, &drift);
+        receiver_borrow(&app, &drift, NULL);
         check_int("nor from under somebody else's loan",
                   survey_open_waterfall(&app, 2.0), -1);
         check_int("by either way out", survey_inspect(&app, 2.0), -1);

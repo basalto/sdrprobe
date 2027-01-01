@@ -525,7 +525,9 @@ C sources and headers live in `src/`; hardware-free DSP test sources live in
   of a GPS's pulse after every look at the clock, whoever measured the
   correction, and tunes nothing.
 - `src/runtime/receiver_borrow.c` — borrowing the receiver and giving it back,
-  by `receiver_lease.h`'s rule: the half that retunes.
+  by `receiver_lease.h`'s rule: the half that retunes. A claim knows where its
+  owner left the receiver (`receiver_moved()`), and borrowing takes a function
+  that says when the owner is busy, which the drift re-check waits for.
 - `src/runtime/survey_installation.c` — which site and antenna the survey is at.
   Naming another moves the configuration and the installation together, reloads
   the history that setup has, and restores this receiver's correction for that
@@ -562,7 +564,8 @@ C sources and headers live in `src/`; hardware-free DSP test sources live in
 - `src/runtime/block_loop.c` — the loop under every scripted run: take a block,
   process it, hand it to the run's step, and stop when the step is done, the
   source fails or ends, or on Ctrl-C. `check-scripted-runs` holds what each run
-  then says and exits with.
+  then says and exits with, and, having the whole program, that each scan says
+  it is busy.
 - `src/runtime/receiver_runtime.{c,h}` — changing what the receiver is doing, as a
   transaction that either takes or leaves it where it was found: stop, apply,
   flush, read back, restart, with a rollback at every step. It **borrows** rather than owns -- the applied state stays

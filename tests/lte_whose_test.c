@@ -1,6 +1,8 @@
 #define _POSIX_C_SOURCE 200809L
 
 #include "check.h"
+
+#include <math.h>
 #include "lte_si_stub.h"
 
 #include "runtime/app.h"
@@ -173,7 +175,9 @@ int lte_earfcn_downlink_hz(unsigned int earfcn, uint32_t *frequency_hz) {
 /* update_lte()'s own, of which only whether it feeds the session is asked. */
 static int fed, picked_pci;
 int lte_earfcn_for_hz(double hz) { (void)hz; return 0; }
-int lte_rate_multiple(double rate) { return (int)(rate / NARROW); }
+int lte_rate_multiple(double rate) {
+    return fmod(rate, NARROW) == 0.0 ? (int)(rate / NARROW) : 0;
+}
 size_t lte_narrow_add(struct lte_narrow_run *run,
                       const struct lte_sib1_samples *in) {
     (void)run; (void)in;
@@ -537,7 +541,18 @@ static void test_a_drift_check_is_not_a_carrier(void) {
     check_int("and it is after", fed, 1);
 }
 
+/* The view was entered with a receiver that would not take LTE's rate. */
+static void test_a_scan_at_another_rate(void) {
+    begin(NULL, 0);
+    app.applied.sample_rate_hz = 2000000;
+    check_int("refused", lte_scan_begin(&app, 20, LTE_SCAN_FOR_OPERATORS,
+                                        clock_now), -1);
+    check_true("saying so", strstr(app.lte.scan.problem, "1.92") != NULL);
+    check_int("and not running", lte_scan_session_running(&app.lte.scan), 0);
+}
+
 int main(void) {
+    test_a_scan_at_another_rate();
     test_a_drift_check_is_not_a_carrier();
     test_each_cell_is_asked();
     test_why_there_is_no_answer();

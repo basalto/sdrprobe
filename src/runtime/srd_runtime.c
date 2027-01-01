@@ -50,10 +50,10 @@ void enter_srd(struct app *app) {
     if (!app->receiver_mode)
         return;
     if (srd_tuned(app)) {
-        receiver_borrow(app, &app->srd.lease_token);
+        receiver_borrow(app, &app->srd.lease_token, NULL);
         return;
     }
-    receiver_borrow_at(app, &app->srd.lease_token, SRD_CENTER_HZ, 0);
+    receiver_borrow_at(app, &app->srd.lease_token, NULL, SRD_CENTER_HZ, 0);
 }
 
 void leave_srd(struct app *app) {

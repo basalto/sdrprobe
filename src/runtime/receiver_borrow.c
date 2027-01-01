@@ -18,14 +18,29 @@
  * which is how three of the nine restore sites came to disagree about when
  * they applied.
  */
-int receiver_borrow(struct app *app, struct receiver_lease_token *token) {
+
+static struct receiver_tuning where_it_is(const struct app *app) {
     struct receiver_tuning here;
 
-    if (!app->receiver_mode)
-        return 0;
     here.center_hz = app->applied.frequency_hz;
     here.sample_rate_hz = app->applied.sample_rate_hz;
-    if (receiver_lease_acquire(&app->lease, here, token) < 0) {
+    return here;
+}
+
+/* The rate is only worth the more expensive path when it differs. */
+static int go_to(struct app *app, uint32_t frequency, uint32_t sample_rate) {
+    if (sample_rate != app->applied.sample_rate_hz)
+        return retune_receiver_at_rate(app, frequency, sample_rate,
+                                       app->applied.ppm);
+    return retune_receiver(app, frequency, app->applied.ppm);
+}
+
+int receiver_borrow(struct app *app, struct receiver_lease_token *token,
+                    receiver_busy_fn busy) {
+    if (!app->receiver_mode)
+        return 0;
+    if (receiver_lease_acquire(&app->lease, where_it_is(app), busy, token) <
+        0) {
         snprintf(app->receiver_error, sizeof(app->receiver_error),
                  "Too many screens are borrowing the receiver at once");
         return -1;
@@ -34,28 +49,52 @@ int receiver_borrow(struct app *app, struct receiver_lease_token *token) {
 }
 
 int receiver_borrow_at(struct app *app, struct receiver_lease_token *token,
-                       uint32_t frequency, uint32_t sample_rate) {
-    int moved;
-
+                       receiver_busy_fn busy, uint32_t frequency,
+                       uint32_t sample_rate) {
     if (!app->receiver_mode)
         return retune_receiver(app, frequency, app->applied.ppm);
-    if (receiver_borrow(app, token) < 0)
+    if (receiver_borrow(app, token, busy) < 0)
         return -1;
-    /* The rate is only worth the more expensive path when it actually
-       differs; retune_receiver_at_rate() says the same and would delegate
-       anyway, but saying it here keeps the two callers legible. */
-    if (sample_rate != 0 && sample_rate != app->applied.sample_rate_hz)
-        moved = retune_receiver_at_rate(app, frequency, sample_rate,
-                                        app->applied.ppm);
-    else
-        moved = retune_receiver(app, frequency, app->applied.ppm);
-    if (moved < 0) {
+    if (go_to(app, frequency,
+              sample_rate ? sample_rate : app->applied.sample_rate_hz) < 0) {
         /* The retune already put the hardware back, so the snapshot describes
            a borrowing that never happened. */
         receiver_lease_cancel(&app->lease, token);
         return -1;
     }
+    receiver_lease_left(&app->lease, token, where_it_is(app));
     return 0;
+}
+
+int receiver_tune_held(struct app *app,
+                       const struct receiver_lease_token *token,
+                       uint32_t frequency, uint32_t sample_rate) {
+    struct receiver_tuning before = where_it_is(app);
+    uint32_t got;
+
+    if (!app->receiver_mode)
+        return 0;
+    if (go_to(app, frequency, sample_rate) < 0)
+        return -1;
+    got = app->applied.sample_rate_hz;
+    if (got != sample_rate) {
+        go_to(app, before.center_hz, before.sample_rate_hz);
+        snprintf(app->receiver_error, sizeof(app->receiver_error),
+                 "The receiver samples at %u and not %u", got, sample_rate);
+        return -1;
+    }
+    receiver_lease_left(&app->lease, token, where_it_is(app));
+    return 0;
+}
+
+int receiver_moved(const struct app *app,
+                   const struct receiver_lease_token *token) {
+    return app->receiver_mode &&
+           receiver_lease_moved(&app->lease, token, where_it_is(app));
+}
+
+int receiver_busy(const struct app *app) {
+    return app->receiver_mode && receiver_lease_busy(&app->lease, app);
 }
 
 int receiver_restore_held(struct app *app,
@@ -68,15 +107,14 @@ int receiver_restore_held(struct app *app,
         debug_log_write("lease", "restore out of order, ignored");
         return -1;
     }
-    if (back.sample_rate_hz != app->applied.sample_rate_hz)
-        return retune_receiver_at_rate(app, back.center_hz,
-                                       back.sample_rate_hz, app->applied.ppm);
-    return retune_receiver(app, back.center_hz, app->applied.ppm);
+    if (go_to(app, back.center_hz, back.sample_rate_hz) < 0)
+        return -1;
+    receiver_lease_left(&app->lease, token, where_it_is(app));
+    return 0;
 }
 
 int receiver_return(struct app *app, struct receiver_lease_token *token) {
     struct receiver_tuning back;
-    int restored;
 
     if (!app->receiver_mode)
         return 0;
@@ -95,13 +133,7 @@ int receiver_return(struct app *app, struct receiver_lease_token *token) {
      * persistent state and must survive the return -- which is why the
      * snapshot has no third field to get this wrong with.
      */
-    if (back.sample_rate_hz != app->applied.sample_rate_hz)
-        restored = retune_receiver_at_rate(app, back.center_hz,
-                                           back.sample_rate_hz,
-                                           app->applied.ppm);
-    else
-        restored = retune_receiver(app, back.center_hz, app->applied.ppm);
-    if (restored < 0)
+    if (go_to(app, back.center_hz, back.sample_rate_hz) < 0)
         return -1;              /* the token stays live, and retryable */
     receiver_lease_finish_return(&app->lease, token);
     return 0;

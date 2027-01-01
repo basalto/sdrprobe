@@ -236,6 +236,10 @@ int fm_tune(struct app *app, double hz) {
     return 0;
 }
 
+static int fm_scanning(const struct app *app) {
+    return app->fm.scan.running;
+}
+
 /*
  * Walking band II.
  *
@@ -286,7 +290,7 @@ void fm_scan_begin(struct app *app, double now) {
             scan->sweeping = 0;
             return;
         }
-    } else if (receiver_borrow_at(app, &scan->lease_token,
+    } else if (receiver_borrow_at(app, &scan->lease_token, fm_scanning,
                                   (uint32_t)llround(scan->plan.first_center_hz),
                                   0) < 0) {
         scan->sweeping = 0;

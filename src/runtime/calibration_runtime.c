@@ -62,6 +62,10 @@ void calibration_select_technology(struct app *app, int technology) {
     app->cal.channel_length = (int)strlen(app->cal.channel);
 }
 
+static int calibrating(const struct app *app) {
+    return app->cal.open;
+}
+
 /*
  * Calibrating against an LTE cell.
  *
@@ -85,7 +89,7 @@ int calibration_borrow(struct app *app, int *acquired) {
     *acquired = 0;
     if (receiver_lease_token_active(&app->cal.lease_token))
         return 0;
-    if (receiver_borrow(app, &app->cal.lease_token) < 0)
+    if (receiver_borrow(app, &app->cal.lease_token, calibrating) < 0)
         return -1;
     *acquired = 1;
     return 0;

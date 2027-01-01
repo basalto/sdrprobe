@@ -66,11 +66,15 @@ void startup_obey(struct app *app, struct startup_session *s,
     }
 }
 
+static int startup_searching(const struct app *app) {
+    return startup_session_running(&app->startup.session);
+}
+
 int startup_begin(struct app *app, int cross_check) {
     struct startup_view *s = &app->startup;
     struct startup_session_event ev;
 
-    if (receiver_borrow(app, &s->lease_token) < 0) {
+    if (receiver_borrow(app, &s->lease_token, startup_searching) < 0) {
         snprintf(s->session.status, sizeof(s->session.status),
                  "Could not take the receiver: %.100s", app->receiver_error);
         return -1;

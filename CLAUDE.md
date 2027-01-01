@@ -26,7 +26,7 @@ make check-survey-sweep # the sweep's step plan, fold, and measurement
 make check-survey-session # the survey's machine: sweep, ask again, watch, measure
 make check-startup-session # find a reference, measure the crystal, hold it at the gate
 make check-block-loop # the loop under every scripted run
-make check-scripted-runs # what a scripted run says and exits with
+make check-scripted-runs # what a scripted run says and exits with, and which scans are busy
 make check-startup-runtime # what a tuning Auto's receiver refuses leads to
 make check-suspect    # candidates that look like the receiver, not the band
 make check-reading-origin # whose oscillator a reading belongs to
@@ -2175,6 +2175,13 @@ logging only the request -- the outcome is logged now, quoting
   when to stop. Do not write another loop. One rule for a receiver that fails, or
   refuses a tuning the run cannot go on without: report what there is, say why
   once on stderr, exit 1. Getting to the end and finding nothing is 0.
+
+- **Borrowing the receiver says when it may not be moved.** `receiver_borrow()`
+  takes a function that answers that, or NULL for an owner with nothing to cut
+  in two. The drift re-check asks every claim and has no list of scans, so a new
+  scan under a view's claim goes in that view's answer.
+  An owner that tunes with `receiver_tune_held()` can then ask
+  `receiver_moved()`.
 
 - **Calibration lock** (`update_calibration_measurement`, `robust_center_spread`)
   gates on a median/MAD-based standard error over a *source-homogeneous* residual

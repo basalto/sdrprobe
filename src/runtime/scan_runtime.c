@@ -106,6 +106,10 @@ void update_scan(struct app *app) {
     app->bandscan.step_started_at = monotonic_seconds();
 }
 
+static int gsm_scanning(const struct app *app) {
+    return app->bandscan.running;
+}
+
 /* Starting a scan, and giving the receiver back. */
 int start_scan(struct app *app) {
     uint32_t rate = gsm_measuring_rate(app->applied.sample_rate_hz);
@@ -139,7 +143,7 @@ int start_scan(struct app *app) {
                 app, (uint32_t)llround(app->bandscan.plan.first_center_hz),
                 rate, app->applied.ppm) < 0)
             return -1;
-    } else if (receiver_borrow_at(app, &app->bandscan.lease_token,
+    } else if (receiver_borrow_at(app, &app->bandscan.lease_token, gsm_scanning,
                                   (uint32_t)llround(app->bandscan.plan.first_center_hz),
                                   rate) < 0) {
         return -1;

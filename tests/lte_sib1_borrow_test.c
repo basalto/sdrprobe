@@ -86,7 +86,7 @@ static void begin(void) {
     app.device.rate_max_hz = 61440000;
     app.applied.frequency_hz = HOME;
     app.applied.sample_rate_hz = 2000000;
-    receiver_borrow(&app, &app.lte.lease_token);
+    receiver_borrow(&app, &app.lte.lease_token, NULL);
     app.applied.frequency_hz = CARRIER;
     app.applied.sample_rate_hz = NARROW;
     memset(&cell, 0, sizeof(cell));
@@ -114,11 +114,13 @@ static void test_a_read(void) {
     begin();
     check_int("widening settles nothing", step_after(0), 0);
     check_int("wide", (long)app.applied.sample_rate_hz, WIDE);
+    check_int("and not to be interrupted", receiver_busy(&app), 1);
     answer = 1;
     check_int("read, with no list to go on with", step_after(0.1),
               LTE_SETTLED_SIB1 | LTE_SETTLED_NR);
     narrow_on("back after a read", CARRIER);
     check_int("two retunes", retunes, 2);
+    check_int("which may be now", receiver_busy(&app), 0);
     check_int("and it stays there", step_after(1), 0);
     check_int("without another", retunes, 2);
     receiver_return(&app, &app.lte.lease_token);

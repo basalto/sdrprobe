@@ -77,10 +77,14 @@ void park_in_band(struct app *app) {
         retune_receiver(app, first, app->applied.ppm);
 }
 
+static int lte_scanning(const struct app *app) {
+    return lte_scan_session_running(&app->lte.scan);
+}
+
 void enter_lte(struct app *app) {
     if (!app->receiver_mode)
         return;
-    if (receiver_borrow(app, &app->lte.lease_token) < 0)
+    if (receiver_borrow(app, &app->lte.lease_token, lte_scanning) < 0)
         return;
     /*
      * The cell search refuses any rate but 1.92 MS/s (ADR-0014), so this view
@@ -195,6 +199,13 @@ int scan_start(struct app *app, enum lte_scan_purpose purpose, double now) {
     if (!app->receiver_mode || !band)
         return -1;
     lte_sib1_give_back(app);
+    /* Nothing would be found at any other rate. */
+    if (!lte_on_grid(app)) {
+        snprintf(app->lte.scan.problem, sizeof(app->lte.scan.problem),
+                 "An LTE scan needs 1.92 MS/s, and the receiver is at %.3f.",
+                 app->applied.sample_rate_hz / 1e6);
+        return -1;
+    }
     app->lte.session.cell_valid = 0;
     app->lte.session.mib_valid = 0;
     debug_log_write("lte-scan", "begin band %d, %d channels, ~%.0f s",

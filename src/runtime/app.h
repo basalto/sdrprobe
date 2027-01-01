@@ -540,7 +540,6 @@ struct lte_view {
        borrowing's own and sits on top of the view's (receiver_lease.h). */
     struct lte_sib1_session sib1;
     struct receiver_lease_token sib1_token;
-    uint32_t sib1_tuned_hz;     /* where the borrowing left the receiver */
     struct lte_sib1_work sib1_work;
     struct lte_narrow_run narrow;   /* a wide capture, for the narrow chain */
     struct lte_remainder remainder; /* a block without the cells read */

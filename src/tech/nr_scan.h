@@ -304,7 +304,6 @@ struct nr_band_scan {
     double centre_hz;        /* of the look being taken */
     int gscn;                /* the frequency asked about after the sweep */
     int stopped;             /* ended by a stop, not by running out of work */
-    int moved;               /* ended by something else tuning the receiver */
     char problem[200];       /* why it could not start, or go on */
     struct nr_look *look;    /* nr_runtime.c's, held while a scan runs */
     uint64_t began;          /* the stream's position when the scan started */

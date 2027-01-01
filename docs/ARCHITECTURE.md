@@ -256,7 +256,9 @@ real UHD backend establishes which semantics transfer from RTL-SDR.
 put the receiver back. It is a strict LIFO stack of prior frequency/rate
 snapshots. Out-of-order return changes neither hardware nor stack; a failed
 restore leaves the token live and retryable. PPM is not leased, because a
-calibration deliberately outlives the measurement. Commit means
+calibration deliberately outlives the measurement. A claim also knows where its
+owner left the receiver, so it can say whether somebody moved it, and can be
+asked whether its owner is busy, which the drift re-check waits for. Commit means
 "keep this tuning and release the claim"; the Survey tab's **Open waterfall**
 is its canonical caller.
 
@@ -311,7 +313,7 @@ objects inside or beside it.
 | --- | --- | --- |
 | `device_session`, `device_profile` | backend/profile headers | source operations and receiver facts |
 | `receiver_applied` | `receiver_runtime.h` | current frequency, sample rate and correction |
-| `receiver_lease` | `receiver_lease.h` | nested temporary tuning ownership |
+| `receiver_lease` | `receiver_lease.h` | nested temporary tuning ownership, and whether the receiver was moved or its owner is busy |
 | `acquisition` | `acquisition.h` | worker, latest block, recording and IQ ring |
 | `signal_frame` | `signal_frame.h` | one converted block and generic derived measurements |
 | `survey_view` | `app.h` | fields, menus, selection, lease and `survey_session` |

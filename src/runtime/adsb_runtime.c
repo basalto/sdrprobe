@@ -27,10 +27,11 @@ void enter_adsb(struct app *app) {
     if (!app->receiver_mode)
         return;
     if (adsb_tuned(app)) {
-        receiver_borrow(app, &app->adsb.lease_token);
+        receiver_borrow(app, &app->adsb.lease_token, NULL);
         return;
     }
-    receiver_borrow_at(app, &app->adsb.lease_token, DEFAULT_FREQUENCY, 0);
+    receiver_borrow_at(app, &app->adsb.lease_token, NULL, DEFAULT_FREQUENCY,
+                       0);
 }
 
 void leave_adsb(struct app *app) {

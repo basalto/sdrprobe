@@ -85,6 +85,16 @@ struct survey_block survey_block_of(struct app *app) {
     return b;
 }
 
+/* A watch never ends, so a drift re-check has to fit between two of its
+   sweeps; `update_survey()` waits meanwhile. */
+static int survey_walking(const struct app *app) {
+    const struct survey_session *ss = &app->survey.session;
+
+    return (survey_session_sweeping(ss) &&
+            !survey_session_between_sweeps(ss)) ||
+           survey_session_confirming(ss) || survey_session_measuring(ss);
+}
+
 /*
  * `now` is the caller's clock (`frame_advance.h`'s own rule), threaded through
  * from here down to `survey_obey()`, `survey_select()`,
@@ -143,7 +153,8 @@ void survey_obey(struct app *app,
                          ? retune_receiver(app, event->retune_hz,
                                            app->applied.ppm) < 0
                          : receiver_borrow_at(app, &s->confirm_lease_token,
-                                              event->retune_hz, 0) < 0;
+                                              survey_walking, event->retune_hz,
+                                              0) < 0;
         } else {
             failed = retune_receiver(app, event->retune_hz,
                                      app->applied.ppm) < 0;
@@ -497,7 +508,7 @@ void view_survey_enter(struct app *app, double now) {
     /* Re-entering a view that never gave the receiver back keeps the claim it
        already has: where the operator had it has not changed. */
     if (!receiver_lease_token_active(&s->lease_token))
-        receiver_borrow(app, &s->lease_token);
+        receiver_borrow(app, &s->lease_token, survey_walking);
     /* A range given on the command line arrives here, and sweeps without
        being asked twice: someone who typed it has already asked. */
     if (app->options.survey_seen && !survey_session_sweeping(&s->session)) {

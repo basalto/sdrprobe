@@ -111,7 +111,7 @@ void gsm_scan_stop(struct app *app) {
 
 void enter_gsm(struct app *app) {
     /* Borrow where the operator had it, before anything below moves it. */
-    receiver_borrow(app, &app->gsm.lease_token);
+    receiver_borrow(app, &app->gsm.lease_token, NULL);
     int arfcn = 0;
     if (app->cal.gsm_arfcn > 0)
         arfcn = app->cal.gsm_arfcn;

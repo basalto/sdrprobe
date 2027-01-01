@@ -440,7 +440,7 @@ static void begin_mid_recheck(void) {
     app.set.open = 0;
     app.cal.auto_drift = 1;
     retune_receiver(&app, 100000000, 32);
-    receiver_borrow_at(&app, &view, 1090000000, 0);
+    receiver_borrow_at(&app, &view, NULL, 1090000000, 0);
     clock_now += DRIFT_CHECK_INTERVAL_SECONDS + 1.0;
     update_drift_check(&app, 0);
     check_int("the re-check has the receiver",

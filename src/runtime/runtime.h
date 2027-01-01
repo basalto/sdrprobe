@@ -18,8 +18,9 @@
  * belongs here.
  */
 
+#include "runtime/receiver_lease.h"
+
 struct app;
-struct receiver_lease_token;
 
 /*
  * Moving the receiver, and borrowing it.
@@ -38,13 +39,31 @@ int retune_receiver(struct app *app, uint32_t frequency, double ppm);
 int retune_receiver_at_rate(struct app *app, uint32_t frequency,
                             uint32_t sample_rate, double ppm);
 /* Take the receiver where it stands, without moving it. For an owner that
-   tunes later, or several times, or not at all. */
-int receiver_borrow(struct app *app, struct receiver_lease_token *token);
+   tunes later, or several times, or not at all. `busy` says when moving it
+   would cut something in two, and is NULL when nothing of this owner's can be:
+   a walk with a claim of its own answers for itself. */
+int receiver_borrow(struct app *app, struct receiver_lease_token *token,
+                    receiver_busy_fn busy);
 /* Take it and move it in one step: on a refusal the token is cancelled, since
    retune_receiver*() has already put the hardware back. `sample_rate` of 0
    means "leave the rate alone". */
 int receiver_borrow_at(struct app *app, struct receiver_lease_token *token,
+                       receiver_busy_fn busy, uint32_t frequency,
+                       uint32_t sample_rate);
+/* Move it under a claim already held, which then knows where it left it. A
+   rate the receiver would not take exactly is a refusal like any other, and it
+   goes back to where it was. With no claim it only moves. */
+int receiver_tune_held(struct app *app,
+                       const struct receiver_lease_token *token,
                        uint32_t frequency, uint32_t sample_rate);
+/* Whether it is no longer where this claim left it: where it was found, or put
+   by one of the calls here. An owner that calls retune_receiver() itself has
+   not told its claim. */
+int receiver_moved(const struct app *app,
+                   const struct receiver_lease_token *token);
+/* Whether any claim is partway through something. Nobody asked for the drift
+   re-check's retune, so it waits for that. */
+int receiver_busy(const struct app *app);
 int receiver_return(struct app *app, struct receiver_lease_token *token);
 /* Give up the claim and keep the tuning: the survey's "Open waterfall". */
 int receiver_commit(struct app *app, struct receiver_lease_token *token);
