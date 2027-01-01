@@ -45,6 +45,20 @@ static int refused(const struct app *app, char *error, size_t cap) {
     return -1;
 }
 
+int command_tune(struct app *app, uint32_t hz, char *error, size_t cap) {
+    /* A cell being read has the wide rate, and nobody can be told to stop it. */
+    if (!lte_scan_session_running(&app->lte.scan))
+        lte_sib1_give_back(app);
+    /* Or the next step of whatever it is would take it away again. */
+    if (receiver_busy(app)) {
+        snprintf(error, cap, "a scan, a sweep or a calibration is moving the "
+                             "receiver; stop it first");
+        return -1;
+    }
+    return retune_receiver(app, hz, app->applied.ppm) < 0
+               ? refused(app, error, cap) : 0;
+}
+
 int decode_fm_tune(struct app *app, uint32_t hz, char *error, size_t cap) {
     if (!view_has_receiver(app, DECODE_FM, "FM", error, cap))
         return -1;
@@ -128,6 +142,22 @@ int decode_gsm_select(struct app *app, int arfcn, char *error, size_t cap) {
         gsm_is_scanning(app, error, cap))
         return -1;
     gsm_tune_selected(app, arfcn);
+    return 0;
+}
+
+int decode_lte_scan(struct app *app, double now, char *error, size_t cap) {
+    int bands[LTE_BANDS_MAX];
+
+    if (!view_has_receiver(app, DECODE_LTE, "LTE", error, cap))
+        return -1;
+    if (view_lte_bands(app, bands) <= 0) {
+        snprintf(error, cap, "this receiver reaches no LTE band");
+        return -1;
+    }
+    if (scan_start(app, LTE_SCAN_FOR_OPERATORS, now) < 0) {
+        snprintf(error, cap, "%s", app->lte.scan.problem);
+        return -1;
+    }
     return 0;
 }
 

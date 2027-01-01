@@ -136,14 +136,8 @@ static int handle_action(struct app *app, const struct viewer_command *cmd,
     return -1;
 }
 
-/*
- * Ticket 06's inbound half, wired to the same path every other retune
- * caller uses -- `retune_receiver()` and the transaction in
- * receiver_runtime.c, stop/apply/flush/read-back/restart with rollback
- * at each step. This does not get its own path, and on failure it quotes
- * `app->receiver_error`, the one buffer that already owns the reason a
- * retune failed, rather than inventing a second message for the wire.
- */
+/* One command from a Viewer, carried out or refused with the reason. What a
+   decode view's controls may do is asked in decode_controls.c. */
 static int viewer_session_handle_command(void *ctx, const struct viewer_command *cmd,
                                          char *error, size_t error_cap) {
     struct app *app = ctx;
@@ -167,11 +161,7 @@ static int viewer_session_handle_command(void *ctx, const struct viewer_command 
     }
     switch (cmd->type) {
     case VIEWER_COMMAND_TUNE:
-        if (retune_receiver(app, cmd->hz, app->applied.ppm) < 0) {
-            snprintf(error, error_cap, "%s", app->receiver_error);
-            return -1;
-        }
-        return 0;
+        return command_tune(app, cmd->hz, error, error_cap);
     case VIEWER_COMMAND_ACTION:
         return handle_action(app, cmd, error, error_cap);
     case VIEWER_COMMAND_FFT: {
@@ -411,16 +401,8 @@ static int viewer_session_handle_command(void *ctx, const struct viewer_command 
             return decode_gsm_scan(app, error, error_cap);
         if (cmd->scan == VIEWER_SCAN_NR)
             return decode_nr_scan(app, error, error_cap);
-        if (cmd->scan == VIEWER_SCAN_LTE) {
-            /* Without a receiver or a band there is no scan to say why. */
-            if (scan_start(app, LTE_SCAN_FOR_OPERATORS, now) < 0) {
-                snprintf(error, error_cap, "%s", app->lte.scan.problem[0]
-                         ? app->lte.scan.problem
-                         : "an LTE band scan needs a live receiver and a band");
-                return -1;
-            }
-            return 0;
-        }
+        if (cmd->scan == VIEWER_SCAN_LTE)
+            return decode_lte_scan(app, now, error, error_cap);
         return decode_fm_scan(app, now, error, error_cap);
     }
     case VIEWER_COMMAND_SELECT: {

@@ -91,6 +91,25 @@ void scan_stop(struct app *a) {
     a->lte.scan.phase = LTE_SCAN_IDLE;
 }
 
+int scan_start(struct app *a, enum lte_scan_purpose purpose, double now) {
+    (void)now;
+    if (refuse) {
+        snprintf(a->lte.scan.problem, sizeof(a->lte.scan.problem),
+                 "no LTE here");
+        return -1;
+    }
+    a->lte.scan.purpose = purpose;
+    a->lte.scan.phase = LTE_SCAN_SWEEP;
+    return 0;
+}
+
+static int busy;
+
+int receiver_busy(const struct app *a) {
+    (void)a;
+    return busy;
+}
+
 void scan_select(struct app *a, int row) {
     a->lte.scan.selected = row;
 }
@@ -157,9 +176,11 @@ void nr_view_stop(struct app *a) {
 
 static int rate_given_back;
 
+/* What is being read has the receiver until then. */
 int lte_sib1_give_back(struct app *a) {
     (void)a;
     rate_given_back++;
+    busy = 0;
     return 0;
 }
 
@@ -265,6 +286,66 @@ static void test_fm_scans_from_its_own_view(void) {
     check_int("nor under a calibration",
               decode_fm_scan(&app, 1.0, error, sizeof(error)), -1);
     check_int("and nothing runs", fm_scan_session_running(&app.fm.scan), 0);
+}
+
+static void test_lte_scans_from_its_own_view(void) {
+    begin(DECODE_LTE);
+    check_int("scan", decode_lte_scan(&app, 1.0, error, sizeof(error)), 0);
+    check_int("runs", app.lte.scan.phase, LTE_SCAN_SWEEP);
+    check_int("asking whose each cell is", app.lte.scan.purpose,
+              LTE_SCAN_FOR_OPERATORS);
+    decode_scan_stop(&app);
+    check_int("and the one stop ends it", app.lte.scan.phase, LTE_SCAN_IDLE);
+    refuse = 1;
+    check_int("one that cannot start",
+              decode_lte_scan(&app, 1.0, error, sizeof(error)), -1);
+    check_str("is quoted", error, "no LTE here");
+    refuse = 0;
+    app.tab = TAB_SCOPE;
+    check_int("not from another screen",
+              decode_lte_scan(&app, 1.0, error, sizeof(error)), -1);
+    check_true("which it names", strstr(error, "LTE view") != NULL);
+    begin(DECODE_LTE);
+    app.cal.open = 1;
+    check_int("nor under a calibration",
+              decode_lte_scan(&app, 1.0, error, sizeof(error)), -1);
+    begin(DECODE_LTE);
+    app.receiver_mode = 0;
+    check_int("nor on a capture",
+              decode_lte_scan(&app, 1.0, error, sizeof(error)), -1);
+    check_true("which has one tuning", strstr(error, "one tuning") != NULL);
+    begin(DECODE_LTE);
+    app.device.tune_upper_hz = 100e6;
+    strcpy(app.lte.scan.problem, "the last one ended");
+    check_int("nor where there is no band",
+              decode_lte_scan(&app, 1.0, error, sizeof(error)), -1);
+    check_str("and not for an old reason", error,
+              "this receiver reaches no LTE band");
+    check_int("and nothing runs", app.lte.scan.phase, LTE_SCAN_IDLE);
+}
+
+/* A tuning asked for under a scan would last until its next step. */
+static void test_a_tuning_waits_for_what_is_moving_the_receiver(void) {
+    begin(DECODE_FM);
+    app.tab = TAB_SCOPE;
+    check_int("100 MHz", command_tune(&app, 100000000, error, sizeof(error)),
+              0);
+    check_true("is where it goes", tuned == 100000000);
+    busy = 1;
+    check_int("one read of a cell makes way for it",
+              command_tune(&app, 100500000, error, sizeof(error)), 0);
+    busy = 1;
+    app.lte.scan.phase = LTE_SCAN_SWEEP;
+    check_int("a scan does not",
+              command_tune(&app, 101000000, error, sizeof(error)), -1);
+    check_true("it says what to do", strstr(error, "stop it first") != NULL);
+    check_true("and nothing moved", tuned == 100500000);
+    app.lte.scan.phase = LTE_SCAN_IDLE;
+    busy = 0;
+    refuse = 1;
+    check_int("one that will not",
+              command_tune(&app, 101000000, error, sizeof(error)), -1);
+    check_str("is quoted", error, "no such tune");
 }
 
 static void test_5g_scans_from_its_own_view(void) {
@@ -537,6 +618,8 @@ int main(void) {
     test_5g_from_an_lte_cell();
     test_srd_walks_its_allocation();
     test_fm_scans_from_its_own_view();
+    test_lte_scans_from_its_own_view();
+    test_a_tuning_waits_for_what_is_moving_the_receiver();
     test_5g_scans_from_its_own_view();
     test_5g_bands_and_cells();
     test_adsb_goes_home();

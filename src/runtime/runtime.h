@@ -153,6 +153,10 @@ static inline int view_lte_bands(const struct app *app, int *out) {
                                LTE_BANDS_MAX);
 }
 
+/* A bare frequency, from whichever screen is up: refused while something is
+   walking the receiver about. */
+int command_tune(struct app *app, uint32_t hz, char *error, size_t cap);
+
 /*
  * The decode views' own controls, as a browser asks for them
  * (decode_controls.c). Each returns 0, or -1 with the reason in `error`; none
@@ -161,6 +165,7 @@ static inline int view_lte_bands(const struct app *app, int *out) {
  */
 int decode_fm_tune(struct app *app, uint32_t hz, char *error, size_t cap);
 int decode_fm_scan(struct app *app, double now, char *error, size_t cap);
+int decode_lte_scan(struct app *app, double now, char *error, size_t cap);
 /* The signal at `hz` on the row drawn `age_seconds` ago, off whichever
    waterfall is up. */
 int decode_signal_open(struct app *app, double hz, double age_seconds,
