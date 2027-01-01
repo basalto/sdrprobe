@@ -5,7 +5,7 @@
 #include <stdint.h>
 
 #include "model/si_list.h"
-#include "tech/nr_scan.h"
+#include "tech/nr_scan_session.h"
 #include "tech/nr_watch.h"
 
 /*
@@ -133,7 +133,7 @@ struct nr_view_model {
 };
 
 /* Fills `out`. Reads plain fields only -- no I/O. */
-void nr_view_model_build(const struct nr_band_scan *scan,
+void nr_view_model_build(const struct nr_scan_session *scan,
                          const struct nr_watch *watch,
                          const struct nr_view_context *ctx,
                          struct nr_view_model *out);

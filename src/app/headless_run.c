@@ -287,7 +287,7 @@ static enum block_next nr_step(struct app *app, const struct block_turn *turn,
 /* `--nr-scan`: the walk, then what it found. Takes the worker running. */
 static int nr_scan_report(struct app *app) {
     const struct nr_band *band = nr_band_for_number(app->options.nr_scan_band);
-    const struct nr_band_scan *scan = &app->nr.scan;
+    const struct nr_scan_session *scan = &app->nr.scan;
     const struct nr_scan_list *list = &scan->list;
     enum block_loop_end end = BLOCK_LOOP_DONE;
     int i;

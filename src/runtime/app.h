@@ -22,7 +22,7 @@
 #include "tech/lte_stats.h"
 #include "tech/lte_mib.h"
 #include "tech/lte_scan_session.h"
-#include "tech/nr_scan.h"
+#include "tech/nr_scan_session.h"
 #include "tech/nr_watch.h"
 #include "runtime/receiver_lease.h"
 #include "runtime/options.h"
@@ -510,9 +510,11 @@ struct lte_view {
 struct nr_view {
     struct receiver_lease_token lease_token;
     int band;                /* the number picked, 0 before anybody has */
-    struct nr_band_scan scan;
+    struct nr_scan_session scan;
     struct nr_watch watch;
     struct nr_look *look;    /* nr_runtime.c's, for the watch */
+    struct nr_look *scan_look;       /* and for a scan, while one runs */
+    uint64_t scan_began;     /* the stream's position when it started */
     double next_look;
     int elsewhere;           /* the receiver is not on the watched cell */
     int starved;             /* and it is, with no samples coming */

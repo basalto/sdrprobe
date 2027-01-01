@@ -187,7 +187,7 @@ static int goes_first(const struct nr_view_cell *a,
     return a->hz != b->hz ? a->hz < b->hz : a->pss > b->pss;
 }
 
-static void list_cells(const struct nr_band_scan *scan,
+static void list_cells(const struct nr_scan_session *scan,
                        const struct nr_watch *watch,
                        const struct nr_view_context *ctx,
                        struct nr_view_model *out) {
@@ -260,7 +260,7 @@ static void mark_cells(double centre_hz, double reach,
     }
 }
 
-static void say_note(const struct nr_band_scan *scan,
+static void say_note(const struct nr_scan_session *scan,
                      const struct nr_view_context *ctx,
                      struct nr_view_model *out) {
     char *note = out->note;
@@ -400,7 +400,7 @@ static void say_watch(const struct nr_watch *watch,
         snprintf(out->other_note, sizeof(out->other_note), "%s", note);
 }
 
-void nr_view_model_build(const struct nr_band_scan *scan,
+void nr_view_model_build(const struct nr_scan_session *scan,
                          const struct nr_watch *watch,
                          const struct nr_view_context *ctx,
                          struct nr_view_model *out) {

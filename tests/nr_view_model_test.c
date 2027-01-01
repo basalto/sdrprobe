@@ -9,7 +9,7 @@
  * there is nothing to show, and why a cell has no operator.
  */
 
-static struct nr_band_scan scan;
+static struct nr_scan_session scan;
 static struct nr_watch watch;
 static struct nr_view_context ctx;
 static struct nr_view_model said;

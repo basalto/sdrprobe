@@ -1,9 +1,8 @@
 #define _POSIX_C_SOURCE 200809L
 
 /*
- * The 5G band scan's hands: the tuner and the samples. nr_scan.h decides where
- * to look and what stays; nr_dsp.c finds the cells and nr_whose.c says whose
- * they are.
+ * The 5G view's hands: the tuner and the samples, for its band scan and for the
+ * one cell it follows. nr_scan_session.c decides where to look and what stays.
  *
  * A look needs 80 ms unbroken and a block is 8.5 at most, with blocks
  * dropped whenever this thread is busy. So the samples come from the ring,
@@ -44,9 +43,6 @@ struct nr_look {
     double due;                  /* when it should end, or 0 */
     double ended_at;             /* and when it did */
     uint32_t tuned_hz;           /* where its samples were received */
-    /* Where a cell may be, from what is tuned. */
-    double references[NR_SCAN_PER_TUNING];
-    int reference_count;
     double tuned_ppm;            /* the watch's: a scan is over sooner */
     /* As received, less any SIB1 taken out, and as searched, which is the same
        samples or a copy at the search's rate. */
@@ -103,13 +99,13 @@ static void look_size(struct nr_look *look, int spacing_khz,
 
 /* Keep samples from here on. */
 static void keep_afresh(struct app *app) {
-    app->nr.scan.look->kept_from = acquisition_stream_position(&app->acq);
-    app->nr.scan.look->due = 0.0;
+    app->nr.scan_look->kept_from = acquisition_stream_position(&app->acq);
+    app->nr.scan_look->due = 0.0;
     ring_follow_tuning(app);
 }
 
 static void look_start(struct app *app) {
-    struct nr_look *look = app->nr.scan.look;
+    struct nr_look *look = app->nr.scan_look;
 
     look_size(look, app->nr.scan.band->spacing_khz,
               app->applied.sample_rate_hz);
@@ -125,7 +121,7 @@ static void look_start(struct app *app) {
    newest has then been heard before. */
 static int recording_heard(struct app *app) {
     uint64_t heard = acquisition_stream_position(&app->acq) -
-                     app->nr.scan.began;
+                     app->nr.scan_began;
 
     if (app->receiver_mode || !app->acq.capture_loop ||
         !app->acq.bytes_per_pair)
@@ -162,13 +158,12 @@ static int look_fill(const struct app *app, struct nr_look *look,
 /* Whether a look that is ready should wait: a receiver's for SIB1 are taken all
    round the cycle it is sent in. A capture's come one after another. */
 static int look_is_early(const struct app *app, struct nr_look *look) {
-    const struct nr_band_scan *scan = &app->nr.scan;
     double now = monotonic_seconds();
 
-    if (scan->phase != NR_SCAN_WHOSE || !app->receiver_mode)
+    if (!app->receiver_mode)
         return 0;
     if (look->due <= 0.0)
-        look->due = nr_scan_sib1_due(&scan->list, scan->gscn, now);
+        look->due = nr_scan_session_due(&app->nr.scan, now);
     return now < look->due;
 }
 
@@ -178,8 +173,8 @@ static int look_is_early(const struct app *app, struct nr_look *look) {
  * with `problem` set unless that is only a capture's end.
  */
 static int look_take(struct app *app, int ended) {
-    struct nr_band_scan *scan = &app->nr.scan;
-    struct nr_look *look = scan->look;
+    struct nr_scan_session *scan = &app->nr.scan;
+    struct nr_look *look = app->nr.scan_look;
     struct iq_snapshot *held;
     uint64_t at = acquisition_stream_position(&app->acq);
     int heard = recording_heard(app), filled;
@@ -228,51 +223,26 @@ static int look_take(struct app *app, int ended) {
     return 1;
 }
 
-/* The cells in a look, the ones on the list asked for by name as well. */
-static int look_search(const struct nr_look *look,
-                       const struct nr_scan_list *list,
-                       struct nr_cell cells[NR_WHOSE_CELLS_MAX]) {
-    struct nr_known_cell known[NR_SCAN_MAX_FOUND];
-    int k;
-
-    for (k = 0; k < list->count; k++) {
-        known[k].pci = list->found[k].cell.pci;
-        known[k].reference_hz = nr_gscn_hz(list->found[k].gscn) -
-                                look->tuned_hz;
-    }
-    return nr_cell_search_all(look->search_i, look->search_q,
-                              nr_scan_look_pairs(look->spacing_khz),
-                              look->spacing_khz, look->references,
-                              look->reference_count, known, list->count,
-                              cells, NR_WHOSE_CELLS_MAX);
-}
-
-/* Whose the cells of a look are, if it is wide enough to hold that. */
-static void look_ask_whose(struct nr_look *look, const struct nr_cell *cells,
-                           int found, struct nr_scan_list *list) {
-    struct nr_whose_look wide = {
-        .i = look->i, .q = look->q, .pairs = look->pairs,
-        .centre_hz = look->tuned_hz, .references = look->references,
-        .reference_count = look->reference_count, .ended_at = look->ended_at
+/* A look as the search takes it. */
+static struct nr_scan_look look_of(const struct nr_look *look) {
+    struct nr_scan_look out = {
+        .i = look->search_i, .q = look->search_q,
+        .spacing_khz = look->spacing_khz, .tuned_hz = look->tuned_hz,
+        .ended_at = look->ended_at
     };
-    struct nr_whose_asked asked[2 * NR_WHOSE_CELLS_MAX];
-    int k, times;
 
-    if (!look_is_wide(look))
-        return;
-    times = nr_whose(&wide, cells, found, list, asked);
-    /* Not the tracking area or cell identity: they name a mast. */
-    for (k = 0; k < times; k++)
-        debug_log_write("nr-scan", "sib1 pci %d places %d pointed %d added %d "
-                        "read %d removed %d", asked[k].pci, asked[k].places,
-                        asked[k].pointed, asked[k].added, asked[k].read,
-                        asked[k].removed);
+    if (look_is_wide(look)) {
+        out.wide_i = look->i;
+        out.wide_q = look->q;
+        out.wide_pairs = look->pairs;
+    }
+    return out;
 }
 
 /* Tune, for the next look or after the last. `problem` is set when it does not
    go, unless it already says why the scan ended. */
 static int tune(struct app *app, double hz, uint32_t rate_hz) {
-    struct nr_band_scan *scan = &app->nr.scan;
+    struct nr_scan_session *scan = &app->nr.scan;
 
     if (receiver_tune_held(app, &app->nr.lease_token, (uint32_t)lround(hz),
                            rate_hz) == 0)
@@ -358,21 +328,20 @@ int nr_scan_can_start(const struct app *app, const struct nr_band *band) {
                                     references) > 0;
 }
 
-static void finish(struct app *app) {
-    struct nr_band_scan *scan = &app->nr.scan;
+/* A scan that has ended has no use for its look, which is tens of megabytes. */
+static void scan_over(struct app *app) {
+    const struct nr_scan_session *scan = &app->nr.scan;
 
-    nr_scan_settle(&scan->list);
     debug_log_write("nr-scan", "end, %d found, %d dropped%s%s",
                     scan->list.count, scan->list.dropped,
                     scan->stopped ? ", stopped" : "",
                     scan->problem[0] ? ", failed" : "");
-    look_free(scan->look);
-    scan->look = NULL;
-    scan->phase = NR_SCAN_IDLE;
+    look_free(app->nr.scan_look);
+    app->nr.scan_look = NULL;
 }
 
 int nr_scan_running(const struct app *app) {
-    return app->nr.scan.phase != NR_SCAN_IDLE;
+    return nr_scan_session_running(&app->nr.scan);
 }
 
 /* Follow no cell. The look goes too: it is tens of megabytes. */
@@ -384,26 +353,25 @@ static void nr_watch_forget(struct app *app) {
 
 static int begin(struct app *app, const struct nr_band *band,
                  int only_gscn) {
-    struct nr_band_scan *scan = &app->nr.scan;
+    struct nr_scan_session *scan = &app->nr.scan;
 
     if (nr_scan_running(app))
         return 0;
-    memset(scan, 0, sizeof(*scan));
+    nr_scan_session_clear(scan);
     nr_watch_forget(app);
     if (!in_reach(app, band))
         return -1;
-    scan->look = look_make();
-    if (!scan->look) {
+    app->nr.scan_look = look_make();
+    if (!app->nr.scan_look) {
         snprintf(scan->problem, sizeof(scan->problem), "Out of memory.");
         return -1;
     }
-    scan->band = band;
-    scan->only_gscn = scan->gscn = only_gscn;
-    scan->tunings = only_gscn            ? NR_SCAN_ONLY_LOOKS
-                    : app->receiver_mode ? nr_scan_tunings(band) : 1;
-    scan->phase = NR_SCAN_SWEEP;
-    scan->began = acquisition_stream_position(&app->acq);
-    scan->look->kept_from = scan->began;
+    nr_scan_session_begin(scan, band, only_gscn, app->receiver_mode,
+                          nr_scan_can_ask_sib1(app->receiver_mode,
+                                               app->device.rate_max_hz,
+                                               app->applied.sample_rate_hz));
+    app->nr.scan_began = acquisition_stream_position(&app->acq);
+    app->nr.scan_look->kept_from = app->nr.scan_began;
     /* What a served recording has kept may have its end and start in it. One
        read from a script is at its start still. */
     if (!app->receiver_mode && app->acq.capture_loop)
@@ -424,77 +392,41 @@ int nr_scan_begin_at(struct app *app, const struct nr_band *band, int gscn) {
 void nr_scan_stop(struct app *app) {
     if (!nr_scan_running(app))
         return;
-    app->nr.scan.stopped = 1;
-    finish(app);
+    nr_scan_session_stop(&app->nr.scan);
+    scan_over(app);
 }
 
-/* Go to the next look there is to take. Returns 0 when there is none, or the
-   receiver would not go. */
-static int next_look(struct app *app) {
-    struct nr_band_scan *scan = &app->nr.scan;
-    uint32_t rate = (uint32_t)nr_rate_hz(scan->band->spacing_khz);
+/* Go to the next look there is to take, if there is one. */
+static void next_look(struct app *app) {
+    double centre_hz;
+    uint32_t rate_hz;
 
-    if (scan->phase == NR_SCAN_SWEEP) {
-        if (scan->tuning < scan->tunings)
-            scan->centre_hz = scan->only_gscn
-                                  ? nr_gscn_hz(scan->only_gscn)
-                                  : nr_scan_centre_hz(scan->band, scan->tuning);
-        else
-            scan->phase = NR_SCAN_CONFIRM;
-    }
-    if (scan->phase == NR_SCAN_CONFIRM) {
-        scan->gscn = nr_scan_next(&scan->list);
-        if (scan->gscn < 0) {
-            nr_scan_settle(&scan->list);
-            scan->phase = NR_SCAN_WHOSE;
-        }
-    }
-    if (scan->phase == NR_SCAN_WHOSE) {
-        rate = NR_WIDE_RATE_HZ;
-        scan->gscn = nr_scan_can_ask_sib1(app->receiver_mode,
-                                          app->device.rate_max_hz,
-                                          app->applied.sample_rate_hz)
-                         ? nr_scan_next_sib1(&scan->list) : -1;
-        if (scan->gscn < 0)
-            return 0;
-    }
-    if (scan->phase != NR_SCAN_SWEEP)
-        scan->centre_hz = nr_gscn_hz(scan->gscn);
-    if (tune(app, scan->centre_hz, rate) < 0)
-        return 0;
-    look_start(app);
-    return 1;
-}
-
-/* What a look found, onto the list. */
-static void look_done(struct app *app) {
-    struct nr_band_scan *scan = &app->nr.scan;
-    struct nr_look *look = scan->look;
-    struct nr_cell cells[NR_WHOSE_CELLS_MAX];
-    int k, found;
-
-    look->reference_count = 1;
-    if (scan->phase == NR_SCAN_SWEEP && !scan->only_gscn)
-        look->reference_count = nr_scan_references(scan->band, look->tuned_hz,
-                                                   look->references);
+    if (!nr_scan_session_next(&app->nr.scan, &centre_hz, &rate_hz))
+        return;
+    if (tune(app, centre_hz, rate_hz) < 0)
+        nr_scan_session_give_up(&app->nr.scan, NULL);
     else
-        look->references[0] = nr_gscn_hz(scan->gscn) - look->tuned_hz;
-    found = look_search(look, &scan->list, cells);
-    for (k = 0; k < found; k++)
+        look_start(app);
+}
+
+/* Not the tracking area or cell identity: they name a mast. */
+static void log_look(const struct nr_scan_heard *heard) {
+    int k;
+
+    for (k = 0; k < heard->count; k++)
         debug_log_write("nr-scan", "reference %+.0f Hz pci %d pss %.3f "
                         "sss %.3f next %.3f read %d of %d",
-                        cells[k].reference_hz, cells[k].pci,
-                        (double)cells[k].pss, (double)cells[k].sss,
-                        (double)cells[k].sss_next, cells[k].reads,
-                        cells[k].periods);
-    if (scan->phase == NR_SCAN_SWEEP) {
-        nr_scan_take(&scan->list, look->tuned_hz, cells, found);
-        scan->tuning++;
-        scan->looks++;
-    } else if (scan->phase == NR_SCAN_CONFIRM) {
-        nr_scan_ask_again(&scan->list, scan->gscn, cells, found);
-    }
-    look_ask_whose(look, cells, found, &scan->list);
+                        heard->cells[k].reference_hz, heard->cells[k].pci,
+                        (double)heard->cells[k].pss,
+                        (double)heard->cells[k].sss,
+                        (double)heard->cells[k].sss_next,
+                        heard->cells[k].reads, heard->cells[k].periods);
+    for (k = 0; k < heard->asked_count; k++)
+        debug_log_write("nr-scan", "sib1 pci %d places %d pointed %d added %d "
+                        "read %d removed %d", heard->asked[k].pci,
+                        heard->asked[k].places, heard->asked[k].pointed,
+                        heard->asked[k].added, heard->asked[k].read,
+                        heard->asked[k].removed);
 }
 
 /* Whether the scan has tuned yet: until then it is wherever it was. */
@@ -502,38 +434,46 @@ static int look_begun(const struct nr_look *look) {
     return look->limit > 0.0;
 }
 
+/* The step itself. Returns 0 when there was nothing to do yet. */
+static int step(struct app *app, int ended) {
+    struct nr_scan_session *scan = &app->nr.scan;
+    struct nr_look *look = app->nr.scan_look;
+    struct nr_scan_look taken;
+    struct nr_scan_heard heard;
+    int got;
+
+    if (look_begun(look) && receiver_moved(app, &app->nr.lease_token)) {
+        nr_scan_session_give_up(scan, "The scan ended because the receiver was "
+                                      "moved.");
+        return 1;
+    }
+    if (!look->waiting) {
+        next_look(app);
+        return 1;
+    }
+    got = look_take(app, ended);
+    if (!got)
+        return 0;
+    look->waiting = 0;
+    if (got < 0) {
+        nr_scan_session_give_up(scan, NULL);
+        return 1;
+    }
+    taken = look_of(look);
+    nr_scan_session_look(scan, &taken, &heard);
+    log_look(&heard);
+    return 1;
+}
+
 int nr_scan_step(struct app *app, int ended) {
-    struct nr_band_scan *scan = &app->nr.scan;
-    int taken;
+    int did;
 
     if (!nr_scan_running(app))
         return 0;
-    if (look_begun(scan->look) &&
-        receiver_moved(app, &app->nr.lease_token)) {
-        snprintf(scan->problem, sizeof(scan->problem),
-                 "The scan ended because the receiver was moved.");
-        finish(app);
-        return 1;
-    }
-    if (!scan->look->waiting) {
-        if (!next_look(app))
-            finish(app);
-        return 1;
-    }
-    taken = look_take(app, ended);
-    if (!taken)
-        return 0;
-    scan->look->waiting = 0;
-    if (taken > 0) {
-        look_done(app);
-        return 1;
-    }
-    if (!scan->looks && !scan->problem[0])
-        snprintf(scan->problem, sizeof(scan->problem),
-                 "This capture is too short: a look takes %.0f ms unbroken.",
-                 NR_SCAN_LOOK_SECONDS * 1e3);
-    finish(app);
-    return 1;
+    did = step(app, ended);
+    if (!nr_scan_running(app))
+        scan_over(app);
+    return did;
 }
 
 /* ---- The 5G view ---- */
@@ -605,7 +545,7 @@ int nr_show_cell(struct app *app, int entry) {
  * rate is taken back.
  */
 static void park(struct app *app, const struct nr_band *band) {
-    struct nr_band_scan *scan = &app->nr.scan;
+    struct nr_scan_session *scan = &app->nr.scan;
     int best = nr_scan_strongest(&scan->list);
     int rate = nr_rate_hz(band->spacing_khz);
     double hz = app->applied.frequency_hz;
@@ -681,21 +621,21 @@ static int watch_take(struct app *app, struct nr_look *look) {
 /* What a look says of the followed cell, onto its run and its entry. */
 static void watch_look(struct app *app, struct nr_look *look) {
     struct nr_watch *watch = &app->nr.watch;
-    size_t pairs = nr_scan_look_pairs(look->spacing_khz);
+    double reference = nr_gscn_hz(watch->gscn) - look->tuned_hz;
+    struct nr_scan_look taken = look_of(look);
     struct nr_cell cells[NR_WHOSE_CELLS_MAX];
     struct nr_found_cell *known;
     int k, found;
 
-    look->references[0] = nr_gscn_hz(watch->gscn) - look->tuned_hz;
-    look->reference_count = 1;
-    found = look_search(look, &app->nr.scan.list, cells);
+    found = nr_scan_search(&taken, &reference, 1, &app->nr.scan.list, cells);
     for (k = 0; k < found && cells[k].pci != watch->pci; k++)
         ;
     if (k >= found) {
         nr_watch_missed(watch);
         return;
     }
-    nr_cell_measure(look->search_i, look->search_q, pairs,
+    nr_cell_measure(look->search_i, look->search_q,
+                    nr_scan_look_pairs(look->spacing_khz),
                     app->device.full_scale, &cells[k], &watch->measure);
     nr_watch_heard(watch, &cells[k]);
     known = nr_scan_find(&app->nr.scan.list, watch->gscn, watch->pci);

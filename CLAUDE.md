@@ -48,6 +48,7 @@ make check-nr-shared  # 5G's shared channel: its code, and where SIB1 is in it
 make check-nr-sib1    # 5G's SIB1 and where it is, planted and on air
 make check-nr-sib1-message # whose cell 5G's SIB1 says it is
 make check-nr-scan    # the 5G raster, its tunings, which cells stay, and whose
+make check-nr-scan-session # the 5G scan's passes, one look after another
 make check-nr-whose   # whose the cells of one 5G look are
 make check-nr-view    # the 5G scan step by step, and where it leaves the receiver
 make check-lte-transport # CRC-24A, the fillers, and the circular buffer
@@ -938,7 +939,8 @@ subcarrier offset of 23 or less points to it, and above that it says there is
 none here and sometimes where (`nr_mib_near()`, 38.213 section 13). Here 760.95
 MHz carries cell 930, which has none.
 
-**The 5G tab is the same scan**, stepped by `nr_scan_step()`, which both the
+**The 5G tab is the same scan**: `src/tech/nr_scan_session.{c,h}` says where each
+look is and lists what was in it, and `nr_scan_step()` moves it, which both the
 serve loop and the headless report call: it searches one look at most and never
 waits for samples inside a call. A recording served to a page goes round, so a
 scan of one ends after its length: asking again has to be of other samples. The

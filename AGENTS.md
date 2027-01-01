@@ -413,7 +413,10 @@ C sources and headers live in `src/`; hardware-free DSP test sources live in
   Two bits to a symbol, blocks not scattered.
 - `src/tech/nr_sib1_message.h` / `src/tech/nr_sib1_message.c` — SIB1's bits to
   its operators, tracking areas and cell identities, and the band it names.
-- `src/tech/nr_scan.h` — the 5G band scan's arithmetic and its state: the bands 1, 3,
+- `src/tech/nr_scan_session.{c,h}` — the 5G band scan's three passes, one look
+  after another: where the next one is, and what was in it. No receiver and no
+  samples of its own. Checked by `tests/nr_scan_session_test.c`.
+- `src/tech/nr_scan.h` — the 5G band scan's arithmetic and its list: the bands 1, 3,
   7, 28, 38 and 78 with their block spacing, both rasters, seven or twelve
   references to a tuning, and a cell staying when its broadcast reads or
   it comes back in two of three more looks; then up to eight looks at 30.72 MS/s
