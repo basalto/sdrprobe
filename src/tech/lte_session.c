@@ -103,7 +103,14 @@ struct view_of {
     float full_scale;
 };
 
+/* The cell on screen, and what was measured of it. */
+static void forget_cell(struct lte_session *s) {
+    s->cell_valid = s->mib_valid = s->have_over = 0;
+    s->power_valid = s->port_coherence_valid = s->shape_valid = 0;
+}
+
 static void forget_carrier(struct lte_session *s, uint32_t carrier_hz) {
+    forget_cell(s);
     s->carrier_hz = carrier_hz;
     s->carrier_count = 0;
     s->have_picked = 0;
@@ -118,8 +125,7 @@ void lte_session_pick(struct lte_session *s, uint32_t carrier_hz, int pci) {
     s->have_picked = pci >= 0;
     s->picked_pci = pci;
     s->looked = 0;
-    s->cell_valid = s->mib_valid = s->have_over = 0;
-    s->power_valid = s->port_coherence_valid = s->shape_valid = 0;
+    forget_cell(s);
     memset(&s->stats, 0, sizeof(s->stats));
     s->status[0] = '\0';
 }

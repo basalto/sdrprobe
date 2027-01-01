@@ -253,7 +253,7 @@ int viewer_link_client_count(const struct viewer_link *link);
 
 /*
  * Wires ticket 06's inbound half to whatever can execute a command --
- * viewer_session.c, in production, via retune_receiver(). `ctx` is
+ * viewer_session.c, in production. `ctx` is
  * handed back unchanged as `handler`'s first argument. Without a handler
  * set, a well-formed command is refused with a fixed reason rather than
  * silently doing nothing (see viewer_link.c's dispatch_command_line()).

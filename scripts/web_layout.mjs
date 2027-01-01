@@ -1387,8 +1387,8 @@ async function run() {
         have_scan:false,scanning:false,step:1,step_count:9});
       // The same carrier, and a cell the search has not named there.
       const lte=(n)=>st(LteView,{type:'lte_state',bands:[],found:[],
-        findings:[],stats,on_grid:true,cell_valid:n===1,pci:n===1?59:0,
-        marker:n===1?'PCI 59':'',marker_hz:n===1?8e8:0,crystal_ppm:0,
+        findings:[],stats,on_grid:true,cell_valid:n!==2,pci:57+n*2,
+        marker:n!==2?'PCI '+(57+n*2):'',marker_hz:n!==2?8e8:0,crystal_ppm:0,
         cell_age_seconds:0,mib_valid:false,sib1_valid:false,sib1_note:'',
         sib1_reading:false,sib1_can_read_again:false,centre_hz:8e8,nr:silent,
         here:[],blocks:{note:'',rows:[]}});
@@ -1425,6 +1425,12 @@ async function run() {
         view.render(chart); said.push(drawn());
         subject(1); said.push(drawn());
         subject(2); said.push(drawn());
+        // Two LTE cells can take turns in every block, and each that is heard
+        // brings charts of its own: nothing goes blank between them.
+        if (id === 'lte') {
+          lte(1); view.render(chart); lte(3);
+          if (drawn() !== 3) said.push('blank between two cells');
+        }
         view.render(chart);
         q(id+'-charts').click(); said.push(look());
         // Nothing is drawn behind the waterfall, so what was there goes.

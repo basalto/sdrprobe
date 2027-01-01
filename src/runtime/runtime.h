@@ -153,7 +153,7 @@ static inline int view_lte_bands(const struct app *app, int *out) {
                                LTE_BANDS_MAX);
 }
 
-/* A bare frequency, from whichever screen is up: refused while something is
+/* A bare frequency, whichever view is up: refused while something is
    walking the receiver about. */
 int command_tune(struct app *app, uint32_t hz, char *error, size_t cap);
 

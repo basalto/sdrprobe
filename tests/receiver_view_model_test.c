@@ -90,10 +90,7 @@ static void test_nothing_applied_yet(void) {
  * shows.
  *
  * Walked exhaustively rather than sampled: a decode kind added to the enum
- * without a name here falls through to "decode", and this is what says so.
- * The table's own length is asserted against the enum at compile time in
- * receiver_view_model.c, so the two failures are told apart -- a build
- * error for a kind nobody named, this for one named wrongly.
+ * without a name falls through to "decode", and this is what says so.
  */
 static void test_every_screen_has_a_name(void) {
     struct named { int tab, decode; const char *want; };
@@ -118,6 +115,9 @@ static void test_every_screen_has_a_name(void) {
                   "tab %d decode %d spells \"%s\", expected \"%s\"\n",
                   cases[i].tab, cases[i].decode, name, cases[i].want);
     }
+    for (i = 0; i < DECODE_KIND_COUNT; i++)
+        check_true("every decode view has a name",
+                   decode_kind_name((int)i) != NULL);
     check_int("a name is its view", decode_kind_named("tetra"), DECODE_TETRA);
     check_int("and a tab's is not one", decode_kind_named("scope"), -1);
     check_int("nor is none", decode_kind_named(NULL), -1);

@@ -329,8 +329,9 @@ const LteView = (function () {
     markerLabel = s.marker || '';
     markerHz = s.marker_hz || 0;
     renderMarkers();
-    // The mark names the cell, and is empty where there is none.
-    analysis.of(s.centre_hz + markerLabel);
+    // Not by its name: two cells can take turns block by block, and each that
+    // is heard brings charts of its own. One that is not brings none.
+    analysis.of(s.centre_hz + (s.cell_valid ? ' a cell' : ''));
 
     e.head.textContent = 'LTE   '
       + (s.earfcn ? 'EARFCN ' + s.earfcn : 'off the EARFCN raster')

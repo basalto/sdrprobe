@@ -11,15 +11,11 @@
 #include "runtime/version.h"
 #include "core/device_profile.h"
 
-static const char *const decode_screens[] = {
+static const char *const decode_screens[DECODE_KIND_COUNT] = {
     [DECODE_FM] = "fm", [DECODE_ADSB] = "adsb", [DECODE_GSM] = "gsm",
     [DECODE_LTE] = "lte", [DECODE_NR] = "nr", [DECODE_TETRA] = "tetra",
     [DECODE_SRD] = "srd"
 };
-
-_Static_assert(sizeof(decode_screens) / sizeof(decode_screens[0]) ==
-                   DECODE_KIND_COUNT,
-               "every decode view has a name");
 
 const char *decode_kind_name(int kind) {
     return kind >= 0 && kind < DECODE_KIND_COUNT ? decode_screens[kind] : NULL;
@@ -29,7 +25,7 @@ int decode_kind_named(const char *name) {
     int kind;
 
     for (kind = 0; name && kind < DECODE_KIND_COUNT; kind++)
-        if (strcmp(name, decode_screens[kind]) == 0)
+        if (decode_screens[kind] && strcmp(name, decode_screens[kind]) == 0)
             return kind;
     return -1;
 }

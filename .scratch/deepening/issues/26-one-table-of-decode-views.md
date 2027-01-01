@@ -26,4 +26,6 @@ Done in 0.94.5, and nothing it does changed: `src/runtime/decode_view.{c,h}`.
   debug log, but for which station the FM scan heard first.
 - Going back to FM from a calibration that cut its scan short was the `view`
   command's own line. It is in `show_decode()` now, where the check asks it.
-- The names were in four places and are in `decode_kind_name()`.
+- The names are in `decode_kind_name()` for what reads them back. What parses
+  one still has its own list: `viewer_screens[]`, and `--view` and
+  `--technology` in `options.c`. So a new view is a row here and a name there.

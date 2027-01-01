@@ -425,6 +425,15 @@ static void test_how_an_fm_scan_leaves_the_receiver(void) {
     unplug();
 }
 
+/* What the GSM charts are drawn from goes with the channel it was heard on. */
+static void test_back_to_the_scan_drops_the_burst(void) {
+    app.gsm.selected_arfcn = 69;
+    app.gsm.session.sch_valid = 1;
+    gsm_back_to_scan(&app);
+    check_int("no channel", app.gsm.selected_arfcn, 0);
+    check_int("and no burst of one", app.gsm.session.sch_valid, 0);
+}
+
 /* No view has to be remembered here: each is shown, left for another tab and
    left for every other view, and the receiver has to come back each time. */
 static void test_every_decode_view_gives_the_receiver_back(void) {
@@ -456,6 +465,7 @@ static void test_every_decode_view_gives_the_receiver_back(void) {
 
 int main(void) {
     test_every_decode_view_gives_the_receiver_back();
+    test_back_to_the_scan_drops_the_burst();
     test_an_fm_scan_ends_with_its_screen();
     test_how_an_fm_scan_leaves_the_receiver();
     test_a_scan_says_it_is_busy();

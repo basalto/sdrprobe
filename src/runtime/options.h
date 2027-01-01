@@ -192,8 +192,8 @@ struct options {
        and then also declaring "no token" is a contradiction this ought
        to catch rather than quietly pick a side of. */
     int serve_allow_no_token;
-    /* Why the line was refused, for a rule the usage text does not spell out.
-       Empty for a bad flag or a bad value, which it does. */
+    /* Why the line was refused, when that needs saying. Empty when the usage
+       text is the answer. */
     char refusal[160];
     /* A scripted, one-shot retune during a --serve session, for exercising
        the tuning generation without a Viewer command -- retuning from the

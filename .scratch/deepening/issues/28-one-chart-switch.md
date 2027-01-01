@@ -15,7 +15,7 @@ Done in 0.95.1.
 
 - **Six of the seven kept the old chart**, seen in `check-web-layout` before the
   change: 5G passed, the others failed. GSM, TETRA, FM and LTE now blank theirs
-  on another channel, tuning or cell, and every view when its charts are opened.
+  on another channel or tuning, and every view when its charts are opened.
 - ADS-B and SRD do not on a retune. Theirs are of the last frame heard, which
   the program goes on sending, so a blank would last a quarter of a second.
 - **LTE needed the program too.** A band scan, or another band, dropped the cell
@@ -25,5 +25,11 @@ Done in 0.95.1.
 - The switch calls `subscribeToActiveView()`, which nothing else in `web/lib/`
   does. The `web-view` skill's rule names the exception.
 
-Left open: after a plain retune to a channel with no LTE cell, the session keeps
-the last cell, with its age, until another is found. Read, not run.
+- **The reviews found three more.** LTE first blanked its charts at every change
+  of name, and on a carrier with two cells they can take turns in every block;
+  it goes by whether a cell is heard now. GSM's **Back to scan** kept the last
+  burst, which was sent again. And a plain retune kept the last carrier's cell on
+  the LTE screen with its antennas: `lte_session` forgets it on another carrier.
+- FM blanks its audio and its symbols. Its other four are drawn again from every
+  message.
+- Not tried on a receiver.

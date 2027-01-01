@@ -178,7 +178,7 @@ static void test_a_valid_view_survey_line(void) {
 /*
  * Ticket 14's Phase 4 adds the first screen name that is not a tab: FM is
  * the Decode tab with DECODE_FM chosen, so `viewer_session.c` answers it
- * with a `set_decode()` as well as a `set_tab()`. None of that is this
+ * with `show_decode()` and not `set_tab()`. None of that is this
  * parser's business -- what is, is that the name resolves at all, which it
  * did not until the two hand-written `strcmp`s became a table.
  */

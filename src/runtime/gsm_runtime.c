@@ -84,6 +84,8 @@ void view_gsm_defaults(struct app *app) {
 void gsm_back_to_scan(struct app *app) {
     app->gsm.selected_arfcn = 0;
     app->gsm.selected_hz = 0.0;
+    /* Or the charts of its last burst would go on being sent. */
+    app->gsm.session.sch_valid = 0;
 }
 
 int gsm_resume_inspecting(struct app *app) {

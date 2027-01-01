@@ -161,8 +161,8 @@ configured decode frequencies when nobody is watching.
 
 sdrprobe's `frame_advance()` gates its own decode dispatch on the *active
 tab*: `update_adsb()`, `update_gsm_sch()`, `update_tetra()` and
-`update_srd()` each run only `if have_new && app->tab == TAB_DECODE &&
-app->decode == DECODE_*` (`src/runtime/frame_advance.c:33-47`). Tuned to an ADS-B
+`update_srd()` each run only on a new block and while their view is up
+(`decode_view_step()` in `src/runtime/decode_view.c`). Tuned to an ADS-B
 frequency but looking at the Scope tab, no Mode S message is parsed at all
 — the decode simply isn't running. Headless mode already covers the
 scripted case (`./sdrprobe headless --technology adsb --decode`), but the
