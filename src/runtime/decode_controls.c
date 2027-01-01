@@ -102,14 +102,14 @@ int decode_adsb_home(struct app *app, char *error, size_t cap) {
 int decode_gsm_scan(struct app *app, char *error, size_t cap) {
     if (!view_has_receiver(app, DECODE_GSM, "GSM", error, cap))
         return -1;
-    if (app->bandscan.running)
+    if (app->bandscan.walk.running)
         return 0;
     return gsm_scan_begin(app) < 0 ? refused(app, error, cap) : 0;
 }
 
 /* No channel can be chosen while they are being measured. */
 static int gsm_is_scanning(const struct app *app, char *error, size_t cap) {
-    if (!app->bandscan.running)
+    if (!app->bandscan.walk.running)
         return 0;
     snprintf(error, cap, "a channel scan is running; stop it first");
     return 1;
@@ -289,7 +289,7 @@ void decode_scan_stop(struct app *app) {
     fm_scan_stop(app);
     scan_stop(app);
     nr_view_stop(app);
-    if (app->bandscan.running) {
+    if (app->bandscan.walk.running) {
         gsm_scan_stop(app);
         /* The scan forgot the channel it interrupted. */
         gsm_back_to_scan(app);

@@ -37,7 +37,7 @@ void gsm_tune_selected(struct app *app, int arfcn) {
 void update_gsm_sch(struct app *app, double now) {
     struct gsm_session_event event;
 
-    if (app->gsm.selected_hz <= 0.0 || app->bandscan.running ||
+    if (app->gsm.selected_hz <= 0.0 || app->bandscan.walk.running ||
         app->frame.pair_count == 0)
         return;
     gsm_session_feed(&app->gsm.session, app->frame.i_samples, app->frame.q_samples,
@@ -78,10 +78,7 @@ void view_gsm_defaults(struct app *app) {
      * nothing had written to. Tuning straight to a channel with --arfcn skips
      * the scan, so this is the state the view opens in.
      */
-    for (int arfcn = 0; arfcn <= SCAN_ARFCN_LAST; arfcn++) {
-        app->bandscan.power[arfcn] = SCAN_SENTINEL_DBFS;
-        app->bandscan.bcch_conf[arfcn] = 0.0f;
-    }
+    gsm_scan_session_clear(&app->bandscan.walk);
 }
 
 void gsm_back_to_scan(struct app *app) {
@@ -104,7 +101,7 @@ int gsm_scan_begin(struct app *app) {
 }
 
 void gsm_scan_stop(struct app *app) {
-    app->bandscan.running = 0;
+    app->bandscan.walk.running = 0;
     app->bandscan.autoselect = 0;
     scan_release_receiver(app);
 }

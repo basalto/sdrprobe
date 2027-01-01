@@ -1044,7 +1044,7 @@ int viewer_session_run(struct app *app) {
                never showed a lock. */
             calibration_view_model_build(&app->cal, monotonic_seconds(),
                                          app->applied.ppm,
-                                         app->bandscan.running,
+                                         app->bandscan.walk.running,
                                          &app->set.staged_lock, &cal_svm);
             calibration_claim_build(&app->installation, &cal_svm);
             calibration_gps_build(&app->clock, &cal_svm);

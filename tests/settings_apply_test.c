@@ -94,7 +94,7 @@ static void begin(void) {
     installation_load(&app.installation, &app.config, "SN1", "");
 }
 
-/* What `update_calibration_measurement()` leaves behind once the gate is
+/* What a measurement leaves behind once the gate is
    satisfied. */
 static void lock(int source, int channel, double ppm) {
     app.cal.open = 1;

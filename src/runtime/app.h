@@ -218,24 +218,7 @@ enum drift_phase {
 #include "runtime/screen.h"
 
 struct band_scan {
-    int running;
-    int step;
-    double step_started_at;
-    struct scan_plan plan;      /* how the downlink is covered, in scan_plan.h */
-    /*
-     * What the sweep measured, per ARFCN: the channel's power, and how
-     * confident the FCCH tone detector is that it carries a BCCH.
-     *
-     * Measurements, which is why they belong here rather than beside the
-     * drawing -- the same argument the survey's snapshot settled
-     * (`survey_session_keep()`, ticket 04).
-     *
-     * Indexed by ARFCN directly, so index 0 is unused and the bound is
-     * scan_plan.h's own `SCAN_ARFCN_LAST` rather than the bare 125 these were
-     * declared with.
-     */
-    float power[SCAN_ARFCN_LAST + 1];
-    float bcch_conf[SCAN_ARFCN_LAST + 1];
+    struct gsm_scan_session walk;
     /*
      * Pick the best BCCH when this scan finishes, rather than leaving the
      * reader on a chart.
@@ -604,14 +587,13 @@ struct scope_view {
 #define SURVEY_SCAN_HALF_SPAN_HZ 2000000.0  /* "scan this frequency" window */
 
 /*
- * Finding a reference and measuring it, for the browser's Auto button and
- * `--calibrate auto`. `struct startup_session` decides; this holds the
- * receiver it borrowed.
+ * Finding a reference and measuring it, for the Calibration tab and
+ * `--calibrate`. `struct startup_session` decides; this holds the receiver a
+ * search borrowed. A measurement the tab's Start began is under `cal`'s claim.
  */
 struct startup_view {
     struct startup_session session;
 
-    /* The receiver, while the measurement owns it. */
     struct receiver_lease_token lease_token;
 };
 

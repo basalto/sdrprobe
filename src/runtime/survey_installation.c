@@ -182,7 +182,7 @@ int claim_correction(struct app *app) {
     double ppm = 0;
 
     /* It moves the correction the readings under way were taken with. */
-    if (app->cal.running || app->cal.searching || app->bandscan.running) {
+    if (app->cal.running || app->cal.searching || app->bandscan.walk.running) {
         snprintf(status, size, "Stop the measurement before claiming.");
         return -1;
     }

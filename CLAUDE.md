@@ -28,6 +28,7 @@ make check-startup-session # find a reference, measure the crystal, hold it at t
 make check-block-loop # the loop under every scripted run
 make check-scripted-runs # what a scripted run says and exits with, and which scans are busy
 make check-startup-runtime # what a tuning Auto's receiver refuses leads to
+make check-page-calibration # the Calibration tab's Start and Scan GSM, block by block
 make check-suspect    # candidates that look like the receiver, not the band
 make check-reading-origin # whose oscillator a reading belongs to
 make check-clock-chain # a clock family in octaves, not harmonics
@@ -2018,10 +2019,17 @@ the GSM re-check stays away.
 
 **Auto calibration finds its own reference.** `startup_session.{c,h}` is the
 machine, behind the Calibration tab's **Auto** button and `--calibrate auto`:
-it scans GSM 900 with `scan_plan.h`'s walk, takes `scan_select_bcch()`, and
+it scans GSM 900 with `gsm_scan_session`'s walk, takes `scan_select_bcch()`, and
 falls through to an LTE band scan when nothing carried a broadcast carrier. It
 is named for the form that used to ask, at startup, where the receiver was;
 the form went with the window (ADR-0024, ADR-0029).
+
+**The tab's Start is that machine too**, on the channel it names and with
+`keep_measuring` set, so it goes on past the lock until it is stopped, and after
+a correction is applied. **Every GSM walk is `src/tech/gsm_scan_session.{c,h}`**:
+Auto's, the tab's Scan and the GSM view's. A step the receiver refuses is passed
+over and counted. There were two of each until 0.94.4, and the page's was the
+one no check ran.
 
 **GSM leads, and not because it is more precise.** Both references pass
 through the same gate at the same tolerance, and the on-air pair above agree
@@ -2190,7 +2198,7 @@ logging only the request -- the outcome is logged now, quoting
   An owner that tunes with `receiver_tune_held()` can then ask
   `receiver_moved()`.
 
-- **Calibration lock** (`update_calibration_measurement`, `robust_center_spread`)
+- **Calibration lock** (`calibration_gate.h`, fed by `startup_session`)
   gates on a median/MAD-based standard error over a *source-homogeneous* residual
   buffer — mixing centroid and FCCH residuals is the bug the gate exists to
   prevent (ADR-0004). Do not soften the gate without reading it.

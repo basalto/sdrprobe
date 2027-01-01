@@ -1,4 +1,4 @@
-#include "runtime/scan_plan.h"
+#include "tech/scan_plan.h"
 #include "check.h"
 
 #include <stdio.h>

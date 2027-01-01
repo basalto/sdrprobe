@@ -84,7 +84,7 @@ flowchart TD
     advance --> runtimes
 
     runtimes --> surveySession[survey_session]
-    runtimes --> startupSession[startup_session<br/>Auto calibration]
+    runtimes --> startupSession[startup_session<br/>calibration]
     runtimes --> sessions[GSM, ADS-B, LTE,<br/>TETRA, FM and SRD sessions]
 
     surveySession --> models[*_view_model.c]
@@ -135,9 +135,11 @@ flowchart TD
     record --> report
 
     frame --> startup[startup_session<br/>find and measure references]
-    scan[scan_plan] --> startup
+    scan[gsm_scan_session<br/>over scan_plan] --> startup
+    scan --> gsmScan[scan_runtime<br/>GSM view and Calibration tab]
     gate[calibration_gate<br/>source-homogeneous residuals] --> startup
-    gate --> cal[calibration_runtime<br/>and drift check]
+    startup --> cal[calibration_runtime<br/>Start and the tab]
+    gate --> drift[drift_check]
     startup --> startupView[startup_runtime<br/>Auto button]
     startup --> auto[headless auto calibration]
     cal --> install[installation<br/>one commit of setup facts]

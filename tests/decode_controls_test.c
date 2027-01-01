@@ -62,7 +62,7 @@ int srd_tune_arrow(struct app *a, int direction) {
 }
 
 int start_scan(struct app *a) {
-    a->bandscan.running = 1;
+    a->bandscan.walk.running = 1;
     return 0;
 }
 
@@ -71,7 +71,7 @@ int gsm_scan_begin(struct app *a) {
 }
 
 void gsm_scan_stop(struct app *a) {
-    a->bandscan.running = 0;
+    a->bandscan.walk.running = 0;
     scan_stopped = 1;
 }
 
@@ -378,12 +378,12 @@ static void test_gsm_scans_and_goes_back(void) {
     check_int("inspects nothing", app.gsm.selected_arfcn, 0);
     check_true("and stays where it is", tuned == 0);
     check_int("scan", decode_gsm_scan(&app, error, sizeof(error)), 0);
-    check_int("is running", app.bandscan.running, 1);
+    check_int("is running", app.bandscan.walk.running, 1);
     check_int("a channel meanwhile",
               decode_gsm_select(&app, 73, error, sizeof(error)), -1);
     check_true("says why", strstr(error, "scan is running") != NULL);
     decode_scan_stop(&app);
-    check_int("stop", app.bandscan.running, 0);
+    check_int("stop", app.bandscan.walk.running, 0);
     check_int("returns the receiver", scan_stopped, 1);
     check_int("a channel after",
               decode_gsm_select(&app, 73, error, sizeof(error)), 0);
@@ -476,10 +476,10 @@ static void test_each_view_records_as_its_button_does(void) {
     check_int("GSM", decode_record(&app, DECODE_GSM, 0.0, error,
                                    sizeof(error)), 0);
     check_int("with its channel", record_arfcn, 69);
-    app.bandscan.running = 1;
+    app.bandscan.walk.running = 1;
     check_int("not while the receiver walks the band",
               decode_record(&app, DECODE_GSM, 0.0, error, sizeof(error)), -1);
-    app.bandscan.running = 0;
+    app.bandscan.walk.running = 0;
     check_int("not a view that is not up",
               decode_record(&app, DECODE_LTE, 0.0, error, sizeof(error)), -1);
     begin(DECODE_SRD);

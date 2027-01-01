@@ -1,10 +1,10 @@
 /*
- * The search for a calibration reference, one block of it.
+ * The machine that finds and measures a calibration reference, one block of it.
  *
- * `startup_session.{c,h}` is the machine itself and already knows nothing about
- * a screen; this is the adapter around it that `frame_advance()` calls --
- * taking and giving back the receiver, obeying a retune it asked for. The
- * browser's Auto button and `--calibrate auto` both drive it.
+ * `startup_session.{c,h}` is the machine and knows nothing about a screen; this
+ * is the adapter around it that `frame_advance()` calls, obeying a retune it
+ * asked for. The browser's Auto and Start are driven here. `--calibrate` has
+ * its own loop and shares `startup_obey()`.
  */
 
 #include <stdio.h>
@@ -103,6 +103,15 @@ int startup_begin(struct app *app, int cross_check) {
     return -1;
 }
 
+/* The page's own measurement, of a channel somebody named. A GPS's pulse is
+   timed without the machine (gps_calibration.c). */
+static int measuring_named(const struct app *app) {
+    return app->cal.running && app->cal.technology != CALIBRATE_ON_GPS;
+}
+
+static void log_search(const struct startup_session *s,
+                       const struct startup_session_event *ev);
+
 /*
  * One frame of the machine, and the adapter work around it.
  *
@@ -116,8 +125,9 @@ void update_startup(struct app *app, int have_block) {
     struct startup_block block;
     struct startup_session_event ev;
     double now = monotonic_seconds();
+    int searching = app->cal.searching;
 
-    if (!app->cal.searching)
+    if (!searching && !measuring_named(app))
         return;
 
     memset(&block, 0, sizeof(block));
@@ -126,6 +136,7 @@ void update_startup(struct app *app, int have_block) {
         block.q_samples = app->frame.q_samples;
         block.pair_count = app->frame.pair_count;
         block.spectrum = app->frame.spectrum_average;
+        block.scratch = app->cal.workspace;
         block.centre_hz = (double)app->applied.frequency_hz;
         block.sample_rate = (double)app->applied.sample_rate_hz;
     }
@@ -133,40 +144,46 @@ void update_startup(struct app *app, int have_block) {
                          have_block && app->frame.spectrum_ready, now, &ev);
     startup_obey(app, &s->session, &ev);
 
-    if (ev.candidate_rejected)
+    if (searching)
+        log_search(&s->session, &ev);
+    if (ev.release_receiver)
+        startup_release(app);
+    calibration_follow(app, &s->session);
+    if (!searching && ev.measured)
+        calibration_log_measure(app);
+}
+
+static void log_search(const struct startup_session *s,
+                       const struct startup_session_event *ev) {
+    if (ev->candidate_rejected)
         debug_log_write("startup", "rejected arfcn %d: %.140s",
-                        s->session.rejected_arfcn, s->session.rejected_why);
-    if (ev.scan_finished)
+                        s->rejected_arfcn, s->rejected_why);
+    if (ev->scan_finished)
         debug_log_write("startup", "scan done, %s, arfcn %d, earfcn %u",
-                        startup_phase_name(s->session.phase), s->session.arfcn,
-                        s->session.earfcn);
-    if (ev.measured)
+                        startup_phase_name(s->phase), s->arfcn,
+                        s->earfcn);
+    if (ev->measured)
         debug_log_write("startup",
                         "measure %d observed_ppm %.2f centre_ppm %.2f "
                         "sem_ppm %.2f spread_ppm %.2f source %s quality %.2f",
-                        s->session.track.measurements,
-                        s->session.expected_hz
-                            ? s->session.offset_hz /
-                                  (double)s->session.expected_hz * 1e6
+                        s->track.measurements,
+                        s->expected_hz
+                            ? s->offset_hz /
+                                  (double)s->expected_hz * 1e6
                             : 0.0,
-                        s->session.track.recent_center,
-                        s->session.track.recent_sem,
-                        s->session.track.recent_spread,
-                        startup_session_source(&s->session) ==
+                        s->track.recent_center,
+                        s->track.recent_sem,
+                        s->track.recent_spread,
+                        startup_session_source(s) ==
                                 CALIBRATION_SOURCE_FCCH ? "fcch" : "lte",
-                        (double)s->session.quality);
-    if (ev.finished)
+                        (double)s->quality);
+    if (ev->finished)
         debug_log_write("startup",
                         "result %s reason %s measurements %d sem_ppm %.2f "
                         "suggested_ppm %g",
-                        startup_phase_name(s->session.phase),
-                        startup_reason_name(s->session.reason),
-                        s->session.track.measurements,
-                        s->session.track.recent_sem,
-                        s->session.suggested_ppm);
-
-    if (ev.release_receiver)
-        startup_release(app);
-    if (app->cal.searching)
-        calibration_follow_search(app, &s->session);
+                        startup_phase_name(s->phase),
+                        startup_reason_name(s->reason),
+                        s->track.measurements,
+                        s->track.recent_sem,
+                        s->suggested_ppm);
 }

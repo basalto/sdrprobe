@@ -365,6 +365,12 @@ C sources and headers live in `src/`; hardware-free DSP test sources live in
   sweep alone, to its first cell. One rule covers a scan held still while another
   tab is up, whichever pass it was in. Checked with no receiver by
   `tests/lte_scan_session_test.c`, and moving one by `tests/lte_whose_test.c`.
+- `src/tech/gsm_scan_session.{c,h}` — one walk of GSM 900 in steps of several
+  channels, over `src/tech/scan_plan.h`: each channel's power and how sure the
+  tone detector is of it. Auto calibration, the Calibration tab's scan and the
+  GSM view's all use it, and each does what it likes with the answer. A step the
+  receiver refuses is passed over and counted. Checked by
+  `tests/startup_session_test.c` and `tests/page_calibration_test.c`.
 - `src/tech/fm_scan_session.{c,h}` — the walk of band II, in the same shape: the
   sweep, a visit to each carrier, and the wait for names. It asks for a tuning
   or for a block to be heard, and `fm_runtime.c` does both. `leave_fm()` ends it

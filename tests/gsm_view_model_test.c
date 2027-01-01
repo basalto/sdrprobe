@@ -2,7 +2,7 @@
 
 #include "model/gsm_view_model.h"
 #include "runtime/app.h"
-#include "runtime/scan_plan.h"
+#include "tech/scan_plan.h"
 
 #include <string.h>
 
@@ -70,7 +70,7 @@ static void test_the_sch_line_says_one_of_four(void) {
     check_str("and a decode outranks even the recording",
               gsm_sch_reading_name(m.sch), "decoded");
 
-    scan.running = 1;
+    scan.walk.running = 1;
     m = build(0, 0, 1);
     check_str("while a scan walks the band, the screen is the scan's",
               gsm_sch_reading_name(m.sch), "idle");
@@ -227,12 +227,12 @@ static void test_an_unvisited_band_is_not_a_quiet_one(void) {
 
     blank();
     for (i = 0; i < GSM_VIEW_MODEL_CHANNELS; i++)
-        scan.power[i] = SCAN_SENTINEL_DBFS;
+        scan.walk.power[i] = SCAN_SENTINEL_DBFS;
     m = build(0, 0, 1);
     check_int("nothing visited yet", m.have_scan, 0);
 
-    scan.power[69] = -42.0f;
-    scan.bcch_conf[69] = 0.9f;
+    scan.walk.power[69] = -42.0f;
+    scan.walk.bcch_conf[69] = 0.9f;
     m = build(0, 0, 1);
     check_int("one channel measured is a scan", m.have_scan, 1);
     check_close("its power passes through", m.power[69], -42.0, 1e-6);
@@ -251,22 +251,28 @@ static void test_what_a_scan_came_to(void) {
 
     blank();
     for (i = 0; i < GSM_VIEW_MODEL_CHANNELS; i++)
-        scan.power[i] = SCAN_SENTINEL_DBFS;
+        scan.walk.power[i] = SCAN_SENTINEL_DBFS;
     m = build(0, 0, 1);
     check_str("nothing measured, nothing to say", m.scan_note, "");
 
-    scan.power[17] = -20.0f;
+    scan.walk.power[17] = -20.0f;
     m = build(0, 0, 1);
     check_str("a loud channel is not called a cell", m.scan_note,
               "no cell found; strongest channel ARFCN 17 at -20.0 dBFS, click "
               "a channel to try it");
-    scan.power[69] = -42.0f;
-    scan.bcch_conf[69] = 0.9f;
+    scan.walk.power[69] = -42.0f;
+    scan.walk.bcch_conf[69] = 0.9f;
     m = build(0, 0, 1);
     check_str("a quieter cell is what is named", m.scan_note,
               "strongest cell ARFCN 69 at -42.0 dBFS (tone 0.90); click a "
               "green channel to inspect it");
-    scan.running = 1;
+    scan.walk.plan.step_count = 16;
+    scan.walk.refused = 3;
+    m = build(0, 0, 1);
+    check_str("and what the receiver would not take", m.scan_note,
+              "strongest cell ARFCN 69 at -42.0 dBFS (tone 0.90); click a "
+              "green channel to inspect it; 3 of 16 steps refused");
+    scan.walk.running = 1;
     m = build(0, 0, 1);
     check_str("and nothing before the scan is over", m.scan_note, "");
 }

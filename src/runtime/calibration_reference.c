@@ -30,7 +30,7 @@ static void forget_measurement(struct app *app) {
  */
 int calibration_stop_measuring(struct app *app) {
     /* Inside out: a channel scan's claim is nested in this one. */
-    if (app->bandscan.running) {
+    if (app->bandscan.walk.running) {
         gsm_scan_stop(app);
         gsm_resume_inspecting(app);
         snprintf(app->cal.status, sizeof(app->cal.status), "Scan stopped");
@@ -52,6 +52,11 @@ int calibration_stop_measuring(struct app *app) {
     }
     if (receiver_return(app, &app->cal.lease_token) < 0)
         return -1;
+    if (app->cal.running) {
+        struct startup_session_event ev;
+
+        startup_session_skip(&app->startup.session, &ev);
+    }
     app->cal.running = 0;
     return 0;
 }
@@ -92,12 +97,12 @@ int calibration_search(struct app *app) {
         return -1;
     }
     app->cal.searching = 1;
-    calibration_follow_search(app, &app->startup.session);
+    calibration_follow(app, &app->startup.session);
     return 0;
 }
 
-void calibration_follow_search(struct app *app,
-                               const struct startup_session *s) {
+void calibration_follow(struct app *app,
+                        const struct startup_session *s) {
     struct calibration *cal = &app->cal;
     int lte = s->phase == STARTUP_SCAN_LTE || s->phase == STARTUP_MEASURE_LTE ||
               s->earfcn != 0;
@@ -109,16 +114,22 @@ void calibration_follow_search(struct app *app,
         calibration_select_channel(app, channel);
     }
     cal->expected_hz = s->expected_hz;
-    /* Beside a GSM carrier and on an LTE one, as start_calibration() has it. */
+    /* Beside a GSM carrier and on an LTE one, as the machine tunes. */
     cal->tune_hz = lte || !s->expected_hz ? s->expected_hz
                                           : s->expected_hz - 400000U;
     cal->measured_hz = s->measured_hz;
     cal->offset_hz = s->offset_hz;
     cal->reference_quality = s->quality;
+    cal->peak_dbfs = s->peak_dbfs;
+    cal->floor_dbfs = s->floor_dbfs;
+    cal->prominence_db = s->prominence_db;
     cal->track = s->track;
     cal->started_at = s->measure_started_at;
     cal->suggested_ppm = s->suggested_ppm;
     snprintf(cal->status, sizeof(cal->status), "%.159s", s->status);
+    /* A named channel is measured until it is stopped, and its lock stands. */
+    if (!cal->searching)
+        return;
     if (startup_session_running(s)) {
         cal->track.stable = 0;
         return;

@@ -453,9 +453,9 @@ static void test_the_settle_is_timed_from_the_tuning(void) {
        them holds the previous tuning's samples. */
     quiet_block(&block, first_centre);
     startup_session_tick(&s, &block, 1, 0.5, &ev);
-    check_int("no step was taken while the tuner was still moving", s.step, 0);
+    check_int("no step was taken while the tuner was still moving", s.gsm.step, 0);
     startup_session_tick(&s, &block, 1, 1.0, &ev);
-    check_int("still none", s.step, 0);
+    check_int("still none", s.gsm.step, 0);
     check_int("and no tuning was asked for", (int)ev.retune_hz, 0);
 
     /* Now the tuner reports, at t = 1.0. */
@@ -466,13 +466,13 @@ static void test_the_settle_is_timed_from_the_tuning(void) {
     startup_session_tick(&s, &block, 1,
                          1.0 + SCAN_STEP_SETTLE_SECONDS +
                              SCAN_STEP_PROBE_SECONDS - 0.05, &ev);
-    check_int("the step is still the first one", s.step, 0);
+    check_int("the step is still the first one", s.gsm.step, 0);
 
     /* And just after, it moves on. */
     startup_session_tick(&s, &block, 1,
                          1.0 + SCAN_STEP_SETTLE_SECONDS +
                              SCAN_STEP_PROBE_SECONDS + 0.05, &ev);
-    check_int("now it has stepped", s.step, 1);
+    check_int("now it has stepped", s.gsm.step, 1);
     check_true("asking for the next tuning", ev.retune_hz > 0);
     check_true("which is a different one", (double)ev.retune_hz != first_centre);
 }
@@ -602,7 +602,7 @@ static void test_a_refused_tuning_moves_a_scan_on_but_ends_a_measurement(void) {
     startup_session_begin(&s, RATE, 0, 1, lte_band_for_number(20), 0.0, &ev);
     check_int("scanning", s.phase, STARTUP_SCAN_GSM);
     startup_session_retune_failed(&s, ev.retune_hz, "refused", &ev);
-    check_int("the scan moved on", s.step, 1);
+    check_int("the scan moved on", s.gsm.step, 1);
     check_int("still scanning", s.phase, STARTUP_SCAN_GSM);
     check_true("and asked for the next step", ev.retune_hz > 0);
 
@@ -770,11 +770,12 @@ static void test_a_refused_candidate_lets_the_next_one_try(void) {
     startup_session_reset(&s);
     s.phase = STARTUP_SCAN_GSM;
     /* Two channels carrying tones, one louder. */
-    s.power[40] = -10.0f;
-    s.bcch_conf[40] = 0.99f;
-    s.power[63] = -20.0f;
-    s.bcch_conf[63] = 0.95f;
-    s.plan.step_count = 1;
+    s.gsm.power[40] = -10.0f;
+    s.gsm.bcch_conf[40] = 0.99f;
+    s.gsm.power[63] = -20.0f;
+    s.gsm.bcch_conf[63] = 0.95f;
+    s.gsm.running = 1;
+    s.gsm.plan.step_count = 1;
 
     startup_session_retune_failed(&s, 0, "end of band", &ev);
     check_int("the loudest is tried first", s.arfcn, 40);
@@ -819,6 +820,14 @@ static void test_a_refused_candidate_lets_the_next_one_try(void) {
     check_int("both were turned down", s.rejected[63], 1);
     check_int("and both are kept", s.passed_count, 2);
     check_true("newest last", strstr(s.passed[1], "63") != NULL);
+    {
+        struct startup_session named = s;
+
+        startup_session_measure_gsm(&named, 9, 0.0, 1, 3.0, &ev);
+        check_int("and they stay beside a channel then named",
+                  named.passed_count, 2);
+        check_str("in their own words", named.passed[1], s.passed[1]);
+    }
     check_true("and GSM is finished with",
                s.phase != STARTUP_VERIFY_GSM &&
                s.phase != STARTUP_MEASURE_GSM);
@@ -836,10 +845,11 @@ static void test_a_long_search_keeps_the_last_it_passed_over(void) {
     startup_session_reset(&s);
     s.phase = STARTUP_SCAN_GSM;
     for (c = 0; c < n; c++) {
-        s.power[40 + c] = -10.0f - (float)c;
-        s.bcch_conf[40 + c] = 0.95f;
+        s.gsm.power[40 + c] = -10.0f - (float)c;
+        s.gsm.bcch_conf[40 + c] = 0.95f;
     }
-    s.plan.step_count = 1;
+    s.gsm.running = 1;
+    s.gsm.plan.step_count = 1;
     startup_session_retune_failed(&s, 0, "end of band", &ev);
     for (c = 0; c < n; c++) {
         struct startup_block block;
@@ -895,8 +905,8 @@ static void test_two_references_must_agree(void) {
     s.expected_hz = 943000000U;
     s.tuned = 1;
     s.measure_budget = STARTUP_MEASURE_SECONDS;
-    s.power[40] = -10.0f; s.bcch_conf[40] = 0.99f;
-    s.power[63] = -20.0f; s.bcch_conf[63] = 0.95f;
+    s.gsm.power[40] = -10.0f; s.gsm.bcch_conf[40] = 0.99f;
+    s.gsm.power[63] = -20.0f; s.gsm.bcch_conf[63] = 0.95f;
 
     s.measured_hz = 943000100.0;
     settle_reference(&s, 35.0, 1.0, &ev);
@@ -935,8 +945,8 @@ static void test_a_second_that_never_settles_leaves_the_first(void) {
     s.expected_hz = 943000000U;
     s.tuned = 1;
     s.measure_budget = STARTUP_MEASURE_SECONDS;
-    s.power[40] = -10.0f; s.bcch_conf[40] = 0.99f;
-    s.power[63] = -20.0f; s.bcch_conf[63] = 0.95f;
+    s.gsm.power[40] = -10.0f; s.gsm.bcch_conf[40] = 0.99f;
+    s.gsm.power[63] = -20.0f; s.gsm.bcch_conf[63] = 0.95f;
     settle_reference(&s, 35.0, 1.0, &ev);
 
     s.phase = STARTUP_MEASURE_GSM;
@@ -963,8 +973,8 @@ static void test_references_that_disagree_apply_nothing(void) {
     s.expected_hz = 943000000U;
     s.tuned = 1;
     s.measure_budget = STARTUP_MEASURE_SECONDS;
-    s.power[40] = -10.0f; s.bcch_conf[40] = 0.99f;
-    s.power[63] = -20.0f; s.bcch_conf[63] = 0.95f;
+    s.gsm.power[40] = -10.0f; s.gsm.bcch_conf[40] = 0.99f;
+    s.gsm.power[63] = -20.0f; s.gsm.bcch_conf[63] = 0.95f;
 
     settle_reference(&s, 50.0, 1.0, &ev);
     s.phase = STARTUP_MEASURE_GSM;
@@ -994,7 +1004,7 @@ static void test_single_cell_locks_immediately(void) {
     s.expected_hz = 943000000U;
     s.tuned = 1;
     s.measure_budget = STARTUP_MEASURE_SECONDS;
-    s.power[40] = -10.0f; s.bcch_conf[40] = 0.99f;
+    s.gsm.power[40] = -10.0f; s.gsm.bcch_conf[40] = 0.99f;
 
     settle_reference(&s, 35.0, 1.0, &ev);
     check_int("single reference locks immediately", s.phase, STARTUP_LOCKED);
@@ -1027,8 +1037,8 @@ static void test_a_failed_second_candidate_leaves_the_first_standing(void) {
     s.expected_hz = 943000000U;
     s.tuned = 1;
     s.measure_budget = STARTUP_MEASURE_SECONDS;
-    s.power[40] = -10.0f; s.bcch_conf[40] = 0.99f;
-    s.power[63] = -20.0f; s.bcch_conf[63] = 0.95f;
+    s.gsm.power[40] = -10.0f; s.gsm.bcch_conf[40] = 0.99f;
+    s.gsm.power[63] = -20.0f; s.gsm.bcch_conf[63] = 0.95f;
     /* No LTE band either, so a fall-through would end in `no-cell` -- which
        is exactly what it did. */
     s.band = NULL;
@@ -1063,7 +1073,7 @@ static void test_one_carrier_locks_and_says_it_was_alone(void) {
     s.expected_hz = 943000000U;
     s.tuned = 1;
     s.measure_budget = STARTUP_MEASURE_SECONDS;
-    s.power[40] = -10.0f; s.bcch_conf[40] = 0.99f;
+    s.gsm.power[40] = -10.0f; s.gsm.bcch_conf[40] = 0.99f;
 
     settle_reference(&s, 35.0, 1.0, &ev);
     check_int("it locks", s.phase, STARTUP_LOCKED);
@@ -1084,8 +1094,8 @@ static void test_a_named_channel_is_not_second_guessed(void) {
     startup_session_measure_gsm(&s, 40, 0, 1, 0.0, &ev);
     check_int("it is not cross-checking", s.cross_check, 0);
     s.tuned = 1;
-    s.power[63] = -20.0f;
-    s.bcch_conf[63] = 0.95f;   /* a second candidate is available */
+    s.gsm.power[63] = -20.0f;
+    s.gsm.bcch_conf[63] = 0.95f;   /* a second candidate is available */
     settle_reference(&s, 35.0, 1.0, &ev);
     check_int("and it locks on the channel it was given", s.phase,
               STARTUP_LOCKED);
@@ -1184,8 +1194,8 @@ static void test_a_tone_that_follows_the_receiver_is_refused(void) {
 
     startup_session_reset(&s);
     /* A second candidate, so a refusal has somewhere to go. */
-    s.power[63] = -20.0f;
-    s.bcch_conf[63] = 0.95f;
+    s.gsm.power[63] = -20.0f;
+    s.gsm.bcch_conf[63] = 0.95f;
     run_tone_check(&s, 40, 1);
 
     check_int("it is turned down", s.rejected[40], 1);

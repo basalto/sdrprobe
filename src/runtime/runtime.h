@@ -341,6 +341,7 @@ void calibration_correction_moved(struct app *app, double was);
 void calibration_restart_residuals(struct app *app);
 void open_calibration(struct app *app);
 void close_calibration(struct app *app);
+/* Measure against what the tab is pointed at, until it is stopped. */
 int start_calibration(struct app *app);
 /* The GPS's half of starting and of a block's work (gps_calibration.c). */
 int start_gps_calibration(struct app *app);
@@ -352,11 +353,11 @@ void calibration_log_measure(const struct app *app);
 int calibration_stop_measuring(struct app *app);
 /* Find a reference, measure it, and check it against a second one. */
 int calibration_search(struct app *app);
-/* Show where that search is, as any other measurement is shown. Its answer is
-   stable only once the search is over: before that a second reference may
-   still refuse it. */
-void calibration_follow_search(struct app *app,
-                               const struct startup_session *s);
+/* Show where the machine is, in a search or on a channel somebody named. A
+   search's answer is stable only once it is over: before that a second
+   reference may still refuse it. */
+void calibration_follow(struct app *app,
+                        const struct startup_session *s);
 /* Choosing the reference (calibration_reference.c). Each drops what was being
    measured, opens calibration if it is not open, and returns -1 with the
    reason in `cal.status`. `technology` is an enum calibration_technology; a
@@ -417,8 +418,8 @@ void decay_spectrum_peak(struct app *app, double now);
 
 void update_scan(struct app *app);
 
-/* --- Calibration's per-block work: the residual buffer and the drift
-       re-check. ADR-0004's source-homogeneity rule is theirs to keep. --- */
+/* --- A GPS's pulse, or the LTE scan of the Calibration tab, block by block. A
+       channel is measured by update_startup(). --- */
 
 void update_calibration_measurement(struct app *app);
 void update_drift_check(struct app *app, int have_block);

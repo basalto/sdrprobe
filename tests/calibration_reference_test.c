@@ -35,7 +35,7 @@ void calibration_select_channel(struct app *a, int channel) {
 int start_calibration(struct app *a) {
     /* Whatever was running has to be over before the next one starts. */
     check_int("nothing is measured meanwhile", a->cal.running, 0);
-    check_int("nor scanned", a->bandscan.running || a->cal.lte_scanning, 0);
+    check_int("nor scanned", a->bandscan.walk.running || a->cal.lte_scanning, 0);
     check_int("nor kept in the buffer", a->cal.track.recent_count, 0);
     started++;
     a->cal.running = 1;
@@ -47,11 +47,11 @@ int start_scan(struct app *a) {
         snprintf(a->receiver_error, sizeof(a->receiver_error), "no receiver");
         return -1;
     }
-    a->bandscan.running = 1;
+    a->bandscan.walk.running = 1;
     return 0;
 }
 
-void gsm_scan_stop(struct app *a) { a->bandscan.running = 0; }
+void gsm_scan_stop(struct app *a) { a->bandscan.walk.running = 0; }
 static int resumed;
 int gsm_resume_inspecting(struct app *a) { (void)a; return ++resumed; }
 
@@ -155,7 +155,7 @@ static void test_scans_give_way_to_each_other(void) {
     check_int("GSM", calibration_scan_gsm(&app), 0);
     check_int("empties the buffer", app.cal.track.recent_count, 0);
     check_int("LTE", calibration_scan_lte(&app, 20), 0);
-    check_int("ends the GSM scan", app.bandscan.running, 0);
+    check_int("ends the GSM scan", app.bandscan.walk.running, 0);
     check_int("and gives the GSM view its channel back", resumed, 1);
     check_int("and its band is the one shown", app.cal.lte_band, 4);
     check_int("on LTE's rate", (int)app.applied.sample_rate_hz,
@@ -217,13 +217,13 @@ static void test_a_search_answers_only_when_it_is_over(void) {
 
     s->phase = STARTUP_MEASURE_GSM;
     measured(s, 113, 34);
-    calibration_follow_search(&app, s);
+    calibration_follow(&app, s);
     check_str("shows the channel", app.cal.channel, "113");
     check_int("its residuals", app.cal.track.recent_count, 64);
     check_int("but no lock yet", app.cal.track.stable, 0);
 
     s->phase = STARTUP_LOCKED;
-    calibration_follow_search(&app, s);
+    calibration_follow(&app, s);
     check_int("then it locks", app.cal.track.stable, 1);
     check_int("on its answer", app.cal.suggested_ppm, 34);
     check_int("tuned beside the carrier", (int)app.cal.tune_hz, 957200000);
@@ -239,7 +239,7 @@ static void test_a_search_that_fails_leaves_nothing(void) {
     measured(s, 63, 50);
     s->phase = STARTUP_FAILED;
     snprintf(s->status, sizeof(s->status), "they disagree");
-    calibration_follow_search(&app, s);
+    calibration_follow(&app, s);
     check_int("no lock", app.cal.track.stable, 0);
     check_int("nothing to suggest", app.cal.suggested_ppm, 7);
     check_str("but the reason", app.cal.status, "they disagree");
@@ -248,7 +248,7 @@ static void test_a_search_that_fails_leaves_nothing(void) {
     calibration_search(&app);
     s->phase = STARTUP_MEASURE_GSM;
     measured(s, 113, 34);
-    calibration_follow_search(&app, s);
+    calibration_follow(&app, s);
     check_int("stopped", calibration_stop_measuring(&app), 0);
     check_int("gives the receiver back", released, 1);
     check_int("is over", app.cal.searching, 0);
@@ -272,7 +272,7 @@ static void test_a_search_can_end_on_lte(void) {
     s->earfcn = 6200;
     s->track.source = CALIBRATION_SOURCE_LTE;
     s->phase = STARTUP_LOCKED;
-    calibration_follow_search(&app, s);
+    calibration_follow(&app, s);
     check_int("4G", app.cal.technology, 1);
     check_str("its channel", app.cal.channel, "6200");
     check_int("tuned on the carrier", (int)app.cal.tune_hz, 957600000);

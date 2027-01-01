@@ -163,11 +163,11 @@ The pattern, as FM did it:
   builder takes the two or three structs it is about; the suite then sets
   those rather than filling nine megabytes.
 - **`check-layers` will refuse a model that reaches up.** GSM's header
-  wanted `SCAN_ARFCN_LAST` from `runtime/scan_plan.h` and could not have
-  it. The idiom for that: mirror the constant in the
-  model, and have the builder -- which sees both -- assert at compile time
-  that they still agree, so a band that grew is a build error rather than a
-  truncated chart.
+  wanted `SCAN_ARFCN_LAST` while `scan_plan.h` was in `runtime/`. It knows
+  nothing of the program, so it was in the wrong layer: it is in `tech/` now.
+  Ask that first. Where a constant does belong above, mirror it in the model
+  and have the builder, which sees both, assert at compile time that they
+  agree.
 - **Anything the drawing *chose*** — which of several sentences, which
   emphasis, which mark — moves into the model as a value.
   **The test for this is "would a second implementation get it right?", and

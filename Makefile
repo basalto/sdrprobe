@@ -126,7 +126,7 @@ LTE_SI_SRC=$(SRC)/tech/lte_sib1_message.c $(SRC)/tech/lte_si_message.c \
 	$(SRC)/tech/si_schedule.c
 LTE_SI_HDR=$(LTE_SI_SRC:.c=.h) $(SRC)/tech/packed_bits.h
 
-DSP_SRC=$(SRC)/tech/gsm_session.c $(SRC)/tech/tetra_session.c $(SRC)/tech/lte_session.c $(SRC)/tech/lte_hold.c $(SRC)/tech/lte_remove.c $(SRC)/tech/lte_scan_session.c $(SRC)/tech/adsb_session.c $(SRC)/tech/fm_session.c $(SRC)/tech/fm_scan_session.c $(SRC)/tech/srd_session.c $(SRC)/core/signal_probe.c $(SRC)/core/sdr_dsp.c $(SRC)/tech/gsm_dsp.c $(SRC)/tech/gsm_bcch.c $(SRC)/tech/adsb_dsp.c \
+DSP_SRC=$(SRC)/tech/gsm_session.c $(SRC)/tech/gsm_scan_session.c $(SRC)/tech/tetra_session.c $(SRC)/tech/lte_session.c $(SRC)/tech/lte_hold.c $(SRC)/tech/lte_remove.c $(SRC)/tech/lte_scan_session.c $(SRC)/tech/adsb_session.c $(SRC)/tech/fm_session.c $(SRC)/tech/fm_scan_session.c $(SRC)/tech/srd_session.c $(SRC)/core/signal_probe.c $(SRC)/core/sdr_dsp.c $(SRC)/tech/gsm_dsp.c $(SRC)/tech/gsm_bcch.c $(SRC)/tech/adsb_dsp.c \
 	$(SRC)/tech/lte_dsp.c $(SRC)/tech/nr_dsp.c $(SRC)/tech/nr_mib.c \
 	$(SRC)/tech/nr_polar.c $(SRC)/tech/nr_control.c $(SRC)/tech/nr_sib1.c \
 	$(SRC)/tech/nr_ldpc.c $(SRC)/tech/nr_shared.c $(SRC)/tech/nr_sib1_message.c \
@@ -174,7 +174,7 @@ CORE_HDR=$(SRC)/core/ppm.h $(SRC)/model/si_list.h $(SRC)/runtime/options.h $(SRC
 	$(SRC)/core/survey_sweep.h \
 	$(SRC)/runtime/survey_session.h $(SRC)/runtime/startup_session.h $(SRC)/core/survey_suspect.h \
 	$(SRC)/core/reading_origin.h $(SRC)/core/clock_chain.h $(SRC)/core/band_plan.h \
-	$(SRC)/runtime/calibration_gate.h $(SRC)/runtime/scan_plan.h $(SRC)/tech/adsb_analysis.h \
+	$(SRC)/runtime/calibration_gate.h $(SRC)/tech/scan_plan.h $(SRC)/tech/gsm_scan_session.h $(SRC)/tech/adsb_analysis.h \
 	$(SRC)/tech/gsm_continuity.h $(SRC)/runtime/screen.h \
 	$(SRC)/tech/srd_log.h $(SRC)/runtime/debug_log.h $(SRC)/runtime/receiver_lease.h \
 	$(SRC)/core/device_profile.h $(SRC)/runtime/signal_analysis.h $(SRC)/runtime/signal_pick.h $(SRC)/model/signal_report.h $(SRC)/runtime/installation.h \
@@ -484,7 +484,7 @@ check-adsb-view-model: $(TESTS)/adsb_view_model_test.c $(TESTS)/check.h \
 check-gsm-view-model: $(TESTS)/gsm_view_model_test.c $(TESTS)/check.h \
 		$(SRC)/runtime/gsm_view_model.c $(SRC)/model/gsm_view_model.h \
 		$(SRC)/tech/gsm_bcch.c $(SRC)/tech/gsm_bcch.h \
-		$(SRC)/runtime/app.h $(SRC)/runtime/scan_plan.h
+		$(SRC)/runtime/app.h $(SRC)/tech/scan_plan.h
 	@mkdir -p $(BUILD)
 	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -I$(TESTS) \
 		-o $(BUILD)/gsm_view_model_test \
@@ -1043,7 +1043,7 @@ check-adsb-analysis: $(TESTS)/adsb_analysis_test.c $(TESTS)/check.h \
 
 # The GSM 900 band scan: how the downlink is covered, and which channel the
 # operator is handed at the end. That single ARFCN is the scan's whole output.
-check-scan: $(TESTS)/scan_plan_test.c $(TESTS)/check.h $(SRC)/runtime/scan_plan.h
+check-scan: $(TESTS)/scan_plan_test.c $(TESTS)/check.h $(SRC)/tech/scan_plan.h
 	@mkdir -p $(BUILD)
 	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/scan_plan_test \
 		$(TESTS)/scan_plan_test.c -lm
@@ -1273,7 +1273,7 @@ check-survey-sweep: $(TESTS)/survey_sweep_test.c $(TESTS)/check.h \
 # in testfiles/ retunes (ADR-0012, ADR-0024).
 check-startup-session: $(TESTS)/startup_session_test.c $(TESTS)/check.h \
 		$(SRC)/runtime/startup_session.c $(SRC)/runtime/startup_session.h \
-		$(SRC)/runtime/scan_plan.h $(SRC)/runtime/calibration_gate.h \
+		$(SRC)/tech/scan_plan.h $(SRC)/runtime/calibration_gate.h \
 		$(DSP_SRC) $(DSP_HDR) $(SRC)/core/ppm.h
 	@mkdir -p $(BUILD)
 	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/startup_session_test \
@@ -1291,6 +1291,21 @@ check-startup-runtime: $(TESTS)/startup_runtime_test.c $(TESTS)/check.h \
 		$(SRC)/runtime/startup_session.c $(SRC)/runtime/receiver_borrow.c \
 		$(DSP_SRC) -lm
 	$(Q)./$(BUILD)/startup_runtime_test
+
+# And the page's own way into it: Start and Scan GSM, over a made-up band.
+PAGE_CAL_SRC=$(SRC)/runtime/calibration_reference.c \
+	$(SRC)/runtime/calibration_runtime.c $(SRC)/runtime/calibration_apply.c \
+	$(SRC)/runtime/startup_runtime.c $(SRC)/runtime/startup_session.c \
+	$(SRC)/runtime/scan_runtime.c $(SRC)/runtime/gsm_runtime.c \
+	$(SRC)/runtime/receiver_borrow.c $(SRC)/runtime/installation.c \
+	$(SRC)/runtime/config.c $(SRC)/runtime/site_history.c \
+	$(SRC)/runtime/options.c $(SRC)/runtime/debug_log.c
+check-page-calibration: $(TESTS)/page_calibration_test.c $(TESTS)/check.h \
+		$(PAGE_CAL_SRC) $(DSP_SRC) $(CORE_HDR) $(DSP_HDR)
+	@mkdir -p $(BUILD)
+	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/page_calibration_test \
+		$(TESTS)/page_calibration_test.c $(PAGE_CAL_SRC) $(DSP_SRC) -lm
+	$(Q)./$(BUILD)/page_calibration_test
 
 # The survey's own state machine: which block is stale, when a step is over,
 # what a confirmation pass asks about and concludes, what a watch reports.
@@ -1432,7 +1447,7 @@ check-receiver-lease: $(TESTS)/receiver_lease_test.c $(TESTS)/check.h \
 #
 CHECK_UNITS=check-signal-probe check-scripted-runs check-layers check-no-graphics check-signal-frame check-receiver-runtime check-frame-advance check-block-loop check-viewer-session check-loop-watch check-scope-view-model check-receiver-view-model check-gsm-view-model check-adsb-view-model check-tetra-view-model check-srd-view-model check-lte-view-model check-settings-view-model check-settings-apply check-gps-calibration check-calibration-view-model check-survey-view-model check-fm-view-model check-web-layout check-websocket check-viewer-link check-viewer-message check-json-writer check-process-cpu check-viewer-command check-tetra-session check-lte-dsp \
 	check-fm-dsp check-lte-mib check-gsm-session check-fm-session \
-	check-lte-session check-survey-session check-startup-session check-startup-runtime \
+	check-lte-session check-survey-session check-startup-session check-page-calibration check-startup-runtime \
 	check-gsm-dsp check-rds \
 	check-lte-scan check-nr-dsp check-nr-mib check-nr-control check-nr-shared check-nr-sib1 check-nr-sib1-message check-nr-whose check-nr-scan check-nr-view check-nr-view-model check-tetra-dsp check-srd-dsp check-srd-frame check-srd-record check-srd-session check-adsb-session \
 	check-sdr-dsp check-sample-format check-survey-store check-survey-record \

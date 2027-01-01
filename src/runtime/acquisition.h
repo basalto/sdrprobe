@@ -106,9 +106,8 @@ struct slot_snapshot {
 /* The calibration constants and the stability gate live in a header that
    depends on nothing, so they can be checked alone (ADR-0012). */
 #include "runtime/calibration_gate.h"
-/* The band scan's step plan and its channel choice live beside the same
-   argument, in scan_plan.h. */
-#include "runtime/scan_plan.h"
+/* The band scan's step plan and its channel choice. */
+#include "tech/scan_plan.h"
 #define DRIFT_CHECK_INTERVAL_SECONDS 300.0
 #define DRIFT_CHECK_SETTLE_SECONDS 2.0
 #define DRIFT_CHECK_MEASURE_SECONDS 3.0

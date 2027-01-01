@@ -46,10 +46,12 @@ int retune_receiver(struct app *a, uint32_t hz, double ppm) {
 }
 
 /* The page's half, which is calibration_reference_test.c's. */
-void calibration_follow_search(struct app *a, const struct startup_session *s) {
+void calibration_follow(struct app *a, const struct startup_session *s) {
     if (!startup_session_running(s))
         a->cal.searching = 0;
 }
+
+void calibration_log_measure(const struct app *a) { (void)a; }
 
 /* A search over an empty band, with no blocks, for this long. */
 static void search(double seconds) {

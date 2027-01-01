@@ -6,16 +6,16 @@
 
 #include "runtime/calibration_gate.h"
 #include "tech/gsm_dsp.h"
+#include "tech/gsm_scan_session.h"
 #include "tech/lte_dsp.h"
 #include "tech/lte_scan_session.h"
-#include "runtime/scan_plan.h"
 
 /*
  * Finding a reference and measuring the crystal against it, block by block,
  * with no receiver.
  *
  * `.scratch/startup-installation/issues/01-startup-session-machine.md`. The
- * browser's Auto button and `--calibrate` both drive this; neither owns it.
+ * Calibration tab and `--calibrate` both drive this; neither owns it.
  * ADR-0012 and ADR-0024: a function that draws or reads input may not also
  * decide, and this is the deciding half.
  *
@@ -63,8 +63,7 @@ struct startup_block {
      * estimator's own floor -- the same arrangement `survey_block` uses, and
      * for the same reason: the machine allocates nothing.
      *
-     * May be NULL when the centroid is not allowed, which is the startup
-     * form's case.
+     * May be NULL when the centroid is not allowed.
      */
     float *scratch;
     double centre_hz;           /* where the receiver is tuned */
@@ -278,12 +277,9 @@ struct startup_session {
     int tuned;
     double step_started_at;
 
-    /* The GSM 900 walk. `plan` is scan_plan.h's; the arrays are indexed by
-       ARFCN directly, so index 0 is unused. */
-    struct scan_plan plan;
-    int step;
-    float power[SCAN_ARFCN_LAST + 1];
-    float bcch_conf[SCAN_ARFCN_LAST + 1];
+    /* The GSM 900 walk. A candidate turned down has its confidence taken out of
+       it, so the next best is chosen. */
+    struct gsm_scan_session gsm;
     int arfcn;                  /* the BCCH chosen, or 0 */
     float arfcn_confidence;
     /*
@@ -377,8 +373,8 @@ struct startup_session {
      * is the test a mode flag has to pass before it earns its place. The
      * search chooses its own reference and says no: a centroid residual is a
      * different measurement of a different thing, and a buffer holding both
-     * has a centre belonging to neither (ADR-0004). `--calibrate` serves an
-     * operator reading every residual as it arrives, where a reading that
+     * has a centre belonging to neither (ADR-0004). `--calibrate` and
+     * the tab's Start serve an operator reading every residual as it arrives, where a reading that
      * keeps moving between bursts is worth having and the gate already treats
      * the centroid as the weakest source -- it wants a carrier 8 dB clear of
      * its guard band before the residual counts at all.
@@ -387,6 +383,11 @@ struct startup_session {
      * decides whether it is ever told a centroid is available.
      */
     int allow_centroid;
+    float tone_confidence;      /* the last tone measured, or 0 */
+    /* Measure until told to stop, past a lock and with no budget: for a reader
+       who is watching. The caller's to set once a named measurement has begun,
+       as `cross_check` is for a search. */
+    int keep_measuring;
     /* What the centroid last measured, for the callers that report it. Zero
        when no centroid has been taken. */
     float peak_dbfs;
@@ -483,6 +484,16 @@ int startup_session_measure_lte(struct startup_session *s, unsigned int earfcn,
 void startup_session_set_budget(struct startup_session *s, double seconds);
 
 void startup_session_retuned(struct startup_session *s, double now);
+
+/* Another correction is in force, so what was measured against the last one
+   goes. In the header so that applying one needs none of the machine. */
+static inline void startup_session_corrected(struct startup_session *s,
+                                             double applied_ppm, double now) {
+    s->applied_ppm = applied_ppm;
+    s->suggested_ppm = applied_ppm;
+    calibration_tracker_reset(&s->track);
+    s->measure_started_at = now;
+}
 
 /* The adapter could not tune where the machine asked. The GSM scan moves on,
    which is **another tuning wanted in `out`**; the LTE scan and a measurement

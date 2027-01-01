@@ -40,7 +40,7 @@ second window saying what the first one already says.
 
 ### GSM first, LTE on fall-through -- and not for the reason usually given
 
-`startup_session` scans GSM 900 with `scan_plan.h`'s walk and takes
+`startup_session` scans GSM 900 with `gsm_scan_session`'s walk and takes
 `scan_select_bcch()`. A non-zero ARFCN calibrates against its FCCH; zero falls
 through to an LTE band scan.
 

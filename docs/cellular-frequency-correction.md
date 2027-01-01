@@ -95,7 +95,7 @@ live receiver and a sample rate of at least 1 MS/s.
    expected carrier, resets the receiver buffer, and restarts acquisition. The
    waterfall zooms to the selected channel (`expected ± 250 kHz`) and labels its
    axis with ARFCN numbers.
-7. Wait through the two-second settling interval and then for a stable lock.
+7. Wait for a stable lock.
    The lock needs a few seconds of consistent measurements for the correction's
    standard error to fall below the stability threshold; an FCCH-tone lock
    converges faster than a centroid-only lock.
@@ -143,7 +143,8 @@ waterfall views. It does not open another receiver stream or invoke
 
 | File | Responsibility |
 | --- | --- |
-| `src/runtime/calibration_runtime.c` | FCCH-vs-centroid selection and stability accumulation |
+| `src/runtime/startup_session.c` | FCCH-vs-centroid selection and stability accumulation |
+| `src/runtime/calibration_runtime.c` | The Calibration tab: what it is pointed at, and Start |
 | `src/runtime/drift_check.c` | The periodic drift check, and giving it up |
 | `src/runtime/calibration_gate.h` | When a correction may be trusted |
 | `src/runtime/calibration_apply.c` | What applying a correction does |
@@ -243,14 +244,9 @@ rather than weakening this validation.
 
 ## Receiver Tuning Strategy
 
-`start_calibration()` in `src/runtime/calibration_runtime.c` validates the technology, band,
-sample rate, and ARFCN. It then places the expected carrier 400 kHz above the
-receiver center:
-
-```c
-app->calibration_expected_hz = expected;
-app->calibration_tune_hz = expected - 400000U;
-```
+`start_calibration()` in `src/runtime/calibration_runtime.c` validates the sample
+rate, and `startup_session_measure_gsm()` the ARFCN. That asks for a tuning
+400 kHz below the expected carrier.
 
 At 2 MS/s, the visible complex bandwidth is approximately center ±1 MHz. A
 400 kHz offset keeps the complete carrier and its search/guard regions inside
@@ -420,10 +416,9 @@ when the FCCH tone is available (see
 ## Temporal Confidence And Stability
 
 One accepted spectrum is not enough to change receiver calibration. The
-application applies the following gates in `update_calibration_measurement()`:
+application applies the gates in `src/runtime/calibration_gate.h`:
 
 ```c
-#define CALIBRATION_SETTLE_SECONDS 2.0
 #define CALIBRATION_MIN_SECONDS 8.0
 #define CALIBRATION_RECENT 64
 #define CALIBRATION_MAX_SEM_PPM 1.0
@@ -431,19 +426,16 @@ application applies the following gates in `update_calibration_measurement()`:
 
 ### The measurement loop
 
-Every spectrum block, while calibration is running, does exactly one of three
-things:
+Every spectrum block, while calibration is running, does exactly one of two
+things. Nothing is discarded at the start: a retune empties the receiver's
+buffers before it is reported.
 
-1. **Settling.** For the first `CALIBRATION_SETTLE_SECONDS` (2.0 s) after any
-   Start, Retune, or Apply, the block is discarded and the screen reports
-   "Settling receiver...". This lets the tuner and AGC stabilize after the
-   frequency jump before any sample counts.
-2. **Carrier missing.** If `sdr_dsp_estimate_channel_center()` finds no
+1. **Carrier missing.** If `sdr_dsp_estimate_channel_center()` finds no
    isolated carrier at least 8 dB above the guard-band floor, the application
    **resets everything**: measurement count, the recent ring buffer, center,
    spread, and stable lock. A dropout discards all accumulated confidence rather
    than reusing stale samples.
-3. **Carrier found.** The block contributes one measurement.
+2. **Carrier found.** The block contributes one measurement.
 
 ### What each accepted measurement records
 
@@ -505,8 +497,8 @@ seconds.
 
 ### After Apply PPM
 
-Applying resets the measurement counters and the settle timer and re-tunes with
-the new correction. The application then measures the *residual*, which should
+Applying resets the measurement counters and re-tunes with the new correction.
+The application then measures the *residual*, which should
 show a center near 0 PPM and must re-satisfy the same standard-error gate before
 it is considered locked again.
 
@@ -538,7 +530,7 @@ It keeps the highest-coherence window whose frequency lands within the search
 window of the expected FCCH offset, and reports a detection when the coherence
 reaches `GSM_FCCH_MIN_COHERENCE` (0.9).
 
-`update_calibration_measurement()` runs the detector each block after the
+`startup_session_tick()` runs the detector each block after the
 centroid estimator (which still supplies the peak, floor, and prominence
 metrics). With the receiver tuned 400 kHz below the carrier, the tone sits near
 `+467.708 kHz` baseband; on a confident detection the carrier is recovered as:

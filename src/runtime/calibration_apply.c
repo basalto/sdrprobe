@@ -42,6 +42,9 @@ int calibration_lock_take(const struct app *app,
 void calibration_restart_residuals(struct app *app) {
     calibration_tracker_reset(&app->cal.track);
     app->cal.started_at = monotonic_seconds();
+    /* And in the machine, which would bring them back at its next block. */
+    startup_session_corrected(&app->startup.session, app->applied.ppm,
+                              app->cal.started_at);
 }
 
 /*
