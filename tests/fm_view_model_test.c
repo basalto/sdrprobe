@@ -395,25 +395,25 @@ static void test_the_band_ii_stations_are_carried(void) {
     struct fm_view_model out;
 
     zero_fm(&fm);
-    fm.scan.running = 1;
+    fm.scan.phase = FM_SCAN_SWEEP;
     snprintf(fm.scan.status, sizeof(fm.scan.status),
              "3 carriers, 2 in stereo, 1 carrying RDS, 1 named.");
     fm.scan.found_count = 2;
     fm.scan.found[0].frequency_hz = 97400000.0;
     fm.scan.found[0].power_dbfs = -17.7f;
-    fm.scan.found[0].stereo = 1;
-    fm.scan.found[0].rds = 1;
-    fm.scan.found[0].pi_valid = 1;
-    fm.scan.found[0].pi = 0x8203;
-    snprintf(fm.scan.found[0].ps, sizeof(fm.scan.found[0].ps), "COMRCIAL");
+    fm.scan.found[0].heard.stereo = 1;
+    fm.scan.found[0].heard.rds = 1;
+    fm.scan.found[0].heard.pi_valid = 1;
+    fm.scan.found[0].heard.pi = 0x8203;
+    snprintf(fm.scan.found[0].heard.ps, sizeof(fm.scan.found[0].heard.ps), "COMRCIAL");
     fm.scan.found[1].frequency_hz = 95000000.0;
     fm.scan.found[1].power_dbfs = -41.0f;
-    fm.scan.found[1].stereo = 0;
-    fm.scan.found[1].rds = 0;
+    fm.scan.found[1].heard.stereo = 0;
+    fm.scan.found[1].heard.rds = 0;
 
     fm_view_model_build(&fm, &out);
 
-    check_int("the sweep's own flag is carried", out.scanning, 1);
+    check_int("that it is scanning is carried", out.scanning, 1);
     check_str("the summary is carried verbatim", out.scan_status,
               "3 carriers, 2 in stereo, 1 carrying RDS, 1 named.");
     check_int("both carriers are carried", out.station_count, 2);
@@ -484,20 +484,20 @@ static void test_the_analysis_charts_are_carried(void) {
     check_int("an empty baseband means no symbols", out.scatter_points, 0);
 }
 
-/* A scan can find more carriers than the model's array holds -- the copy
-   stops at the array rather than running past it, so a reader never sees a
-   count it cannot index. */
-static void test_the_station_list_is_clamped(void) {
+/* As many as a scan can list are carried, to the last. */
+static void test_a_full_station_list_is_carried(void) {
     static struct fm_view fm;
     struct fm_view_model out;
 
     zero_fm(&fm);
     fm.scan.found_count = FM_SCAN_MAX_FOUND;
+    fm.scan.found[FM_SCAN_MAX_FOUND - 1].frequency_hz = 107.9e6;
 
     fm_view_model_build(&fm, &out);
 
-    check_int("the count never exceeds the array",
-              out.station_count <= FM_VIEW_MODEL_MAX_STATIONS, 1);
+    check_int("a full list is carried", out.station_count, FM_SCAN_MAX_FOUND);
+    check_close("and its last row",
+                out.stations[FM_SCAN_MAX_FOUND - 1].frequency_hz, 107.9e6, 1.0);
 }
 
 int main(void) {
@@ -518,7 +518,7 @@ int main(void) {
     test_the_bin_count_is_clamped_to_the_array();
     test_the_funnel_counts_are_carried();
     test_the_band_ii_stations_are_carried();
-    test_the_station_list_is_clamped();
+    test_a_full_station_list_is_carried();
     test_the_analysis_charts_are_carried();
     return check_report("the FM view's model: its three panels, and the "
                         "funnel's own sentence");

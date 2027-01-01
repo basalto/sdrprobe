@@ -60,7 +60,7 @@ int frame_advance(struct app *app, struct slot_snapshot *snapshot, double now,
            lock thrown away. While the scan is walking the band it owns the
            receiver and feeds the chain itself. */
         update_fm_scan(app, now, have_new);
-        if (have_new && !app->fm.scan.running)
+        if (have_new && !fm_scan_session_running(&app->fm.scan))
             update_fm(app, now);
     }
     update_drift_check(app, spectrum_updated);

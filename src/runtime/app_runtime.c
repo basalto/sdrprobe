@@ -727,6 +727,8 @@ void set_tab(struct app *app, int new_tab, double now) {
         return;
     if (app->tab == TAB_DECODE && app->decode == DECODE_GSM)
         leave_gsm(app);
+    if (app->tab == TAB_DECODE && app->decode == DECODE_FM)
+        leave_fm(app);
     if (app->tab == TAB_DECODE && app->decode == DECODE_LTE)
         leave_lte(app);
     if (app->tab == TAB_DECODE && app->decode == DECODE_NR)
@@ -771,6 +773,8 @@ void set_decode(struct app *app, int kind, double now) {
         return;
     if (showing && app->decode == DECODE_GSM)
         leave_gsm(app);
+    if (showing && app->decode == DECODE_FM)
+        leave_fm(app);
     if (showing && app->decode == DECODE_LTE)
         leave_lte(app);
     if (showing && app->decode == DECODE_NR)

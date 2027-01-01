@@ -4,6 +4,7 @@
 #include "fake_backend.h"
 
 #include "runtime/app.h"
+#include "runtime/frame_advance.h"
 #include "runtime/runtime.h"
 #include "server/viewer_session.h"
 
@@ -319,7 +320,101 @@ static void test_a_scan_says_it_is_busy(void) {
     }
 }
 
+/* On the FM tab, with its scan under way. */
+static void fm_is_scanning(void) {
+    plug_in(1 << 20);
+    app.applied.frequency_hz = 1090000000;
+    app.tab = TAB_DECODE;
+    app.decode = DECODE_SRD;
+    set_decode(&app, DECODE_FM, 0.0);
+    check_true("FM: opened outside its band, it scans", receiver_busy(&app));
+}
+
+/* A scan moves the receiver, so it ends with the screen it belongs to. */
+static void test_an_fm_scan_ends_with_its_screen(void) {
+    struct slot_snapshot snapshot;
+
+    fm_is_scanning();
+    set_tab(&app, TAB_SCOPE, 0.1);
+    check_true("FM: another tab ends it", !receiver_busy(&app));
+    check_int("and has the receiver back", app.applied.frequency_hz,
+              1090000000);
+    set_tab(&app, TAB_DECODE, 0.2);
+    check_true("FM: coming back looks again", receiver_busy(&app));
+    set_decode(&app, DECODE_TETRA, 0.3);
+    check_true("FM: another decode ends it", !receiver_busy(&app));
+    unplug();
+
+    fm_is_scanning();
+    open_calibration(&app);
+    check_true("FM: a calibration ends it", !receiver_busy(&app));
+    check_int("with the receiver back", app.applied.frequency_hz, 1090000000);
+    app.applied.frequency_hz = 936400000;
+    memset(&snapshot, 0, sizeof(snapshot));
+    frame_advance(&app, &snapshot, 100.0, SDR_DSP_FFT_SIZE);
+    check_int("and it is not moved again", app.applied.frequency_hz,
+              936400000);
+    app.applied.frequency_hz = 1090000000;
+    close_overlays(&app);
+    check_int("FM: which it remembers", app.fm.scan_cut_short, 1);
+    enter_fm(&app, 101.0);
+    check_true("FM: shown again, it looks again", receiver_busy(&app));
+    check_int("FM: once", app.fm.scan_cut_short, 0);
+    fm_scan_stop(&app);
+    check_int("FM: and Stop is not cutting it short", app.fm.scan_cut_short, 0);
+    unplug();
+}
+
+/* One station, at 104.3 MHz, in whatever the receiver is tuned to. */
+static void one_station(void) {
+    double rate = app.applied.sample_rate_hz;
+    int k;
+
+    for (k = 0; k < SDR_DSP_FFT_SIZE; k++) {
+        double hz = app.applied.frequency_hz +
+                    ((k + 0.5) / SDR_DSP_FFT_SIZE - 0.5) * rate;
+
+        app.frame.spectrum_average[k] = fabs(hz - 104.3e6) < 50e3 ? -40.0f
+                                                                 : -90.0f;
+    }
+}
+
+static void test_how_an_fm_scan_leaves_the_receiver(void) {
+    double now = 0.0;
+    int i;
+
+    fm_is_scanning();
+    for (i = 0; i < 2000 && receiver_busy(&app); i++) {
+        one_station();
+        update_fm_scan(&app, now += 0.03, 1);
+    }
+    check_int("FM: it finds the station", app.fm.scan.found_count, 1);
+    check_int("FM: and stays on it", app.applied.frequency_hz, 104300000);
+    check_true("FM: with no claim left",
+               !receiver_lease_token_active(&app.fm.scan_token));
+    set_tab(&app, TAB_SCOPE, now);
+    check_int("FM: nor put back on leaving", app.applied.frequency_hz,
+              104300000);
+    unplug();
+
+    fm_is_scanning();
+    fake_backend_state()->fail_frequency_in = 1;
+    for (i = 0, now = 0.0; i < 2000 && receiver_busy(&app); i++) {
+        one_station();
+        update_fm_scan(&app, now += 0.03, 1);
+    }
+    check_true("FM: a refused step says so",
+               strstr(app.fm.scan.status, "would not tune to 89.9 MHz") != NULL);
+    check_int("FM: and has the receiver back", app.applied.frequency_hz,
+              1090000000);
+    check_true("FM: its claim too",
+               !receiver_lease_token_active(&app.fm.scan_token));
+    unplug();
+}
+
 int main(void) {
+    test_an_fm_scan_ends_with_its_screen();
+    test_how_an_fm_scan_leaves_the_receiver();
     test_a_scan_says_it_is_busy();
     test_a_receiver_that_fails();
     test_a_receiver_that_will_not_tune();

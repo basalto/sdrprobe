@@ -114,58 +114,11 @@ enum decode_kind {
 #include "model/srd_view_model.h"
 #include "model/tetra_view_model.h"
 #include "tech/fm_dsp.h"
-#include "tech/fm_scan.h"
+#include "tech/fm_scan_session.h"
 #include "tech/rds.h"
 #include "tech/srd_dsp.h"
 #include "tech/srd_frame.h"
 #include "tech/srd_session.h"
-
-/*
- * Walking band II.
- *
- * Two passes, for the reason fm_scan.h sets out: a coarse sweep says where
- * the carriers are and only those get the quarter second a pilot needs. The
- * state is one struct because it is one activity -- which pass, how far
- * through it, and what has been found.
- */
-#define FM_SCAN_MAX_FOUND 48
-
-struct fm_found_station {
-    int channel;                /* index into the 100 kHz raster */
-    double frequency_hz;
-    float power_dbfs;
-    int stereo;                 /* a pilot: the station is broadcasting in
-                                   stereo, since one is sent for no other
-                                   reason */
-    int rds;                    /* groups arrived */
-    int pi_valid;
-    uint16_t pi;
-    char ps[9];                 /* empty unless a whole name repeated */
-};
-
-struct fm_scan {
-    int running;
-    int sweeping;               /* pass one: the coarse spectrum sweep */
-    int step;
-    struct fm_scan_plan plan;
-    double step_started_at;
-    float power[206];           /* one per channel of the raster */
-    struct fm_found_station found[FM_SCAN_MAX_FOUND];
-    int found_count;
-    int visiting;               /* pass two: which candidate */
-    /*
-     * Pass three: back to the ones that answered, for long enough to read
-     * their name. Only those -- a name costs seconds where deciding whether
-     * there is RDS at all costs under one, so spending it on every carrier
-     * would turn a scan of band II into a scan of the whole tuner.
-     */
-    int naming;
-    int naming_pass;            /* pass two is done; this one is running */
-    /* Band II is walked in thirteen tunings and then revisited; this is where
-       the operator had the receiver before any of that (receiver_lease.h). */
-    struct receiver_lease_token lease_token;
-    char status[160];
-};
 
 /*
  * FM broadcast, and what a station's RDS says about it.
@@ -238,7 +191,10 @@ struct fm_view {
        symbol clock about to slip. */
     float timing_energy[FM_RDS_SAMPLES_PER_SYMBOL];
 
-    struct fm_scan scan;
+    struct fm_scan_session scan;
+    /* While a scan walks the band: where the operator had the receiver. */
+    struct receiver_lease_token scan_token;
+    int scan_cut_short;         /* by leaving the view, and not by Stop */
 };
 /* The SCH decode is reported as it comes off the burst; the running memory
    kept to notice a decode that cannot be right is in gsm_continuity.h, where

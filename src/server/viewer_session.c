@@ -233,6 +233,10 @@ static int viewer_session_handle_command(void *ctx, const struct viewer_command 
             case VIEWER_SCREEN_FM:
                 set_decode(app, DECODE_FM, now);
                 set_tab(app, TAB_DECODE, now);
+                /* Back from a calibration that ended a scan, the tab has not
+                   changed and nothing else would begin it again. */
+                if (app->fm.scan_cut_short)
+                    enter_fm(app, now);
                 break;
             case VIEWER_SCREEN_GSM:
                 set_decode(app, DECODE_GSM, now);
@@ -417,18 +421,7 @@ static int viewer_session_handle_command(void *ctx, const struct viewer_command 
             }
             return 0;
         }
-        fm_scan_begin(app, now);
-        if (!app->fm.scan.running) {
-            /* fm_scan_begin() is void and reports its refusal in the scan's
-               own status line -- "A band scan needs a live receiver.", or the
-               rate being too low -- so that sentence is what a reader is told.
-               */
-            snprintf(error, error_cap, "%s",
-                     app->fm.scan.status[0] ? app->fm.scan.status
-                                            : "the band scan would not start");
-            return -1;
-        }
-        return 0;
+        return decode_fm_scan(app, now, error, error_cap);
     }
     case VIEWER_COMMAND_SELECT: {
         /*
@@ -962,7 +955,8 @@ int viewer_session_run(struct app *app) {
             /* Taken once: on a screen that is not decoding FM, the last
                block's sound would otherwise be sent over and over. A scan
                stops on every carrier for a moment and is not listening. */
-            if (app->fm.block_audio_frames > 0 && !app->fm.scan.running)
+            if (app->fm.block_audio_frames > 0 &&
+                !fm_scan_session_running(&app->fm.scan))
                 viewer_link_publish_fm_sound(&link, app->fm.block_audio,
                                              app->fm.block_audio_frames,
                                              fm_audio_rate(&app->fm.audio),

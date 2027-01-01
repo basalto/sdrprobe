@@ -55,9 +55,18 @@ int decode_fm_tune(struct app *app, uint32_t hz, char *error, size_t cap) {
     }
     /* Asking for a station ends the walk, which would otherwise tune away
        from it on its next step. */
-    if (app->fm.scan.running)
-        fm_scan_stop(app);
+    fm_scan_stop(app);
     return fm_tune(app, (double)hz) < 0 ? refused(app, error, cap) : 0;
+}
+
+int decode_fm_scan(struct app *app, double now, char *error, size_t cap) {
+    if (!view_has_receiver(app, DECODE_FM, "FM", error, cap))
+        return -1;
+    if (fm_scan_begin(app, now) < 0) {
+        snprintf(error, cap, "%s", app->fm.scan.status);
+        return -1;
+    }
+    return 0;
 }
 
 int decode_srd_tune(struct app *app, uint32_t hz, char *error, size_t cap) {

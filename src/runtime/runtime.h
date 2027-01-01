@@ -160,6 +160,7 @@ static inline int view_lte_bands(const struct app *app, int *out) {
  * because they move a receiver that view has borrowed.
  */
 int decode_fm_tune(struct app *app, uint32_t hz, char *error, size_t cap);
+int decode_fm_scan(struct app *app, double now, char *error, size_t cap);
 /* The signal at `hz` on the row drawn `age_seconds` ago, off whichever
    waterfall is up. */
 int decode_signal_open(struct app *app, double hz, double age_seconds,
@@ -567,15 +568,18 @@ void view_fm_defaults(struct app *app);
    Returns -1 when the receiver would not move. */
 int fm_tune(struct app *app, double hz);
 /*
- * Walking band II: a coarse sweep, then the carriers it found.
- *
- * `now` is the caller's clock. See `fm_scan_begin()`'s own comment.
+ * Walking band II (fm_scan_session.h). `now` is the caller's clock. Beginning
+ * returns -1 with the reason in the scan's status, and does nothing to one that
+ * is running.
  */
-void fm_scan_begin(struct app *app, double now);
+int fm_scan_begin(struct app *app, double now);
 void fm_scan_stop(struct app *app);
 void update_fm_scan(struct app *app, double now, int have_block);
 /* Put the receiver in band II when the view is opened. Takes `now` for the
    same reason `fm_scan_begin()` does -- it is one of its callers. */
 void enter_fm(struct app *app, double now);
+/* A scan moves the receiver, so it ends when its view is left or a calibration
+   opens over it. */
+void leave_fm(struct app *app);
 
 #endif

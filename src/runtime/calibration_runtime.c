@@ -220,6 +220,7 @@ int close_overlays(struct app *app) {
 void open_calibration(struct app *app) {
     lte_sib1_give_back(app);
     nr_view_stop(app);
+    leave_fm(app);
     app->cal.open = 1;
     app->cal.running = 0;
     app->cal.technology = 0;

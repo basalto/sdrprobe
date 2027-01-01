@@ -365,6 +365,12 @@ C sources and headers live in `src/`; hardware-free DSP test sources live in
   sweep alone, to its first cell. One rule covers a scan held still while another
   tab is up, whichever pass it was in. Checked with no receiver by
   `tests/lte_scan_session_test.c`, and moving one by `tests/lte_whose_test.c`.
+- `src/tech/fm_scan_session.{c,h}` — the walk of band II, in the same shape: the
+  sweep, a visit to each carrier, and the wait for names. It asks for a tuning
+  or for a block to be heard, and `fm_runtime.c` does both. `leave_fm()` ends it
+  when its view is left or a calibration opens. Checked with no receiver by
+  `tests/fm_scan_session_test.c`, and ending with its screen by
+  `tests/scripted_runs_test.c`.
 - `src/tech/nr_dsp.h` / `src/tech/nr_dsp.c` — the 5G NR cell search, primary
   and secondary sequences to a physical cell identity, at 30 kHz spacing and
   15.36 MS/s or 15 kHz and 7.68; `nr_cell_search_all()`, which also finds the

@@ -73,6 +73,7 @@ make check-device-backend # the contract a receiver has to satisfy
 make check-installation # what a measurement belongs to
 make check-survey-installation # a change of site takes the installation with it
 make check-survey-handoff # where a survey candidate goes next
+make check-fm-scan-session # the FM scan, pass by pass: sweep, visit, name
 make check-decode-controls # the decode views' controls as a browser asks for them
 make check-signal-pick # a signal picked off a waterfall, saved and reported on
 make check-calibration-reference # choosing what to calibrate against, and what it leaves behind
@@ -1706,6 +1707,10 @@ Tabs are presentation only, not the boundary (ADR-0010, ADR-0021).
   those get the quarter second — eleven seconds against sixty. That asymmetry
   is what makes FM the cheap band to scan and does not hold for the cellular
   ones.
+  `src/tech/fm_scan_session.{c,h}` is its sequence, shaped as the LTE scan's: it
+  says where it wants the receiver and is told whether it got there, and a
+  refusal ends it with a sentence. **It ends with its screen**: another view or a
+  calibration stops it, where it used to go on retuning under a calibration.
   The FM view decodes baseband in **fixed non-overlapping chunks** and
   accumulates the *bits*, not the baseband: one timing search and one axis
   cost work proportional to their span, so the span stays short, while radio

@@ -126,7 +126,7 @@ LTE_SI_SRC=$(SRC)/tech/lte_sib1_message.c $(SRC)/tech/lte_si_message.c \
 	$(SRC)/tech/si_schedule.c
 LTE_SI_HDR=$(LTE_SI_SRC:.c=.h) $(SRC)/tech/packed_bits.h
 
-DSP_SRC=$(SRC)/tech/gsm_session.c $(SRC)/tech/tetra_session.c $(SRC)/tech/lte_session.c $(SRC)/tech/lte_hold.c $(SRC)/tech/lte_remove.c $(SRC)/tech/lte_scan_session.c $(SRC)/tech/adsb_session.c $(SRC)/tech/fm_session.c $(SRC)/tech/srd_session.c $(SRC)/core/signal_probe.c $(SRC)/core/sdr_dsp.c $(SRC)/tech/gsm_dsp.c $(SRC)/tech/gsm_bcch.c $(SRC)/tech/adsb_dsp.c \
+DSP_SRC=$(SRC)/tech/gsm_session.c $(SRC)/tech/tetra_session.c $(SRC)/tech/lte_session.c $(SRC)/tech/lte_hold.c $(SRC)/tech/lte_remove.c $(SRC)/tech/lte_scan_session.c $(SRC)/tech/adsb_session.c $(SRC)/tech/fm_session.c $(SRC)/tech/fm_scan_session.c $(SRC)/tech/srd_session.c $(SRC)/core/signal_probe.c $(SRC)/core/sdr_dsp.c $(SRC)/tech/gsm_dsp.c $(SRC)/tech/gsm_bcch.c $(SRC)/tech/adsb_dsp.c \
 	$(SRC)/tech/lte_dsp.c $(SRC)/tech/nr_dsp.c $(SRC)/tech/nr_mib.c \
 	$(SRC)/tech/nr_polar.c $(SRC)/tech/nr_control.c $(SRC)/tech/nr_sib1.c \
 	$(SRC)/tech/nr_ldpc.c $(SRC)/tech/nr_shared.c $(SRC)/tech/nr_sib1_message.c \
@@ -181,7 +181,7 @@ CORE_HDR=$(SRC)/core/ppm.h $(SRC)/model/si_list.h $(SRC)/runtime/options.h $(SRC
 	$(SRC)/core/capture_sidecar.h $(SRC)/runtime/device_backend.h $(SRC)/runtime/app.h \
 	$(SRC)/runtime/stream_gate.h \
 	$(SRC)/runtime/version.h $(SRC)/tech/lte_stats.h $(SRC)/tech/lte_confirm.h \
-	$(SRC)/tech/lte_findings.h $(SRC)/tech/fm_scan.h $(SRC)/core/iq_ring.h \
+	$(SRC)/tech/lte_findings.h $(SRC)/tech/fm_scan.h $(SRC)/tech/fm_scan_session.h $(SRC)/core/iq_ring.h \
 	$(SRC)/core/survey_bands.h $(SRC)/model/survey_mark.h $(SRC)/runtime/acquisition.h
 DSP_HDR=$(SRC)/tech/packed_bits.h $(SRC)/tech/si_schedule.h $(SRC)/tech/lte_si_message.h $(SRC)/tech/lte_remove.h $(SRC)/tech/lte_block_code.h $(SRC)/tech/lte_sib1_session.h $(SRC)/tech/lte_sib1_message.h \
 	$(SRC)/tech/lte_sib1.h $(SRC)/tech/lte_control.h \
@@ -306,14 +306,14 @@ check-scripted-runs: $(TESTS)/scripted_runs_test.c $(TESTS)/check.h \
 	$(Q)./$(BUILD)/scripted_runs_test
 
 check-frame-advance: $(TESTS)/frame_advance_test.c $(TESTS)/check.h \
-		$(SRC)/runtime/fm_runtime.c $(SRC)/tech/fm_session.c $(SRC)/tech/fm_dsp.c \
+		$(SRC)/runtime/fm_runtime.c $(SRC)/tech/fm_session.c $(SRC)/tech/fm_scan_session.c $(SRC)/tech/fm_dsp.c \
 		$(SRC)/tech/rds.c $(SRC)/core/sdr_dsp.c $(SRC)/runtime/debug_log.c \
 		$(SRC)/runtime/frame_advance.c $(SRC)/runtime/frame_advance.h $(SRC)/runtime/app.h
 	@mkdir -p $(BUILD)
 	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -I$(TESTS) \
 		-o $(BUILD)/frame_advance_test \
 		$(TESTS)/frame_advance_test.c $(SRC)/runtime/frame_advance.c \
-		$(SRC)/runtime/fm_runtime.c $(SRC)/tech/fm_session.c $(SRC)/tech/fm_dsp.c \
+		$(SRC)/runtime/fm_runtime.c $(SRC)/tech/fm_session.c $(SRC)/tech/fm_scan_session.c $(SRC)/tech/fm_dsp.c \
 		$(SRC)/tech/rds.c $(SRC)/core/sdr_dsp.c $(SRC)/runtime/debug_log.c -lm
 	$(Q)./$(BUILD)/frame_advance_test
 
@@ -636,6 +636,16 @@ check-fm-scan: $(TESTS)/fm_scan_test.c $(TESTS)/check.h $(SRC)/tech/fm_scan.h
 	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/fm_scan_test \
 		$(TESTS)/fm_scan_test.c -lm
 	$(Q)./$(BUILD)/fm_scan_test
+
+# And its sequence, pass by pass, over the same rules.
+check-fm-scan-session: $(TESTS)/fm_scan_session_test.c $(TESTS)/check.h \
+		$(SRC)/tech/fm_scan_session.c $(SRC)/tech/fm_scan_session.h \
+		$(SRC)/tech/fm_scan.h $(SRC)/core/sdr_dsp.c $(SRC)/core/sdr_dsp.h
+	@mkdir -p $(BUILD)
+	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/fm_scan_session_test \
+		$(TESTS)/fm_scan_session_test.c $(SRC)/tech/fm_scan_session.c \
+		$(SRC)/core/sdr_dsp.c -lm
+	$(Q)./$(BUILD)/fm_scan_session_test
 
 check-fm-dsp: $(TESTS)/fm_dsp_test.c $(TESTS)/check.h $(SRC)/tech/fm_dsp.c \
 		$(SRC)/tech/fm_dsp.h \
@@ -1434,7 +1444,7 @@ CHECK_UNITS=check-signal-probe check-scripted-runs check-layers check-no-graphic
 	check-lte-confirm check-lte-findings check-capture-sidecar \
 	check-probe-capture check-probe-sources check-touched-picks \
 	check-band-plan check-debug-log check-adsb-analysis \
-	check-fm-scan check-freq-window check-page-data check-survey-confirm \
+	check-fm-scan check-fm-scan-session check-freq-window check-page-data check-survey-confirm \
 	check-gsm-continuity check-receiver-lease check-lte-stats \
 	check-reading-origin check-clock-chain check-lte-chain-analysis \
 	check-add-argument check-make-help TALLY=$(BUILD)/check-tally

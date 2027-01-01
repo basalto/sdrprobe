@@ -152,16 +152,21 @@ void update_lte(struct app *app, double now) {
 }
 
 /*
- * The three `fm_runtime.c` reaches for. The retune is `app_runtime.c`'s and
- * the other two, in `receiver_borrow.c`, call it, and `app_runtime.c` pulls in acquisition, the backends, the config and the installation --
- * the whole program, to check a dispatcher. `update_fm()` itself touches none
+ * The receiver, as `fm_runtime.c` reaches for it. The real ones pull in
+ * acquisition, the backends, the config and the installation -- the whole
+ * program, to check a dispatcher. `update_fm()` itself touches none
  * of them (only `fm_tune()` and the scan's steps do), so a fake that records
  * nothing is honest here: if the FM path ever starts retuning per block, this
  * suite stops linking rather than quietly growing a receiver.
  */
-int receiver_borrow_at(struct app *app, struct receiver_lease_token *token,
-                       uint32_t frequency_hz) {
-    (void)app; (void)token; (void)frequency_hz;
+int receiver_borrow(struct app *app, struct receiver_lease_token *token,
+                    receiver_busy_fn busy) {
+    (void)app; (void)token; (void)busy;
+    return 0;
+}
+
+int receiver_commit(struct app *app, struct receiver_lease_token *token) {
+    (void)app; (void)token;
     return 0;
 }
 
@@ -517,7 +522,8 @@ static void test_fm_pilot_locks_through_the_dispatch(void) {
     app.tab = TAB_DECODE;
     app.decode = DECODE_FM;
     app.applied.sample_rate_hz = PILOT_TEST_RATE;
-    app.fm.scan.running = 1;
+    app.fm.scan.phase = FM_SCAN_VISIT;
+    app.fm.scan.found_count = 1;
 
     for (block = 0; block < 16; block++) {
         fill_pilot_carrier(&app, 65536);

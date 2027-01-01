@@ -12,7 +12,7 @@
 
 #include "runtime/app.h"
 #include "runtime/debug_log.h"
-#include "tech/fm_scan.h"
+#include "tech/fm_scan_session.h"
 #include "runtime/runtime.h"
 #include "core/sdr_dsp.h"
 void view_fm_defaults(struct app *app) {
@@ -175,14 +175,13 @@ void update_fm_flush(struct app *app, double now, int flush) {
  * Without this the FM view opens on whatever the last screen was pointed at
  * -- 1090 MHz by default, which is ADS-B -- so the waterfall shows a megahertz
  * of nothing, the panels report no pilot, and the frequency field says 89.6
- * while the receiver is nine hundred megahertz away. A scan then "returns" to
- * 1090 when it finishes, which is correct by the convention every other scan
- * follows and useless here.
+ * while the receiver is nine hundred megahertz away.
  *
  * Only when it is outside band II, so switching away and back does not throw
  * away a station the operator tuned by hand.
  */
 void enter_fm(struct app *app, double now) {
+    app->fm.scan_cut_short = 0;
     if (!app->receiver_mode)
         return;
     /*
@@ -196,7 +195,8 @@ void enter_fm(struct app *app, double now) {
      * walking the whole band before playing it would answer a question they
      * did not ask.
      */
-    if (app->fm.scan.found_count > 0 || app->fm.scan.running)
+    if (app->fm.scan.found_count > 0 ||
+        fm_scan_session_running(&app->fm.scan))
         return;
     if ((double)app->applied.frequency_hz >= FM_BAND_LOWER_HZ &&
         (double)app->applied.frequency_hz <= FM_BAND_UPPER_HZ)
@@ -237,395 +237,158 @@ int fm_tune(struct app *app, double hz) {
 }
 
 static int fm_scanning(const struct app *app) {
-    return app->fm.scan.running;
-}
-
-/*
- * Walking band II.
- *
- * Two passes, and fm_scan.h has the arithmetic and the argument. The first
- * sweeps the band as a spectrum -- thirteen tunings, under three seconds --
- * and marks every channel standing over the local floor. The second visits
- * only those, for the three quarters of a second a pilot needs plus enough
- * for an identification.
- *
- * It does not try to read a *name* while scanning. Four segments arriving and
- * repeating is a second or two of groups on a good signal and never on a
- * marginal one, so a scan that waited for names would spend most of its time
- * on the stations it was never going to read. The scan says where to stop;
- * stopping is what reads the name.
- */
-void fm_scan_begin(struct app *app, double now) {
-    struct fm_scan *scan = &app->fm.scan;
-    int i;
-
-    if (!app->receiver_mode) {
-        snprintf(scan->status, sizeof(scan->status),
-                 "A band scan needs a live receiver.");
-        return;
-    }
-    if (fm_scan_plan_for((double)app->applied.sample_rate_hz, &scan->plan) !=
-        FM_SCAN_OK) {
-        snprintf(scan->status, sizeof(scan->status),
-                 "The sample rate is too low to sweep the band.");
-        return;
-    }
-    for (i = 0; i < (int)(sizeof(scan->power) / sizeof(scan->power[0])); i++)
-        scan->power[i] = FM_SCAN_SENTINEL_DBFS;
-    scan->found_count = 0;
-    scan->visiting = 0;
-    scan->naming = 0;
-    scan->naming_pass = 0;
-    scan->step = 0;
-    scan->sweeping = 1;
-    /*
-     * Rescanning while the claim is still held keeps it. There is no
-     * leave_fm(), so a tab switch during a sweep leaves this view still
-     * owning the receiver -- exactly as the return_valid flag it replaced
-     * did -- and acquiring again each time would stack claims nobody returns.
-     */
-    if (receiver_lease_token_active(&scan->lease_token)) {
-        if (retune_receiver(app, (uint32_t)llround(scan->plan.first_center_hz),
-                            app->applied.ppm) < 0) {
-            scan->sweeping = 0;
-            return;
-        }
-    } else if (receiver_borrow_at(app, &scan->lease_token, fm_scanning,
-                                  (uint32_t)llround(scan->plan.first_center_hz),
-                                  0) < 0) {
-        scan->sweeping = 0;
-        return;
-    }
-    /*
-     * The caller's clock, never one of our own.
-     *
-     * A second clock has a second origin: a Viewer's `view fm` runs
-     * `set_decode()` -> `enter_fm()` -> here, and with a live receiver outside
-     * band II that starts a scan. Stamped from a 0.0 origin while every later
-     * tick measures against the serve loop's own `now`, each step reads as
-     * long expired and the scan races its whole plan in one pass.
-     *
-     * Exactly the fault ticket 07 found in the survey, mirrored: there the
-     * command handler used a raw `monotonic_seconds()` where the loop used
-     * a relative one, and the sweep never advanced. Same cause -- two
-     * callers of one function disagreeing about what `now` means.
-     */
-    scan->step_started_at = now;
-    scan->running = 1;
-    snprintf(scan->status, sizeof(scan->status),
-             "Sweeping %d steps, about %.0f s, then the carriers it finds",
-             scan->plan.step_count, fm_scan_sweep_seconds(&scan->plan));
-    debug_log_write("fm-scan", "begin, %d steps", scan->plan.step_count);
-}
-
-void fm_scan_stop(struct app *app) {
-    struct fm_scan *scan = &app->fm.scan;
-
-    if (!scan->running)
-        return;
-    scan->running = 0;
-    scan->sweeping = 0;
-    receiver_return(app, &scan->lease_token);
-    snprintf(scan->status, sizeof(scan->status),
-             "Stopped; %d carrier%s found.", scan->found_count,
-             scan->found_count == 1 ? "" : "s");
-    debug_log_write("fm-scan", "stopped, %d found", scan->found_count);
-}
-
-/* Turn the swept powers into the list of channels worth visiting. */
-static void fm_scan_choose(struct app *app) {
-    struct fm_scan *scan = &app->fm.scan;
-    int count = fm_scan_channel_count();
-    double floor_dbfs;
-    int i, measured = 0;
-
-    /* The floor is the median of what was measured, so a band with a dozen
-       strong stations in it does not raise its own threshold out of reach of
-       the weak ones -- which a mean would. */
-    {
-        static float sorted[206];
-        for (i = 0; i < count; i++)
-            if (scan->power[i] > FM_SCAN_SENTINEL_DBFS)
-                sorted[measured++] = scan->power[i];
-        if (measured == 0) {
-            snprintf(scan->status, sizeof(scan->status),
-                     "The sweep measured nothing.");
-            return;
-        }
-        {
-            int a, b;
-            for (a = 1; a < measured; a++) {
-                float key = sorted[a];
-                for (b = a - 1; b >= 0 && sorted[b] > key; b--)
-                    sorted[b + 1] = sorted[b];
-                sorted[b + 1] = key;
-            }
-        }
-        floor_dbfs = sorted[measured / 2];
-    }
-
-    for (i = 0; i < count && scan->found_count < FM_SCAN_MAX_FOUND; i++) {
-        struct fm_found_station *f;
-
-        if (!fm_scan_is_carrier(scan->power[i], floor_dbfs))
-            continue;
-        /*
-         * One entry per carrier, not per channel over the threshold. An FM
-         * carrier is 200 kHz wide on a 100 kHz raster, so a strong station
-         * puts its neighbours over the floor too and a list built channel by
-         * channel reports every station two or three times.
-         */
-        if (scan->found_count > 0) {
-            f = &scan->found[scan->found_count - 1];
-            if (i - f->channel <= 2) {
-                if (scan->power[i] > f->power_dbfs) {
-                    f->channel = i;
-                    f->frequency_hz = fm_scan_channel_hz(i);
-                    f->power_dbfs = scan->power[i];
-                }
-                continue;
-            }
-        }
-        f = &scan->found[scan->found_count++];
-        memset(f, 0, sizeof(*f));
-        f->channel = i;
-        f->frequency_hz = fm_scan_channel_hz(i);
-        f->power_dbfs = scan->power[i];
-    }
-    snprintf(scan->status, sizeof(scan->status),
-             "%d carrier%s over the floor; visiting each for %.1f s",
-             scan->found_count, scan->found_count == 1 ? "" : "s",
-             FM_SCAN_VISIT_SECONDS);
-    debug_log_write("fm-scan", "swept, %d carriers, floor %.1f dBFS",
-                    scan->found_count, floor_dbfs);
+    return fm_scan_session_running(&app->fm.scan);
 }
 
 void update_fm(struct app *app, double now) {
     update_fm_flush(app, now, 0);
 }
 
-/*
- * The scan is over: count what was found, say so, and stay on the loudest
- * station.
- *
- * Reached from two places -- the end of pass two when nothing carried RDS,
- * and the end of pass three once every station that did has had its chance to
- * say its name.
- */
-static void fm_scan_finish(struct app *app, struct fm_scan *scan, double now) {
-    int with_rds = 0, with_stereo = 0, named = 0, i, best = 0;
+/* Where the scan wants the receiver, or the end of it. */
+static void scan_obey(struct app *app, const struct fm_scan_event *ev,
+                      double now) {
+    struct fm_scan_session *scan = &app->fm.scan;
 
-    (void)now;
-    for (i = 0; i < scan->found_count; i++) {
-        if (scan->found[i].rds)
-            with_rds++;
-        if (scan->found[i].ps[0])
-            named++;
-        if (scan->found[i].stereo)
-            with_stereo++;
-        if (scan->found[i].power_dbfs > scan->found[best].power_dbfs)
-            best = i;
+    if (ev->retune_hz > 0.0) {
+        if (fm_tune(app, ev->retune_hz) < 0) {
+            fm_scan_session_refused(scan, app->receiver_error);
+            receiver_return(app, &app->fm.scan_token);
+            debug_log_write("fm-scan", "ended, %d found: %s",
+                            scan->found_count, scan->status);
+            return;
+        }
+        fm_scan_session_tuned(scan, now);
     }
-    scan->running = 0;
-    scan->naming_pass = 0;
-    if (scan->found_count == 0) {
-        snprintf(scan->status, sizeof(scan->status), "No carriers found.");
+    if (!ev->finished)
         return;
+    /* On the station it chose, or back where it was with none to choose. */
+    if (ev->retune_hz > 0.0)
+        receiver_commit(app, &app->fm.scan_token);
+    else
+        receiver_return(app, &app->fm.scan_token);
+    debug_log_write("fm-scan", "done, %s Tuned %.1f MHz", scan->status,
+                    app->applied.frequency_hz / 1e6);
+}
+
+/*
+ * `now` is the caller's clock, never one of our own. A second clock has a
+ * second origin: stamped from one and measured against the other, every step
+ * reads as long expired and the scan races its whole plan in one pass.
+ */
+int fm_scan_begin(struct app *app, double now) {
+    struct fm_scan_session *scan = &app->fm.scan;
+    struct fm_scan_event ev;
+
+    if (fm_scan_session_running(scan))
+        return 0;
+    if (!app->receiver_mode) {
+        snprintf(scan->status, sizeof(scan->status),
+                 "A band scan needs a live receiver.");
+        return -1;
     }
-    /*
-     * It ends on the loudest station rather than back where it started. Every
-     * other scan here restores the tuning it borrowed, because the operator
-     * was listening to something and asked a question about the band; this
-     * one *is* how a station gets chosen, so returning would put the receiver
-     * on whatever the previous screen happened to be pointed at -- 1090 MHz
-     * on a fresh start, which is not in the band at all.
-     */
-    fm_tune(app, scan->found[best].frequency_hz);
-    snprintf(scan->status, sizeof(scan->status),
-             "%d carrier%s, %d in stereo, %d carrying RDS, %d named. "
-             "Listening to the strongest.", scan->found_count,
-             scan->found_count == 1 ? "" : "s", with_stereo, with_rds, named);
-    debug_log_write("fm-scan", "done, %d found, %d with RDS, %d named, "
-                    "tuned %.1f MHz", scan->found_count, with_rds, named,
-                    scan->found[best].frequency_hz / 1e6);
+    /* One that could not give the receiver back still has its claim. */
+    if (!receiver_lease_token_active(&app->fm.scan_token) &&
+        receiver_borrow(app, &app->fm.scan_token, fm_scanning) < 0) {
+        snprintf(scan->status, sizeof(scan->status), "%.150s",
+                 app->receiver_error);
+        return -1;
+    }
+    if (fm_scan_session_begin(scan, (double)app->applied.sample_rate_hz,
+                              &ev) < 0) {
+        receiver_return(app, &app->fm.scan_token);
+        return -1;
+    }
+    debug_log_write("fm-scan", "begin, %d steps", scan->plan.step_count);
+    scan_obey(app, &ev, now);
+    return fm_scanning(app) ? 0 : -1;
+}
+
+void fm_scan_stop(struct app *app) {
+    if (!fm_scanning(app))
+        return;
+    fm_scan_session_stop(&app->fm.scan);
+    receiver_return(app, &app->fm.scan_token);
+    debug_log_write("fm-scan", "stopped, %d found", app->fm.scan.found_count);
+}
+
+/* What a scan had found by then goes as well, so that coming back to the view
+   begins another rather than showing part of a band. */
+void leave_fm(struct app *app) {
+    if (fm_scanning(app)) {
+        fm_scan_stop(app);
+        fm_scan_session_clear(&app->fm.scan);
+        app->fm.scan_cut_short = 1;
+    }
+    /* Again, for one that ended and could not give it back. */
+    receiver_return(app, &app->fm.scan_token);
+}
+
+/* The funnel, and not the verdict alone: which stage stops is the diagnosis. A
+   visit that reads no RDS because the pilot never locked is a different fault
+   from one that had symbols and never synchronised. */
+static void log_visit(const struct app *app, const struct fm_found_station *f) {
+    const struct fm_session *s = &app->fm.session;
+
+    debug_log_write("fm-scan",
+                    "%.1f MHz %s bb %zu consumed %zu bits %zu "
+                    "soft %ld matched %ld groups %ld pi 0x%04X",
+                    f->frequency_hz / 1e6,
+                    f->heard.stereo ? "stereo" : "mono", s->bb_count,
+                    s->bb_consumed, s->bit_count, s->station.funnel.bits,
+                    s->station.funnel.blocks_matched, s->station.funnel.groups,
+                    f->heard.pi);
+}
+
+/* One block into the chain, and what the station has said by then. */
+static struct fm_scan_heard hear(struct app *app, double now, int last) {
+    const struct rds_station *s = &app->fm.session.station;
+    struct fm_scan_heard heard = { 0 };
+
+    /* A visit is shorter than a chunk of the decode, so at its last block what
+       is there is decoded, or no station would be found to carry RDS. */
+    update_fm_flush(app, now, last);
+    heard.stereo = fm_audio_is_stereo(&app->fm.audio);
+    heard.rds = s->funnel.groups > 0;
+    heard.pi_valid = s->pi_valid;
+    heard.pi = s->pi;
+    if (s->ps_valid)
+        snprintf(heard.ps, sizeof(heard.ps), "%s", s->ps);
+    return heard;
 }
 
 void update_fm_scan(struct app *app, double now, int have_block) {
-    struct fm_scan *scan = &app->fm.scan;
-    double elapsed;
+    struct fm_scan_session *scan = &app->fm.scan;
+    struct fm_scan_block block;
+    struct fm_scan_event ev;
 
-    if (!scan->running)
+    if (!fm_scanning(app))
         return;
-    elapsed = now - scan->step_started_at;
+    block.spectrum = app->frame.spectrum_average;
+    block.bins = SDR_DSP_FFT_SIZE;
+    block.centre_hz = (double)app->applied.frequency_hz;
+    block.sample_rate = (double)app->applied.sample_rate_hz;
+    fm_scan_session_tick(scan, have_block ? &block : NULL, now, &ev);
+    if (ev.swept)
+        debug_log_write("fm-scan", "swept, %d carriers, floor %.1f dBFS",
+                        scan->found_count, scan->floor_dbfs);
+    if (ev.listen) {
+        int naming = scan->phase == FM_SCAN_NAME;
+        struct fm_scan_heard heard = hear(app, now, ev.last);
 
-    if (scan->sweeping) {
-        if (elapsed < FM_SCAN_STEP_SETTLE_SECONDS || !have_block)
-            return;
-        if (elapsed < FM_SCAN_STEP_SETTLE_SECONDS +
-                      FM_SCAN_STEP_MEASURE_SECONDS) {
-            /* Measure into the channel grid while the step is still open, so
-               a step contributes every block it saw rather than only its
-               last. */
-            double centre = (double)app->applied.frequency_hz;
-            sdr_dsp_channel_powers(app->frame.spectrum_average, SDR_DSP_FFT_SIZE,
-                                   centre - app->applied.sample_rate_hz / 2.0,
-                                   centre + app->applied.sample_rate_hz / 2.0,
-                                   centre - scan->plan.accept_half_hz,
-                                   centre + scan->plan.accept_half_hz,
-                                   FM_BAND_LOWER_HZ, FM_CHANNEL_SPACING_HZ,
-                                   0, fm_scan_channel_count() - 1,
-                                   scan->power);
-            return;
+        fm_scan_session_heard(scan, &heard, now, &ev);
+        if (ev.done_with >= 0) {
+            const struct fm_found_station *f = &scan->found[ev.done_with];
+
+            if (!naming)
+                log_visit(app, f);
+            else if (f->heard.ps[0])
+                debug_log_write("fm-scan", "%.1f MHz named \"%s\" after %.1f s",
+                                f->frequency_hz / 1e6, f->heard.ps,
+                                ev.listened);
+            else
+                debug_log_write("fm-scan", "%.1f MHz unnamed after %.1f s",
+                                f->frequency_hz / 1e6, ev.listened);
         }
-        scan->step++;
-        if (scan->step >= scan->plan.step_count) {
-            scan->sweeping = 0;
-            fm_scan_choose(app);
-            if (scan->found_count == 0) {
-                fm_scan_stop(app);
-                return;
-            }
-            scan->visiting = 0;
-            fm_tune(app, scan->found[0].frequency_hz);
-            scan->step_started_at = now;
-            return;
-        }
-        retune_receiver(app,
-                        (uint32_t)llround(scan->plan.first_center_hz +
-                                          (double)scan->step *
-                                              scan->plan.step_hz),
-                        app->applied.ppm);
-        scan->step_started_at = now;
-        return;
     }
-
-    /*
-     * Pass three: back to the ones that answered, until each says its name.
-     *
-     * Only the ones that answered, because a name costs seconds where
-     * deciding whether there is RDS at all costs under one -- and it stops
-     * the moment the name is confirmed, so a station that names itself
-     * quickly costs what it takes rather than what it was budgeted.
-     */
-    if (scan->naming_pass) {
-        struct fm_found_station *f;
-
-        while (scan->naming < scan->found_count &&
-               (!scan->found[scan->naming].rds ||
-                scan->found[scan->naming].ps[0]))
-            scan->naming++;
-        if (scan->naming >= scan->found_count) {
-            fm_scan_finish(app, scan, now);
-            return;
-        }
-        f = &scan->found[scan->naming];
-        if (elapsed < FM_SCAN_VISIT_SETTLE_SECONDS)
-            return;
-        if (have_block)
-            update_fm(app, now);
-        if (app->fm.session.station.ps_valid) {
-            snprintf(f->ps, sizeof(f->ps), "%s", app->fm.session.station.ps);
-            debug_log_write("fm-scan", "%.1f MHz named \"%s\" after %.1f s",
-                            f->frequency_hz / 1e6, f->ps,
-                            elapsed - FM_SCAN_VISIT_SETTLE_SECONDS);
-        } else if (elapsed <
-                   FM_SCAN_VISIT_SETTLE_SECONDS + FM_SCAN_NAME_SECONDS) {
-            return;
-        } else {
-            update_fm_flush(app, now, 1);
-            if (app->fm.session.station.ps_valid)
-                snprintf(f->ps, sizeof(f->ps), "%s", app->fm.session.station.ps);
-            debug_log_write("fm-scan", "%.1f MHz unnamed after %.1f s",
-                            f->frequency_hz / 1e6, FM_SCAN_NAME_SECONDS);
-        }
-        scan->naming++;
-        while (scan->naming < scan->found_count &&
-               (!scan->found[scan->naming].rds ||
-                scan->found[scan->naming].ps[0]))
-            scan->naming++;
-        if (scan->naming >= scan->found_count) {
-            fm_scan_finish(app, scan, now);
-            return;
-        }
-        fm_tune(app, scan->found[scan->naming].frequency_hz);
-        scan->step_started_at = now;
-        snprintf(scan->status, sizeof(scan->status),
-                 "Reading the name at %.1f MHz",
-                 scan->found[scan->naming].frequency_hz / 1e6);
-        return;
-    }
-
-    /* Pass two: one carrier at a time, reading whatever arrives. */
-    if (elapsed < FM_SCAN_VISIT_SETTLE_SECONDS)
-        return;
-    if (elapsed < FM_SCAN_VISIT_SETTLE_SECONDS + FM_SCAN_VISIT_SECONDS) {
-        if (have_block)
-            update_fm(app, now);
-        return;
-    }
-    {
-        struct fm_found_station *f = &scan->found[scan->visiting];
-        const struct rds_station *s = &app->fm.session.station;
-
-        /* The visit is over: decode the baseband it gathered rather than
-           moving on and dropping it. Without this the scan reported every
-           station as carrying no RDS, because a visit is shorter than a
-           chunk. */
-        update_fm_flush(app, now, 1);
-
-        f->stereo = fm_audio_is_stereo(&app->fm.audio);
-        f->rds = s->funnel.groups > 0;
-        f->pi_valid = s->pi_valid;
-        f->pi = s->pi;
-        if (s->ps_valid)
-            snprintf(f->ps, sizeof(f->ps), "%s", s->ps);
-        /* The funnel, not just the verdict: which stage stops is the
-           diagnosis, exactly as it is for the LTE chain. A visit that reads
-           no RDS because the pilot never locked is a different fault from one
-           that demodulated symbols and never synchronised. */
-        debug_log_write("fm-scan",
-                        "%.1f MHz %s bb %zu consumed %zu bits %zu "
-                        "soft %ld matched %ld groups %ld pi 0x%04X",
-                        f->frequency_hz / 1e6,
-                        f->stereo ? "stereo" : "mono",
-                        app->fm.session.bb_count, app->fm.session.bb_consumed,
-                        app->fm.session.bit_count, s->funnel.bits,
-                        s->funnel.blocks_matched, s->funnel.groups, f->pi);
-
-        scan->visiting++;
-        if (scan->visiting >= scan->found_count) {
-            /*
-             * Pass two is done: every carrier has been asked whether it
-             * carries RDS. Now go back to the ones that said yes and wait for
-             * each to say its name.
-             */
-            int any = 0, i;
-
-            for (i = 0; i < scan->found_count; i++)
-                if (scan->found[i].rds && !scan->found[i].ps[0])
-                    any = 1;
-            if (!any) {
-                fm_scan_finish(app, scan, now);
-                return;
-            }
-            scan->naming_pass = 1;
-            scan->naming = 0;
-            while (scan->naming < scan->found_count &&
-                   (!scan->found[scan->naming].rds ||
-                    scan->found[scan->naming].ps[0]))
-                scan->naming++;
-            fm_tune(app, scan->found[scan->naming].frequency_hz);
-            scan->step_started_at = now;
-            snprintf(scan->status, sizeof(scan->status),
-                     "Reading the name at %.1f MHz",
-                     scan->found[scan->naming].frequency_hz / 1e6);
-            return;
-        }
-        fm_tune(app, scan->found[scan->visiting].frequency_hz);
-        scan->step_started_at = now;
-        snprintf(scan->status, sizeof(scan->status),
-                 "Visiting %d of %d: %.1f MHz", scan->visiting + 1,
-                 scan->found_count,
-                 scan->found[scan->visiting].frequency_hz / 1e6);
-    }
+    scan_obey(app, &ev, now);
 }
