@@ -95,14 +95,8 @@ static int survey_walking(const struct app *app) {
            survey_session_confirming(ss) || survey_session_measuring(ss);
 }
 
-/*
- * `now` is the caller's clock (`frame_advance.h`'s own rule), threaded through
- * from here down to `survey_obey()`, `survey_select()`,
- * `survey_confirm_if_asked()` and `survey_start()`.
- */
 void survey_obey(struct app *app,
-                        const struct survey_session_event *event,
-                        double now) {
+                        const struct survey_session_event *event) {
     struct survey_view *s = &app->survey;
     struct survey_session *ss = &s->session;
 
@@ -146,25 +140,24 @@ void survey_obey(struct app *app,
         /* Borrowed on the way in when nothing holds it yet: a confirmation
            pass nests inside the survey's own claim, and the sweep's claim is
            the one the view keeps for as long as it is up. */
-        int failed;
+        struct receiver_lease_token *token =
+            survey_session_confirming(ss) ? &s->confirm_lease_token
+                                          : &s->lease_token;
+        int mine = token == &s->confirm_lease_token &&
+                   !receiver_lease_token_active(token);
+        double arrived;
+        int failed = mine && receiver_borrow(app, token, survey_walking) < 0;
 
-        if (survey_session_confirming(ss)) {
-            failed = receiver_lease_token_active(&s->confirm_lease_token)
-                         ? retune_receiver(app, event->retune_hz,
-                                           app->applied.ppm) < 0
-                         : receiver_borrow_at(app, &s->confirm_lease_token,
-                                              survey_walking, event->retune_hz,
-                                              0) < 0;
-        } else {
-            failed = retune_receiver(app, event->retune_hz,
-                                     app->applied.ppm) < 0;
+        if (!failed &&
+            receiver_walk(app, token, event->retune_hz, 0, &arrived) < 0) {
+            failed = 1;
+            /* It did not move, so there is nothing to put back. */
+            if (mine)
+                receiver_lease_cancel(&app->lease, token);
         }
         if (!failed) {
             s->heard_ppm = app->applied.ppm;
-            /* The settle starts when the tuner moved, not when it was asked
-               to: a retune costs about a tenth of a second, which is the
-               whole of the settle. */
-            survey_session_retuned(ss, now);
+            survey_session_retuned(ss, arrived);
         } else {
             struct survey_session_event refusal;
 
@@ -213,7 +206,7 @@ void survey_confirm_if_asked(struct app *app, double now) {
     if (survey_session_confirm_changes(&s->session, now, &event) > 0) {
         s->confirm_printed = 1;
         survey_print_confirm_header();
-        survey_obey(app, &event, now);
+        survey_obey(app, &event);
     } else {
         const char *why = survey_session_nothing_to_ask(&s->session);
 
@@ -273,7 +266,7 @@ void survey_select(struct app *app, int index, double now) {
         return;
     }
     survey_session_measure(ss, hz, now, &event);
-    survey_obey(app, &event, now);
+    survey_obey(app, &event);
 }
 
 void survey_start_over(struct app *app, double now) {
@@ -302,7 +295,7 @@ void survey_start_over(struct app *app, double now) {
     } else {
         return;
     }
-    survey_obey(app, &event, now);
+    survey_obey(app, &event);
 }
 
 void update_survey(struct app *app, double now, int spectrum_updated) {
@@ -336,7 +329,7 @@ void update_survey(struct app *app, double now, int spectrum_updated) {
         debug_log_write("survey", "sweep done, %d peaks", ss->peak_count);
         survey_confirm_if_asked(app, now);
     }
-    survey_obey(app, &event, now);
+    survey_obey(app, &event);
     /*
      * And a script may ask for a candidate to be selected and measured.
      *
@@ -487,7 +480,7 @@ int survey_start(struct app *app, double now) {
     /* The drawing follows the range that is about to be swept. */
     survey_clear(s);
     view_survey_enter(app, now);
-    survey_obey(app, &event, now);
+    survey_obey(app, &event);
     return survey_session_sweeping(ss) ? 0 : -1;
 }
 

@@ -20,14 +20,12 @@ static void scan_obey(struct app *app, struct gsm_scan_event *ev) {
     struct gsm_scan_session *walk = &app->bandscan.walk;
 
     while (ev->retune_hz) {
-        uint32_t rate = gsm_measuring_rate(app->applied.sample_rate_hz);
-        uint32_t hz = ev->retune_hz;
+        double arrived;
 
-        if ((rate == app->applied.sample_rate_hz
-                 ? retune_receiver(app, hz, app->applied.ppm)
-                 : retune_receiver_at_rate(app, hz, rate,
-                                           app->applied.ppm)) == 0) {
-            gsm_scan_session_tuned(walk, monotonic_seconds());
+        if (receiver_walk(app, &app->bandscan.lease_token, ev->retune_hz,
+                          gsm_measuring_rate(app->applied.sample_rate_hz),
+                          &arrived) == 0) {
+            gsm_scan_session_tuned(walk, arrived);
             return;
         }
         gsm_scan_session_refused(walk, app->receiver_error, ev);

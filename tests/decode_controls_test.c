@@ -41,8 +41,7 @@ void fm_scan_stop(struct app *a) {
     a->fm.scan.phase = FM_SCAN_IDLE;
 }
 
-int fm_scan_begin(struct app *a, double now) {
-    (void)now;
+int fm_scan_begin(struct app *a) {
     if (refuse) {
         snprintf(a->fm.scan.status, sizeof(a->fm.scan.status), "no FM here");
         return -1;
@@ -263,24 +262,24 @@ static void test_fm_takes_a_frequency_in_its_band(void) {
 
 static void test_fm_scans_from_its_own_view(void) {
     begin(DECODE_FM);
-    check_int("scan", decode_fm_scan(&app, 1.0, error, sizeof(error)), 0);
+    check_int("scan", decode_fm_scan(&app, error, sizeof(error)), 0);
     check_int("runs", fm_scan_session_running(&app.fm.scan), 1);
     decode_scan_stop(&app);
     check_int("and the one stop ends it",
               fm_scan_session_running(&app.fm.scan), 0);
     refuse = 1;
     check_int("one that cannot start",
-              decode_fm_scan(&app, 1.0, error, sizeof(error)), -1);
+              decode_fm_scan(&app, error, sizeof(error)), -1);
     check_str("is quoted", error, "no FM here");
     refuse = 0;
     app.tab = TAB_SCOPE;
     check_int("not from another screen",
-              decode_fm_scan(&app, 1.0, error, sizeof(error)), -1);
+              decode_fm_scan(&app, error, sizeof(error)), -1);
     check_true("which it names", strstr(error, "FM view") != NULL);
     begin(DECODE_FM);
     app.cal.open = 1;
     check_int("nor under a calibration",
-              decode_fm_scan(&app, 1.0, error, sizeof(error)), -1);
+              decode_fm_scan(&app, error, sizeof(error)), -1);
     check_int("and nothing runs", fm_scan_session_running(&app.fm.scan), 0);
 }
 

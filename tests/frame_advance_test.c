@@ -206,6 +206,14 @@ int retune_receiver(struct app *app, uint32_t frequency, double ppm) {
     return 0;
 }
 
+int receiver_walk(struct app *app, const struct receiver_lease_token *token,
+                  uint32_t frequency, uint32_t sample_rate, double *arrived) {
+    (void)token;
+    (void)sample_rate;
+    *arrived = 0.0;
+    return retune_receiver(app, frequency, app->applied.ppm);
+}
+
 void update_drift_check(struct app *app, int have_block) {
     (void)app;
     fake.update_drift_calls++;

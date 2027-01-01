@@ -32,8 +32,12 @@ int nr_scan_running(const struct app *a) {
 }
 
 /* The receiver, as far as this needs one. */
+/* How long the tuner takes to move. */
+static double a_move_takes;
+
 int retune_receiver(struct app *a, uint32_t frequency, double ppm) {
     retunes++;
+    clock_now += a_move_takes;
     if (refuse) {
         snprintf(a->receiver_error, sizeof(a->receiver_error),
                  "the tuner said no");
@@ -107,13 +111,25 @@ static int sweeps_on_file(const char *site, const char *antenna) {
                                                            : 0;
 }
 
+/* `main()` names a scratch directory for the files. Before it has, the one
+   found here is the configuration of whoever runs this. */
+static int scratch_is_named;
+
+static void forget_the_config(void) {
+    char path[512];
+
+    if (!scratch_is_named) {
+        fprintf(stderr, "a test began before the scratch directory\n");
+        exit(1);
+    }
+    if (config_path(path, sizeof(path)) == 0)
+        unlink(path);
+}
+
 /* SN1 at home on a whip, corrected by what it was calibrated to there; it has
    been calibrated on the roof too. */
 static void begin(void) {
-    char path[512];
-
-    if (config_path(path, sizeof(path)) == 0)
-        unlink(path);
+    forget_the_config();
     memset(&app, 0, sizeof(app));
     retunes = refuse = 0;
     app.receiver_mode = 1;
@@ -305,7 +321,7 @@ static void a_block(void) {
     block = survey_block_of(&app);
     block.spectrum = spectrum;
     survey_session_tick(&app.survey.session, &block, 1, clock_now, &event);
-    survey_obey(&app, &event, clock_now);
+    survey_obey(&app, &event);
 }
 
 /* Home on a whip, watching 88-108 MHz and part of the way across it. */
@@ -463,7 +479,7 @@ static void test_a_pass_under_way_is_given_up(void) {
         a_block();
     check_true("something to ask about",
                survey_session_confirm_changes(ss, clock_now, &event) > 1);
-    survey_obey(&app, &event, clock_now);
+    survey_obey(&app, &event);
     check_int("two claims on the receiver", receiver_lease_depth(&app.lease),
               2);
     listen_on("discone");
@@ -580,10 +596,10 @@ static void test_a_recheck_waits_for_a_walk(void) {
         a_block();
     check_true("something to ask about",
                survey_session_confirm_changes(ss, clock_now, &event) > 0);
-    survey_obey(&app, &event, clock_now);
+    survey_obey(&app, &event);
     it_waits_for("a confirmation pass");
     survey_session_confirm_abandon(ss, &event);
-    survey_obey(&app, &event, clock_now);
+    survey_obey(&app, &event);
     survey_select(&app, 0, clock_now);
     it_waits_for("a measurement");
 }
@@ -619,15 +635,31 @@ static void test_a_recheck_between_two_sweeps_of_a_watch(void) {
     check_int("and the watch goes on", ss->watching, 1);
 }
 
+/* A retune takes about as long as the settle, and a settle timed from before it
+   is over when the tuner arrives. The session says the same of itself: it is
+   told when the receiver got there. */
+static void test_a_settle_starts_when_the_tuner_is_there(void) {
+    struct survey_session *ss = &app.survey.session;
+    int step;
+
+    a_move_takes = 0.1;
+    begin_watching();
+    for (step = ss->step; ss->step == step;)
+        a_block();
+    check_close("a step of a sweep", ss->step_started_at, clock_now, 1e-9);
+    finish_the_sweep();
+    a_move_takes = 0.0;
+}
+
 int main(void) {
     char scratch[] = "/tmp/sdrprobe-survey-XXXXXX";
-    char path[600];
 
     if (!mkdtemp(scratch) || setenv("XDG_CONFIG_HOME", scratch, 1) != 0 ||
         chdir(scratch) != 0) {
         fprintf(stderr, "no scratch directory for the files\n");
         return 1;
     }
+    scratch_is_named = 1;
     test_the_history_moves_with_the_site();
     test_the_history_moves_with_the_antenna();
     test_the_correction_is_this_receivers();
@@ -645,9 +677,9 @@ int main(void) {
     test_a_correction_moving_starts_it_again();
     test_a_recheck_waits_for_a_walk();
     test_a_recheck_between_two_sweeps_of_a_watch();
+    test_a_settle_starts_when_the_tuner_is_there();
 
-    if (config_path(path, sizeof(path)) == 0)
-        unlink(path);
+    forget_the_config();
     unlink("surveys/history-SN1-home-whip.txt");
     unlink("surveys/history-SN1-roof-whip.txt");
     unlink("surveys/history-SN1-home-discone.txt");

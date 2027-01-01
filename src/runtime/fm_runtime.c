@@ -181,6 +181,7 @@ void update_fm_flush(struct app *app, double now, int flush) {
  * away a station the operator tuned by hand.
  */
 void enter_fm(struct app *app, double now) {
+    (void)now;
     app->fm.scan_cut_short = 0;
     if (!app->receiver_mode)
         return;
@@ -201,7 +202,7 @@ void enter_fm(struct app *app, double now) {
     if ((double)app->applied.frequency_hz >= FM_BAND_LOWER_HZ &&
         (double)app->applied.frequency_hz <= FM_BAND_UPPER_HZ)
         return;
-    fm_scan_begin(app, now);
+    fm_scan_begin(app);
 }
 
 /*
@@ -212,9 +213,8 @@ void enter_fm(struct app *app, double now) {
  * across a retune would put the last station's name over the new one's signal
  * for as long as the window took to empty.
  */
-int fm_tune(struct app *app, double hz) {
-    if (retune_receiver(app, (uint32_t)llround(hz), app->applied.ppm) < 0)
-        return -1;
+/* Nothing heard so far is of the station the receiver is on now. */
+static void new_station(struct app *app) {
     app->fm.session.soft_count = 0;
     app->fm.session.bit_count = 0;
     app->fm.session.bb_consumed = 0;
@@ -233,6 +233,12 @@ int fm_tune(struct app *app, double hz) {
      * of the band look stereo.
      */
     fm_audio_init(&app->fm.audio, (double)app->applied.sample_rate_hz);
+}
+
+int fm_tune(struct app *app, double hz) {
+    if (retune_receiver(app, (uint32_t)llround(hz), app->applied.ppm) < 0)
+        return -1;
+    new_station(app);
     return 0;
 }
 
@@ -245,19 +251,22 @@ void update_fm(struct app *app, double now) {
 }
 
 /* Where the scan wants the receiver, or the end of it. */
-static void scan_obey(struct app *app, const struct fm_scan_event *ev,
-                      double now) {
+static void scan_obey(struct app *app, const struct fm_scan_event *ev) {
     struct fm_scan_session *scan = &app->fm.scan;
+    double arrived;
 
     if (ev->retune_hz > 0.0) {
-        if (fm_tune(app, ev->retune_hz) < 0) {
+        if (receiver_walk(app, &app->fm.scan_token,
+                          (uint32_t)llround(ev->retune_hz), 0,
+                          &arrived) < 0) {
             fm_scan_session_refused(scan, app->receiver_error);
             receiver_return(app, &app->fm.scan_token);
             debug_log_write("fm-scan", "ended, %d found: %s",
                             scan->found_count, scan->status);
             return;
         }
-        fm_scan_session_tuned(scan, now);
+        new_station(app);
+        fm_scan_session_tuned(scan, arrived);
     }
     if (!ev->finished)
         return;
@@ -270,12 +279,7 @@ static void scan_obey(struct app *app, const struct fm_scan_event *ev,
                     app->applied.frequency_hz / 1e6);
 }
 
-/*
- * `now` is the caller's clock, never one of our own. A second clock has a
- * second origin: stamped from one and measured against the other, every step
- * reads as long expired and the scan races its whole plan in one pass.
- */
-int fm_scan_begin(struct app *app, double now) {
+int fm_scan_begin(struct app *app) {
     struct fm_scan_session *scan = &app->fm.scan;
     struct fm_scan_event ev;
 
@@ -299,7 +303,7 @@ int fm_scan_begin(struct app *app, double now) {
         return -1;
     }
     debug_log_write("fm-scan", "begin, %d steps", scan->plan.step_count);
-    scan_obey(app, &ev, now);
+    scan_obey(app, &ev);
     return fm_scanning(app) ? 0 : -1;
 }
 
@@ -390,5 +394,5 @@ void update_fm_scan(struct app *app, double now, int have_block) {
                                 f->frequency_hz / 1e6, ev.listened);
         }
     }
-    scan_obey(app, &ev, now);
+    scan_obey(app, &ev);
 }

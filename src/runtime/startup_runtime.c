@@ -45,14 +45,16 @@ void startup_obey(struct app *app, struct startup_session *s,
                   struct startup_session_event *ev) {
     while (ev->retune_hz) {
         struct startup_session_event next;
+        double arrived;
         uint32_t hz = ev->retune_hz;
         uint32_t rate = ev->retune_rate_hz
                             ? ev->retune_rate_hz
                             : gsm_measuring_rate(app->applied.sample_rate_hz);
 
         ev->retune_hz = 0;
-        if (retune_receiver_at_rate(app, hz, rate, app->applied.ppm) == 0) {
-            startup_session_retuned(s, monotonic_seconds());
+        if (receiver_walk(app, &app->startup.lease_token, hz, rate,
+                          &arrived) == 0) {
+            startup_session_retuned(s, arrived);
             return;
         }
         startup_session_retune_failed(s, hz, app->receiver_error, &next);

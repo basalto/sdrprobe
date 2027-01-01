@@ -39,26 +39,6 @@
    of a measurement (ticket 08). The sent/dropped counts and high-water
    mark are still published every iteration, same as receiver_state. */
 
-/*
- * The loop's own clock origin (`viewer_session_run()`'s `started`), so
- * `viewer_session_handle_command()` -- called from inside
- * `viewer_link_poll()`, not from the loop body -- can hand `survey_start()`
- * a `now` on the *same* clock `update_survey()` ticks every iteration
- * (`monotonic_seconds() - started`), rather than the raw, unrelated origin
- * `monotonic_seconds()` alone reads from.
- *
- * `monotonic_seconds()` is always a real clock; the fault is two callers of
- * one function disagreeing about what `now` means. Found live, not read: a
- * scripted `view survey` retuned once and the sweep never advanced past its
- * first step, because `s->step_started_at` was set from this handler's raw
- * `monotonic_seconds()` (tens of thousands of seconds of host uptime) while
- * every later tick measured elapsed time against the loop's small,
- * relative-to-`started` `now` -- `now - step_started_at` was deeply negative
- * and stayed that way, which `survey_step_phase_at()` reads as "still
- * settling" forever.
- */
-static double viewer_session_started_at;
-
 /* One of a view's own controls. Each says why it refused in `error`. */
 static int handle_action(struct app *app, const struct viewer_command *cmd,
                          char *error, size_t cap) {
@@ -91,7 +71,7 @@ static int handle_action(struct app *app, const struct viewer_command *cmd,
         return decode_nr_cell(app, cmd->value, error, cap);
     case VIEWER_ACTION_NR_AT:
         return decode_nr_at(app, cmd->hz,
-                            monotonic_seconds() - viewer_session_started_at,
+                            monotonic_seconds(),
                             error, cap);
     case VIEWER_ACTION_GSM_RECORD:
         return decode_record(app, DECODE_GSM, 0.0, error, cap);
@@ -191,7 +171,7 @@ static int viewer_session_handle_command(void *ctx, const struct viewer_command 
          * reach.
          */
         {
-            double now = monotonic_seconds() - viewer_session_started_at;
+            double now = monotonic_seconds();
             int kind;
 
             /*
@@ -349,12 +329,8 @@ static int viewer_session_handle_command(void *ctx, const struct viewer_command 
          * the picker has selected. The scan lists (and FM's waterfall marks)
          * are empty until one has run. It applies nothing -- a scan only fills
          * a list -- so unlike `calibrate` it needs no second deliberate act.
-         *
-         * `now` is the serve loop's relative clock, for the reason the VIEW
-         * case gives: the scans stamp each step from it, and a 0.0 origin
-         * would race the whole plan in one pass.
          */
-        double now = monotonic_seconds() - viewer_session_started_at;
+        double now = monotonic_seconds();
 
         if (cmd->scan == VIEWER_SCAN_STOP) {
             /* The Stop button names no technology, so stop whichever walk is
@@ -368,7 +344,7 @@ static int viewer_session_handle_command(void *ctx, const struct viewer_command 
             return decode_nr_scan(app, error, error_cap);
         if (cmd->scan == VIEWER_SCAN_LTE)
             return decode_lte_scan(app, now, error, error_cap);
-        return decode_fm_scan(app, now, error, error_cap);
+        return decode_fm_scan(app, error, error_cap);
     }
     case VIEWER_COMMAND_SELECT: {
         /*
@@ -378,7 +354,7 @@ static int viewer_session_handle_command(void *ctx, const struct viewer_command 
          * own index -- an out-of-range value from a command changes nothing
          * rather than being refused here.
          */
-        double now = monotonic_seconds() - viewer_session_started_at;
+        double now = monotonic_seconds();
 
         switch (cmd->select) {
         case VIEWER_SELECT_ARFCN:
@@ -398,16 +374,13 @@ static int viewer_session_handle_command(void *ctx, const struct viewer_command 
          * `survey_start()`, exactly what the button does -- one path, which
          * parses the spellings and borrows the receiver. A refusal (no
          * receiver, a bad range) lands in the survey's status line.
-         *
-         * `now` is the serve loop's relative clock, for the reason the SCAN and
-         * VIEW cases give: the sweep stamps each step from it.
          */
-        double now = monotonic_seconds() - viewer_session_started_at;
+        double now = monotonic_seconds();
         struct survey_session_event event;
 
         if (cmd->sweep_stop) {
             survey_session_stop(&app->survey.session, &event);
-            survey_obey(app, &event, now);
+            survey_obey(app, &event);
             return 0;
         }
         snprintf(app->survey.from, sizeof(app->survey.from), "%s",
@@ -424,10 +397,9 @@ static int viewer_session_handle_command(void *ctx, const struct viewer_command 
     case VIEWER_COMMAND_SURVEY: {
         /*
          * The survey's "Ask again" and "Watch" buttons, refusing with the
-         * session's own words. `now` is the serve loop's relative clock, as
-         * the SWEEP/SCAN/VIEW cases use.
+         * session's own words.
          */
-        double now = monotonic_seconds() - viewer_session_started_at;
+        double now = monotonic_seconds();
         struct survey_session *ss = &app->survey.session;
         struct survey_session_event event;
 
@@ -442,12 +414,12 @@ static int viewer_session_handle_command(void *ctx, const struct viewer_command 
                 snprintf(ss->status, sizeof(ss->status),
                          "Asking again needs a live receiver.");
             else if (survey_session_confirm_changes(ss, now, &event) > 0)
-                survey_obey(app, &event, now);
+                survey_obey(app, &event);
             return 0;
         case VIEWER_SURVEY_ASK_STOP:
             if (survey_session_confirming(ss)) {
                 survey_session_confirm_abandon(ss, &event);
-                survey_obey(app, &event, now);
+                survey_obey(app, &event);
             }
             return 0;
         case VIEWER_SURVEY_WATCH:
@@ -456,7 +428,7 @@ static int viewer_session_handle_command(void *ctx, const struct viewer_command 
                 snprintf(error, error_cap, "%s", ss->status);
                 return -1;
             }
-            survey_obey(app, &event, now);
+            survey_obey(app, &event);
             return 0;
         case VIEWER_SURVEY_WATCH_STOP:
             survey_session_watch_stop(ss);
@@ -619,8 +591,6 @@ int viewer_session_run(struct app *app) {
        a stack local. */
     static struct viewer_link link;
     double started = monotonic_seconds();
-
-    viewer_session_started_at = started;
     int port = app->options.serve_port > 0 ? app->options.serve_port
                                            : VIEWER_SESSION_DEFAULT_PORT;
     int retuned = 0;
@@ -806,7 +776,7 @@ int viewer_session_run(struct app *app) {
 
     while (!stop_requested()) {
         struct slot_snapshot snapshot;
-        double now = monotonic_seconds() - started;
+        double now = monotonic_seconds();
         int spectrum_updated;
         struct scope_view_model svm;
         uint32_t tuning_generation;
@@ -822,7 +792,7 @@ int viewer_session_run(struct app *app) {
          * right below rather than a path of its own.
          */
         if (!retuned && app->options.serve_retune_after_seconds > 0.0 &&
-            now >= app->options.serve_retune_after_seconds) {
+            now - started >= app->options.serve_retune_after_seconds) {
             retune_receiver(app, app->options.serve_retune_to_hz,
                            app->applied.ppm);
             retuned = 1;
@@ -830,7 +800,7 @@ int viewer_session_run(struct app *app) {
 
         spectrum_updated = frame_advance(app, &snapshot, now,
                                          scope_requested_fft_size(app));
-        advanced = monotonic_seconds() - started;
+        advanced = monotonic_seconds();
         {
             struct scope_view_model_input in;
             struct acquisition_recording recording;
@@ -853,7 +823,7 @@ int viewer_session_run(struct app *app) {
             in.signal = &signal;
             scope_view_model_build(&in, &svm);
             if (receiver_clock_poll(&app->clock, &app->source, now))
-                update_pulse_drift(app, monotonic_seconds());
+                update_pulse_drift(app, now);
             receiver_correction_build(&app->cal, monotonic_seconds(),
                                       &svm.receiver);
             receiver_clock_build(&app->clock, &svm.receiver);
@@ -866,6 +836,7 @@ int viewer_session_run(struct app *app) {
         models.tuning_generation = tuning_generation;
         models.now_ms = (uint64_t)(monotonic_seconds() * 1000.0);
         models.now_seconds = now;
+        models.began_seconds = started;
 
         /* What a block is made into, whatever tab is open. Without a block
            there is nothing new to build. */
@@ -986,10 +957,7 @@ int viewer_session_run(struct app *app) {
                                       &settings_svm);
         if (viewer_schedule_due(&schedule, VIEWER_STREAM_CAL_STATE,
                                 spectrum_updated, now, tuning_generation)) {
-            /* `cal.started_at` is on the monotonic clock, not this loop's.
-               Handed `now`, the gate read as "too soon" for ever and the page
-               never showed a lock. */
-            calibration_view_model_build(&app->cal, monotonic_seconds(),
+            calibration_view_model_build(&app->cal, now,
                                          app->applied.ppm,
                                          app->bandscan.walk.running,
                                          &app->set.staged_lock, &cal_svm);
@@ -1016,14 +984,14 @@ int viewer_session_run(struct app *app) {
             viewer_schedule_sent(&schedule, stream, now, tuning_generation);
         }
 
-        published = monotonic_seconds() - started;
+        published = monotonic_seconds();
         /* A block at LTE's borrowed rate is 8.5 ms, and the usual wait would
            sleep through two of every three. It is held four seconds at most. */
         viewer_link_poll(&link, lte_sib1_session_borrowing(&app->lte.sib1)
                                     ? 1 : VIEWER_SESSION_POLL_MS);
         if (debug_log_active()) {
             struct loop_pass pass;
-            double end = monotonic_seconds() - started;
+            double end = monotonic_seconds();
             double waited = VIEWER_SESSION_POLL_MS / 1000.0;
 
             /* The poll sleeps when nothing is happening, which is not work. */
@@ -1051,7 +1019,8 @@ int viewer_session_run(struct app *app) {
             fprintf(stderr, "End of capture.\n");
             break;
         }
-        if (viewer_duration_elapsed(now, app->options.duration_seconds))
+        if (viewer_duration_elapsed(now - started,
+                                    app->options.duration_seconds))
             break;
     }
 

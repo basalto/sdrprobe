@@ -206,10 +206,35 @@ static void test_a_long_list_stops_at_a_whole_row(void) {
               count_of("\"power_dbfs\":", length), SURVEY_MAX_PEAKS);
 }
 
+/* A row's time is when the session heard it, and the page takes it from
+   `now_seconds` for the mark's age: both are since the session began. */
+static void test_a_log_counts_from_the_start_of_the_session(void) {
+    struct viewer_models m = every_model();
+    long length;
+
+    m.began_seconds = 50000.0;
+    m.now_seconds = 50012.5;
+    adsb.log_count = tetra.log_count = srd.log_count = 1;
+    adsb.log[0].time = tetra.log[0].at =
+        srd.log[0].entry.at = 50004.0;
+    length = viewer_message_build(VIEWER_STREAM_ADSB_STATE, &m, out,
+                                  sizeof(out));
+    check_int("ADS-B's row", count_of("\"time\":4.000", length), 1);
+    check_int("and its clock", count_of("\"now_seconds\":12.500", length), 1);
+    length = viewer_message_build(VIEWER_STREAM_TETRA_STATE, &m, out,
+                                  sizeof(out));
+    check_int("TETRA's row", count_of("\"at\":4.00", length), 1);
+    length = viewer_message_build(VIEWER_STREAM_SRD_STATE, &m, out,
+                                  sizeof(out));
+    check_int("SRD's row", count_of("\"at\":4.00", length), 1);
+    check_int("and its clock", count_of("\"now_seconds\":12.500", length), 1);
+}
+
 int main(void) {
     test_every_stream_has_something_behind_it();
     test_a_chart_of_nothing_is_not_sent();
     test_a_count_past_its_array_is_refused();
     test_a_long_list_stops_at_a_whole_row();
+    test_a_log_counts_from_the_start_of_the_session();
     return check_report("what each Viewer stream says, and when it is silent");
 }

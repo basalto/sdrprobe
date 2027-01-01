@@ -278,7 +278,7 @@ static void test_a_receiver_that_goes_on(void) {
 
 static void gsm_scan(void) { enter_gsm(&app, 0.0); start_scan(&app); }
 static void gsm_end(void) { gsm_scan_stop(&app); }
-static void fm_scan(void) { fm_scan_begin(&app, monotonic_seconds()); }
+static void fm_scan(void) { fm_scan_begin(&app); }
 static void fm_end(void) { fm_scan_stop(&app); }
 
 static void lte_scan(void) {
@@ -392,30 +392,37 @@ static void one_station(void) {
     }
 }
 
-static void test_how_an_fm_scan_leaves_the_receiver(void) {
-    double now = 0.0;
+/* A block every 30 ms, counted from when the tuner last arrived: that is the
+   real clock's, and 2000 blocks by it would be a minute. */
+static void scan_it_through(void) {
+    double arrived = 0.0, since = 0.0;
     int i;
 
-    fm_is_scanning();
     for (i = 0; i < 2000 && receiver_busy(&app); i++) {
+        if (arrived != app.fm.scan.step_started)
+            since = 0.0;
+        arrived = app.fm.scan.step_started;
         one_station();
-        update_fm_scan(&app, now += 0.03, 1);
+        update_fm_scan(&app, arrived + (since += 0.03), 1);
     }
+}
+
+static void test_how_an_fm_scan_leaves_the_receiver(void) {
+
+    fm_is_scanning();
+    scan_it_through();
     check_int("FM: it finds the station", app.fm.scan.found_count, 1);
     check_int("FM: and stays on it", app.applied.frequency_hz, 104300000);
     check_true("FM: with no claim left",
                !receiver_lease_token_active(&app.fm.scan_token));
-    set_tab(&app, TAB_SCOPE, now);
+    set_tab(&app, TAB_SCOPE, monotonic_seconds());
     check_int("FM: nor put back on leaving", app.applied.frequency_hz,
               104300000);
     unplug();
 
     fm_is_scanning();
     fake_backend_state()->fail_frequency_in = 1;
-    for (i = 0, now = 0.0; i < 2000 && receiver_busy(&app); i++) {
-        one_station();
-        update_fm_scan(&app, now += 0.03, 1);
-    }
+    scan_it_through();
     check_true("FM: a refused step says so",
                strstr(app.fm.scan.status, "would not tune to 89.9 MHz") != NULL);
     check_int("FM: and has the receiver back", app.applied.frequency_hz,

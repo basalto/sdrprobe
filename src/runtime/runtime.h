@@ -56,6 +56,13 @@ int receiver_borrow_at(struct app *app, struct receiver_lease_token *token,
 int receiver_tune_held(struct app *app,
                        const struct receiver_lease_token *token,
                        uint32_t frequency, uint32_t sample_rate);
+/* One step of a walk: move the receiver under a claim already held, or under
+   none, and say in `arrived` when it got there. Moving takes about as long as a
+   settle lasts, so a settle timed from before the move is over on arrival. A
+   `sample_rate` of 0 leaves the rate alone. Not done on a refusal: `arrived` is
+   then left as it was, and the reason is in `app->receiver_error`. */
+int receiver_walk(struct app *app, const struct receiver_lease_token *token,
+                  uint32_t frequency, uint32_t sample_rate, double *arrived);
 /* Whether it is no longer where this claim left it: where it was found, or put
    by one of the calls here. An owner that calls retune_receiver() itself has
    not told its claim. */
@@ -68,7 +75,8 @@ int receiver_return(struct app *app, struct receiver_lease_token *token);
 /* Give up the claim and keep the tuning: the survey's "Open waterfall". */
 int receiver_commit(struct app *app, struct receiver_lease_token *token);
 
-/* The clock every runtime path uses. */
+/* The clock every runtime path uses, and the origin of every `now` they are
+   handed. */
 double monotonic_seconds(void);
 
 
@@ -169,7 +177,7 @@ int command_tune(struct app *app, uint32_t hz, char *error, size_t cap);
  * because they move a receiver that view has borrowed.
  */
 int decode_fm_tune(struct app *app, uint32_t hz, char *error, size_t cap);
-int decode_fm_scan(struct app *app, double now, char *error, size_t cap);
+int decode_fm_scan(struct app *app, char *error, size_t cap);
 int decode_lte_scan(struct app *app, double now, char *error, size_t cap);
 /* The signal at `hz` on the row drawn `age_seconds` ago, off whichever
    waterfall is up. */
@@ -546,8 +554,7 @@ int claim_correction(struct app *app);
 void survey_clear(struct survey_view *s);
 void survey_load_installation(struct app *app);
 struct survey_block survey_block_of(struct app *app);
-void survey_obey(struct app *app, const struct survey_session_event *event,
-                 double now);
+void survey_obey(struct app *app, const struct survey_session_event *event);
 void survey_confirm_if_asked(struct app *app, double now);
 int survey_strongest(const struct survey_view *s, int rank);
 void survey_select(struct app *app, int index, double now);
@@ -581,15 +588,13 @@ void view_fm_defaults(struct app *app);
    Returns -1 when the receiver would not move. */
 int fm_tune(struct app *app, double hz);
 /*
- * Walking band II (fm_scan_session.h). `now` is the caller's clock. Beginning
- * returns -1 with the reason in the scan's status, and does nothing to one that
- * is running.
+ * Walking band II (fm_scan_session.h). Beginning returns -1 with the reason in
+ * the scan's status, and does nothing to one that is running.
  */
-int fm_scan_begin(struct app *app, double now);
+int fm_scan_begin(struct app *app);
 void fm_scan_stop(struct app *app);
 void update_fm_scan(struct app *app, double now, int have_block);
-/* Put the receiver in band II when the view is opened. Takes `now` for the
-   same reason `fm_scan_begin()` does -- it is one of its callers. */
+/* Put the receiver in band II when the view is opened. */
 void enter_fm(struct app *app, double now);
 /* A scan moves the receiver, so it ends when its view is left or a calibration
    opens over it. */

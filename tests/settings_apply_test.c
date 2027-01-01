@@ -73,13 +73,25 @@ int acquisition_recording_status(struct acquisition *acq, uint64_t *bytes,
     return 0;
 }
 
+/* `main()` names a scratch directory for the files. Before it has, the one
+   found here is the configuration of whoever runs this. */
+static int scratch_is_named;
+
+static void forget_the_config(void) {
+    char path[512];
+
+    if (!scratch_is_named) {
+        fprintf(stderr, "a test began before the scratch directory\n");
+        exit(1);
+    }
+    if (config_path(path, sizeof(path)) == 0)
+        unlink(path);
+}
+
 /* A receiver with an identity, at a site, uncorrected, with nothing on
    file. */
 static void begin(void) {
-    char path[512];
-
-    if (config_path(path, sizeof(path)) == 0)
-        unlink(path);
+    forget_the_config();
     memset(&app, 0, sizeof(app));
     clock_now = 1000.0;
     app.source.backend = fake_backend();
@@ -605,6 +617,7 @@ int main(void) {
         fprintf(stderr, "no scratch directory for the configuration\n");
         return 1;
     }
+    scratch_is_named = 1;
     test_a_staged_lock_is_saved();
     test_staging_alone_disturbs_no_other_setting();
     test_cancel_forgets_what_was_staged();
@@ -624,8 +637,7 @@ int main(void) {
     test_a_pulse_checks_the_correction();
     test_a_pulse_spares_the_gsm_recheck();
 
-    if (config_path(path, sizeof(path)) == 0)
-        unlink(path);
+    forget_the_config();
     snprintf(path, sizeof(path), "%s/sdrprobe", scratch);
     rmdir(path);
     rmdir(scratch);

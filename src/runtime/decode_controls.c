@@ -74,10 +74,10 @@ int decode_fm_tune(struct app *app, uint32_t hz, char *error, size_t cap) {
     return fm_tune(app, (double)hz) < 0 ? refused(app, error, cap) : 0;
 }
 
-int decode_fm_scan(struct app *app, double now, char *error, size_t cap) {
+int decode_fm_scan(struct app *app, char *error, size_t cap) {
     if (!view_has_receiver(app, DECODE_FM, "FM", error, cap))
         return -1;
-    if (fm_scan_begin(app, now) < 0) {
+    if (fm_scan_begin(app) < 0) {
         snprintf(error, cap, "%s", app->fm.scan.status);
         return -1;
     }

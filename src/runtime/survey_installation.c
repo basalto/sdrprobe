@@ -105,7 +105,7 @@ static void leave_setup(struct app *app, int moved, double now) {
 
     if (survey_session_confirming(ss) && !app->cal.open) {
         survey_session_confirm_abandon(ss, &event);
-        survey_obey(app, &event, now);
+        survey_obey(app, &event);
     } else if (survey_session_sweeping(ss)) {
         snprintf(ss->status, sizeof(ss->status),
                  "The setup changed, so the sweep started again.");

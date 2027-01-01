@@ -560,7 +560,8 @@ static void adsb_state(struct json_writer *w, const struct viewer_models *m) {
     const struct adsb_view_model *a = m->adsb;
     int i;
 
-    json_value(w, "now_seconds", "%.3f", m->now_seconds);
+    json_value(w, "now_seconds", "%.3f",
+               m->now_seconds - m->began_seconds);
     json_bool(w, "ready", a->ready);
     json_string(w, "readiness", adsb_readiness_name(a->readiness));
     json_bool(w, "funnel_warn", a->funnel_warn);
@@ -589,7 +590,7 @@ static void adsb_state(struct json_writer *w, const struct viewer_models *m) {
         json_string(w, "label", e->label);
         json_string(w, "detail", e->detail);
         json_string(w, "raw", e->raw);
-        json_value(w, "time", "%.3f", e->time);
+        json_value(w, "time", "%.3f", e->time - m->began_seconds);
         json_bool(w, "highlight", e->highlight);
         json_close(w, '}');
         if (!json_keep(w, &before, ROOM_TO_CLOSE))
@@ -627,7 +628,7 @@ static void tetra_state(struct json_writer *w, const struct viewer_models *m) {
         struct json_writer before = *w;
 
         json_open(w, NULL, '{');
-        json_value(w, "at", "%.2f", e->at);
+        json_value(w, "at", "%.2f", e->at - m->began_seconds);
         json_value(w, "mcc", "%d", e->mcc);
         json_value(w, "mnc", "%d", e->mnc);
         json_value(w, "colour", "%d", e->colour);
@@ -649,7 +650,8 @@ static void srd_state(struct json_writer *w, const struct viewer_models *m) {
     const struct srd_view_model *s = m->srd;
     int i;
 
-    json_value(w, "now_seconds", "%.3f", m->now_seconds);
+    json_value(w, "now_seconds", "%.3f",
+               m->now_seconds - m->began_seconds);
     json_bool(w, "ready", s->ready);
     json_string(w, "readiness", srd_readiness_name(s->readiness));
     json_value(w, "centre_hz", "%.0f", s->centre_hz);
@@ -674,7 +676,7 @@ static void srd_state(struct json_writer *w, const struct viewer_models *m) {
             snprintf(hex + (b ? b * 3 - 1 : 0), 4, "%s%02X", b ? " " : "",
                      e->bytes[b]);
         json_open(w, NULL, '{');
-        json_value(w, "at", "%.2f", e->at);
+        json_value(w, "at", "%.2f", e->at - m->began_seconds);
         json_string(w, "kind", srd_frame_kind_name(e->kind));
         json_string(w, "modulation", srd_modulation_name(e->modulation));
         json_value(w, "hz", "%.0f", e->absolute_hz);

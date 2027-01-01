@@ -44,6 +44,9 @@ void debug_log_write(const char *keyword, const char *fmt, ...) {
     (void)fmt;
 }
 
+/* How long the tuner takes to move. */
+static double a_move_takes;
+
 int retune_receiver_at_rate(struct app *a, uint32_t frequency, uint32_t rate,
                             double ppm) {
     (void)ppm;
@@ -54,6 +57,7 @@ int retune_receiver_at_rate(struct app *a, uint32_t frequency, uint32_t rate,
             return -1;
         retunes_wide++;
     }
+    clock_now += a_move_takes;
     if (a->applied.frequency_hz != frequency)
         looks_here = 0;
     a->applied.frequency_hz = frequency;
@@ -559,7 +563,27 @@ static void test_a_scan_at_another_rate(void) {
     check_int("and not running", lte_scan_session_running(&app.lte.scan), 0);
 }
 
+static void test_a_settle_starts_when_the_tuner_is_there(void) {
+    uint32_t first;
+    int i;
+
+    begin(NULL, 0);
+    a_move_takes = 0.1;
+    lte_scan_begin(&app, 20, LTE_SCAN_FOR_OPERATORS, clock_now);
+    check_close("the first channel", app.lte.scan.step_started, clock_now,
+                1e-9);
+    first = app.applied.frequency_hz;
+    for (i = 0; i < 200 && app.applied.frequency_hz == first; i++) {
+        clock_now += 0.068;
+        update_lte_scan(&app, clock_now, 1);
+    }
+    check_close("and the next", app.lte.scan.step_started, clock_now, 1e-9);
+    check_true("is another", app.applied.frequency_hz != first);
+    a_move_takes = 0.0;
+}
+
 int main(void) {
+    test_a_settle_starts_when_the_tuner_is_there();
     test_a_scan_at_another_rate();
     test_each_cell_is_asked();
     test_why_there_is_no_answer();

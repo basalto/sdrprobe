@@ -309,8 +309,8 @@ static inline float survey_fold_hold(float existing, float power) {
  * timing -- only from two origins being compared, which is what happened:
  * `viewer_session_handle_command()` computed `now` as a raw
  * `monotonic_seconds()` (absolute host uptime, tens of thousands of seconds)
- * while `viewer_session_run()`'s loop computes it relative to a `started`
- * baseline. `survey_start()` stamped `step_started_at` from the first and
+ * while `viewer_session_run()`'s loop computed it relative to when it began.
+ * Both are `monotonic_seconds()` now. `survey_start()` stamped `step_started_at` from the first and
  * every later tick measured against the second.
  *
  * Reading that as "still settling" is the worst available response, because

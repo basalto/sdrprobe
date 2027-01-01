@@ -83,7 +83,9 @@ struct viewer_models {
 
     uint32_t tuning_generation;
     uint64_t now_ms;        /* the monotonic clock */
-    double now_seconds;     /* the session's own, which log rows are on */
+    double now_seconds;     /* the same clock, which log rows are on */
+    double began_seconds;   /* and when the session did: a row says its time
+                               since then */
 };
 
 /* `out` has not the room for it. */

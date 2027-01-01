@@ -140,15 +140,18 @@ static void scan_finished(struct app *app) {
 
 /* Do what the scan asked for. */
 static void scan_obey(struct app *app, struct lte_scan_event *event,
-                      double now, int have_block) {
+                      int have_block) {
     struct lte_scan_session *scan = &app->lte.scan;
 
     if (event->confirmed)
         debug_log_write("lte-scan", "done, %d cells, %d dropped",
                         scan->found_count, scan->confirm_dropped);
     while (event->retune_hz) {
-        if (retune_receiver(app, event->retune_hz, app->applied.ppm) == 0) {
-            lte_scan_session_tuned(scan, &app->lte.sib1, now);
+        double arrived;
+
+        if (receiver_walk(app, &app->lte.lease_token, event->retune_hz, 0,
+                          &arrived) == 0) {
+            lte_scan_session_tuned(scan, &app->lte.sib1, arrived);
             break;
         }
         lte_scan_session_refused(scan, app->receiver_error, event);
@@ -217,7 +220,7 @@ int scan_start(struct app *app, enum lte_scan_purpose purpose, double now) {
     debug_log_write("lte-scan", "begin band %d, %d channels, ~%.0f s",
                     band->band, lte_scan_count(band), lte_scan_seconds(band));
     lte_scan_session_begin(&app->lte.scan, band, purpose, now, &event);
-    scan_obey(app, &event, now, 0);
+    scan_obey(app, &event, 0);
     return lte_scan_session_running(&app->lte.scan) ? 0 : -1;
 }
 
@@ -251,7 +254,7 @@ void update_lte_scan(struct app *app, double now, int have_block) {
     block.room = &app->lte.remainder;
     lte_scan_session_tick(&app->lte.scan, have_block ? &block : NULL,
                           &app->lte.sib1, now, &event);
-    scan_obey(app, &event, now, have_block);
+    scan_obey(app, &event, have_block);
 }
 
 /* Tune to a row of the scan's list, keeping to `pci` there, or to whichever is

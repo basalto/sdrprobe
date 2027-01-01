@@ -27,6 +27,8 @@ static void note(const char *what, double value) {
              what, value);
 }
 
+double monotonic_seconds(void) { return 0.0; }
+
 /* The receiver, as far as this needs one. */
 int retune_receiver(struct app *a, uint32_t frequency, double ppm) {
     (void)ppm;

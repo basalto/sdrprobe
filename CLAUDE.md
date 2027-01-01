@@ -2197,8 +2197,13 @@ logging only the request -- the outcome is logged now, quoting
   takes a function that answers that, or NULL for an owner with nothing to cut
   in two. The drift re-check asks every claim and has no list of scans, so a new
   scan under a view's claim goes in that view's answer.
-  An owner that tunes with `receiver_tune_held()` can then ask
-  `receiver_moved()`.
+  An owner that tunes with `receiver_tune_held()` or `receiver_walk()` can then
+  ask `receiver_moved()`.
+
+- **A walk moves the receiver with `receiver_walk()`**, which says when the
+  tuner arrived, and a settle is timed from that and not from before the move.
+  Every `now` is `monotonic_seconds()`, the serve loop's too; only what the page
+  is sent counts from the start of the session.
 
 - **Calibration lock** (`calibration_gate.h`, fed by `startup_session`)
   gates on a median/MAD-based standard error over a *source-homogeneous* residual

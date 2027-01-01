@@ -87,6 +87,16 @@ int receiver_tune_held(struct app *app,
     return 0;
 }
 
+int receiver_walk(struct app *app, const struct receiver_lease_token *token,
+                  uint32_t frequency, uint32_t sample_rate, double *arrived) {
+    if (go_to(app, frequency,
+              sample_rate ? sample_rate : app->applied.sample_rate_hz) < 0)
+        return -1;
+    *arrived = monotonic_seconds();
+    receiver_lease_left(&app->lease, token, where_it_is(app));
+    return 0;
+}
+
 int receiver_moved(const struct app *app,
                    const struct receiver_lease_token *token) {
     return app->receiver_mode &&

@@ -130,7 +130,10 @@ static void survey_obey_headless(struct app *app,
     if (event->sweep_stopped)
         fprintf(stderr, "%s\n", ss->status);
     if (event->retune_hz) {
-        if (retune_receiver(app, event->retune_hz, app->applied.ppm) < 0) {
+        double arrived;
+
+        if (receiver_walk(app, &app->survey.lease_token, event->retune_hz, 0,
+                          &arrived) < 0) {
             struct survey_session_event refusal;
 
             fprintf(stderr, "The receiver would not tune to %.3f MHz.\n",
@@ -139,10 +142,7 @@ static void survey_obey_headless(struct app *app,
                                          &refusal);
             run->refused = 1;
         } else {
-            /* The settle starts when the tuner moved, not when it was asked
-               to: a retune flushes the pipeline and costs about a tenth of a
-               second, which is the whole of the settle. */
-            survey_session_retuned(ss, monotonic_seconds());
+            survey_session_retuned(ss, arrived);
         }
     }
 }
