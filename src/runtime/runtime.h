@@ -570,6 +570,43 @@ int survey_sweep_zoom(struct app *app, const char *from, const char *to,
 int survey_sweep_back(struct app *app);
 int survey_open_waterfall(struct app *app, double now);
 int survey_inspect(struct app *app, double now);
+/*
+ * The survey's controls, as a browser asks for them (survey_controls.c). Each
+ * returns 0, or -1 with the reason in `error`. What moves the receiver acts only
+ * while the Survey is the screen that is up; saving, naming a site or an
+ * antenna, and stopping a watch act from any.
+ */
+enum survey_control_what {
+    SURVEY_CONTROL_SWEEP,
+    SURVEY_CONTROL_ASK,
+    SURVEY_CONTROL_WATCH
+};
+int survey_control_sweep(struct app *app, const char *from, const char *to,
+                         const char *dwell, double now, char *error,
+                         size_t cap);
+int survey_control_select(struct app *app, int index, double now, char *error,
+                          size_t cap);
+int survey_control_ask(struct app *app, double now, char *error, size_t cap);
+int survey_control_watch(struct app *app, double now, char *error, size_t cap);
+/* Nothing to stop is not a refusal. */
+int survey_control_stop(struct app *app, enum survey_control_what what,
+                        char *error, size_t cap);
+/* An empty `dwell` leaves the one in the field. */
+int survey_control_around(struct app *app, const char *dwell, double now,
+                          char *error, size_t cap);
+int survey_control_zoom(struct app *app, const char *from, const char *to,
+                        const char *dwell, double now, char *error,
+                        size_t cap);
+int survey_control_back(struct app *app, char *error, size_t cap);
+int survey_control_waterfall(struct app *app, double now, char *error,
+                             size_t cap);
+int survey_control_inspect(struct app *app, double now, char *error,
+                           size_t cap);
+int survey_control_save(struct app *app, double now, char *error, size_t cap);
+int survey_control_site(struct app *app, const char *site, double now,
+                        char *error, size_t cap);
+int survey_control_antenna(struct app *app, const char *antenna, double now,
+                           char *error, size_t cap);
 /* Set aside the survey a narrowing sweep is about to replace, for
    `survey_sweep_back()`. */
 void survey_keep_current(struct survey_view *s);

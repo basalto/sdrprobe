@@ -74,7 +74,7 @@ make check-touched-picks # a changed file picks the suites that cover it
 make check-device-backend # the contract a receiver has to satisfy
 make check-installation # what a measurement belongs to
 make check-survey-installation # a change of site takes the installation with it
-make check-survey-handoff # where a survey candidate goes next
+make check-survey-handoff # the survey's controls, and where a candidate goes next
 make check-fm-scan-session # the FM scan, pass by pass: sweep, visit, name
 make check-decode-controls # the decode views' controls as a browser asks for them
 make check-signal-pick # a signal picked off a waterfall, saved and reported on

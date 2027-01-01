@@ -153,7 +153,7 @@ CORE_SRC=$(SRC)/runtime/installation.c $(SRC)/runtime/backend_rtlsdr.c $(SRC)/ru
 	$(SRC)/runtime/srd_runtime.c $(SRC)/runtime/lte_runtime.c \
 	$(SRC)/runtime/lte_sib1_runtime.c $(SRC)/runtime/nr_runtime.c $(SRC)/runtime/scope_runtime.c \
 	$(SRC)/runtime/scan_runtime.c $(SRC)/runtime/calibration_runtime.c $(SRC)/runtime/calibration_reference.c $(SRC)/runtime/calibration_apply.c $(SRC)/runtime/gps_calibration.c $(SRC)/runtime/startup_runtime.c \
-	$(SRC)/runtime/survey_runtime.c $(SRC)/runtime/survey_installation.c \
+	$(SRC)/runtime/survey_runtime.c $(SRC)/runtime/survey_controls.c $(SRC)/runtime/survey_installation.c \
 	$(SRC)/runtime/survey_handoff.c $(SRC)/core/band_plan.c \
 	$(SRC)/runtime/decode_controls.c \
 	$(SRC)/runtime/signal_analysis.c $(SRC)/runtime/signal_pick.c \
@@ -1387,13 +1387,15 @@ check-calibration-reference: $(TESTS)/calibration_reference_test.c \
 		$(SRC)/runtime/calibration_reference.c -lm
 	$(Q)./$(BUILD)/calibration_reference_test
 
-#: [Checks] where a survey candidate goes next, and where that leaves the receiver
+#: [Checks] the survey's controls as a browser asks for them, and where a candidate goes next
 check-survey-handoff: $(TESTS)/survey_handoff_test.c $(TESTS)/check.h \
+		$(SRC)/runtime/survey_controls.c \
 		$(SRC)/runtime/survey_handoff.c $(SRC)/runtime/survey_runtime.c $(SRC)/runtime/receiver_borrow.c \
 		$(HANDOFF_SRC) $(CORE_HDR) $(DSP_HDR)
 	@mkdir -p $(BUILD)
 	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/survey_handoff_test \
 		$(TESTS)/survey_handoff_test.c $(SRC)/runtime/survey_handoff.c \
+		$(SRC)/runtime/survey_controls.c \
 		$(SRC)/runtime/survey_runtime.c $(SRC)/runtime/receiver_borrow.c $(HANDOFF_SRC) -lm
 	$(Q)./$(BUILD)/survey_handoff_test
 

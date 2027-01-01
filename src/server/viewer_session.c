@@ -116,25 +116,47 @@ static int handle_action(struct app *app, const struct viewer_command *cmd,
     return -1;
 }
 
+static int handle_survey(struct app *app, const struct viewer_command *cmd,
+                         double now, char *error, size_t cap) {
+    switch (cmd->survey_action) {
+    case VIEWER_SURVEY_ASK:
+        return survey_control_ask(app, now, error, cap);
+    case VIEWER_SURVEY_ASK_STOP:
+        return survey_control_stop(app, SURVEY_CONTROL_ASK, error, cap);
+    case VIEWER_SURVEY_WATCH:
+        return survey_control_watch(app, now, error, cap);
+    case VIEWER_SURVEY_WATCH_STOP:
+        return survey_control_stop(app, SURVEY_CONTROL_WATCH, error, cap);
+    case VIEWER_SURVEY_SAVE:
+        return survey_control_save(app, now, error, cap);
+    case VIEWER_SURVEY_SITE:
+        return survey_control_site(app, cmd->survey_text, now, error, cap);
+    case VIEWER_SURVEY_ANTENNA:
+        return survey_control_antenna(app, cmd->survey_text, now, error, cap);
+    case VIEWER_SURVEY_AROUND:
+        return survey_control_around(app, cmd->sweep_dwell, now, error, cap);
+    case VIEWER_SURVEY_ZOOM:
+        return survey_control_zoom(app, cmd->sweep_from, cmd->sweep_to,
+                                   cmd->sweep_dwell, now, error, cap);
+    case VIEWER_SURVEY_BACK:
+        return survey_control_back(app, error, cap);
+    case VIEWER_SURVEY_WATERFALL:
+        return survey_control_waterfall(app, now, error, cap);
+    case VIEWER_SURVEY_INSPECT:
+        return survey_control_inspect(app, now, error, cap);
+    }
+    snprintf(error, cap, "unimplemented control");
+    return -1;
+}
+
 /* One command from a Viewer, carried out or refused with the reason. What a
-   decode view's controls may do is asked in decode_controls.c. */
+   decode view's controls may do is asked in decode_controls.c, and the
+   survey's in survey_controls.c. */
 static int viewer_session_handle_command(void *ctx, const struct viewer_command *cmd,
                                          char *error, size_t error_cap) {
     struct app *app = ctx;
+    double now = monotonic_seconds();
 
-    /* A confirmation pass has the receiver, and everything else waits on it.
-       Anything that starts the survey on something else would strand what the
-       pass borrowed, and the next retune would be undone later. */
-    if (survey_session_confirming(&app->survey.session) &&
-        (cmd->type == VIEWER_COMMAND_SWEEP ||
-         (cmd->type == VIEWER_COMMAND_SELECT &&
-          cmd->select == VIEWER_SELECT_CANDIDATE) ||
-         (cmd->type == VIEWER_COMMAND_SURVEY &&
-          cmd->survey_action == VIEWER_SURVEY_WATCH))) {
-        snprintf(error, error_cap, "%s",
-                 "still asking again; wait for it to finish");
-        return -1;
-    }
     if (viewer_command_moves_receiver(cmd) && drift_check_end(app) < 0) {
         snprintf(error, error_cap, "%s", app->receiver_error);
         return -1;
@@ -164,14 +186,7 @@ static int viewer_session_handle_command(void *ctx, const struct viewer_command 
         return 0;
     }
     case VIEWER_COMMAND_VIEW:
-        /*
-         * `monotonic_seconds()` rather than a `now` threaded in from the
-         * caller: this handler runs from inside `viewer_link_poll()`, at a
-         * moment between blocks that frame_advance()'s own `now` does not
-         * reach.
-         */
         {
-            double now = monotonic_seconds();
             int kind;
 
             /*
@@ -323,15 +338,13 @@ static int viewer_session_handle_command(void *ctx, const struct viewer_command 
             return -1;
         }
         return 0;
-    case VIEWER_COMMAND_SCAN: {
+    case VIEWER_COMMAND_SCAN:
         /*
          * A band walk, the "Scan band" button -- FM's band II or the LTE band
          * the picker has selected. The scan lists (and FM's waterfall marks)
          * are empty until one has run. It applies nothing -- a scan only fills
          * a list -- so unlike `calibrate` it needs no second deliberate act.
          */
-        double now = monotonic_seconds();
-
         if (cmd->scan == VIEWER_SCAN_STOP) {
             /* The Stop button names no technology, so stop whichever walk is
                running; stopping an idle one is a no-op. */
@@ -345,8 +358,7 @@ static int viewer_session_handle_command(void *ctx, const struct viewer_command 
         if (cmd->scan == VIEWER_SCAN_LTE)
             return decode_lte_scan(app, now, error, error_cap);
         return decode_fm_scan(app, error, error_cap);
-    }
-    case VIEWER_COMMAND_SELECT: {
+    case VIEWER_COMMAND_SELECT:
         /*
          * A click on a view's own list or chart, the way `tune` is a click on
          * FM's Band II table: GSM inspects a channel, LTE parks on a scan row,
@@ -354,156 +366,24 @@ static int viewer_session_handle_command(void *ctx, const struct viewer_command 
          * own index -- an out-of-range value from a command changes nothing
          * rather than being refused here.
          */
-        double now = monotonic_seconds();
-
         switch (cmd->select) {
         case VIEWER_SELECT_ARFCN:
             return decode_gsm_select(app, cmd->value, error, error_cap);
         case VIEWER_SELECT_CELL:
             return decode_lte_select(app, cmd->value, error, error_cap);
         case VIEWER_SELECT_CANDIDATE:
-            survey_select(app, cmd->value, now);
-            break;
+            return survey_control_select(app, cmd->value, now, error,
+                                         error_cap);
         }
         return 0;
-    }
-    case VIEWER_COMMAND_SWEEP: {
-        /*
-         * The Sweep button. The command carries the range and dwell as text;
-         * this drops them into the survey view's own fields and calls
-         * `survey_start()`, exactly what the button does -- one path, which
-         * parses the spellings and borrows the receiver. A refusal (no
-         * receiver, a bad range) lands in the survey's status line.
-         */
-        double now = monotonic_seconds();
-        struct survey_session_event event;
-
-        if (cmd->sweep_stop) {
-            survey_session_stop(&app->survey.session, &event);
-            survey_obey(app, &event);
-            return 0;
-        }
-        snprintf(app->survey.from, sizeof(app->survey.from), "%s",
-                 cmd->sweep_from);
-        snprintf(app->survey.to, sizeof(app->survey.to), "%s", cmd->sweep_to);
-        snprintf(app->survey.dwell, sizeof(app->survey.dwell), "%s",
-                 cmd->sweep_dwell);
-        if (survey_start(app, now) < 0) {
-            snprintf(error, error_cap, "%s", app->survey.session.status);
-            return -1;
-        }
-        return 0;
-    }
-    case VIEWER_COMMAND_SURVEY: {
-        /*
-         * The survey's "Ask again" and "Watch" buttons, refusing with the
-         * session's own words.
-         */
-        double now = monotonic_seconds();
-        struct survey_session *ss = &app->survey.session;
-        struct survey_session_event event;
-
-        switch (cmd->survey_action) {
-        case VIEWER_SURVEY_ASK:
-            if (survey_session_confirming(ss) || survey_session_sweeping(ss))
-                return 0;
-            if (survey_session_nothing_to_ask(ss))
-                snprintf(ss->status, sizeof(ss->status), "%s",
-                         survey_session_nothing_to_ask(ss));
-            else if (!app->receiver_mode)
-                snprintf(ss->status, sizeof(ss->status),
-                         "Asking again needs a live receiver.");
-            else if (survey_session_confirm_changes(ss, now, &event) > 0)
-                survey_obey(app, &event);
-            return 0;
-        case VIEWER_SURVEY_ASK_STOP:
-            if (survey_session_confirming(ss)) {
-                survey_session_confirm_abandon(ss, &event);
-                survey_obey(app, &event);
-            }
-            return 0;
-        case VIEWER_SURVEY_WATCH:
-            if (survey_session_watch(ss, app->config.site[0] != '\0', 0, now,
-                                     &event) < 0) {
-                snprintf(error, error_cap, "%s", ss->status);
-                return -1;
-            }
-            survey_obey(app, &event);
-            return 0;
-        case VIEWER_SURVEY_WATCH_STOP:
-            survey_session_watch_stop(ss);
-            return 0;
-        case VIEWER_SURVEY_SAVE:
-            /* The Save button: commit the fields first (a site typed but not
-               yet committed would otherwise be lost), then write. The refusal
-               (no site, nothing swept) lands in the status line. */
-            if (survey_commit_installation(app, now) < 0) {
-                snprintf(error, error_cap, "%s", ss->status);
-                return -1;
-            }
-            survey_save_sweep(app);
-            return 0;
-        case VIEWER_SURVEY_SITE:
-            snprintf(app->survey.site, sizeof(app->survey.site), "%s",
-                     cmd->survey_text);
-            if (survey_commit_installation(app, now) < 0) {
-                snprintf(error, error_cap, "%s", ss->status);
-                return -1;
-            }
-            return 0;
-        case VIEWER_SURVEY_ANTENNA:
-            snprintf(app->survey.antenna, sizeof(app->survey.antenna), "%s",
-                     cmd->survey_text);
-            if (survey_commit_installation(app, now) < 0) {
-                snprintf(error, error_cap, "%s", ss->status);
-                return -1;
-            }
-            return 0;
-        case VIEWER_SURVEY_AROUND:
-        case VIEWER_SURVEY_ZOOM:
-        case VIEWER_SURVEY_BACK:
-        case VIEWER_SURVEY_WATERFALL:
-        case VIEWER_SURVEY_INSPECT: {
-            int done = -1;
-
-            /* These act on the survey's own claim to the receiver, so it has
-               to be the screen that is up. */
-            if (app->tab != TAB_SURVEY || app->cal.open || app->set.open) {
-                snprintf(error, error_cap, "%s",
-                         "the Survey is not the screen that is up");
-                return -1;
-            }
-            switch (cmd->survey_action) {
-            case VIEWER_SURVEY_AROUND:
-                if (cmd->sweep_dwell[0]) {
-                    snprintf(app->survey.dwell, sizeof(app->survey.dwell),
-                             "%s", cmd->sweep_dwell);
-                }
-                done = survey_sweep_around(app, now);
-                break;
-            case VIEWER_SURVEY_ZOOM:
-                done = survey_sweep_zoom(app, cmd->sweep_from, cmd->sweep_to,
-                                         cmd->sweep_dwell, now);
-                break;
-            case VIEWER_SURVEY_BACK:
-                done = survey_sweep_back(app);
-                break;
-            case VIEWER_SURVEY_WATERFALL:
-                done = survey_open_waterfall(app, now);
-                break;
-            default:
-                done = survey_inspect(app, now);
-                break;
-            }
-            if (done < 0) {
-                snprintf(error, error_cap, "%s", ss->status);
-                return -1;
-            }
-            return 0;
-        }
-        }
-        return 0;
-    }
+    case VIEWER_COMMAND_SWEEP:
+        if (cmd->sweep_stop)
+            return survey_control_stop(app, SURVEY_CONTROL_SWEEP, error,
+                                       error_cap);
+        return survey_control_sweep(app, cmd->sweep_from, cmd->sweep_to,
+                                    cmd->sweep_dwell, now, error, error_cap);
+    case VIEWER_COMMAND_SURVEY:
+        return handle_survey(app, cmd, now, error, error_cap);
     case VIEWER_COMMAND_CANCEL:
         settings_cancel(app);
         return 0;

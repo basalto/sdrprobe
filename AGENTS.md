@@ -550,6 +550,9 @@ C sources and headers live in `src/`; hardware-free DSP test sources live in
   the history that setup has, and restores this receiver's correction for that
   site when it has one (ADR-0018, ADR-0022). A sweep under way starts again and
   a confirmation pass is given up; with Calibration open, once it closes.
+- `src/runtime/survey_controls.c` — the survey's controls as a browser asks for
+  them: which act only while the Survey is the screen that is up, and why one did
+  not. Checked by `tests/survey_handoff_test.c`.
 - `src/runtime/survey_handoff.c` — where a selected candidate goes next: a sweep
   around it and back, the waterfall, or the decoder its allocation has. The
   browser's `survey` commands call it.
