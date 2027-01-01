@@ -15,10 +15,10 @@
 
 #include "tech/adsb_dsp.h"
 #include "runtime/app.h"
+#include "runtime/block_loop.h"
 #include "core/capture_sidecar.h"
 #include "runtime/debug_log.h"
 #include "core/device_profile.h"
-#include "runtime/frame_advance.h"
 #include "tech/gsm_dsp.h"
 #include "tech/lte_chain_analysis.h"
 #include "tech/lte_confirm.h"
@@ -551,9 +551,6 @@ static void print_new_decodes(struct app *app, double now,
     fflush(stdout);
 }
 
-/* Acquire: start the worker, optionally record, and stop when the recording
-   finishes, the duration elapses, or a signal arrives. Recording tees off
-   inside the acquisition thread, upstream of the display's block slot. */
 /* An integer as text, for one printf field that takes either an ARFCN or an
    EARFCN. Two %d fields would mean two format strings for one line. */
 static const char *int_text(int value) {
@@ -584,56 +581,72 @@ static void print_calibrate_result(const struct calibration_tracker *t,
     fflush(stdout);
 }
 
+static int samples_stopped(enum block_loop_end end) {
+    return end == BLOCK_LOOP_FAILED || end == BLOCK_LOOP_ENDED;
+}
+
+/* What a run exits with, once its report is out. */
+static int finish_run(struct app *app, int failed) {
+    return stop_acquisition(app) < 0 || failed ? -1 : 0;
+}
+
+struct gps_run {
+    double began, limit;
+    int reported;
+    char said[sizeof(((struct app *)0)->cal.status)];
+};
+
+static enum block_next gps_step(struct app *app, const struct block_turn *turn,
+                                void *run) {
+    struct gps_run *g = run;
+    const struct calibration_tracker *t = &app->cal.track;
+
+    update_calibration_measurement(app);
+    if (t->measurements < g->reported)
+        g->reported = 0;            /* the fix was lost: a new run */
+    if (t->measurements != g->reported) {
+        g->reported = t->measurements;
+        print_measure(t, calibration_tracker_latest(t),
+                      app->cal.reference_quality);
+    } else if (!g->reported && strcmp(g->said, app->cal.status) != 0) {
+        snprintf(g->said, sizeof(g->said), "%s", app->cal.status);
+        printf("calibrate %s\n", g->said);
+        fflush(stdout);
+    }
+    return t->stable || turn->now - g->began >= g->limit ? BLOCK_DONE
+                                                         : BLOCK_WAIT;
+}
+
 /*
  * `--calibrate gps`: the Calibration tab's own measurement, printed. Not one of
  * `startup_session`'s, which are walks across a band; this tunes nothing.
  */
 static int calibrate_on_gps(struct app *app) {
-    double limit = app->options.calibrate_seconds > 0.0
-                       ? app->options.calibrate_seconds : 90.0;
     const struct calibration_tracker *t = &app->cal.track;
-    char said[sizeof(app->cal.status)] = "";
-    const char *unmet;
-    double began = monotonic_seconds();
-    int reported = 0;
+    struct gps_run run = { 0 };
+    enum block_loop_end end;
+    const char *why;
 
+    run.limit = app->options.calibrate_seconds > 0.0
+                    ? app->options.calibrate_seconds : 90.0;
+    run.began = monotonic_seconds();
     if (calibration_measure_on(app, CALIBRATE_ON_GPS, 0) < 0) {
         fprintf(stderr, "%s\n", app->cal.status);
-        return -1;
+        return finish_run(app, 1);
     }
     printf("calibrate technology gps applied_ppm %g\n", app->applied.ppm);
-    while (!stop_requested() && !t->stable &&
-           monotonic_seconds() - began < limit) {
-        struct timespec tick = { 0, 50 * 1000000L };
-        struct slot_snapshot snapshot;
-
-        consume_latest(&app->acq, &snapshot);
-        if (snapshot.worker_failed) {
-            fprintf(stderr, "Acquisition failed: %s\n",
-                    snapshot.worker_error);
-            return -1;
-        }
-        update_calibration_measurement(app);
-        if (t->measurements < reported)
-            reported = 0;            /* the fix was lost: a new run */
-        if (t->measurements != reported) {
-            reported = t->measurements;
-            print_measure(t, calibration_tracker_latest(t),
-                          app->cal.reference_quality);
-        } else if (!reported && strcmp(said, app->cal.status) != 0) {
-            snprintf(said, sizeof(said), "%s", app->cal.status);
-            printf("calibrate %s\n", said);
-            fflush(stdout);
-        }
-        nanosleep(&tick, NULL);
-    }
-    unmet = calibration_gate_unmet(monotonic_seconds() - app->cal.started_at,
-                                   t->measurements, t->recent_count,
-                                   t->recent_sem, t->source,
-                                   app->cal.reference_quality);
+    end = block_loop(app, 0, gps_step, &run);
+    why = calibration_gate_unmet(monotonic_seconds() - app->cal.started_at,
+                                 t->measurements, t->recent_count,
+                                 t->recent_sem, t->source,
+                                 app->cal.reference_quality);
     print_calibrate_result(t, t->stable, app->cal.suggested_ppm,
-                           t->stable ? "locked" : unmet ? unmet : "stopped");
-    return stop_acquisition(app) < 0 ? -1 : 0;
+                           t->stable              ? "locked"
+                           : samples_stopped(end) ? startup_reason_name(
+                                        STARTUP_REASON_NO_SAMPLES)
+                           : why                  ? why
+                                                  : "stopped");
+    return finish_run(app, samples_stopped(end));
 }
 
 /* The operators a 5G cell names. Its tracking area and identity are left out:
@@ -657,37 +670,36 @@ static void print_nr_sib1(const struct nr_found_cell *found) {
     }
 }
 
+static enum block_next nr_step(struct app *app, const struct block_turn *turn,
+                               void *run) {
+    (void)run;
+    if (!nr_scan_running(app))
+        return BLOCK_DONE;
+    /* The end of a capture is the scan's to call: the ring has looks in it
+       still. */
+    return nr_scan_step(app, turn->ended) || turn->ended ? BLOCK_AGAIN
+                                                         : BLOCK_WAIT;
+}
+
 /* `--nr-scan`: the walk, then what it found. Takes the worker running. */
 static int nr_scan_report(struct app *app) {
     const struct nr_band *band = nr_band_for_number(app->options.nr_scan_band);
     const struct nr_band_scan *scan = &app->nr.scan;
     const struct nr_scan_list *list = &scan->list;
-    int i, failed = 0;
+    enum block_loop_end end = BLOCK_LOOP_DONE;
+    int i;
 
-    if (nr_scan_begin(app, band) == 0)
+    if (nr_scan_begin(app, band) == 0) {
         fprintf(stderr, "Scanning 5G band %d: %d tunings.\n", band->band,
                 scan->tunings);
-    while (nr_scan_running(app)) {
-        struct timespec tick = { 0, 2 * 1000000L };
-        struct slot_snapshot snapshot;
-
-        /* Only so that a capture's worker goes on; the ring has the block. */
-        consume_latest(&app->acq, &snapshot);
-        if (snapshot.worker_failed) {
-            fprintf(stderr, "Acquisition failed: %s\n", snapshot.worker_error);
-            failed = 1;
-            nr_scan_stop(app);
-        } else if (stop_requested()) {
-            nr_scan_stop(app);
-            fprintf(stderr, "Stopped before the end.\n");
-        } else if (!nr_scan_step(app, snapshot.worker_done)) {
-            nanosleep(&tick, NULL);
-        }
+        /* Unprocessed: the scan reads the ring. */
+        end = block_loop(app, 0, nr_step, NULL);
+        nr_scan_stop(app);
     }
-    if (scan->problem[0]) {
+    if (end == BLOCK_LOOP_STOPPED)
+        fprintf(stderr, "Stopped before the end.\n");
+    if (scan->problem[0])
         fprintf(stderr, "%s\n", scan->problem);
-        failed = 1;
-    }
     if (scan->looks) {
         /* unasked: the scan ended before it could be asked about again. */
         printf("# cell <gscn> <frequency_hz> <pci> <n_id_1> <n_id_2> <pss>"
@@ -729,69 +741,705 @@ static int nr_scan_report(struct app *app) {
                list->dropped, band->spacing_khz);
         fflush(stdout);
     }
-    return stop_acquisition(app) < 0 || failed ? -1 : 0;
+    return finish_run(app, scan->problem[0] || end == BLOCK_LOOP_FAILED);
+}
+
+static enum block_next lte_scan_step(struct app *app,
+                                     const struct block_turn *turn,
+                                     void *run) {
+    (void)run;
+    update_lte_scan(app, turn->now, turn->have_new);
+    return lte_scan_session_running(&app->lte.scan) ? BLOCK_WAIT : BLOCK_DONE;
 }
 
 /*
- * See a band scan through to its end. 0 when it got there or was stopped, and
- * -1, with the reason on stderr, when the samples ended or the receiver would
- * not go on. What it had found by then stays.
+ * See a band scan through to its end. STARTUP_REASON_NONE when it got there or
+ * was stopped, and otherwise why not. What it had found by then stays.
  */
-static int run_lte_scan(struct app *app) {
-    while (lte_scan_session_running(&app->lte.scan) && !stop_requested()) {
-        struct timespec tick = { 0, 5 * 1000000L };
-        struct slot_snapshot snapshot;
-        double now = monotonic_seconds();
-        int have_new = consume_latest(&app->acq, &snapshot);
-
-        if (have_new)
-            process_block(app, now, scope_requested_fft_size(app));
-        if (snapshot.worker_failed) {
-            fprintf(stderr, "Acquisition failed: %s\n", snapshot.worker_error);
-            return -1;
-        }
-        update_lte_scan(app, now, have_new);
-        if (!have_new)
-            nanosleep(&tick, NULL);
-    }
+static enum startup_reason run_lte_scan(struct app *app) {
+    if (samples_stopped(block_loop(app, 1, lte_scan_step, NULL)))
+        return STARTUP_REASON_NO_SAMPLES;
     if (!app->lte.scan.problem[0])
-        return 0;
+        return STARTUP_REASON_NONE;
     fprintf(stderr, "%s\n", app->lte.scan.problem);
-    return -1;
+    return STARTUP_REASON_NO_TUNE;
 }
 
-/* The same for a run that wants a band's best carrier, which an unfinished scan
-   does not know. */
-static int scan_for_carrier(struct app *app, int band_number) {
+/*
+ * The same for a run that wants a band's best carrier, which is the head of the
+ * list, strongest first. STARTUP_REASON_NONE when there is one. An unfinished
+ * scan does not know.
+ */
+static enum startup_reason scan_for_carrier(struct app *app, int band_number) {
+    enum startup_reason why;
+
     if (retune_receiver_at_rate(app, app->applied.frequency_hz,
                                 LTE_SAMPLE_RATE_HZ, app->applied.ppm) < 0) {
         fprintf(stderr, "Could not start the band scan: %s\n",
                 app->receiver_error);
-        return -1;
+        return STARTUP_REASON_NO_TUNE;
     }
     if (lte_scan_begin(app, band_number, LTE_SCAN_FOR_CARRIERS,
                        monotonic_seconds()) < 0) {
         fprintf(stderr, "Could not start the band scan: %s\n",
                 app->lte.scan.problem[0] ? app->lte.scan.problem
                                          : "the receiver does not reach it");
-        return -1;
+        return STARTUP_REASON_NO_TUNE;
     }
-    return run_lte_scan(app);
+    why = run_lte_scan(app);
+    if (why == STARTUP_REASON_NONE && app->lte.scan.found_count < 1)
+        why = STARTUP_REASON_NO_CELL;
+    return why;
 }
 
+/* A band that was walked and has no cell is an answer; the others are not. */
+static int is_failure(enum startup_reason why) {
+    return why != STARTUP_REASON_NO_CELL;
+}
+
+/*
+ * A headless band scan is its own run, like the survey: it retunes its
+ * way across a band and prints what it found. It exists for the same
+ * reason the headless survey does -- the scan is otherwise a button, and
+ * a button is not something a script or an agent can press (ADR-0012).
+ */
+static int lte_scan_report(struct app *app) {
+    const struct lte_band *band = NULL;
+    int i, failed;
+
+    for (i = 0; i < lte_band_count(); i++)
+        if (lte_band_at(i)->band == app->options.lte_scan_band)
+            band = lte_band_at(i);
+    if (!band || lte_scan_begin(app, app->options.lte_scan_band,
+                                LTE_SCAN_FOR_OPERATORS,
+                                monotonic_seconds()) < 0) {
+        if (app->lte.scan.problem[0])
+            fprintf(stderr, "%s\n", app->lte.scan.problem);
+        else
+            fprintf(stderr,
+                    band ? "This receiver does not reach all of LTE "
+                           "band %d.\n"
+                         : "LTE band %d is not one this program knows.\n",
+                    app->options.lte_scan_band);
+        return finish_run(app, 1);
+    }
+    fprintf(stderr, "Scanning band %d (%s): %d channels, about %.0f s.\n",
+            band->band, band->name, lte_scan_count(band),
+            lte_scan_seconds(band));
+    printf("# cell <earfcn> <frequency_hz> <pci> <n_id_1> <n_id_2>"
+           " <pss> <sss_margin> <read|unread>\n"
+           "# sib1 <earfcn> <pci> <read|unread|no-broadcast|out-of-reach|"
+           "refused|unasked> band <n> operator <mcc-mnc>...\n"
+           "# si <earfcn> <pci> sib2 <read|missed|unlisted> offered "
+           "<0|1>... sib24 <read|absent|missed|unlisted> "
+           "<hz>/<band>/<khz>... blocks <sib>/<period_ms>... "
+           "[more|unread]\n");
+    failed = run_lte_scan(app) != STARTUP_REASON_NONE;
+    for (i = 0; i < app->lte.scan.found_count; i++) {
+        const struct lte_found_cell *found = &app->lte.scan.found[i];
+        printf("cell %u %u %d %d %d %.3f %.3f %s\n", found->earfcn,
+               found->frequency_hz, found->pci, found->pci / 3,
+               found->pci % 3, (double)found->pss,
+               (double)found->sss_margin,
+               found->read ? "read" : "unread");
+        print_scan_sib1(found);
+    }
+    /* `found` is what survived; `dropped` is what the confirmation pass
+       took away. Reporting only the survivors would hide the difference
+       between a quiet band and a noisy one that argued and lost. */
+    printf("lte-scan band %d channels %d searched %d found %d "
+           "dropped %d\n",
+           band->band, lte_scan_count(band), app->lte.scan.candidate,
+           app->lte.scan.found_count, app->lte.scan.confirm_dropped);
+    fflush(stdout);
+    return finish_run(app, failed);
+}
+
+/*
+ * Everything a walk of the chain accumulates is the shared module's
+ * (`.scratch/deepening/issues/14-*`): the block, cell, decode and agreement
+ * counts, the per-identity tally, the primary's statistics and the
+ * repeated-message rule.
+ */
+struct chain_report {
+    struct lte_chain_run run;
+    double began, limit;
+    int stuck;                  /* the borrowed rate would not go back */
+};
+
+/* One block's lines: which stage stops is the whole diagnosis. */
+static void print_chain_block(const struct lte_chain_run *run,
+                              const struct lte_chain_result *r) {
+    int c;
+
+    printf("chain %lu pss %.3f %.3f n_id_2 %d timing %zu offset_hz "
+           "%.0f integer %d\n", run->blocks,
+           (double)r->primary.pss_correlation,
+           (double)r->primary.pss_runner_up, r->primary.n_id_2,
+           r->primary.subframe0_start, r->primary.frequency_offset_hz,
+           r->primary.integer_offset);
+    printf("chain %lu sss %.3f %.3f n_id_1 %d pci %d cp %s "
+           "half_frame %d from %s\n", run->blocks,
+           (double)r->primary.sss_correlation,
+           (double)r->primary.sss_runner_up, r->primary.n_id_1,
+           r->primary.pci,
+           r->primary.extended_cp ? "extended" : "normal",
+           r->primary.half_frame,
+           r->primary_held ? "hold" : "search");
+    for (c = 0; c < r->neighbour_count; c++) {
+        const struct lte_chain_neighbour *n = &r->neighbour[c];
+
+        printf("chain %lu neighbour pci %d n_id_1 %d n_id_2 %d "
+               "at %+ld pss %.3f sss %.3f rsrp_dbfs %.1f "
+               "mib %s from %s\n", run->blocks, n->cell.pci, n->cell.n_id_1,
+               n->cell.n_id_2, n->timing_from_primary,
+               (double)n->cell.pss_correlation,
+               (double)n->cell.sss_correlation,
+               n->have_power ? (double)n->power.rsrp_dbfs : 0.0,
+               n->mib_decoded ? "yes" : "no",
+               n->held ? "hold" : "search");
+    }
+    if (r->have_shape)
+        printf("chain %lu channel delay_ns %.0f spread_ns %.0f "
+               "drift_hz %.0f\n", run->blocks, (double)r->shape.delay_ns,
+               (double)r->shape.delay_spread_ns,
+               (double)r->shape.drift_hz);
+    if (r->have_power)
+        printf("chain %lu power rsrp_dbfs %.1f rssi_dbfs %.1f "
+               "rsrq_db %.1f sinr_db %.1f blocks %d\n", run->blocks,
+               (double)r->power.rsrp_dbfs, (double)r->power.rssi_dbfs,
+               (double)r->power.rsrq_db, (double)r->power.sinr_db,
+               r->power.resource_blocks);
+    if (r->have_mib) {
+        /* The resource as the standard names it -- 1/6, 1/2, 1, 2 --
+           not the raw count of sixths, which reads as a different
+           number entirely. */
+        const char *res =
+            lte_phich_resource_name(r->mib.phich_resource_sixths);
+        printf("chain %lu mib ports %d prb %d phich %s %s sfn %d "
+               "quarter %d combining %d\n", run->blocks,
+               r->mib.antenna_ports, r->mib.bandwidth_prb,
+               r->mib.phich_extended ? "extended" : "normal",
+               res ? res : "?", r->mib.system_frame_number,
+               r->mib.quarter, r->mib_ports_combined);
+    }
+    fflush(stdout);
+}
+
+/*
+ * One block of the narrow rate, walked. The walk itself is
+ * `lte_chain_analysis.{c,h}` and is shared with `probe-lte-chain`
+ * (`.scratch/deepening/issues/14-*`). What stays here is the spelling of
+ * every line: an adapter formats, it does not decide. Returns what settled of SIB1.
+ */
+static int walk_chain(struct app *app, struct lte_chain_run *run) {
+    struct lte_chain_block input;
+    struct lte_chain_result r;
+    struct lte_sib1_sighting seen[LTE_CHAIN_CELLS];
+    int verdict;
+
+    input.i_samples = app->frame.i_samples;
+    input.q_samples = app->frame.q_samples;
+    input.pair_count = app->frame.pair_count;
+    input.sample_rate_hz = (double)app->applied.sample_rate_hz;
+    input.full_scale = app->device.full_scale;
+    input.place.known = 1;
+    input.place.first_pair = app->acq.raw_first_pair;
+    input.place.carrier_hz = app->applied.frequency_hz;
+    verdict = lte_chain_analyse(run, &input, &r);
+    if (verdict < 0)
+        return 0;   /* too short to look at, and counted as nothing */
+    if (verdict == 0) {
+        printf("chain %lu pss %.3f %.3f n_id_2 %d timing - "
+               "offset_hz - integer - no-cell\n", run->blocks,
+               (double)r.primary.pss_correlation,
+               (double)r.primary.pss_runner_up, r.primary.n_id_2);
+        fflush(stdout);
+        return 0;
+    }
+    print_chain_block(run, &r);
+    lte_sib1_session_observe_all(&app->lte.sib1, app->applied.frequency_hz,
+                                 seen, lte_chain_sightings(&r, seen));
+    return lte_sib1_step(app);
+}
+
+static enum block_next chain_step(struct app *app,
+                                  const struct block_turn *turn, void *run) {
+    struct chain_report *c = run;
+    int settled;
+
+    /* A borrowed rate's blocks are for SIB1 and are not walked, so the counts
+       are of the narrow rate alone. */
+    if (!turn->have_new)
+        settled = lte_sib1_unstick(app);
+    else if (lte_sib1_session_borrowing(&app->lte.sib1))
+        settled = lte_sib1_step(app);
+    else
+        settled = walk_chain(app, &c->run);
+    if (settled < 0) {
+        fprintf(stderr, "%s\n", app->receiver_error);
+        c->stuck = 1;
+        return BLOCK_DONE;
+    }
+    print_chain_settled(app, settled);
+    /* A read in progress is let finish; it has a limit of its own. */
+    return turn->now - c->began >= c->limit &&
+                   !lte_sib1_session_borrowing(&app->lte.sib1)
+               ? BLOCK_DONE : BLOCK_WAIT;
+}
+
+/* What the walk amounts to, and why it was cut short if it was. */
+static void print_chain_summary(const struct app *app,
+                                const struct lte_chain_run *run,
+                                enum startup_reason why) {
+    /*
+     * `decoded` and `agreed`, not `parity` and `messages`.
+     *
+     * This line said "messages" for the agreement count while the
+     * per-identity line below said "messages" for the number of blocks
+     * whose broadcast decoded -- two different quantities sharing a word
+     * in one report. `decoded` now means the same thing in both.
+     */
+    printf("lte-chain-summary blocks %lu cells %lu decoded %lu agreed "
+           "%lu held %lu", run->blocks, run->cells, run->decoded,
+           run->agreed, run->held);
+    if (why != STARTUP_REASON_NONE)
+        printf(" reason %s", startup_reason_name(why));
+    printf("\n");
+    /*
+     * And a verdict per identity, which the per-block lines cannot give.
+     * Seeing an identity often is not evidence that it is a cell: the
+     * search repeats its mistakes, so a sidelobe reported every block
+     * looks exactly like a neighbour. What cannot be repeated into
+     * existence is a broadcast channel scrambled with that identity and
+     * checked by a CRC.
+     */
+    /*
+     * What each measurement did over the run. The statistics belong to
+     * whichever cell was last seen -- lte_stats_for_cell clears them when
+     * the identity changes, so on a carrier that alternates these
+     * describe the survivor and the `blocks` count says how few that was.
+     */
+    if (run->stats.valid) {
+        static const struct {
+            const char *name;
+            size_t offset;
+            const char *format;
+        } columns[] = {
+            { "freq_khz", offsetof(struct lte_cell_stats, frequency_khz),
+              "%+.2f" },
+            { "pss", offsetof(struct lte_cell_stats, pss), "%.3f" },
+            { "sss", offsetof(struct lte_cell_stats, sss), "%.3f" },
+            { "rsrp_dbfs", offsetof(struct lte_cell_stats, rsrp_dbfs),
+              "%.1f" },
+            { "rsrq_db", offsetof(struct lte_cell_stats, rsrq_db), "%.1f" },
+            { "sinr_db", offsetof(struct lte_cell_stats, sinr_db), "%.1f" },
+            { "delay_ns", offsetof(struct lte_cell_stats, delay_ns),
+              "%+.0f" },
+            { "spread_ns", offsetof(struct lte_cell_stats, spread_ns),
+              "%.0f" },
+            { "drift_hz", offsetof(struct lte_cell_stats, drift_hz),
+              "%+.0f" },
+            { "ports", offsetof(struct lte_cell_stats, ports), "%.2f" }
+        };
+        unsigned c;
+        for (c = 0; c < sizeof(columns) / sizeof(columns[0]); c++) {
+            const struct lte_stat *st =
+                (const struct lte_stat *)((const char *)&run->stats +
+                                          columns[c].offset);
+            char line[160];
+            int n;
+            if (!st->count)
+                continue;
+            n = snprintf(line, sizeof(line),
+                         "lte-chain-stat pci %d %s min ", run->stats.pci,
+                         columns[c].name);
+            n += snprintf(line + n, sizeof(line) - (size_t)n,
+                          columns[c].format, (double)st->min);
+            n += snprintf(line + n, sizeof(line) - (size_t)n, " mean ");
+            n += snprintf(line + n, sizeof(line) - (size_t)n,
+                          columns[c].format,
+                          (double)lte_stat_mean(st));
+            n += snprintf(line + n, sizeof(line) - (size_t)n, " max ");
+            n += snprintf(line + n, sizeof(line) - (size_t)n,
+                          columns[c].format, (double)st->max);
+            snprintf(line + n, sizeof(line) - (size_t)n, " blocks %lu",
+                     st->count);
+            printf("%s\n", line);
+        }
+    }
+    /*
+     * And what the run amounts to. The statistics above are ten rows of
+     * numbers; these are the conclusions they support, and two of them
+     * are refusals -- a reader who is not told the channel profile cannot
+     * be named will assume nobody asked.
+     */
+    {
+        struct lte_findings findings;
+        int fi, n = lte_findings_from(&run->stats,
+                                      (double)app->applied.frequency_hz,
+                                      &findings);
+        for (fi = 0; fi < n; fi++)
+            printf("lte-chain-finding %s\n", findings.line[fi]);
+    }
+    {
+        int t;
+        for (t = 0; t < run->tally.count; t++) {
+            const struct lte_cell_sighting *seen = &run->tally.cell[t];
+            printf("lte-chain-cell pci %d looks %d decoded %d %s\n",
+                   seen->pci, seen->looks, seen->decodes,
+                   lte_cell_verdict_name(lte_cell_verdict_for(seen)));
+        }
+    }
+    fflush(stdout);
+}
+
+/* A walk that never got to one. */
+static int chain_without_a_walk(struct app *app, enum startup_reason why) {
+    printf("lte-chain-summary blocks 0 cells 0 decoded 0 agreed 0 reason %s\n",
+           startup_reason_name(why));
+    fflush(stdout);
+    return finish_run(app, is_failure(why));
+}
+
+/*
+ * Walking the LTE chain over a live cell.
+ *
+ * probe-lte-chain does this for a capture, and a capture is two seconds of
+ * one afternoon. What the chain does over a live cell for a minute is a
+ * different question and the one that matters when it is not working: a
+ * cell that decodes in half its blocks and a cell that never decodes look
+ * identical in a single block, and completely different in sixty.
+ *
+ * A stage line per block rather than a verdict. Which stage stops is the
+ * whole diagnosis -- no PSS is a tuning or a band problem, PSS without SSS
+ * was the conjugated-sequence bug, SSS without parity is the broadcast
+ * channel, and parity without a repeat is chance.
+ */
+static int lte_chain_report(struct app *app) {
+    struct chain_report chain;
+    enum block_loop_end end;
+    enum startup_reason why;
+    uint32_t carrier = 0;
+    int earfcn = app->options.earfcn;
+
+    memset(&chain, 0, sizeof(chain));
+    lte_chain_run_reset(&chain.run);
+    chain.limit = app->options.lte_chain_seconds > 0.0
+                      ? app->options.lte_chain_seconds : 30.0;
+    if (app->options.lte_chain_band) {
+        printf("lte-chain scanning band %d\n", app->options.lte_chain_band);
+        fflush(stdout);
+        why = scan_for_carrier(app, app->options.lte_chain_band);
+        if (why != STARTUP_REASON_NONE)
+            return chain_without_a_walk(app, why);
+        earfcn = (int)app->lte.scan.found[0].earfcn;
+    }
+    if (!lte_earfcn_downlink_hz((unsigned int)earfcn, &carrier)) {
+        fprintf(stderr, "EARFCN %d is not a downlink channel\n", earfcn);
+        return finish_run(app, 1);
+    }
+    if (retune_receiver_at_rate(app, carrier, LTE_SAMPLE_RATE_HZ,
+                                app->applied.ppm) < 0) {
+        fprintf(stderr, "%s\n", app->receiver_error);
+        return chain_without_a_walk(app, STARTUP_REASON_NO_TUNE);
+    }
+    printf("lte-chain earfcn %d carrier_hz %u rate %u ppm %g\n", earfcn,
+           carrier, app->applied.sample_rate_hz, app->applied.ppm);
+    printf("# chain <block> pss <corr> <runner_up> n_id_2 <n> timing <sample> "
+           "offset_hz <hz> integer <subcarriers>\n");
+    printf("# chain <block> sss <corr> <runner_up> n_id_1 <n> pci <n> cp "
+           "<normal|extended> half_frame <0|1> from <search|hold>\n");
+    printf("# chain <block> mib ports <n> prb <n> phich <duration> "
+           "<resource> sfn <n> quarter <n> combining <ports>\n");
+    fflush(stdout);
+    chain.began = monotonic_seconds();
+    end = block_loop(app, 1, chain_step, &chain);
+    why = samples_stopped(end) ? STARTUP_REASON_NO_SAMPLES
+          : chain.stuck        ? STARTUP_REASON_NO_TUNE
+                               : STARTUP_REASON_NONE;
+    print_chain_summary(app, &chain.run, why);
+    return finish_run(app, why != STARTUP_REASON_NONE);
+}
+
+struct calibrate_run {
+    struct startup_session_event ev;
+    double limit;
+    int reported;
+};
+
+/* What a turn of the machine had to say. */
+static void print_calibrate_news(struct calibrate_run *c,
+                                 struct startup_session *session) {
+    const struct startup_session_event *ev = &c->ev;
+
+    if (ev->scan_finished && session->arfcn > 0)
+        printf("calibrate checking arfcn %d fcch %.2f\n",
+               session->arfcn, (double)session->arfcn_confidence);
+    if (ev->candidate_rejected)
+        printf("calibrate rejected arfcn %d: %s\n",
+               session->rejected_arfcn, session->rejected_why);
+    if (ev->measure_began && session->verified)
+        printf("calibrate verified arfcn %d bsic %d tone moved "
+               "%+.0f Hz\n", session->arfcn, session->bsic,
+               session->tone_moved_hz);
+    if (ev->scan_finished && session->earfcn > 0 &&
+        session->phase == STARTUP_MEASURE_LTE)
+        printf("calibrate chose earfcn %u cell %d pss %.2f\n",
+               session->earfcn, session->pci, (double)session->pss);
+    if (ev->measure_began) {
+        printf("calibrate measuring expected_hz %u\n", session->expected_hz);
+        /* The budget is the measurement's, not the search's: a scan
+           runs for minutes and would eat the whole of it before a
+           single residual was measured. */
+        startup_session_set_budget(session, c->limit);
+    }
+    if (session->track.measurements > c->reported) {
+        c->reported = session->track.measurements;
+        /* Every measurement, not a summary: the sequence is what shows
+           whether the scatter is the estimator or the crystal. */
+        print_measure(&session->track,
+                      session->expected_hz
+                          ? session->offset_hz /
+                                (double)session->expected_hz * 1e6
+                          : 0.0,
+                      session->quality);
+    }
+    if (ev->finished && session->references >= 2)
+        printf("calibrate cross-check arfcn %d %+g ppm, "
+               "arfcn %d %+g ppm\n", session->first_arfcn,
+               session->first_ppm, session->second_arfcn,
+               session->second_ppm);
+}
+
+static enum block_next calibrate_step(struct app *app,
+                                      const struct block_turn *turn,
+                                      void *run) {
+    struct calibrate_run *c = run;
+    struct startup_session *session = &app->startup.session;
+    struct startup_block block;
+
+    memset(&block, 0, sizeof(block));
+    block.i_samples = app->frame.i_samples;
+    block.q_samples = app->frame.q_samples;
+    block.pair_count = app->frame.pair_count;
+    block.spectrum = app->frame.spectrum_average;
+    block.scratch = app->cal.workspace;
+    block.centre_hz = (double)app->applied.frequency_hz;
+    block.sample_rate = (double)app->applied.sample_rate_hz;
+    startup_session_tick(session, &block, turn->have_spectrum, turn->now,
+                         &c->ev);
+    startup_obey(app, session, &c->ev);
+    print_calibrate_news(c, session);
+    return c->ev.finished ? BLOCK_DONE : BLOCK_WAIT;
+}
+
+/* A calibration that never got to a reference. */
+static int calibrate_without_one(struct app *app, enum startup_reason why) {
+    printf("calibrate-result locked 0 reason %s\n", startup_reason_name(why));
+    fflush(stdout);
+    return finish_run(app, is_failure(why));
+}
+
+/*
+ * A headless calibration. Its own run, like the survey and the band scan,
+ * and for the same reason: the lock gate decides whether a correction may
+ * be applied, and a decision reachable only by somebody clicking Start is
+ * a decision no check can reach (ADR-0012).
+ *
+ * It prints every measurement rather than only the verdict. The verdict is
+ * one bit; the sequence is what shows *why* -- whether the residuals are
+ * converging, and if they are not, whether the scatter is in the estimator
+ * or in the crystal.
+ *
+ * It is the walk the browser's Auto button starts: `startup_session.{c,h}`
+ * owns the sequence and the vocabulary, and this is one of its two adapters,
+ * `startup_runtime.c` being the other.
+ *
+ * **No lease, on purpose**: a headless calibration exits when it is
+ * done, so there is nobody to give the receiver back to. The Viewer's
+ * path borrows because a screen outlives the measurement.
+ */
+static int calibrate_report(struct app *app) {
+    struct startup_session *session = &app->startup.session;
+    struct calibrate_run run;
+    enum block_loop_end end = BLOCK_LOOP_DONE;
+    enum startup_reason why;
+    double began = monotonic_seconds();
+    int started;
+
+    memset(&run, 0, sizeof(run));
+    run.limit = app->options.calibrate_seconds > 0.0
+                    ? app->options.calibrate_seconds : 90.0;
+
+    if (app->options.calibrate == CALIBRATE_AUTO) {
+        /*
+         * The machine's own search: GSM 900 first, an LTE band only if
+         * nothing there carried a broadcast carrier.
+         */
+        started = startup_session_begin(
+            session,
+            (double)gsm_measuring_rate(app->applied.sample_rate_hz),
+            app->applied.ppm,
+            app->device.tune_lower_hz <= SCAN_BAND_LOWER_HZ &&
+                app->device.tune_upper_hz >= SCAN_BAND_UPPER_HZ,
+            selected_band(app), began, &run.ev);
+        printf("calibrate searching, gsm first\n");
+    } else if (app->options.calibrate == CALIBRATE_LTE &&
+               app->options.calibrate_band) {
+        /*
+         * Find something to calibrate against rather than being told --
+         * the decode view's own band scan, because a calibration scan
+         * that quietly did something simpler would find different cells
+         * than the view finds on the same band.
+         */
+        printf("calibrate scanning band %d\n", app->options.calibrate_band);
+        fflush(stdout);
+        why = scan_for_carrier(app, app->options.calibrate_band);
+        if (why != STARTUP_REASON_NONE)
+            return calibrate_without_one(app, why);
+        printf("calibrate chose earfcn %u cell %d pss %.2f\n",
+               app->lte.scan.found[0].earfcn, app->lte.scan.found[0].pci,
+               (double)app->lte.scan.found[0].pss);
+        fflush(stdout);
+        /* The budget is for the calibration, not for finding something to
+           calibrate against: a band scan runs for minutes and would eat
+           the whole of it before a single residual was measured. */
+        began = monotonic_seconds();
+        started = startup_session_measure_lte(
+            session, app->lte.scan.found[0].earfcn, app->applied.ppm,
+            began, &run.ev);
+    } else if (app->options.calibrate == CALIBRATE_LTE) {
+        started = startup_session_measure_lte(
+            session, (unsigned int)app->options.earfcn, app->applied.ppm,
+            began, &run.ev);
+    } else {
+        /*
+         * A named GSM channel, **with the centroid allowed**.
+         *
+         * This is the one place the two adapters genuinely differ, and it
+         * is a real difference rather than a convenience: a search that
+         * chose its own reference refuses a centroid residual, while here
+         * an operator is reading every residual as it arrives and a
+         * reading that keeps moving between bursts is worth having. The
+         * gate already treats the centroid as the weakest source, and
+         * `calibration_track()` is the same state machine either way.
+         */
+        started = startup_session_measure_gsm(
+            session, app->options.arfcn, app->applied.ppm, 1, began,
+            &run.ev);
+    }
+    startup_session_set_budget(session, run.limit);
+
+    if (started < 0) {
+        fprintf(stderr, "%s\n", session->status);
+        return finish_run(app, 1);
+    }
+    printf("calibrate technology %s channel %s expected_hz %u "
+           "applied_ppm %g\n",
+           app->options.calibrate == CALIBRATE_GSM ? "gsm"
+               : app->options.calibrate == CALIBRATE_LTE ? "lte" : "auto",
+           session->arfcn > 0 ? int_text(session->arfcn)
+                              : int_text((int)session->earfcn),
+           session->expected_hz, app->applied.ppm);
+    fflush(stdout);
+
+    startup_obey(app, session, &run.ev);
+    if (!run.ev.finished)
+        end = block_loop(app, 1, calibrate_step, &run);
+    if (session->reason == STARTUP_REASON_NO_TUNE)
+        fprintf(stderr, "%s\n", session->status);
+    why = run.ev.finished || !samples_stopped(end)
+              ? session->reason : STARTUP_REASON_NO_SAMPLES;
+    print_calibrate_result(&session->track, session->phase == STARTUP_LOCKED,
+                           session->suggested_ppm, startup_reason_name(why));
+    return finish_run(app, samples_stopped(end) ||
+                               why == STARTUP_REASON_NO_TUNE);
+}
+
+static enum decode_kind decoder_named(const char *technology) {
+    static const struct {
+        const char *name;
+        enum decode_kind decoder;
+    } decoders[] = {
+        { "gsm", DECODE_GSM }, { "lte", DECODE_LTE }, { "fm", DECODE_FM },
+        { "tetra", DECODE_TETRA }, { "srd", DECODE_SRD },
+    };
+    size_t i;
+
+    for (i = 0; technology && i < sizeof(decoders) / sizeof(decoders[0]); i++)
+        if (strcmp(technology, decoders[i].name) == 0)
+            return decoders[i].decoder;
+    return DECODE_ADSB;
+}
+
+struct acquire_run {
+    double started;
+    enum decode_kind decoder;
+    int recording;              /* one was begun, and the run ends with it */
+};
+
+static enum block_next acquire_step(struct app *app,
+                                    const struct block_turn *turn, void *run) {
+    const struct acquire_run *a = run;
+    double seconds = app->options.duration_seconds;
+    uint64_t bytes = 0;
+    char path[ACQUISITION_PATH_MAX];
+
+    if (turn->have_new && app->options.decode && app->frame.pair_count > 0)
+        print_new_decodes(app, turn->now - a->started, a->decoder);
+    if (a->recording && !acquisition_recording_status(&app->acq, &bytes, path,
+                                                      sizeof(path))) {
+        printf("%s\n", path);
+        return BLOCK_DONE;
+    }
+    return seconds > 0.0 && monotonic_seconds() - a->started >= seconds
+               ? BLOCK_DONE : BLOCK_WAIT;
+}
+
+/* Acquire: decode if asked to, and stop when the recording finishes, the
+   duration elapses, or a signal arrives. Recording tees off inside the
+   acquisition thread, upstream of the display's block slot. */
+static int acquire(struct app *app, double started, int recording) {
+    struct acquire_run run;
+    enum block_loop_end end;
+
+    run.started = started;
+    run.decoder = decoder_named(app->options.technology);
+    run.recording = recording;
+    end = block_loop(app, app->options.decode, acquire_step, &run);
+    if (end == BLOCK_LOOP_ENDED && app->options.decode)
+        fprintf(stderr, "End of capture.\n");
+    /* Short, and still what was asked for as far as the capture goes. */
+    if (recording && end == BLOCK_LOOP_ENDED) {
+        char path[ACQUISITION_PATH_MAX];
+        uint64_t bytes = 0;
+
+        acquisition_recording_status(&app->acq, &bytes, path, sizeof(path));
+        printf("%s\n", path);
+    }
+    if (app->options.decode && run.decoder == DECODE_LTE)
+        print_lte_unfinished(app);
+    if (recording && end == BLOCK_LOOP_STOPPED)
+        fprintf(stderr, "Stopped early; the capture is short but its sidecar "
+                        "records what was written.\n");
+    return finish_run(app, end == BLOCK_LOOP_FAILED);
+}
+
+/* Each is a run of its own: it goes its way, prints what it found, and
+   returns. */
 int run_headless(struct app *app) {
     const char *basename;
     const char *technology;
     int recording_started = 0;
-    int result = 0;
     double started;
 
-    /* Nothing is watching a headless report, so playing a capture at the
-       speed of a receiver buys nothing and costs blocks: the idle poll below is
-       longer than the 65.5 ms a block covers, so the slot overwrites and the same
+    /* Nothing is watching a headless report, so playing a capture at the speed
+       of a receiver buys nothing and costs blocks: one that takes longer to
+       decode than it lasts has the next overwritten in the slot, and the same
        capture decodes a different number of messages each run. Read it whole
-       instead, as fast as this loop can take it. A live receiver keeps the
-       overwriteable slot -- it cannot be asked to wait -- and so does a
+       instead, as fast as `block_loop()` can take it. A live receiver keeps
+       the overwriteable slot -- it cannot be asked to wait -- and so does a
        served capture, which somebody is watching: unpaced it played a third
        faster than real time. */
     if (app->options.file_path && !app->options.serve)
@@ -818,653 +1466,20 @@ int run_headless(struct app *app) {
         fprintf(stderr, "Acquiring headless; Ctrl-C to stop.\n");
     }
 
-    /*
-     * A headless band scan is its own run, like the survey: it retunes its
-     * way across a band and prints what it found. It exists for the same
-     * reason the headless survey does -- the scan is otherwise a button, and
-     * a button is not something a script or an agent can press (ADR-0012).
-     */
-    if (app->options.lte_scan_band) {
-        const struct lte_band *band = NULL;
-        int i, failed;
-
-        sdr_dsp_init(&app->frame.dsp);
-        for (i = 0; i < lte_band_count(); i++)
-            if (lte_band_at(i)->band == app->options.lte_scan_band)
-                band = lte_band_at(i);
-        if (!band || lte_scan_begin(app, app->options.lte_scan_band,
-                                    LTE_SCAN_FOR_OPERATORS,
-                                    monotonic_seconds()) < 0) {
-            if (app->lte.scan.problem[0])
-                fprintf(stderr, "%s\n", app->lte.scan.problem);
-            else
-                fprintf(stderr,
-                        band ? "This receiver does not reach all of LTE "
-                               "band %d.\n"
-                             : "LTE band %d is not one this program knows.\n",
-                        app->options.lte_scan_band);
-            stop_acquisition(app);
-            return -1;
-        }
-        fprintf(stderr, "Scanning band %d (%s): %d channels, about %.0f s.\n",
-                band->band, band->name, lte_scan_count(band),
-                lte_scan_seconds(band));
-        printf("# cell <earfcn> <frequency_hz> <pci> <n_id_1> <n_id_2>"
-               " <pss> <sss_margin> <read|unread>\n"
-               "# sib1 <earfcn> <pci> <read|unread|no-broadcast|out-of-reach|"
-               "refused|unasked> band <n> operator <mcc-mnc>...\n"
-               "# si <earfcn> <pci> sib2 <read|missed|unlisted> offered "
-               "<0|1>... sib24 <read|absent|missed|unlisted> "
-               "<hz>/<band>/<khz>... blocks <sib>/<period_ms>... "
-               "[more|unread]\n");
-        failed = run_lte_scan(app) < 0;
-        for (i = 0; i < app->lte.scan.found_count; i++) {
-            const struct lte_found_cell *found = &app->lte.scan.found[i];
-            printf("cell %u %u %d %d %d %.3f %.3f %s\n", found->earfcn,
-                   found->frequency_hz, found->pci, found->pci / 3,
-                   found->pci % 3, (double)found->pss,
-                   (double)found->sss_margin,
-                   found->read ? "read" : "unread");
-            print_scan_sib1(found);
-        }
-        /* `found` is what survived; `dropped` is what the confirmation pass
-           took away. Reporting only the survivors would hide the difference
-           between a quiet band and a noisy one that argued and lost. */
-        printf("lte-scan band %d channels %d searched %d found %d "
-               "dropped %d\n",
-               band->band, lte_scan_count(band), app->lte.scan.candidate,
-               app->lte.scan.found_count, app->lte.scan.confirm_dropped);
-        fflush(stdout);
-        return stop_acquisition(app) < 0 || failed ? -1 : 0;
-    }
-
+    if (app->options.serve)
+        return finish_run(app, viewer_session_run(app) < 0);
+    sdr_dsp_init(&app->frame.dsp);
+    if (app->options.lte_scan_band)
+        return lte_scan_report(app);
     if (app->options.nr_scan_band)
         return nr_scan_report(app);
-
-    /*
-     * Walking the LTE chain over a live cell.
-     *
-     * probe-lte-chain does this for a capture, and a capture is two seconds of
-     * one afternoon. What the chain does over a live cell for a minute is a
-     * different question and the one that matters when it is not working: a
-     * cell that decodes in half its blocks and a cell that never decodes look
-     * identical in a single block, and completely different in sixty.
-     *
-     * A stage line per block rather than a verdict. Which stage stops is the
-     * whole diagnosis -- no PSS is a tuning or a band problem, PSS without SSS
-     * was the conjugated-sequence bug, SSS without parity is the broadcast
-     * channel, and parity without a repeat is chance.
-     */
-    if (app->options.lte_chain) {
-        double began, limit = app->options.lte_chain_seconds > 0.0
-                                  ? app->options.lte_chain_seconds : 30.0;
-        /*
-         * Everything the run accumulates lives in the shared module now
-         * (`.scratch/deepening/issues/14-*`): the block, cell, decode and
-         * agreement counts, the per-identity tally, the primary's statistics
-         * and the repeated-message rule. They were nine locals here and the
-         * same nine in `scripts/lte_chain_probe.c`, which is how the two
-         * drifted.
-         */
-        struct lte_chain_run run;
-
-        lte_chain_run_reset(&run);
-        uint32_t carrier = 0;
-        int earfcn = app->options.earfcn;
-
-        sdr_dsp_init(&app->frame.dsp);
-        if (app->options.lte_chain_band) {
-            printf("lte-chain scanning band %d\n", app->options.lte_chain_band);
-            fflush(stdout);
-            if (scan_for_carrier(app, app->options.lte_chain_band) < 0) {
-                if (app->lte.scan.problem[0]) {
-                    printf("lte-chain-summary blocks 0 cells 0 decoded 0 "
-                           "agreed 0 reason no-tune\n");
-                    fflush(stdout);
-                }
-                return -1;
-            }
-            if (app->lte.scan.found_count < 1) {
-                printf("lte-chain-summary blocks 0 cells 0 decoded 0 "
-                       "agreed 0 reason no-cell\n");
-                fflush(stdout);
-                return stop_acquisition(app) < 0 ? -1 : 0;
-            }
-            earfcn = (int)app->lte.scan.found[0].earfcn;
-        }
-        if (!lte_earfcn_downlink_hz((unsigned int)earfcn, &carrier)) {
-            fprintf(stderr, "EARFCN %d is not a downlink channel\n", earfcn);
-            return -1;
-        }
-        if (retune_receiver_at_rate(app, carrier, LTE_SAMPLE_RATE_HZ,
-                                    app->applied.ppm) < 0)
-            return -1;
-        printf("lte-chain earfcn %d carrier_hz %u rate %u ppm %g\n", earfcn,
-               carrier, app->applied.sample_rate_hz, app->applied.ppm);
-        printf("# chain <block> pss <corr> <runner_up> n_id_2 <n> timing <sample> "
-               "offset_hz <hz> integer <subcarriers>\n");
-        printf("# chain <block> sss <corr> <runner_up> n_id_1 <n> pci <n> cp "
-               "<normal|extended> half_frame <0|1> from <search|hold>\n");
-        printf("# chain <block> mib ports <n> prb <n> phich <duration> "
-               "<resource> sfn <n> quarter <n> combining <ports>\n");
-        fflush(stdout);
-        began = monotonic_seconds();
-
-        /* A read in progress is let finish; it has a limit of its own. */
-        while (!stop_requested() &&
-               (monotonic_seconds() - began < limit ||
-                lte_sib1_session_borrowing(&app->lte.sib1))) {
-            struct timespec tick = { 0, 5 * 1000000L };
-            struct slot_snapshot snapshot;
-            struct lte_chain_block input;
-            struct lte_chain_result r;
-            struct lte_sib1_sighting seen[LTE_CHAIN_CELLS];
-            int have_new = consume_latest(&app->acq, &snapshot);
-            int verdict, c;
-
-            if (!have_new) {
-                int unstuck = lte_sib1_unstick(app);
-
-                if (unstuck < 0) {
-                    fprintf(stderr, "%s\n", app->receiver_error);
-                    return -1;
-                }
-                print_chain_settled(app, unstuck);
-                nanosleep(&tick, NULL);
-                continue;
-            }
-            process_block(app, monotonic_seconds(), scope_requested_fft_size(app));
-            if (snapshot.worker_failed) {
-                fprintf(stderr, "Acquisition failed: %s\n",
-                        snapshot.worker_error);
-                return -1;
-            }
-            /* A borrowed rate's blocks are for SIB1 and are not walked, so the
-               counts below are of the narrow rate alone. */
-            if (lte_sib1_session_borrowing(&app->lte.sib1)) {
-                print_chain_settled(app, lte_sib1_step(app));
-                continue;
-            }
-            /*
-             * The walk itself is `lte_chain_analysis.{c,h}` and is shared with
-             * `probe-lte-chain` (`.scratch/deepening/issues/14-*`). What stays
-             * here is acquisition, the duration, the stopping policy and the
-             * spelling of every line below -- an adapter formats, it does not
-             * decide.
-             */
-            input.i_samples = app->frame.i_samples;
-            input.q_samples = app->frame.q_samples;
-            input.pair_count = app->frame.pair_count;
-            input.sample_rate_hz = (double)app->applied.sample_rate_hz;
-            input.full_scale = app->device.full_scale;
-            input.place.known = 1;
-            input.place.first_pair = app->acq.raw_first_pair;
-            input.place.carrier_hz = app->applied.frequency_hz;
-            verdict = lte_chain_analyse(&run, &input, &r);
-            if (verdict < 0)
-                continue;   /* too short to look at, and counted as nothing */
-            if (verdict == 0) {
-                printf("chain %lu pss %.3f %.3f n_id_2 %d timing - "
-                       "offset_hz - integer - no-cell\n", run.blocks,
-                       (double)r.primary.pss_correlation,
-                       (double)r.primary.pss_runner_up, r.primary.n_id_2);
-                fflush(stdout);
-                continue;
-            }
-            printf("chain %lu pss %.3f %.3f n_id_2 %d timing %zu offset_hz "
-                   "%.0f integer %d\n", run.blocks,
-                   (double)r.primary.pss_correlation,
-                   (double)r.primary.pss_runner_up, r.primary.n_id_2,
-                   r.primary.subframe0_start, r.primary.frequency_offset_hz,
-                   r.primary.integer_offset);
-            printf("chain %lu sss %.3f %.3f n_id_1 %d pci %d cp %s "
-                   "half_frame %d from %s\n", run.blocks,
-                   (double)r.primary.sss_correlation,
-                   (double)r.primary.sss_runner_up, r.primary.n_id_1,
-                   r.primary.pci,
-                   r.primary.extended_cp ? "extended" : "normal",
-                   r.primary.half_frame,
-                   r.primary_held ? "hold" : "search");
-            for (c = 0; c < r.neighbour_count; c++) {
-                const struct lte_chain_neighbour *n = &r.neighbour[c];
-
-                printf("chain %lu neighbour pci %d n_id_1 %d n_id_2 %d "
-                       "at %+ld pss %.3f sss %.3f rsrp_dbfs %.1f "
-                       "mib %s from %s\n", run.blocks, n->cell.pci, n->cell.n_id_1,
-                       n->cell.n_id_2, n->timing_from_primary,
-                       (double)n->cell.pss_correlation,
-                       (double)n->cell.sss_correlation,
-                       n->have_power ? (double)n->power.rsrp_dbfs : 0.0,
-                       n->mib_decoded ? "yes" : "no",
-                       n->held ? "hold" : "search");
-            }
-            if (r.have_shape)
-                printf("chain %lu channel delay_ns %.0f spread_ns %.0f "
-                       "drift_hz %.0f\n", run.blocks, (double)r.shape.delay_ns,
-                       (double)r.shape.delay_spread_ns,
-                       (double)r.shape.drift_hz);
-            if (r.have_power)
-                printf("chain %lu power rsrp_dbfs %.1f rssi_dbfs %.1f "
-                       "rsrq_db %.1f sinr_db %.1f blocks %d\n", run.blocks,
-                       (double)r.power.rsrp_dbfs, (double)r.power.rssi_dbfs,
-                       (double)r.power.rsrq_db, (double)r.power.sinr_db,
-                       r.power.resource_blocks);
-            if (r.have_mib) {
-                /* The resource as the standard names it -- 1/6, 1/2, 1, 2 --
-                   not the raw count of sixths, which reads as a different
-                   number entirely. */
-                const char *res =
-                    lte_phich_resource_name(r.mib.phich_resource_sixths);
-                printf("chain %lu mib ports %d prb %d phich %s %s sfn %d "
-                       "quarter %d combining %d\n", run.blocks,
-                       r.mib.antenna_ports, r.mib.bandwidth_prb,
-                       r.mib.phich_extended ? "extended" : "normal",
-                       res ? res : "?", r.mib.system_frame_number,
-                       r.mib.quarter, r.mib_ports_combined);
-            }
-            fflush(stdout);
-            lte_sib1_session_observe_all(&app->lte.sib1,
-                                         app->applied.frequency_hz, seen,
-                                         lte_chain_sightings(&r, seen));
-            print_chain_settled(app, lte_sib1_step(app));
-        }
-        /*
-         * `decoded` and `agreed`, not `parity` and `messages`.
-         *
-         * This line said "messages" for the agreement count while the
-         * per-identity line below said "messages" for the number of blocks
-         * whose broadcast decoded -- two different quantities sharing a word
-         * in one report. `decoded` now means the same thing in both.
-         */
-        printf("lte-chain-summary blocks %lu cells %lu decoded %lu agreed "
-               "%lu held %lu\n", run.blocks, run.cells, run.decoded,
-               run.agreed, run.held);
-        /*
-         * And a verdict per identity, which the per-block lines cannot give.
-         * Seeing an identity often is not evidence that it is a cell: the
-         * search repeats its mistakes, so a sidelobe reported every block
-         * looks exactly like a neighbour. What cannot be repeated into
-         * existence is a broadcast channel scrambled with that identity and
-         * checked by a CRC.
-         */
-        /*
-         * What each measurement did over the run. The statistics belong to
-         * whichever cell was last seen -- lte_stats_for_cell clears them when
-         * the identity changes, so on a carrier that alternates these
-         * describe the survivor and the `blocks` count says how few that was.
-         */
-        if (run.stats.valid) {
-            static const struct {
-                const char *name;
-                size_t offset;
-                const char *format;
-            } columns[] = {
-                { "freq_khz", offsetof(struct lte_cell_stats, frequency_khz),
-                  "%+.2f" },
-                { "pss", offsetof(struct lte_cell_stats, pss), "%.3f" },
-                { "sss", offsetof(struct lte_cell_stats, sss), "%.3f" },
-                { "rsrp_dbfs", offsetof(struct lte_cell_stats, rsrp_dbfs),
-                  "%.1f" },
-                { "rsrq_db", offsetof(struct lte_cell_stats, rsrq_db), "%.1f" },
-                { "sinr_db", offsetof(struct lte_cell_stats, sinr_db), "%.1f" },
-                { "delay_ns", offsetof(struct lte_cell_stats, delay_ns),
-                  "%+.0f" },
-                { "spread_ns", offsetof(struct lte_cell_stats, spread_ns),
-                  "%.0f" },
-                { "drift_hz", offsetof(struct lte_cell_stats, drift_hz),
-                  "%+.0f" },
-                { "ports", offsetof(struct lte_cell_stats, ports), "%.2f" }
-            };
-            unsigned c;
-            for (c = 0; c < sizeof(columns) / sizeof(columns[0]); c++) {
-                const struct lte_stat *st =
-                    (const struct lte_stat *)((const char *)&run.stats +
-                                              columns[c].offset);
-                char line[160];
-                int n;
-                if (!st->count)
-                    continue;
-                n = snprintf(line, sizeof(line),
-                             "lte-chain-stat pci %d %s min ", run.stats.pci,
-                             columns[c].name);
-                n += snprintf(line + n, sizeof(line) - (size_t)n,
-                              columns[c].format, (double)st->min);
-                n += snprintf(line + n, sizeof(line) - (size_t)n, " mean ");
-                n += snprintf(line + n, sizeof(line) - (size_t)n,
-                              columns[c].format,
-                              (double)lte_stat_mean(st));
-                n += snprintf(line + n, sizeof(line) - (size_t)n, " max ");
-                n += snprintf(line + n, sizeof(line) - (size_t)n,
-                              columns[c].format, (double)st->max);
-                snprintf(line + n, sizeof(line) - (size_t)n, " blocks %lu",
-                         st->count);
-                printf("%s\n", line);
-            }
-        }
-        /*
-         * And what the run amounts to. The statistics above are ten rows of
-         * numbers; these are the conclusions they support, and two of them
-         * are refusals -- a reader who is not told the channel profile cannot
-         * be named will assume nobody asked.
-         */
-        {
-            struct lte_findings findings;
-            int fi, n = lte_findings_from(&run.stats,
-                                          (double)app->applied.frequency_hz,
-                                          &findings);
-            for (fi = 0; fi < n; fi++)
-                printf("lte-chain-finding %s\n", findings.line[fi]);
-        }
-        {
-            int t;
-            for (t = 0; t < run.tally.count; t++) {
-                const struct lte_cell_sighting *seen = &run.tally.cell[t];
-                printf("lte-chain-cell pci %d looks %d decoded %d %s\n",
-                       seen->pci, seen->looks, seen->decodes,
-                       lte_cell_verdict_name(lte_cell_verdict_for(seen)));
-            }
-        }
-        fflush(stdout);
-        if (stop_acquisition(app) < 0)
-            return -1;
-        return 0;
-    }
-
-    /*
-     * A headless calibration. Its own run, like the survey and the band scan,
-     * and for the same reason: the lock gate decides whether a correction may
-     * be applied, and a decision reachable only by somebody clicking Start is
-     * a decision no check can reach (ADR-0012).
-     *
-     * It prints every measurement rather than only the verdict. The verdict is
-     * one bit; the sequence is what shows *why* -- whether the residuals are
-     * converging, and if they are not, whether the scatter is in the estimator
-     * or in the crystal.
-     */
+    if (app->options.lte_chain)
+        return lte_chain_report(app);
     if (app->options.calibrate == CALIBRATE_GPS)
         return calibrate_on_gps(app);
-    if (app->options.calibrate) {
-        /*
-         * The same walk the browser's Auto button starts, printed.
-         *
-         * `startup_session.{c,h}` owns the sequence and the vocabulary; this
-         * is one of its two adapters and `startup_runtime.c` is the other. The
-         * walk was written out twice before, once here and once there, which
-         * is how `--lte-chain` and `probe-lte-chain` drifted twice before
-         * `lte_chain_analysis` was extracted -- the same lesson, applied
-         * before the drift rather than after it
-         * (.scratch/startup-installation/issues/06-*).
-         *
-         * **No lease, on purpose**: a headless calibration exits when it is
-         * done, so there is nobody to give the receiver back to. The Viewer's
-         * path borrows because a screen outlives the measurement.
-         */
-        struct startup_session *session = &app->startup.session;
-        struct startup_session_event ev;
-        double began = monotonic_seconds();
-        double limit = app->options.calibrate_seconds > 0.0
-                           ? app->options.calibrate_seconds : 90.0;
-        int reported = 0;
-        int started;
-
-        sdr_dsp_init(&app->frame.dsp);
-
-        if (app->options.calibrate == CALIBRATE_AUTO) {
-            /*
-             * The machine's own search: GSM 900 first, an LTE band only if
-             * nothing there carried a broadcast carrier.
-             */
-            started = startup_session_begin(
-                session,
-                (double)gsm_measuring_rate(app->applied.sample_rate_hz),
-                app->applied.ppm,
-                app->device.tune_lower_hz <= SCAN_BAND_LOWER_HZ &&
-                    app->device.tune_upper_hz >= SCAN_BAND_UPPER_HZ,
-                selected_band(app), began, &ev);
-            printf("calibrate searching, gsm first\n");
-        } else if (app->options.calibrate == CALIBRATE_LTE &&
-                   app->options.calibrate_band) {
-            /*
-             * Find something to calibrate against rather than being told --
-             * the decode view's own band scan, because a calibration scan
-             * that quietly did something simpler would find different cells
-             * than the view finds on the same band.
-             */
-            printf("calibrate scanning band %d\n", app->options.calibrate_band);
-            fflush(stdout);
-            if (scan_for_carrier(app, app->options.calibrate_band) < 0) {
-                if (app->lte.scan.problem[0]) {
-                    printf("calibrate-result locked 0 reason no-tune\n");
-                    fflush(stdout);
-                }
-                return -1;
-            }
-            if (app->lte.scan.found_count < 1) {
-                printf("calibrate-result locked 0 reason no-cell\n");
-                fflush(stdout);
-                return stop_acquisition(app) < 0 ? -1 : 0;
-            }
-            /* Strongest first, so the head of the list is the best reference
-               the band has to offer. */
-            printf("calibrate chose earfcn %u cell %d pss %.2f\n",
-                   app->lte.scan.found[0].earfcn, app->lte.scan.found[0].pci,
-                   (double)app->lte.scan.found[0].pss);
-            fflush(stdout);
-            /* The budget is for the calibration, not for finding something to
-               calibrate against: a band scan runs for minutes and would eat
-               the whole of it before a single residual was measured. */
-            began = monotonic_seconds();
-            started = startup_session_measure_lte(
-                session, app->lte.scan.found[0].earfcn, app->applied.ppm,
-                began, &ev);
-        } else if (app->options.calibrate == CALIBRATE_LTE) {
-            started = startup_session_measure_lte(
-                session, (unsigned int)app->options.earfcn, app->applied.ppm,
-                began, &ev);
-        } else {
-            /*
-             * A named GSM channel, **with the centroid allowed**.
-             *
-             * This is the one place the two adapters genuinely differ, and it
-             * is a real difference rather than a convenience: a search that
-             * chose its own reference refuses a centroid residual, while here
-             * an operator is reading every residual as it arrives and a
-             * reading that keeps moving between bursts is worth having. The
-             * gate already treats the centroid as the weakest source, and
-             * `calibration_track()` is the same state machine either way.
-             */
-            started = startup_session_measure_gsm(
-                session, app->options.arfcn, app->applied.ppm, 1, began, &ev);
-        }
-        startup_session_set_budget(session, limit);
-
-        if (started < 0) {
-            fprintf(stderr, "%s\n", session->status);
-            return -1;
-        }
-        printf("calibrate technology %s channel %s expected_hz %u "
-               "applied_ppm %g\n",
-               app->options.calibrate == CALIBRATE_GSM ? "gsm"
-                   : app->options.calibrate == CALIBRATE_LTE ? "lte" : "auto",
-               session->arfcn > 0 ? int_text(session->arfcn)
-                                  : int_text((int)session->earfcn),
-               session->expected_hz, app->applied.ppm);
-        fflush(stdout);
-
-        startup_obey(app, session, &ev);
-        if (ev.finished)
-            fprintf(stderr, "%s\n", session->status);
-        while (!stop_requested() && !ev.finished) {
-            struct timespec tick = { 0, 5 * 1000000L };
-            struct slot_snapshot snapshot;
-            struct startup_block block;
-            int have_new;
-            double now;
-
-            have_new = consume_latest(&app->acq, &snapshot);
-            now = monotonic_seconds();
-            if (have_new)
-                process_block(app, now - began, scope_requested_fft_size(app));
-            if (snapshot.worker_failed) {
-                fprintf(stderr, "Acquisition failed: %s\n",
-                        snapshot.worker_error);
-                return -1;
-            }
-
-            memset(&block, 0, sizeof(block));
-            block.i_samples = app->frame.i_samples;
-            block.q_samples = app->frame.q_samples;
-            block.pair_count = app->frame.pair_count;
-            block.spectrum = app->frame.spectrum_average;
-            block.scratch = app->cal.workspace;
-            block.centre_hz = (double)app->applied.frequency_hz;
-            block.sample_rate = (double)app->applied.sample_rate_hz;
-            startup_session_tick(session, &block,
-                                 have_new && app->frame.spectrum_ready, now,
-                                 &ev);
-            startup_obey(app, session, &ev);
-            if (ev.scan_finished && session->arfcn > 0)
-                printf("calibrate checking arfcn %d fcch %.2f\n",
-                       session->arfcn, (double)session->arfcn_confidence);
-            if (ev.candidate_rejected)
-                printf("calibrate rejected arfcn %d: %s\n",
-                       session->rejected_arfcn, session->rejected_why);
-            if (ev.measure_began && session->verified)
-                printf("calibrate verified arfcn %d bsic %d tone moved "
-                       "%+.0f Hz\n", session->arfcn, session->bsic,
-                       session->tone_moved_hz);
-            if (ev.scan_finished && session->earfcn > 0 &&
-                session->phase == STARTUP_MEASURE_LTE)
-                printf("calibrate chose earfcn %u cell %d pss %.2f\n",
-                       session->earfcn, session->pci, (double)session->pss);
-            if (ev.measure_began) {
-                printf("calibrate measuring expected_hz %u\n",
-                       session->expected_hz);
-                /* The budget is the measurement's, not the search's: a scan
-                   runs for minutes and would eat the whole of it before a
-                   single residual was measured. */
-                began = monotonic_seconds();
-                startup_session_set_budget(session, limit);
-            }
-            if (session->track.measurements > reported) {
-                reported = session->track.measurements;
-                /* Every measurement, not a summary: the sequence is what shows
-                   whether the scatter is the estimator or the crystal. */
-                print_measure(&session->track,
-                              session->expected_hz
-                                  ? session->offset_hz /
-                                        (double)session->expected_hz * 1e6
-                                  : 0.0,
-                              session->quality);
-            }
-            if (ev.finished) {
-                if (session->references >= 2)
-                    printf("calibrate cross-check arfcn %d %+g ppm, "
-                           "arfcn %d %+g ppm\n", session->first_arfcn,
-                           session->first_ppm, session->second_arfcn,
-                           session->second_ppm);
-                break;
-            }
-            if (!have_new)
-                nanosleep(&tick, NULL);
-        }
-        print_calibrate_result(&session->track,
-                               session->phase == STARTUP_LOCKED,
-                               session->suggested_ppm,
-                               startup_reason_name(session->reason));
-        if (stop_acquisition(app) < 0)
-            return -1;
-        return 0;
-    }
-
-    /* A headless survey is its own run: it sweeps, prints, and returns, rather
-       than sharing the block loop below with a decode. */
-    if (app->options.survey_report) {
-        int survey_result;
-
-        sdr_dsp_init(&app->frame.dsp);
-        survey_result = survey_report_run(app);
-        if (stop_acquisition(app) < 0)
-            survey_result = -1;
-        return survey_result;
-    }
-
-    if (app->options.serve) {
-        int serve_result = viewer_session_run(app);
-
-        if (stop_acquisition(app) < 0)
-            serve_result = -1;
-        return serve_result;
-    }
-
-    enum decode_kind decoder = DECODE_ADSB;
-    if (app->options.technology &&
-        strcmp(app->options.technology, "gsm") == 0)
-        decoder = DECODE_GSM;
-    else if (app->options.technology &&
-             strcmp(app->options.technology, "lte") == 0)
-        decoder = DECODE_LTE;
-    else if (app->options.technology &&
-             strcmp(app->options.technology, "fm") == 0)
-        decoder = DECODE_FM;
-    else if (app->options.technology &&
-             strcmp(app->options.technology, "tetra") == 0)
-        decoder = DECODE_TETRA;
-    else if (app->options.technology &&
-             strcmp(app->options.technology, "srd") == 0)
-        decoder = DECODE_SRD;
-    if (app->options.decode)
-        sdr_dsp_init(&app->frame.dsp);
-
-    while (!stop_requested()) {
-        /* A block may last only 4 ms, and one is lost if another comes. */
-        struct timespec tick = { 0, app->options.decode ? 1000000L
-                                                        : 100 * 1000000L };
-        struct slot_snapshot snapshot;
-        uint64_t bytes = 0;
-        char path[ACQUISITION_PATH_MAX];
-        int recording = acquisition_recording_status(&app->acq, &bytes, path,
-                                                     sizeof(path));
-
-        int have_new = consume_latest(&app->acq, &snapshot);
-        if (have_new && app->options.decode) {
-            double now = monotonic_seconds() - started;
-            /* The spectrum is not needed to decode -- process_block's return
-               only says whether it updated -- but the magnitudes and centred
-               I/Q it fills in are. */
-            process_block(app, now, scope_requested_fft_size(app));
-            if (app->frame.pair_count > 0)
-                print_new_decodes(app, now, decoder);
-        }
-        if (snapshot.worker_failed) {
-            fprintf(stderr, "Acquisition failed: %s\n", snapshot.worker_error);
-            result = -1;
-            break;
-        }
-        if (snapshot.worker_done && !recording) {
-            if (app->options.decode)
-                fprintf(stderr, "End of capture.\n");
-            break;
-        }
-        if (recording_started && !recording) {
-            printf("%s\n", path);
-            break;
-        }
-        if (app->options.duration_seconds > 0.0 &&
-            monotonic_seconds() - started >= app->options.duration_seconds)
-            break;
-        /* Only idle when there was nothing to do: a capture being decoded
-           delivers blocks as fast as the pacer allows, and sleeping through
-           them would drop the ones the slot overwrites. */
-        if (!have_new)
-            nanosleep(&tick, NULL);
-    }
-    if (app->options.decode && decoder == DECODE_LTE)
-        print_lte_unfinished(app);
-    if (recording_started && stop_requested())
-        fprintf(stderr, "Stopped early; the capture is short but its sidecar "
-                        "records what was written.\n");
-    if (stop_acquisition(app) < 0)
-        result = -1;
-    return result;
+    if (app->options.calibrate)
+        return calibrate_report(app);
+    if (app->options.survey_report)
+        return finish_run(app, survey_report_run(app) < 0);
+    return acquire(app, started, recording_started);
 }

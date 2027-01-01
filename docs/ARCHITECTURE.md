@@ -40,7 +40,7 @@ flowchart LR
     acq --> ring[iq_ring.c<br/>retrospective raw I/Q]
     acq --> record[raw recording<br/>plus capture sidecar]
 
-    slot -->|consume_latest| loop[viewer_session.c or headless_run.c<br/>serve or headless loop]
+    slot -->|consume_latest| loop[viewer_session.c or block_loop.c<br/>serve loop or a scripted run's]
     profile --> frame[signal_frame.c<br/>one converted and measured block]
     loop --> frame
     frame --> probe[Probe measurements<br/>and survey]
@@ -74,7 +74,8 @@ flowchart TD
     source --> mode{command}
 
     mode -->|web| serve[viewer_session.c<br/>serve loop]
-    mode -->|headless| headless[headless_run.c and survey_report.c]
+    mode -->|headless| headless[headless_run.c and survey_report.c<br/>a step and a report each]
+    headless --> blockLoop[block_loop.c<br/>take, process, stop]
 
     browser[web/ in a browser] -->|Viewer command| command[viewer_command.c]
     command --> serve

@@ -27,6 +27,11 @@ _Avoid_: RTL-SDR receiver, LTE antenna port, signal source
 A recording of raw samples that can stand in for a live receiver during repeatable, hardware-free inspection.
 _Avoid_: Fixture, decoded data
 
+**Scripted run**:
+One headless command that goes its way with nobody watching, prints a report,
+and exits with whether it got there.
+_Avoid_: Batch job, headless mode
+
 **I/Q pair**:
 One in-phase sample and one quadrature sample representing a single instant in the acquired signal.
 _Avoid_: Pixel, message bit

@@ -155,6 +155,9 @@ enum startup_reason {
     STARTUP_REASON_TIMEOUT,
     STARTUP_REASON_NO_TUNE,
     STARTUP_REASON_SKIPPED,
+    /* The source failed or ended first. A scripted run's to say: the machine
+       only sees that no block came. */
+    STARTUP_REASON_NO_SAMPLES,
     /*
      * Two references measured this crystal and did not agree.
      *

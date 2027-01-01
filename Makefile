@@ -141,7 +141,7 @@ CORE_SRC=$(SRC)/runtime/installation.c $(SRC)/runtime/backend_rtlsdr.c $(SRC)/ru
 	$(SRC)/runtime/acquisition.c $(SRC)/core/iq_ring.c $(SRC)/runtime/options.c \
 	$(SRC)/runtime/config.c $(SRC)/runtime/site_history.c $(SRC)/runtime/survey_record.c \
 	$(SRC)/tech/lte_chain_analysis.c $(SRC)/core/signal_frame.c $(SRC)/runtime/receiver_runtime.c \
-	$(SRC)/runtime/frame_advance.c $(SRC)/runtime/app_runtime.c \
+	$(SRC)/runtime/frame_advance.c $(SRC)/runtime/block_loop.c $(SRC)/runtime/app_runtime.c \
 	$(SRC)/runtime/receiver_borrow.c $(SRC)/runtime/drift_check.c \
 	$(SRC)/app/headless_run.c $(SRC)/runtime/receiver_view_model.c $(SRC)/runtime/scope_view_model.c \
 	$(SRC)/runtime/scope_charts.c \
@@ -163,7 +163,7 @@ CORE_HDR=$(SRC)/core/ppm.h $(SRC)/model/si_list.h $(SRC)/runtime/options.h $(SRC
 	$(SRC)/core/clock_chain.h $(SRC)/tech/lte_chain_analysis.h $(SRC)/core/survey_carrier.h \
 	$(SRC)/core/survey_confirm.h $(SRC)/runtime/site_history.h $(SRC)/runtime/survey_store.h \
 	$(SRC)/runtime/survey_record.h $(SRC)/core/signal_frame.h $(SRC)/runtime/receiver_runtime.h \
-	$(SRC)/runtime/frame_advance.h $(SRC)/model/receiver_view_model.h $(SRC)/runtime/receiver_clock.h $(SRC)/runtime/gps_reference.h $(SRC)/core/nmea.h $(SRC)/model/scope_view_model.h $(SRC)/model/scope_charts.h \
+	$(SRC)/runtime/frame_advance.h $(SRC)/runtime/block_loop.h $(SRC)/model/receiver_view_model.h $(SRC)/runtime/receiver_clock.h $(SRC)/runtime/gps_reference.h $(SRC)/core/nmea.h $(SRC)/model/scope_view_model.h $(SRC)/model/scope_charts.h \
 	$(SRC)/model/survey_view_model.h $(SRC)/model/band_plan_view.h $(SRC)/model/site_seen.h $(SRC)/model/survey_tuning.h \
 	$(SRC)/model/fm_view_model.h $(SRC)/model/gsm_view_model.h $(SRC)/model/adsb_view_model.h $(SRC)/model/tetra_view_model.h $(SRC)/model/srd_view_model.h $(SRC)/model/lte_view_model.h $(SRC)/model/nr_view_model.h $(SRC)/model/settings_view_model.h $(SRC)/model/calibration_view_model.h $(SRC)/runtime/runtime.h $(SRC)/server/websocket.h \
 	$(SRC)/server/viewer_link.h $(SRC)/server/viewer_message.h \
@@ -281,6 +281,28 @@ check-loop-watch: $(TESTS)/loop_watch_test.c $(TESTS)/check.h \
 	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -I$(TESTS) -o $(BUILD)/loop_watch_test \
 		$(TESTS)/loop_watch_test.c -lm
 	$(Q)./$(BUILD)/loop_watch_test
+
+# The loop under every scripted run, over a made-up source.
+check-block-loop: $(TESTS)/block_loop_test.c $(TESTS)/check.h \
+		$(SRC)/runtime/block_loop.c $(SRC)/runtime/block_loop.h $(SRC)/runtime/app.h
+	@mkdir -p $(BUILD)
+	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -I$(TESTS) -o $(BUILD)/block_loop_test \
+		$(TESTS)/block_loop_test.c $(SRC)/runtime/block_loop.c -lm
+	$(Q)./$(BUILD)/block_loop_test
+
+# Every scripted run, whole, over a receiver that fails or refuses: what each
+# reports and what it exits with. It links the program but its server, at -O0
+# because building that is most of what this costs.
+check-scripted-runs: $(TESTS)/scripted_runs_test.c $(TESTS)/check.h \
+		$(TESTS)/fake_backend.c $(TESTS)/fake_backend.h \
+		$(CORE_SRC) $(CORE_HDR) $(DSP_SRC) $(DSP_HDR)
+	@mkdir -p $(BUILD)
+	$(Q)$(CC) $(CFLAGS) -O0 -Wno-format-truncation $(SRC_INC) -I$(TESTS) -pthread \
+		-o $(BUILD)/scripted_runs_test \
+		$(TESTS)/scripted_runs_test.c $(TESTS)/fake_backend.c \
+		$(filter-out $(SRC)/server/%,$(CORE_SRC)) $(DSP_SRC) \
+		$(LDFLAGS) $(LDLIBS) -pthread
+	$(Q)./$(BUILD)/scripted_runs_test
 
 check-frame-advance: $(TESTS)/frame_advance_test.c $(TESTS)/check.h \
 		$(SRC)/runtime/fm_runtime.c $(SRC)/tech/fm_session.c $(SRC)/tech/fm_dsp.c \
@@ -1388,7 +1410,7 @@ check-receiver-lease: $(TESTS)/receiver_lease_test.c $(TESTS)/check.h \
 #
 #   for r in $(CHECK_UNITS); do /usr/bin/time -f "%e $$r" $(MAKE) $$r; done
 #
-CHECK_UNITS=check-signal-probe check-layers check-no-graphics check-signal-frame check-receiver-runtime check-frame-advance check-viewer-session check-loop-watch check-scope-view-model check-receiver-view-model check-gsm-view-model check-adsb-view-model check-tetra-view-model check-srd-view-model check-lte-view-model check-settings-view-model check-settings-apply check-gps-calibration check-calibration-view-model check-survey-view-model check-fm-view-model check-web-layout check-websocket check-viewer-link check-viewer-message check-json-writer check-process-cpu check-viewer-command check-tetra-session check-lte-dsp \
+CHECK_UNITS=check-signal-probe check-scripted-runs check-layers check-no-graphics check-signal-frame check-receiver-runtime check-frame-advance check-block-loop check-viewer-session check-loop-watch check-scope-view-model check-receiver-view-model check-gsm-view-model check-adsb-view-model check-tetra-view-model check-srd-view-model check-lte-view-model check-settings-view-model check-settings-apply check-gps-calibration check-calibration-view-model check-survey-view-model check-fm-view-model check-web-layout check-websocket check-viewer-link check-viewer-message check-json-writer check-process-cpu check-viewer-command check-tetra-session check-lte-dsp \
 	check-fm-dsp check-lte-mib check-gsm-session check-fm-session \
 	check-lte-session check-survey-session check-startup-session check-startup-runtime \
 	check-gsm-dsp check-rds \

@@ -23,6 +23,7 @@ const char *startup_reason_name(enum startup_reason reason) {
     case STARTUP_REASON_TIMEOUT:  return "timeout";
     case STARTUP_REASON_NO_TUNE:  return "no-tune";
     case STARTUP_REASON_SKIPPED:  return "skipped";
+    case STARTUP_REASON_NO_SAMPLES: return "no-samples";
     case STARTUP_REASON_DISAGREE: return "references-disagree";
     default:                      return "none";
     }

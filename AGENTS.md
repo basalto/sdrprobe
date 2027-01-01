@@ -557,9 +557,12 @@ C sources and headers live in `src/`; hardware-free DSP test sources live in
   reaches a file.
 - `src/runtime/survey_report.c` — the other adapter, printing the same machine for
   `--survey`, `--survey-confirm`, `--survey-watch` and `--survey-save`. One
-  `while` loop for the sweep, the pass and the measurement, because the
-  session makes them one machine; the two shapes it replaced were the same
-  loop written twice with different bugs.
+  step for the sweep, the pass and the measurement, because the session makes
+  them one machine.
+- `src/runtime/block_loop.c` — the loop under every scripted run: take a block,
+  process it, hand it to the run's step, and stop when the step is done, the
+  source fails or ends, or on Ctrl-C. `check-scripted-runs` holds what each run
+  then says and exits with.
 - `src/runtime/receiver_runtime.{c,h}` — changing what the receiver is doing, as a
   transaction that either takes or leaves it where it was found: stop, apply,
   flush, read back, restart, with a rollback at every step. It **borrows** rather than owns -- the applied state stays

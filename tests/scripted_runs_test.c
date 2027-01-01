@@ -1,0 +1,261 @@
+#define _POSIX_C_SOURCE 200809L
+
+#include "check.h"
+#include "fake_backend.h"
+
+#include "runtime/app.h"
+#include "runtime/runtime.h"
+#include "server/viewer_session.h"
+
+#include <pthread.h>
+#include <stdatomic.h>
+#include <time.h>
+#include <unistd.h>
+
+/*
+ * Every scripted run, whole, on a receiver that fails part of the way or will
+ * not tune: whether each says what it had got to, and whether what it exits
+ * with agrees. The program is all here but its server and its `main()`.
+ */
+
+static struct app app;
+static struct device_backend backend;
+static atomic_int blocks_left, stopping;
+static char printed[65536];
+
+/* Not one of these. */
+int viewer_session_run(struct app *a) { (void)a; return -1; }
+
+/* Noise, far faster than a receiver has it, until there is none left. */
+static int noise_stream(struct device_session *s, device_block_fn cb,
+                        void *ctx, uint32_t length) {
+    static unsigned char block[SAMPLE_BLOCK_BYTES_MAX];
+    const struct timespec pause = { 0, 2000000L };
+    unsigned random = 1;
+    uint32_t i;
+
+    (void)s;
+    for (i = 0; i < length; i++) {
+        random = random * 1103515245u + 12345u;
+        block[i] = (unsigned char)(112 + (random >> 16) % 32);
+    }
+    while (!atomic_load(&stopping)) {
+        if (atomic_fetch_sub(&blocks_left, 1) <= 0)
+            return -1;
+        cb(ctx, block, length);
+        nanosleep(&pause, NULL);
+    }
+    atomic_store(&stopping, 0);
+    return 0;
+}
+
+static int noise_stop(struct device_session *s) {
+    (void)s;
+    atomic_store(&stopping, 1);
+    return 0;
+}
+
+/* A receiver that reaches what an LTE and a 5G scan ask for, with this many
+   blocks in it. */
+static void plug_in(int blocks) {
+    memset(&app, 0, sizeof(app));
+    backend = *fake_backend();
+    backend.stream = noise_stream;
+    backend.stop = noise_stop;
+    atomic_store(&blocks_left, blocks);
+    atomic_store(&stopping, 0);
+    acquisition_init(&app.acq);
+    app.source.backend = &backend;
+    backend.open(&app.source, 0, &app.device);
+    app.device.tune_upper_hz = 6e9;
+    app.device.rate_max_hz = 61440000;
+    app.receiver_mode = 1;
+    receiver_lease_reset(&app.lease);
+    view_gsm_defaults(&app);
+    view_lte_defaults(&app);
+    view_survey_defaults(&app);
+    app.applied.frequency_hz = 100000000;
+    app.applied.sample_rate_hz = 2000000;
+}
+
+/* What `main()` does around it, with what it prints kept. */
+static int run(void) {
+    FILE *kept = tmpfile();
+    int out, err, result;
+    size_t got;
+
+    fflush(stdout);
+    fflush(stderr);
+    out = dup(STDOUT_FILENO);
+    err = dup(STDERR_FILENO);
+    dup2(fileno(kept), STDOUT_FILENO);
+    dup2(fileno(kept), STDERR_FILENO);
+    result = run_headless(&app);
+    fflush(stdout);
+    fflush(stderr);
+    dup2(out, STDOUT_FILENO);
+    dup2(err, STDERR_FILENO);
+    close(out);
+    close(err);
+    if (app.acq.worker_started) {
+        request_worker_stop(&app.acq);
+        atomic_store(&stopping, 1);
+        pthread_join(app.acq.worker, NULL);
+    }
+    acquisition_destroy(&app.acq);
+    rewind(kept);
+    got = fread(printed, 1, sizeof(printed) - 1, kept);
+    printed[got] = '\0';
+    fclose(kept);
+    return result;
+}
+
+static void check_run(const char *what, int exits, const char *says) {
+    int result = run();
+
+    check_msg(result == exits, "%s: exits %d, not %d\n", what, result, exits);
+    check_msg(strstr(printed, says) != NULL, "%s: does not say \"%s\" in:\n%s",
+              what, says, printed);
+}
+
+static void gps_with_a_fix(void) {
+    struct fake_device *f = fake_backend_state();
+
+    f->has_clock = 1;
+    f->clock.external = f->clock.locked = 1;
+    f->clock.has_gps = f->clock.gps_answered = f->clock.gps_fix = 1;
+    f->clock.has_pulse = 1;
+}
+
+static void as_lte_scan(void) { app.options.lte_scan_band = 20; }
+static void as_nr_scan(void) { app.options.nr_scan_band = 78; }
+
+static void as_lte_chain(void) {
+    app.options.lte_chain = 1;
+    app.options.earfcn = 6200;
+    app.options.lte_chain_seconds = 20.0;
+}
+
+static void as_lte_chain_band(void) {
+    app.options.lte_chain = 1;
+    app.options.lte_chain_band = 20;
+}
+
+static void as_calibrate_gsm(void) {
+    app.options.calibrate = CALIBRATE_GSM;
+    app.options.arfcn = 69;
+    app.options.calibrate_seconds = 20.0;
+}
+
+static void as_calibrate_auto(void) { app.options.calibrate = CALIBRATE_AUTO; }
+
+static void as_calibrate_band(void) {
+    app.options.calibrate = CALIBRATE_LTE;
+    app.options.calibrate_band = 20;
+}
+
+static void as_calibrate_gps(void) {
+    app.options.calibrate = CALIBRATE_GPS;
+    app.options.calibrate_seconds = 20.0;
+    gps_with_a_fix();
+}
+
+static void as_survey(void) {
+    app.options.survey_report = 1;
+    app.options.survey_seen = 1;
+    app.options.survey_from_hz = 88000000;
+    app.options.survey_to_hz = 108000000;
+    app.options.survey_dwell_seconds = 0.1;
+}
+
+static void as_decode(void) {
+    app.options.decode = 1;
+    app.options.technology = "adsb";
+}
+
+/* One failure rule: what it had is reported, and it exits 1. */
+static void test_a_receiver_that_fails(void) {
+    static const struct {
+        const char *name;
+        void (*as)(void);
+        const char *report;
+    } runs[] = {
+        { "--lte-scan", as_lte_scan, "lte-scan band 20 channels" },
+        { "--nr-scan", as_nr_scan, "Scanning 5G band 78" },
+        { "--lte-chain", as_lte_chain, "held 0 reason no-samples" },
+        { "--lte-chain-band", as_lte_chain_band, "reason no-samples" },
+        { "--calibrate gsm", as_calibrate_gsm, "reason no-samples" },
+        { "--calibrate auto", as_calibrate_auto, "reason no-samples" },
+        { "--calibrate-band", as_calibrate_band, "reason no-samples" },
+        { "--calibrate gps", as_calibrate_gps, "reason no-samples" },
+        { "--survey", as_survey, "survey candidates" },
+        { "--decode", as_decode, "Acquisition failed" },
+    };
+    size_t i;
+
+    for (i = 0; i < sizeof(runs) / sizeof(runs[0]); i++) {
+        const char *first;
+
+        plug_in(20);
+        runs[i].as();
+        check_run(runs[i].name, -1, runs[i].report);
+        first = strstr(printed, "read failed");
+        check_msg(first && !strstr(first + 1, "read failed"),
+                  "%s: says why, once:\n%s", runs[i].name, printed);
+    }
+}
+
+/* And one that will not go where it is sent is no answer either. */
+static void test_a_receiver_that_will_not_tune(void) {
+    static const struct {
+        const char *name;
+        void (*as)(void);
+        int tuning;
+        const char *report;
+    } runs[] = {
+        { "--lte-scan", as_lte_scan, 2, "lte-scan band 20 channels" },
+        { "--lte-chain", as_lte_chain, 1, "reason no-tune" },
+        { "--lte-chain-band", as_lte_chain_band, 2, "reason no-tune" },
+        { "--calibrate gsm", as_calibrate_gsm, 1, "reason no-tune" },
+        { "--calibrate-band", as_calibrate_band, 2, "reason no-tune" },
+        { "--survey", as_survey, 2, "survey candidates" },
+    };
+    size_t i;
+
+    for (i = 0; i < sizeof(runs) / sizeof(runs[0]); i++) {
+        plug_in(1 << 20);
+        runs[i].as();
+        fake_backend_state()->fail_frequency_in = runs[i].tuning;
+        check_run(runs[i].name, -1, runs[i].report);
+    }
+}
+
+/* Reaching its own end is success, found or not. */
+static void test_a_receiver_that_goes_on(void) {
+    plug_in(1 << 20);
+    as_survey();
+    app.options.survey_to_hz = 92000000;
+    check_run("--survey", 0, "survey candidates");
+
+    plug_in(1 << 20);
+    as_lte_chain();
+    app.options.lte_chain_seconds = 0.2;
+    check_run("--lte-chain", 0, "lte-chain-summary blocks");
+
+    plug_in(1 << 20);
+    as_calibrate_gsm();
+    app.options.calibrate_seconds = 0.5;
+    check_run("--calibrate gsm", 0, "calibrate-result locked 0");
+
+    plug_in(1 << 20);
+    as_decode();
+    app.options.duration_seconds = 0.2;
+    check_run("--decode", 0, "");
+}
+
+int main(void) {
+    test_a_receiver_that_fails();
+    test_a_receiver_that_will_not_tune();
+    test_a_receiver_that_goes_on();
+    return check_report("what a scripted run says and exits with");
+}

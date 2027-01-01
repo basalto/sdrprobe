@@ -96,8 +96,8 @@ static inline void viewer_schedule_sent(struct viewer_schedule *s,
  * not a loop, and the loop it belongs to takes `struct app`. The
  * one caller, `viewer_session_run()`, had this inline as a bare comparison
  * until a live test for a separate ticket sat past its own `--duration` and
- * kept running -- the *other* loop in `headless_run.c` (decode/playback) has
- * always checked its duration; this one, added afterwards, checked only
+ * kept running -- a headless decode (`headless_run.c`) has always checked its
+ * duration; this one, added afterwards, checked only
  * `stop_requested()` (SIGINT/SIGTERM) and never this. Pulled out and pinned
  * here so it cannot regress unnoticed a second time.
  */

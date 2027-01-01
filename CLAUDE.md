@@ -25,6 +25,8 @@ make check-page-data  # waterfall rows through a retune, and a kept log (node)
 make check-survey-sweep # the sweep's step plan, fold, and measurement
 make check-survey-session # the survey's machine: sweep, ask again, watch, measure
 make check-startup-session # find a reference, measure the crystal, hold it at the gate
+make check-block-loop # the loop under every scripted run
+make check-scripted-runs # what a scripted run says and exits with
 make check-startup-runtime # what a tuning Auto's receiver refuses leads to
 make check-suspect    # candidates that look like the receiver, not the band
 make check-reading-origin # whose oscillator a reading belongs to
@@ -225,8 +227,11 @@ against a gate of 126 to 140 s:
 | `tech/gsm_dsp.c` | 9 | 33 s |
 | `core/sdr_dsp.c` | 31 | 74 s |
 
-**There is a 24-second floor**: any change under `src/` pulls in
-`check-pipelines`, which runs the built program over every capture. The
+**There is a 24-second floor**, 37 when the first row was measured again on
+2027-01-01: any change under `src/` pulls in
+`check-pipelines`, which runs the built program over every capture.
+Nearly any also pulls in `check-scripted-runs`, which builds the program again
+to give it a receiver that fails: about 14 s, beside the other. The
 picked suites run `CHECK_JOBS` at a time, as the gate's do; until 2026-12-28
 they ran one after another, and a `core/` change cost more than the gate.
 
@@ -1813,7 +1818,7 @@ fields. **`struct survey_view` is the
 one that has been split rather than merely moved**: what decides lives in
 `struct survey_session`. Each area has a `src/runtime/<area>_runtime.c`, with
 `runtime.h` declaring what they share; `src/app/app_main.c` opens the source and
-picks a loop, `viewer_session.c` or `headless_run.c`.
+picks a loop, `viewer_session.c` or, for a scripted run, `block_loop.c`.
 
 Be clear on what that split is and isn't: every area still reads one big
 `struct app`, so this is an organisation of the same coupling, not a set of
@@ -2156,7 +2161,7 @@ seconds, and sums each screen up when it is left. It is what to read before
 guessing where a stall is. It also has
 `cal`, `startup`, `gsm-scan`, `lte-scan`, `config` and `installation`
 keywords, using **the same field names `--calibrate` prints** (`observed_ppm`,
-`sem_ppm`, `source`, and the five-word reason vocabulary), because two
+`sem_ppm`, `source`, and the reason vocabulary), because two
 vocabularies for one measurement is how a grep stops working at the seam. The
 `open` line carries the version; a second `installation` line carries the
 receiver, site, antenna and gain, and has to be second because the serial is
@@ -2164,6 +2169,12 @@ not known until the device is open. And `retune_receiver()`'s comment promised
 that "a retune that fails is exactly the one worth having a record of" while
 logging only the request -- the outcome is logged now, quoting
 `receiver_error`.
+
+- **A scripted run is a step and a report over `block_loop()`**
+  (`src/runtime/block_loop.h`), which takes the block, processes it and knows
+  when to stop. Do not write another loop. One rule for a receiver that fails, or
+  refuses a tuning the run cannot go on without: report what there is, say why
+  once on stderr, exit 1. Getting to the end and finding nothing is 0.
 
 - **Calibration lock** (`update_calibration_measurement`, `robust_center_spread`)
   gates on a median/MAD-based standard error over a *source-homogeneous* residual
