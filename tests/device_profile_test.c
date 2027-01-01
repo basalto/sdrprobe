@@ -536,6 +536,19 @@ static void test_the_oscillator_is_parked_outside_the_span(void) {
                device_oscillator_offset(0.0, 32e6) == 0.0);
 }
 
+/* The pairs are what a B210 had on 2027-01-01, and the odd ones what it said of
+   the old rate while it changed to another. */
+static void test_an_odd_decimation(void) {
+    check_int("2 MS/s of 32", device_decimation_is_odd(2e6, 32e6), 0);
+    check_int("1.92 of 61.44, as read back",
+              device_decimation_is_odd(1920000.001, 61440000.048), 0);
+    check_int("30.72 of itself", device_decimation_is_odd(30.72e6, 30.72e6), 0);
+    check_int("2 of 61.44 is 31", device_decimation_is_odd(2e6, 61.44e6), 1);
+    check_int("1.92 of 32 is 17", device_decimation_is_odd(1.92e6, 32e6), 1);
+    check_int("a converter that will not say", device_decimation_is_odd(2e6, 0),
+              0);
+}
+
 static void test_a_correction_in_two_parts(void) {
     double ppm;
 
@@ -567,6 +580,7 @@ int main(void) {
     test_validity_catches_a_mismatched_struct();
     test_a_long_name_is_bounded();
     test_a_correction_made_in_the_tuning();
+    test_an_odd_decimation();
     test_a_correction_in_two_parts();
     test_the_oscillator_is_parked_outside_the_span();
     return check_report("what a receiver is, in the terms the numbers need");

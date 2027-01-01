@@ -37,6 +37,7 @@
 
 #include <SoapySDR/Device.h>
 #include <SoapySDR/Formats.h>
+#include <SoapySDR/Logger.h>
 
 #include <stdint.h>
 #include <stdlib.h>
@@ -58,6 +59,42 @@ struct soapy_handle {
     int gps_pulse;      /* and its pulse is the one being timed */
     struct stream_gate gate;
 };
+
+/*
+ * What the drivers print, less one warning that is about nothing.
+ *
+ * A change of rate can change the converter's as well, and UHD then sets the
+ * *old* rate against the new converter first, and warns when that divides by an
+ * odd number: "31 = (61.44 MHz)/(2 MHz)" on the way from 2 MS/s to 15.36. The
+ * rate asked for follows at once. Measured on the B210, 2027-01-01: every rate
+ * this program takes ended at an even division or at none. So it is left out
+ * here, and soapy_set_sample_rate() says it of the rate that stays.
+ *
+ * A handler for good and not around the call, since UHD logs from a thread of
+ * its own and the line may come later.
+ */
+static void driver_log(const SoapySDRLogLevel level, const char *message) {
+    static const char *const names[] = {
+        "FATAL", "CRITICAL", "ERROR", "WARNING", "NOTICE", "INFO", "DEBUG",
+        "TRACE"
+    };
+
+    if (level == SOAPY_SDR_WARNING &&
+        strstr(message, "The requested decimation is odd"))
+        return;
+    if (level == SOAPY_SDR_SSI)
+        fputs(message, stderr);
+    else if (level >= SOAPY_SDR_FATAL && level <= SOAPY_SDR_TRACE)
+        fprintf(stderr, "[%s] %s\n", names[level - SOAPY_SDR_FATAL], message);
+}
+
+/* Before the first call that loads a driver. UHD prints every line itself as
+   well as handing it on, and its own copy cannot be filtered, so that one is
+   turned off unless the reader has set it. */
+static void listen_to_drivers(void) {
+    setenv("UHD_LOG_CONSOLE_LEVEL", "off", 0);
+    SoapySDR_registerLogHandler(driver_log);
+}
 
 /* RX channel 0. MIMO is out of scope for this ticket (07, "Not in scope"). */
 #define SOAPY_RX_CHANNEL 0
@@ -107,6 +144,7 @@ static int soapy_open(struct device_session *s, int index,
     if (!s || !out || index < 0)
         return -1;
 
+    listen_to_drivers();
     /* Enumerate, then open the index-th. A bare make() would open whatever is
        first; this keeps `--device-index` meaning the same thing it does for
        the RTL backend. */
@@ -238,11 +276,18 @@ static int soapy_frequency(struct device_session *s, uint32_t *out) {
    the rate, and a new rate can change the converter's as well. */
 static int soapy_set_sample_rate(struct device_session *s, uint32_t hz) {
     struct soapy_handle *h = s ? s->handle : NULL;
+    double converter;
+
     if (!h)
         return -1;
     if (SoapySDRDevice_setSampleRate(h->dev, SOAPY_SDR_RX, SOAPY_RX_CHANNEL,
                                      (double)hz) != 0)
         return -1;
+    converter = SoapySDRDevice_getMasterClockRate(h->dev);
+    if (device_decimation_is_odd((double)hz, converter))
+        fprintf(stderr, "%.3f MS/s is the converter's %.2f divided by an odd "
+                "number: the edges of the span are weaker.\n", hz / 1e6,
+                converter / 1e6);
     return h->tuned_hz ? soapy_set_frequency(s, h->tuned_hz) : 0;
 }
 
@@ -496,7 +541,10 @@ const struct device_backend *device_backend_soapy(void) {
 
 int device_backend_soapy_count(void) {
     size_t count = 0;
-    SoapySDRKwargs *found = SoapySDRDevice_enumerate(NULL, &count);
+    SoapySDRKwargs *found;
+
+    listen_to_drivers();
+    found = SoapySDRDevice_enumerate(NULL, &count);
     if (found)
         SoapySDRKwargsList_clear(found, count);
     return (int)count;
@@ -507,7 +555,10 @@ int device_backend_soapy_count(void) {
    firmware, so this can take a moment. */
 int device_backend_soapy_list(void) {
     size_t count = 0;
-    SoapySDRKwargs *found = SoapySDRDevice_enumerate(NULL, &count);
+    SoapySDRKwargs *found;
+
+    listen_to_drivers();
+    found = SoapySDRDevice_enumerate(NULL, &count);
 
     if (!found || count == 0) {
         printf("No SoapySDR devices found.\n");
