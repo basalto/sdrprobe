@@ -61,8 +61,6 @@ const NrView = (function () {
 
   let scanning = false;
   let marks = [];
-  // What the rows show, so that they are rebuilt only when that changes.
-  let rowSig = null, bandSig = null;
   let last = null;
   // The cell the receiver was on when the page last heard, so that the panel
   // goes along when it moves.
@@ -129,13 +127,6 @@ const NrView = (function () {
       name: (i, q) => 'I ' + i.toFixed(2) + '   Q ' + q.toFixed(2) });
   }
 
-  function chartCell(key, label) {
-    return '<div style="min-width:0;min-height:0;display:flex;'
-      + 'flex-direction:column"><div class="label">' + label + '</div>'
-      + '<canvas id="nr-c-' + key + '" style="flex:1 1 0;min-height:0;'
-      + 'width:100%"></canvas></div>';
-  }
-
   function renderAxis(state) {
     const lower = state.center_hz - state.sample_rate_hz / 2;
     const upper = state.center_hz + state.sample_rate_hz / 2;
@@ -147,14 +138,10 @@ const NrView = (function () {
 
   // One pill for each frequency with cells on it, as the server words it.
   function renderMarkers() {
-    elements().markers.innerHTML = marks.map((m) => {
+    setMarkup(elements().markers, marks.map((m) => {
       const pct = chart.markerPercent(m.hz);
-      return pct === null ? '' : '<div style="position:absolute;top:0;left:'
-        + pct + '%;transform:translateX(-50%);white-space:nowrap;'
-        + 'font:11px monospace;padding:1px 4px;border:1px solid ' + MARKER
-        + ';border-radius:2px;background:#133;font-weight:bold;color:'
-        + MARKER + '">' + escapeHtml(m.label) + '</div>';
-    }).join('');
+      return pct === null ? '' : markerPill(pct, m.label, MARKER);
+    }).join(''));
   }
 
   function renderState(s) {
@@ -180,40 +167,33 @@ const NrView = (function () {
 
   // The bands this receiver reaches, the one Scan walks lit.
   function renderBands(s) {
-    const sig = s.band + ':' + s.bands.join();
-    if (sig === bandSig) return;
-    bandSig = sig;
-    elements().bands.innerHTML = bandButtons(s.bands, s.band);
+    setMarkup(elements().bands, bandButtons(s.bands, s.band));
   }
 
   // One cell, in the two panels beside the list. The measurements are of the watched one, so for
   // any other they are left out.
-  function renderCell(s, cell) {
+  function renderCell(s, one) {
     const e = elements();
-    const mine = cell && cell.watched;
-    e.which.textContent = cell ? 'PCI ' + cell.pci + ' at '
-      + (cell.hz / 1e6).toFixed(2) + ' MHz' : 'no cell yet';
-    e.sib1.textContent = cell ? cell.sib1_says : '';
+    const mine = one && one.watched;
+    e.which.textContent = one ? 'PCI ' + one.pci + ' at '
+      + (one.hz / 1e6).toFixed(2) + ' MHz' : 'no cell yet';
+    e.sib1.textContent = one ? one.sib1_says : '';
     // Before one is measured the two notes are the same.
     e.watch.textContent = mine ? s.watch_note : s.other_note;
     renderRows(e.measures, s.measures.map(([name, ...values]) => [
-      '<td style="color:' + LABEL + '">' + escapeHtml(name) + '</td>',
-      ...values.map((v, i) => '<td style="text-align:right;color:'
-        + (i ? LABEL : VALUE) + '">' + (mine ? escapeHtml(v) : '--')
-        + '</td>'),
+      cell(name, LABEL),
+      ...values.map((v, i) => cell(mine ? v : '--', i ? LABEL : VALUE,
+                                   { style: 'text-align:right;' })),
     ]));
-    renderBlocks('nr-blocks', cell ? cell.blocks : { rows: [], note: '' });
-    const facts = s.fact_names.map((name, i) => [
-      '<td style="color:' + LABEL + '">' + escapeHtml(name) + '</td>',
-      '<td style="color:' + VALUE + '">'
-        + (cell ? escapeHtml(cell.facts[i]) : '--') + '</td>',
-    ]);
+    renderBlocks('nr-blocks', one ? one.blocks : { rows: [], note: '' });
+    const row = labelRow(LABEL, VALUE);
+    const facts = s.fact_names.map((name, i) =>
+      row(name, one ? one.facts[i] : '--'));
     renderRows(e.facts, facts.slice(0, s.facts_said));
     renderRows(e.searchFacts, facts.slice(s.facts_said));
   }
 
-  // The list is rebuilt only when it changes, so that a click lands on a row
-  // still there. The panel changes with every look.
+  // The list, and the panel of the one picked in it.
   function renderCells(s) {
     const e = elements();
     const on = s.cells.find((c) => c.watched);
@@ -226,22 +206,14 @@ const NrView = (function () {
     // The first until the reader picks one, and again if theirs is dropped.
     const at = Math.max(0, s.cells.findIndex((c) => keyOf(c) === selected));
     renderCell(s, s.cells[at]);
-    const sig = at + JSON.stringify(s.cells.map((c) =>
-      [c.hz, c.pci, c.entry, c.operators, c.tracking_areas, c.cell_identities,
-       c.pss, c.sss, c.broadcast, c.watched]));
-
-    if (sig === rowSig) return;
-    rowSig = sig;
     renderRows(e.rows, s.cells.map((c) => [
-      '<td style="color:' + VALUE + '">' + (c.hz / 1e6).toFixed(2) + '</td>',
-      '<td style="color:' + (c.watched ? '#63e4aa' : VALUE) + '">' + c.pci
-        + '</td>',
+      cell((c.hz / 1e6).toFixed(2), VALUE),
+      cell(c.pci, c.watched ? '#63e4aa' : VALUE),
       ...ownerCells(c.operators_read, c.operators, c.tracking_areas,
                     c.cell_identities),
-      '<td style="color:' + LABEL + '">' + c.pss.toFixed(2) + ' / '
-        + c.sss.toFixed(2) + '</td>',
-      '<td style="color:' + LABEL + '">' + escapeHtml(c.broadcast) + '</td>',
-    ]), (i) => 'cursor:pointer' + (i === at ? ';background:#1b3a2e' : ''));
+      cell(c.pss.toFixed(2) + ' / ' + c.sss.toFixed(2), LABEL),
+      cell(c.broadcast, LABEL),
+    ]), (i) => 'cursor:pointer' + (i === at ? PICKED_ROW : ''));
   }
 
   return {
@@ -284,11 +256,11 @@ const NrView = (function () {
       + '<div id="nr-charts-grid" hidden style="display:none;flex:2 1 0;'
       + 'min-height:34%;grid-template-columns:repeat(3,1fr);'
       + 'grid-template-rows:repeat(2,1fr);gap:10px">'
-      + chartCell('pss', 'PSS score around where it was found')
-      + chartCell('sss', 'SSS score of each of the 336 N_ID_1')
-      + chartCell('channel', 'Channel over the block\'s 240 subcarriers (dB)')
-      + chartCell('index', 'Fit of each of the 8 reference signals')
-      + chartCell('scatter', 'Broadcast (PBCH) constellation')
+      + chartCell('nr-c-pss', 'PSS score around where it was found')
+      + chartCell('nr-c-sss', 'SSS score of each of the 336 N_ID_1')
+      + chartCell('nr-c-channel', 'Channel over the block\'s 240 subcarriers (dB)')
+      + chartCell('nr-c-index', 'Fit of each of the 8 reference signals')
+      + chartCell('nr-c-scatter', 'Broadcast (PBCH) constellation')
       + '</div>'
       + '<div id="nr-head" style="font-size:14px;margin:4px 0 2px;color:'
       + LABEL + '">awaiting nr_state...</div>'

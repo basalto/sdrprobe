@@ -127,6 +127,7 @@ struct calibration_view_model {
     int gps_offered;            /* this receiver has a pulse to measure on */
     int have_both;
     double references_apart_ppm;
+    char references_note[96];   /* whether they agree; empty for under two */
 
     /* The health indicator, which is where the verdict lives after the
        overlay closes. */

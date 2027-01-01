@@ -1406,12 +1406,22 @@ check-freq-window: $(TESTS)/freq_window_test.mjs web/lib/freqwindow.js
 			"SKIPPED: no node"; exit 0; fi; \
 	CHECK_TALLY=$(CHECK_TALLY) node $(TESTS)/freq_window_test.mjs
 
-#: [Checks] waterfall rows through a retune, and a log kept past what is sent (needs node)
-check-page-data: $(TESTS)/page_data_test.mjs web/lib/waterfall.js web/lib/log.js
+#: [Checks] waterfall rows through a retune, a log and its picked row, text in tables (needs node)
+check-page-data: $(TESTS)/page_data_test.mjs web/lib/waterfall.js \
+		web/lib/log.js web/lib/table.js web/lib/format.js
 	@if ! command -v node >/dev/null 2>&1; then \
 		printf '  %-56s %s\n' "the page's rows and logs" \
 			"SKIPPED: no node"; exit 0; fi; \
 	CHECK_TALLY=$(CHECK_TALLY) node $(TESTS)/page_data_test.mjs
+
+#: [Checks] every field a view reads is one its message says, and the reverse (needs node)
+check-page-contract: $(TESTS)/page_contract_test.mjs \
+		$(SRC)/server/viewer_message.c web/viewer.js web/wire.js \
+		$(wildcard web/lib/*.js) $(wildcard web/views/*.js)
+	@if ! command -v node >/dev/null 2>&1; then \
+		printf '  %-56s %s\n' "what the page reads is what is sent" \
+			"SKIPPED: no node"; exit 0; fi; \
+	CHECK_TALLY=$(CHECK_TALLY) node $(TESTS)/page_contract_test.mjs
 
 # One command that says whether the tree is sound, for agents and for people.
 # ADR-0012: every decision must be reachable by a check that needs no
@@ -1460,7 +1470,7 @@ CHECK_UNITS=check-signal-probe check-scripted-runs check-layers check-no-graphic
 	check-lte-confirm check-lte-findings check-capture-sidecar \
 	check-probe-capture check-probe-sources check-touched-picks \
 	check-band-plan check-debug-log check-adsb-analysis \
-	check-fm-scan check-fm-scan-session check-freq-window check-page-data check-survey-confirm \
+	check-fm-scan check-fm-scan-session check-freq-window check-page-data check-page-contract check-survey-confirm \
 	check-gsm-continuity check-receiver-lease check-lte-stats \
 	check-reading-origin check-clock-chain check-lte-chain-analysis \
 	check-add-argument check-make-help TALLY=$(BUILD)/check-tally

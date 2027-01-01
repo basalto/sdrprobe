@@ -32,29 +32,8 @@ const TetraView = (function () {
         count: document.getElementById('tetra-count'),
       };
       els.charts.onclick = () => analysis.flip();
-      // Click an identity row to select it -- the window's own log-row click
-      // (`selected_log`), a reader's cursor that touches nothing on the air, so
-      // it stays in the browser rather than travelling as a command. The rows
-      // rebuild only when they change (below), so the click lands on a row that
-      // is still there.
-      els.rows.onclick = (ev) => {
-        const tr = ev.target.closest('tr');
-        if (!tr) return;
-        const i = Array.prototype.indexOf.call(els.rows.children, tr);
-        if (i >= 0) selectLog(i);
-      };
     }
     return els;
-  }
-
-  // The selected identity row -- the window's `selected_log`, a per-viewer
-  // cursor. -1 is none.
-  let selectedLog = -1;
-  let lastLog = [], rowSig = null;
-
-  function selectLog(i) {
-    selectedLog = (i === selectedLog) ? -1 : i;
-    renderLog();
   }
 
   const ROW_LABEL = '#7e97a6';
@@ -145,36 +124,28 @@ const TetraView = (function () {
     const e = elements();
     const pct = chart.markerPercent(markerHz);
     if (analysis.on || !markerLabel || pct === null) {
-      e.markers.innerHTML = '';
+      setMarkup(e.markers, '');
       return;
     }
-    e.markers.innerHTML = '<div style="position:absolute;top:0;left:' + pct
-      + '%;transform:translateX(-50%);white-space:nowrap;font:11px monospace;'
-      + 'padding:1px 4px;border:1px solid ' + MARKER_COLOR + ';border-radius:2px;'
-      + 'background:#133;font-weight:bold;color:' + MARKER_COLOR + '">'
-      + markerLabel + '</div>';
+    setMarkup(e.markers, markerPill(pct, markerLabel, MARKER_COLOR));
   }
 
-  // The identity log, rebuilt only when the rows or the selection change so a
-  // click lands on a row that is still there; the selected row is highlighted
-  // the way the window highlights it.
-  function renderLog() {
-    const e = elements();
-    const sig = selectedLog + '|' + lastLog.map((r) =>
-      r.at.toFixed(1) + ':' + r.mcc + '-' + r.mnc + ':' + r.colour).join('|');
-    if (sig === rowSig) return;
-    rowSig = sig;
-    renderRows(e.rows, lastLog.map((r) => [
-      '<td style="color:' + ROW_LABEL + '">' + r.at.toFixed(1) + 's</td>',
-      '<td style="color:' + NET_COLOR + '">' + r.mcc + '-' + r.mnc + '</td>',
-      '<td style="color:' + SYNC_COLOR + '">SYNC</td>',
-      '<td style="color:' + ROW_VALUE + '">colour ' + r.colour
-        + '   LA ' + r.la + '</td>',
-      '<td style="color:' + ROW_LABEL + '">' + r.bursts + ' burst / '
-        + r.blocks + ' block / ' + r.broadcast + ' bcast</td>',
-    ]), (i) => 'cursor:pointer'
-      + (i === selectedLog ? ';background:#1b3a2e' : ''));
-  }
+  // One row for each identity. The server counts bursts in the newest as they
+  // come, so a row is the same one for its time and what it names.
+  const log = createLog({
+    rows: () => elements().rows,
+    same: (a, b) => a.at === b.at && a.mcc === b.mcc && a.mnc === b.mnc
+      && a.colour === b.colour && a.la === b.la,
+    time: (r) => r.at,
+    cells: (r) => [
+      cell(r.at.toFixed(1) + 's', ROW_LABEL),
+      cell(r.mcc + '-' + r.mnc, NET_COLOR),
+      cell('SYNC', SYNC_COLOR),
+      cell('colour ' + r.colour + '   LA ' + r.la, ROW_VALUE),
+      cell(r.bursts + ' burst / ' + r.blocks + ' block / ' + r.broadcast
+           + ' bcast', ROW_LABEL),
+    ],
+  });
 
   function renderState(s) {
     const e = elements();
@@ -218,10 +189,8 @@ const TetraView = (function () {
       + '   offset ' + s.offset_hz.toFixed(0) + ' Hz'
       + '   block ' + s.bursts + '/' + s.blocks + '/' + s.broadcast;
 
-    lastLog = s.log || [];
-    e.count.textContent = lastLog.length;
-    if (selectedLog >= lastLog.length) selectedLog = -1;
-    renderLog();
+    log.update(s.log || []);
+    e.count.textContent = log.length();
 
     // The profile's caption names how many positions the burst finder judged
     // fixed, the way the window's does.
@@ -238,6 +207,7 @@ const TetraView = (function () {
     resize: resizeCanvases,
     mounted() {
       const e = elements();
+      log.mounted();
       chart.mount({
         wfCanvas: e.wf,
         isActive: () => {

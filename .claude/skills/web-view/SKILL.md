@@ -226,11 +226,20 @@ months on a count of input call sites that was about other screens. Before
 accepting a stated blocker, check that the measurement behind it is about the
 thing in front of you.
 
-**A log the server keeps longer than it sends is grown in the page**, with
-`lib/log.js`: `logMerge()` lines the newest rows up with the ones kept, so a
-repeated message adds nothing. Select a row by the object and not its index,
-because each new row moves the others down one -- ADS-B's selection slid onto a
-different aircraft that way until 0.71.0.
+**A log is `createLog()`**, in `lib/log.js`: rows, marks down the waterfall by
+age, the picked row, and the rows the server has stopped sending. It picks the
+row and not its index, because each new row moves the others down one --
+ADS-B's slid onto a different aircraft until 0.71.0, and SRD's and TETRA's did
+until 0.95.2, because each had its own copy.
+
+**Text on its way to a table stays text.** Give `renderRows()` values or
+`cell(text, colour)`, never `<td>`: it escapes them, and it leaves the rows alone
+when nothing changed, so a view keeps no signature of its own. `setMarkup()` does
+the same for anything else. FM drew what a station sent as HTML until 0.95.2.
+
+**`check-page-contract` holds the page to the message**: every `s.field` a view
+reads is sent, and everything sent is read. A view that draws two messages has
+to give them different names.
 
 **A view model is built to a wire's budget.** ADS-B's message log is 48 rows
 because that is what the link can afford every block. Do not take that for how
@@ -394,7 +403,7 @@ states. `visible_seconds` is `canvas.height * SAMPLE_BLOCK_PAIRS /
 sample_rate` (one waterfall row is one block), and `fitCanvas` uses CSS-pixel
 backing stores, so `canvas.height` equals the measured CSS height and the
 age-to-pixel map needs no dpr term. **Split the build from the move**: rebuild
-the pill DOM only on a content or selection change (the click-survival gate),
+the pill DOM only on a content or selection change (`setMarkup()` does),
 and reposition the existing pills (`style.top`) every waterfall row --
 touching the DOM every row would destroy a pill mid-click. Marks far apart in
 time separate cleanly; ones close in time overlap.
@@ -404,8 +413,8 @@ GSM's `select arfcn`, LTE's `select cell` and the survey's `select candidate`
 retune or re-inspect the receiver, which is shared state, so they go to the
 server (`viewer_command.h`'s `select`). SRD's, ADS-B's and TETRA's selections
 are *reader's cursors* -- they only highlight a mark
-and a row, touching nothing on the air -- so they stay in the browser: a
-`selectLog(i)` that flips a local index and re-renders. Do not send a command
+and a row, touching nothing on the air -- so they stay in the browser, in
+`createLog()`. Do not send a command
 for a cursor, and do not keep receiver state in the browser; which side a
 selection lives on is decided by whether anyone else can observe it. (GSM is
 the one whose log-like click *is* a retune -- `select arfcn` inspects a
@@ -417,11 +426,9 @@ the session stops *both* walks on, because a view's Stop button should not
 have to know which scan is running. A scan refused (no receiver, no band) is
 reported with its reason.
 
-**`renderRows(tbody, rows, rowStyle)` takes an optional per-row style.** Pass
-a `(i) => '<style>'` to highlight the selected row (SRD's frame log), rather
-than each view re-implementing the `<tr>` map. The click handler is still one
-delegated `onclick` on the tbody, gated by a content+selection signature so
-the row survives the click (the FM Band II race, one table over).
+**`renderRows(tbody, rows, rowStyle)` takes an optional per-row style**:
+`(i) => '<style>'`, with `PICKED_ROW` for the selected one. The click handler is
+one delegated `onclick` on the tbody, and finds the row by `sectionRowIndex`.
 
 ## How a view divides its height
 

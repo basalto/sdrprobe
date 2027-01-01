@@ -296,12 +296,13 @@ function handleState(state) {
   // the socket, which is less backpressure this page itself causes.
   if (state.type === 'link_health') { lastHealth = state; return; }
   if (state.type === 'command_result') {
+    const answer = state;
     // A refused `view` is the one thing that could leave a request
     // outstanding for ever, so it is the one thing this has to notice.
-    if (!state.ok && /^view /.test(state.command || '')) pendingScreen = null;
-    signalAnswered(state);
-    refusal.textContent = state.ok ? ''
-      : '"' + state.command + '" refused: ' + (state.error || 'no reason given');
+    if (!answer.ok && /^view /.test(answer.command || '')) pendingScreen = null;
+    signalAnswered(answer);
+    refusal.textContent = answer.ok ? ''
+      : '"' + answer.command + '" refused: ' + (answer.error || 'no reason given');
     return;
   }
   if (state.type === 'receiver_state') {

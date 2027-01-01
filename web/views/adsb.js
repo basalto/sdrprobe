@@ -34,49 +34,8 @@ const AdsbView = (function () {
         sendCommand(holding ? 'adsb hold off' : 'adsb hold on');
       els.record = createRecordButton(
         document.getElementById('adsb-record'), () => 'adsb record');
-      // Click a message row to select that aircraft -- the window's own
-      // log-row and marker click (`selected_log`), a reader's cursor that
-      // touches nothing on the air, so it stays in the browser. The rows
-      // rebuild only when they change (below), so the click lands.
-      els.rows.onclick = (ev) => {
-        const tr = ev.target.closest('tr');
-        if (!tr) return;
-        const i = Array.prototype.indexOf.call(els.rows.children, tr);
-        if (i >= 0) selectLog(i);
-      };
-      // And the same selection from the waterfall dot, which carries its log
-      // index.
-      els.markers.onclick = (ev) => {
-        const dot = ev.target.closest('[data-i]');
-        if (!dot) return;
-        const i = parseInt(dot.dataset.i, 10);
-        if (i >= 0) selectLog(i);
-      };
     }
     return els;
-  }
-
-  // The selected message, a per-viewer cursor: the row itself and not where it
-  // is, because every new message moves it down one.
-  let selected = null;
-  // As many rows as the server's own log holds (ADSB_LOG_CAPACITY).
-  const LOG_ROWS = 256;
-  const sameRow = (a, b) => a.time === b.time && a.icao === b.icao
-    && a.raw === b.raw && a.label === b.label && a.detail === b.detail;
-  let lastLog = [], rowSig = null, markerSig = null;
-  // The session clock at the last adsb_state, advanced locally so the dots
-  // scroll smoothly down the waterfall between states (the SRD pattern).
-  let lastNowSeconds = 0, lastNowStamp = 0;
-  // One waterfall row is one sample block; its duration sets the scroll rate.
-  const ADSB_BLOCK_PAIRS = 131072;
-  function now() {
-    return lastNowSeconds + (performance.now() - lastNowStamp) / 1000;
-  }
-
-  function selectLog(i) {
-    selected = lastLog[i] === selected ? null : lastLog[i];
-    renderLog();
-    renderMarkers();
   }
 
   const TRACE = '#5adcc8';
@@ -84,9 +43,8 @@ const AdsbView = (function () {
   /* The window's ADS-B marker colour, {80, 220, 240}. */
   const MARKER_COLOR = '#50dcf0';
   let holding = false;        // the server's, from the last adsb_state
-  // The received span and the centre from the last receiver_state -- the
-  // aircraft dots all sit on the one channel (x), separated only by age (y).
-  let lastLowerHz = 0, lastUpperHz = 0, channelHz = 0;
+  // The one channel every mark sits on, apart only in age.
+  let channelHz = 0;
 
   const analysis = createChartSwitch({
     signal: ['adsb_state', 'waterfall'],
@@ -101,7 +59,7 @@ const AdsbView = (function () {
       elements().trace.style.display = on ? '' : 'none';
       resizeCanvases();
       // The marks belong to the waterfall, so they go with it.
-      renderMarkers();
+      log.drawMarks();
     },
     clear() {
       drawLandscape([]);
@@ -122,7 +80,7 @@ const AdsbView = (function () {
       fitCanvas(g.c, b.width, b.height);
     }
     // The canvas height changed, so the age-to-pixel mapping did too.
-    positionMarkers();
+    log.position();
   }
 
   // What each value is, for the readout. A sample is half a microsecond at the
@@ -166,87 +124,35 @@ const AdsbView = (function () {
 
   function renderAxis(state) {
     const { axis } = elements();
-    lastLowerHz = state.center_hz - state.sample_rate_hz / 2;
-    lastUpperHz = state.center_hz + state.sample_rate_hz / 2;
-    chart.setCaption(axis, (lastLowerHz / 1e6).toFixed(3) + ' - '
-      + (lastUpperHz / 1e6).toFixed(3) + ' MHz   (newest at top)');
+    const half = state.sample_rate_hz / 2;
+    chart.setCaption(axis, ((state.center_hz - half) / 1e6).toFixed(3) + ' - '
+      + ((state.center_hz + half) / 1e6).toFixed(3) + ' MHz   (newest at top)');
     chart.onReceiver(state);
-    positionMarkers();
+    log.position();
   }
 
-  // The aircraft dots: one per message at 1090 MHz (x), aged down
-  // the waterfall (y), coloured alike and filled when selected, with the ICAO
-  // as a hover title rather than a drawn label -- the sky is busy, and a column
-  // of dots reads where a stack of call-signs would not (the SRD pattern). Two
-  // steps: rebuild the dot DOM only on a content or selection change (so a
-  // click survives), then reposition the dots every waterfall row.
-  function renderMarkers() {
-    const e = elements();
-    if (analysis.on || lastUpperHz <= lastLowerHz) {
-      e.markers.innerHTML = ''; markerSig = null; return;
-    }
-    const at = lastLog.indexOf(selected);
-    const sig = at + '|' + lastLog.map((m) => m.icao).join('|');
-    if (sig !== markerSig) {
-      markerSig = sig;
-      e.markers.innerHTML = lastLog.map((m, i) =>
-        '<div data-i="' + i + '" id="adsb-mark-' + i + '" title="' + m.icao
-        + '" style="position:absolute;left:50%;transform:translate(-50%,-50%);'
-        + 'width:9px;height:9px;border:1px solid ' + MARKER_COLOR
-        + ';border-radius:2px;background:'
-        + (i === at ? MARKER_COLOR : 'rgba(10,15,22,0.55)')
-        + ';cursor:pointer;pointer-events:auto"></div>').join('');
-    }
-    positionMarkers();
-  }
-
-  // Move each dot to its frequency (x, through the chart so a zoom shifts it)
-  // and its age (y, down the plot). The waterfall now reserves a frequency
-  // strip, so the age maps across the plot's share of the canvas height, not
-  // the whole of it. Older than the plot holds, from the future, or with the
-  // centre panned out of view is hidden.
-  function positionMarkers() {
-    const e = elements();
-    if (analysis.on) return;
-    const sampleRate = lastUpperHz - lastLowerHz;
-    const cssH = measure(e.wf).height;
-    if (sampleRate <= 0 || cssH <= 0 || e.wf.height <= 0) return;
-    const pf = chart.plotHeightFraction();
-    const left = chart.markerPercent(channelHz);
-    const visibleSeconds = e.wf.height * pf * (ADSB_BLOCK_PAIRS / sampleRate);
-    const t = now();
-    for (const dot of e.markers.children) {
-      const m = lastLog[+dot.dataset.i];
-      const frac = m ? (t - m.time) / visibleSeconds : -1;
-      if (left === null || frac < 0 || frac > 1) {
-        dot.style.display = 'none';
-        continue;
-      }
-      dot.style.display = '';
-      dot.style.left = left + '%';
-      dot.style.top = (frac * cssH * pf).toFixed(1) + 'px';
-    }
-  }
-
-  // The message log, rebuilt only when the rows or the selection change so a
-  // click lands; the selected row is highlighted the way the window's is.
-  function renderLog() {
-    const e = elements();
-    const at = lastLog.indexOf(selected);
-    const sig = at + '|' + lastLog.map((m) =>
-      m.stamp + ':' + m.icao + ':' + m.label).join('|');
-    if (sig === rowSig) return;
-    rowSig = sig;
-    renderRows(e.rows, lastLog.map((m) => [
-      '<td style="color:' + ROW_LABEL + '">' + m.stamp + '</td>',
-      '<td style="color:' + ROW_VALUE + '">' + m.icao + '</td>',
-      '<td style="color:' + (TYPE_COLOR[m.label] || ROW_LABEL) + '">'
-        + m.label + '</td>',
-      '<td style="color:' + ROW_VALUE + '">' + m.detail + '</td>',
-      '<td style="color:' + ROW_LABEL + '">' + m.raw + '</td>',
-    ]), (i) => 'cursor:pointer'
-      + (i === at ? ';background:#1b3a2e' : ''));
-  }
+  // The messages heard, and a mark for each, down the waterfall by its age. The
+  // aircraft is the mark's title and not a label: the sky is busy, and a column
+  // of dots reads where a stack of call signs would not.
+  const log = createLog({
+    rows: () => elements().rows,
+    markers: () => elements().markers,
+    hidden: () => analysis.on,
+    chart,
+    // As many as the server's own log holds (ADSB_LOG_CAPACITY).
+    limit: 256,
+    same: (a, b) => a.time === b.time && a.icao === b.icao
+      && a.raw === b.raw && a.label === b.label && a.detail === b.detail,
+    time: (m) => m.time,
+    cells: (m) => [
+      cell(m.stamp, ROW_LABEL),
+      cell(m.icao, ROW_VALUE),
+      cell(m.label, TYPE_COLOR[m.label] || ROW_LABEL),
+      cell(m.detail, ROW_VALUE),
+      cell(m.raw, ROW_LABEL),
+    ],
+    mark: (m) => ({ hz: channelHz, color: MARKER_COLOR, title: m.icao }),
+  });
 
   function renderState(s) {
     const e = elements();
@@ -291,24 +197,8 @@ const AdsbView = (function () {
     e.funnel.style.color = s.funnel_warn ? WARN_COLOR : ROW_LABEL;
 
     channelHz = s.channel_hz;
-    lastLog = logMerge(lastLog, s.log || [], sameRow, LOG_ROWS);
-    e.count.textContent = lastLog.length;
-    // The clock the dots age against, re-based each state so `now()` advances
-    // smoothly between them.
-    if (s.now_seconds !== undefined) {
-      lastNowSeconds = s.now_seconds;
-      lastNowStamp = performance.now();
-    }
-    renderLog();
-    renderMarkers();
-  }
-
-  // One grid cell: a label over a canvas that fills the rest.
-  function chartCell(canvasId, label) {
-    return '<div style="min-width:0;min-height:0;display:flex;'
-      + 'flex-direction:column"><div class="label">' + label + '</div>'
-      + '<canvas id="' + canvasId + '" style="flex:1 1 0;min-height:0;'
-      + 'width:100%"></canvas></div>';
+    log.update(s.log || [], s.now_seconds);
+    e.count.textContent = log.length();
   }
 
   return {
@@ -318,6 +208,7 @@ const AdsbView = (function () {
     resize: resizeCanvases,
     mounted() {
       const e = elements();
+      log.mounted();
       document.getElementById('adsb-home').onclick =
         () => sendCommand('adsb home');
       chart.mount({
@@ -328,7 +219,7 @@ const AdsbView = (function () {
           const a = document.activeElement;
           return !(a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA'));
         },
-        onRedraw: positionMarkers,
+        onRedraw: log.position,
       });
     },
     // The log is the substance here and gets the larger share; the

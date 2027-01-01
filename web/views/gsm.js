@@ -221,14 +221,10 @@ const GsmView = (function () {
     const e = elements();
     const pct = chart.markerPercent(markerHz);
     if (analysis.on || !markerLabel || pct === null) {
-      e.markers.innerHTML = '';
+      setMarkup(e.markers, '');
       return;
     }
-    e.markers.innerHTML = '<div style="position:absolute;top:0;left:' + pct
-      + '%;transform:translateX(-50%);white-space:nowrap;font:11px monospace;'
-      + 'padding:1px 4px;border:1px solid ' + MARKER_COLOR + ';border-radius:2px;'
-      + 'background:#133;font-weight:bold;color:' + MARKER_COLOR + '">'
-      + markerLabel + '</div>';
+    setMarkup(e.markers, markerPill(pct, markerLabel, MARKER_COLOR));
   }
 
   // The two readouts. Both arrive already decided, as names
@@ -326,28 +322,17 @@ const GsmView = (function () {
         ? s.mcc + ' / ' + String(s.mnc).padStart(s.mnc_digits, '0') : '-'),
       row('location area', s.have_lai ? String(s.lac) : '-'),
       row('cell identity', s.have_cell_id ? String(s.cell_id) : '-'),
-      row('channels used', escapeHtml(s.channels)),
-      row('neighbours', escapeHtml(s.neighbours)),
+      row('channels used', s.channels),
+      row('neighbours', s.neighbours),
       row('messages read', String(s.blocks)),
-      row('last message', escapeHtml(s.last_message)),
+      row('last message', s.last_message),
     ] : [row('cell', s.bcch === 'none' ? 'no synchronisation burst yet'
                                        : 'nothing read yet')]);
 
     drawScan(s);
   }
 
-  function row(label, value) {
-    return ['<td style="color:' + ROW_LABEL + '">' + label + '</td>',
-            '<td style="color:' + ROW_VALUE + '">' + value + '</td>'];
-  }
-
-  // One grid cell: a label over a canvas that fills the rest.
-  function gsmChartCell(canvasId, label) {
-    return '<div style="min-width:0;min-height:0;display:flex;'
-      + 'flex-direction:column"><div class="label">' + label + '</div>'
-      + '<canvas id="' + canvasId + '" style="flex:1 1 0;min-height:0;'
-      + 'width:100%"></canvas></div>';
-  }
+  const row = labelRow(ROW_LABEL, ROW_VALUE);
 
   function switchButton(id, label) {
     return '<button id="' + id + '" style="' + TOOL_BUTTON
@@ -423,10 +408,10 @@ const GsmView = (function () {
       + 'min-height:clamp(34%,100% - 300px,45%);'
       + 'grid-template-columns:repeat(2,1fr);'
       + 'grid-template-rows:repeat(2,1fr);gap:10px">'
-      + gsmChartCell('gsm-c-corr', 'Timing correlation landscape')
-      + gsmChartCell('gsm-c-soft', 'Soft symbol magnitudes')
-      + gsmChartCell('gsm-c-phase', 'Differential phase trajectory')
-      + gsmChartCell('gsm-c-scatter', 'SCH decoded symbols')
+      + chartCell('gsm-c-corr', 'Timing correlation landscape')
+      + chartCell('gsm-c-soft', 'Soft symbol magnitudes')
+      + chartCell('gsm-c-phase', 'Differential phase trajectory')
+      + chartCell('gsm-c-scatter', 'SCH decoded symbols')
       + '</div>'
       + '<div id="gsm-sch" style="font-size:15px;margin:6px 0 2px;color:'
       + QUIET_COLOR + '">SCH   awaiting gsm_state...</div>'

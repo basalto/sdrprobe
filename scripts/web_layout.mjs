@@ -1243,6 +1243,57 @@ async function run() {
          && header.color === 'rgb(255, 105, 100)', JSON.stringify(header));
     ok(`${size.w}x${size.h}: an SRD row tunes to where it was heard, once`,
        header.sent === 'srd tune 433920000', JSON.stringify(header));
+    // Settings says what is staged four times a second, and not over what
+    // somebody is typing.
+    const typing = await evaluate(`(function(){
+      const ppm=document.getElementById('set-ppm'), was=activeView;
+      selectView(SettingsView, true);
+      const v={ppm:'5',ppm_note:'',gain:'a',fft:'f',fft_size:2048};
+      const say=()=>SettingsView.render({kind:'state',state:{
+        type:'settings_state',dirty:false,staged:v,error:'',
+        notice:'',applied:{ppm:5,gain:'a',fft_size:2048}}});
+      ppm.blur(); say();
+      const out=[ppm.value];
+      ppm.focus(); ppm.value='-3.'; say(); out.push(ppm.value);
+      ppm.blur(); say(); out.push(ppm.value);
+      selectView(was, true);
+      return out.join(); })()`);
+    ok(`${size.w}x${size.h}: a correction being typed is left alone`,
+       typing === '5,-3.,5', typing);
+    // What a broadcast says is text, wherever it is written.
+    const said = await evaluate(`(function(){
+      const q=(id)=>document.getElementById(id);
+      const bad='<img src=x onerror=1>';
+      FmView.render({kind:'state',state:{type:'fm_state',pilot_coherence:0,
+        rt_valid:true,rt:bad,ps_valid:true,ps:bad,stations:[{hz:98e6,name:bad,
+          dbfs:-40,stereo:true,rds:true,pi:0,pi_valid:false}]}});
+      const panel=q('fm-waterfall').closest('#panels > div');
+      const times=panel.textContent.split(bad).length-1;
+      return {images:panel.querySelectorAll('img').length,times}; })()`);
+    ok(`${size.w}x${size.h}: a station name that is markup is drawn as text`,
+       said.images === 0 && said.times >= 3, JSON.stringify(said));
+    // A picked row stays the picked one as new ones arrive above it.
+    const slide = await evaluate(`(function(){
+      const out={};
+      const row=(n)=>({at:n,hz:433e6+n,kind:'FULL',mcc:n,mnc:1,colour:1,la:1,
+        bursts:1,blocks:1,broadcast:1});
+      const show=(view,type,list)=>view.render({kind:'state',state:{type,
+        have_parameters:false,now_seconds:9,lock:0,offset_hz:0,log:list}});
+      for (const [id,view] of [['srd',SrdView],['tetra',TetraView]]) {
+        const rows=()=>[...document.getElementById(id+'-rows').children];
+        const lit=()=>rows().findIndex((r)=>r.style.background!=='');
+        try {
+          show(view,id+'_state',[row(2),row(1)]);
+          rows()[1].click();
+          const before=lit();
+          show(view,id+'_state',[row(3),row(2),row(1)]);
+          out[id]=before+','+lit();
+          rows()[2].click();
+        } catch (e) { out[id]=String(e); }
+      }
+      return out; })()`);
+    ok(`${size.w}x${size.h}: a picked row stays picked as the log grows`,
+       slide.srd === '1,2' && slide.tetra === '1,2', JSON.stringify(slide));
     const clock = await evaluate(`(function(){
       const hud=document.getElementById('hud');
       const state={type:'receiver_state',screen:activeView.id,live:true,

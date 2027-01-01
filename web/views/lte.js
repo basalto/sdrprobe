@@ -93,23 +93,14 @@ const LteView = (function () {
 
   // The bands this receiver reaches, as the server lists them, the picked one
   // lit. None on a capture.
-  let bandSig = null;
   function renderBands(s) {
-    const sig = s.band + ':' + s.bands.join();
-    if (sig === bandSig) return;
-    bandSig = sig;
-    elements().bands.innerHTML = bandButtons(s.bands, s.band);
+    setMarkup(elements().bands, bandButtons(s.bands, s.band));
   }
 
   // The cells of this carrier, as the server lists them: the one the panels
-  // are about is lit, and one the reader picked is pressed. Rebuilt only when
-  // that changes, so that a click lands on a button still there.
-  let hereSig = null;
+  // are about is lit, and one the reader picked is pressed.
   function renderHere(cells) {
-    const sig = JSON.stringify(cells);
-    if (sig === hereSig) return;
-    hereSig = sig;
-    elements().here.innerHTML = 'Cells here: ' + (cells.length
+    setMarkup(elements().here, 'Cells here: ' + (cells.length
       ? cells.map((c) => '<button data-pci="' + c.pci + '" data-picked="'
           + (c.picked ? '1' : '') + '" aria-pressed="' + c.picked + '" style="'
           + TOOL_BUTTON + 'font-size:12px;padding:1px 8px;margin-right:6px'
@@ -117,7 +108,7 @@ const LteView = (function () {
           + (c.picked ? ';border-color:#63e4aa' : '') + '">' + c.pci
           + (c.operators ? ' &middot; ' + escapeHtml(c.operators) : '')
           + '</button>').join('')
-      : '--');
+      : '--'));
   }
 
   // A 5G frequency: a button where the 5G view can look, and otherwise its text
@@ -131,37 +122,27 @@ const LteView = (function () {
         + '0">' + escapeHtml(text) + '</button></div>';
   }
 
-  // The 5G frequencies the cell names. Rebuilt only when that changes, so
-  // that a click lands on a button still there.
-  let nrSig = null;
+  // The 5G frequencies the cell names.
   function renderNr(nr) {
-    const sig = JSON.stringify(nr);
-    if (sig === nrSig) return;
-    nrSig = sig;
-    elements().nr.innerHTML = '<div style="margin-bottom:4px"><span style='
+    setMarkup(elements().nr, '<div style="margin-bottom:4px"><span style='
       + '"color:' + ROW_LABEL + '">5G here, says the cell: </span>'
       + escapeHtml(nr.offer) + '</div><div style="color:' + ROW_LABEL
       + '">5G frequencies it names: '
       + (nr.no_list ? '<span style="color:' + ROW_VALUE + '">'
          + escapeHtml(nr.no_list) + '</span>' : '') + '</div>'
-      + nr.frequencies.map((f) => nrFrequency(f, f.label)).join('');
+      + nr.frequencies.map((f) => nrFrequency(f, f.label)).join(''));
   }
 
   // The scan's column: what the cell says, and its frequencies in MHz or why
   // there are none, said once when both are waited for.
   function nrCell(nr) {
-    return '<td style="color:' + ROW_LABEL + '">' + escapeHtml(nr.offer)
-      + (nr.no_list && nr.no_list !== nr.offer
+    return cell(nr.offer, ROW_LABEL, { html:
+      (nr.no_list && nr.no_list !== nr.offer
          ? '<div style="color:' + ROW_MUTED + '">frequencies: '
            + escapeHtml(nr.no_list) + '</div>' : '')
       + nr.frequencies.map((f) => nrFrequency(f, (f.hz / 1e6).toFixed(2)
-        + ' MHz')).join('') + '</td>';
+        + ' MHz')).join('') });
   }
-
-  // A signature of what the scan rows show, so they rebuild only when the
-  // found cells change -- not every lte_state, which would destroy the row
-  // under a click.
-  let scanSig = null;
 
   const TRACE = '#5adcc8';
   const LTEBAR = '#a9c5d6';
@@ -267,14 +248,10 @@ const LteView = (function () {
     const e = elements();
     const pct = chart.markerPercent(markerHz);
     if (analysis.on || !markerLabel || pct === null) {
-      e.markers.innerHTML = '';
+      setMarkup(e.markers, '');
       return;
     }
-    e.markers.innerHTML = '<div style="position:absolute;top:0;left:' + pct
-      + '%;transform:translateX(-50%);white-space:nowrap;font:11px monospace;'
-      + 'padding:1px 4px;border:1px solid ' + MARKER_COLOR + ';border-radius:2px;'
-      + 'background:#133;font-weight:bold;color:' + MARKER_COLOR + '">'
-      + escapeHtml(markerLabel) + '</div>';
+    setMarkup(e.markers, markerPill(pct, markerLabel, MARKER_COLOR));
   }
 
   // The column grid the cell-search and broadcast tables are laid out on: a
@@ -290,30 +267,16 @@ const LteView = (function () {
   // and, with the table laid out `fixed` (below), a value that changes length
   // ("first half" to "second half", a wider sample number) no longer resizes a
   // column and slides every stat row sideways.
-  function row(label, value, color) {
-    return [
-      '<td style="color:' + ROW_LABEL + '">' + label + '</td>',
-      '<td colspan="3" style="color:' + (color || ROW_VALUE) + '">'
-        + value + '</td>',
-    ];
-  }
+  const row = labelRow(ROW_LABEL, ROW_VALUE, 3);
 
   // One line of the statistics table: smallest, mean, largest, and how many
   // readings are behind them. The count is not decoration -- a mean of one
   // reading is that reading, and the table exists to say which.
   function statRow(label, st, digits, sign) {
     const fmt = (v) => (sign && v > 0 ? '+' : '') + v.toFixed(digits);
-    if (!st.count)
-      return [
-        '<td style="color:' + ROW_LABEL + '">' + label + '</td>',
-        '<td colspan="3" style="color:' + ROW_MUTED + '">--</td>',
-      ];
-    return [
-      '<td style="color:' + ROW_LABEL + '">' + label + '</td>',
-      '<td style="color:' + ROW_MUTED + '">' + fmt(st.min) + '</td>',
-      '<td style="color:' + ROW_VALUE + '">' + fmt(st.mean) + '</td>',
-      '<td style="color:' + ROW_MUTED + '">' + fmt(st.max) + '</td>',
-    ];
+    if (!st.count) return row(label, '--', ROW_MUTED);
+    return [cell(label, ROW_LABEL), cell(fmt(st.min), ROW_MUTED),
+            cell(fmt(st.mean), ROW_VALUE), cell(fmt(st.max), ROW_MUTED)];
   }
 
   function renderState(s) {
@@ -342,7 +305,7 @@ const LteView = (function () {
     // The window's own rule: a carrier with cells and no confirmed broadcast
     // is the case worth colouring, because it is the one a reader acts on.
     e.head.style.color =
-      (!s.on_grid || (s.cells_found > 0 && s.mibs_confirmed === 0))
+      (!s.on_grid || s.funnel_warn)
         ? WARNING : HEAD_COLOR;
 
     e.funnel.textContent = s.blocks_seen + ' block(s)   '
@@ -350,28 +313,18 @@ const LteView = (function () {
       + s.mibs_confirmed + ' confirmed';
 
     // --- the scan, left column -------------------------------------------
-    // Rebuilt only when the found cells change, so a click lands on a row that
-    // is still there (the FM Band II lesson, one table over).
+    // The row the receiver is parked on is lit. The selection is the server's
+    // (`scan_select`), so it survives a reconnect.
     const selected = (s.scan_selected === undefined) ? -1 : s.scan_selected;
-    const sig = selected + JSON.stringify(s.found);
-    if (sig !== scanSig) {
-      scanSig = sig;
-      renderRows(e.scanRows, s.found.map((f) => [
-        '<td style="color:' + ROW_VALUE + '">'
-          + (f.hz / 1e6).toFixed(1) + '</td>',
-        '<td style="color:' + ROW_LABEL + '">' + f.earfcn + '</td>',
-        '<td style="color:' + ROW_VALUE + '">' + f.pci + '</td>',
-        ...ownerCells(f.operators_read, f.operators, f.tracking_area,
-                      f.cell_identity),
-        nrCell(f.nr),
-        '<td style="color:' + ROW_MUTED + '">' + f.pss.toFixed(2)
-          + ' / ' + f.sss_margin.toFixed(2) + '</td>',
-      // The row the receiver is parked on, highlighted the way the window
-      // highlights its selected found cell. The selection is the server's
-      // (`scan_select`), so it survives a reconnect and agrees with the window.
-      ]), (i) => 'cursor:pointer'
-        + (i === selected ? ';background:#1b3a2e' : ''));
-    }
+    renderRows(e.scanRows, s.found.map((f) => [
+      cell((f.hz / 1e6).toFixed(1), ROW_VALUE),
+      cell(f.earfcn, ROW_LABEL),
+      cell(f.pci, ROW_VALUE),
+      ...ownerCells(f.operators_read, f.operators, f.tracking_area,
+                    f.cell_identity),
+      nrCell(f.nr),
+      cell(f.pss.toFixed(2) + ' / ' + f.sss_margin.toFixed(2), ROW_MUTED),
+    ]), (i) => 'cursor:pointer' + (i === selected ? PICKED_ROW : ''));
     // Both sentences arrive chosen: which of four reasons the table is
     // empty, and how far along a running pass is.
     // Three sentences, all chosen by the server: why the table is empty,
@@ -404,12 +357,8 @@ const LteView = (function () {
             + s.crystal_ppm.toFixed(1) + ' ppm  ('
             + (s.crystal_subcarriers >= 0 ? '+' : '')
             + s.crystal_subcarriers + ' sc)'),
-        [
-          '<td></td>',
-          '<td style="color:' + ROW_LABEL + '">min</td>',
-          '<td style="color:' + ROW_LABEL + '">mean</td>',
-          '<td style="color:' + ROW_LABEL + '">max</td>',
-        ],
+        ['', cell('min', ROW_LABEL), cell('mean', ROW_LABEL),
+         cell('max', ROW_LABEL)],
         statRow('Freq offset kHz', st.frequency_khz, 1, true),
         statRow('PSS correlation', st.pss, 2, false),
         statRow('SSS correlation', st.sss, 2, false),
@@ -442,7 +391,7 @@ const LteView = (function () {
         row('Frame number', s.frame_number + '  (quarter ' + s.quarter + ')'),
         row('Antenna ports', s.antenna_ports),
       ].concat(s.sib1_valid ? [
-        row('MCC / MNC', escapeHtml(s.operators)),
+        row('MCC / MNC', s.operators),
         row('Tracking area code', s.tracking_area),
         row('LTE cell identity', s.lte_cell_identity),
         row('Cell barred', s.barred ? 'yes' : 'no',
@@ -472,14 +421,6 @@ const LteView = (function () {
         .join('')
       : '<div style="color:' + ROW_MUTED
         + '">Nothing measured yet, so nothing claimed.</div>';
-  }
-
-  // One grid cell: a label over a canvas that fills the rest.
-  function lteChartCell(canvasId, label) {
-    return '<div style="min-width:0;min-height:0;display:flex;'
-      + 'flex-direction:column"><div class="label">' + label + '</div>'
-      + '<canvas id="' + canvasId + '" style="flex:1 1 0;min-height:0;'
-      + 'width:100%"></canvas></div>';
   }
 
   return {
@@ -531,11 +472,11 @@ const LteView = (function () {
       + '<div id="lte-charts-grid" hidden style="display:none;flex:2 1 0;'
       + 'min-height:34%;grid-template-columns:repeat(3,1fr);'
       + 'grid-template-rows:repeat(2,1fr);gap:10px">'
-      + lteChartCell('lte-c-pss', 'PSS correlation around its peak')
-      + lteChartCell('lte-c-sss', 'SSS score of each of the 168 N_ID_1')
-      + lteChartCell('lte-c-channel', 'Channel over 72 subcarriers (dB)')
-      + lteChartCell('lte-c-ports', 'Antenna ports: coherence above chance (0.30)')
-      + lteChartCell('lte-c-scatter', 'PBCH constellation')
+      + chartCell('lte-c-pss', 'PSS correlation around its peak')
+      + chartCell('lte-c-sss', 'SSS score of each of the 168 N_ID_1')
+      + chartCell('lte-c-channel', 'Channel over 72 subcarriers (dB)')
+      + chartCell('lte-c-ports', 'Antenna ports: coherence above chance (0.30)')
+      + chartCell('lte-c-scatter', 'PBCH constellation')
       + '</div>'
       + '<div id="lte-head" style="font-size:14px;margin:4px 0 2px;color:'
       + HEAD_COLOR + '">awaiting lte_state...</div>'

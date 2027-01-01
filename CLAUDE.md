@@ -22,6 +22,7 @@ make check-band-plan  # the frequency allocation table
 make check-options    # the command line: every flag, value, and rejection
 make check-freq-window # every chart's zoom, pan and clamp arithmetic (node)
 make check-page-data  # waterfall rows through a retune, and a kept log (node)
+make check-page-contract # every field a view reads is sent, and the reverse (node)
 make check-survey-sweep # the sweep's step plan, fold, and measurement
 make check-survey-session # the survey's machine: sweep, ask again, watch, measure
 make check-startup-session # find a reference, measure the crystal, hold it at the gate

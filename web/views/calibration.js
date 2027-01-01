@@ -85,34 +85,30 @@ const CalibrationView = (function () {
   // The channels the GSM scan measured and the cells the LTE one found. Both
   // come from those views' own streams, because it is the same scan.
   let gsm = null;
-  function renderGsm(s) {
+  function renderGsm(scan) {
     const e = elements();
-    gsm = s;
-    e.scan.style.display = s.have_scan || s.scanning ? '' : 'none';
+    gsm = scan;
+    e.scan.style.display = scan.have_scan || scan.scanning ? '' : 'none';
     if (e.scan.style.display === '') {
       const box = measure(e.scan);
       fitCanvas(e.scan, box.width, box.height);
       drawChannelScan(e.scan, e.scan.getContext('2d'),
-        Object.assign({}, s, { arfcn: 0 }));
+        Object.assign({}, scan, { arfcn: 0 }));
     }
   }
 
-  let listSig = null, found = [];
-  function renderLte(s) {
+  let found = [];
+  function renderLte(scan) {
     const e = elements();
-    const sig = s.bands.join() + '|' + s.found.map((f) => f.earfcn + ':'
-      + f.pci + ':' + f.pss.toFixed(2)).join();
-    if (sig === listSig) return;
-    listSig = sig;
-    e.bands.innerHTML = s.bands.map((b) => '<button data-band="' + b
-      + '" style="' + CONTROL + '">Scan band ' + b + '</button>').join('');
-    renderRows(e.cells, s.found.map((f) => [
-      '<td>EARFCN ' + f.earfcn + '</td>',
-      '<td>' + (f.hz / 1e6).toFixed(1) + ' MHz</td>',
-      '<td>cell ' + f.pci + '</td>',
-      '<td style="color:' + MUTED + '">PSS ' + f.pss.toFixed(2) + '</td>',
+    setMarkup(e.bands, scan.bands.map((b) => '<button data-band="' + b
+      + '" style="' + CONTROL + '">Scan band ' + b + '</button>').join(''));
+    renderRows(e.cells, scan.found.map((f) => [
+      'EARFCN ' + f.earfcn,
+      (f.hz / 1e6).toFixed(1) + ' MHz',
+      'cell ' + f.pci,
+      cell('PSS ' + f.pss.toFixed(2), MUTED),
     ]), () => 'cursor:pointer');
-    found = s.found;
+    found = scan.found;
   }
 
   // The tuning as it is, because a measurement moves the receiver itself and a
@@ -162,12 +158,7 @@ const CalibrationView = (function () {
     elements().stop.style.opacity = busy ? '1' : '0.45';
   }
 
-  function row(label, value, color) {
-    return [
-      '<td style="color:' + LABEL + '">' + label + '</td>',
-      '<td style="color:' + (color || VALUE) + '">' + value + '</td>',
-    ];
-  }
+  const row = labelRow(LABEL, VALUE);
 
   function signed(v, digits) {
     return (v >= 0 ? '+' : '') + v.toFixed(digits === undefined ? 2 : digits);
@@ -224,8 +215,8 @@ const CalibrationView = (function () {
 
     // They measure one crystal: when they agree the correction
     // is worth trusting, and when they do not that is the most useful thing
-    // any of them has said. One that has measured is *not* a
-    // disagreement, which is why `have_both` is its own field.
+    // any of them has said. Which it is arrives as a sentence, empty until
+    // two have measured.
     const refs = [];
     if (s.gsm.valid)
       refs.push('GSM ARFCN ' + s.gsm.arfcn + ': ' + correction(s.gsm.ppm)
@@ -235,11 +226,7 @@ const CalibrationView = (function () {
         + ' ppm');
     if (s.gps.valid)
       refs.push('GPS pulse: ' + correction(s.gps.ppm) + ' ppm');
-    if (s.have_both)
-      refs.push(s.apart_ppm <= 2
-        ? '— they agree to ' + s.apart_ppm.toFixed(1) + ' ppm'
-        : '— they disagree by ' + s.apart_ppm.toFixed(1)
-          + ' ppm, which is the most useful thing any has said');
+    if (s.references_note) refs.push('— ' + s.references_note);
     e.refs.textContent = refs.length ? refs.join('   ')
       : 'no reference has measured this receiver yet';
 

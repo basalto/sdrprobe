@@ -304,7 +304,6 @@ static void receiver_state(struct json_writer *w,
     json_value(w, "sample_rate_hz", "%u", r->sample_rate_hz);
     json_value(w, "ppm", "%g", r->ppm);
     json_value(w, "tuning_generation", "%u", r->tuning_generation);
-    json_value(w, "full_scale", "%g", (double)r->full_scale);
     json_value(w, "fft_size", "%d", r->fft_size);
     json_string(w, "version", r->version);
     json_open(w, "correction", '{');
@@ -447,10 +446,7 @@ static void fm_state(struct json_writer *w, const struct viewer_models *m) {
     json_string(w, "ps", f->ps);
     json_value(w, "ps_segments", "%d", f->ps_segments);
     json_bool(w, "pty_valid", f->pty_valid);
-    json_value(w, "pty", "%d", f->pty);
     json_string(w, "pty_name", f->pty_name);
-    json_bool(w, "tp", f->tp);
-    json_bool(w, "ta", f->ta);
     json_string(w, "traffic", f->traffic);
     json_bool(w, "rt_valid", f->rt_valid);
     json_string(w, "rt", f->rt);
@@ -568,7 +564,6 @@ static void adsb_state(struct json_writer *w, const struct viewer_models *m) {
     json_bool(w, "ready", a->ready);
     json_string(w, "readiness", adsb_readiness_name(a->readiness));
     json_bool(w, "funnel_warn", a->funnel_warn);
-    json_bool(w, "have_samples", a->have_samples);
     json_bool(w, "hold", a->hold);
     json_string(w, "trace", a->trace_text);
     json_bool(w, "trace_ok", a->trace_crc_ok);
@@ -624,6 +619,8 @@ static void tetra_state(struct json_writer *w, const struct viewer_models *m) {
     count(w, "blocks_total", t->blocks_total);
     count(w, "broadcast_total", t->broadcast_total);
     count(w, "blocks_failed", t->blocks_failed);
+    json_bool(w, "profile_valid", t->profile_valid);
+    json_value(w, "profile_fixed", "%d", t->profile_fixed);
     json_open(w, "log", '[');
     for (i = 0; i < t->log_count; i++) {
         const struct tetra_log_entry *e = &t->log[i];
@@ -682,8 +679,6 @@ static void srd_state(struct json_writer *w, const struct viewer_models *m) {
         json_string(w, "modulation", srd_modulation_name(e->modulation));
         json_value(w, "hz", "%.0f", e->absolute_hz);
         json_value(w, "chip_us", "%.2f", e->chip_us);
-        json_value(w, "bits", "%zu", e->bit_count);
-        json_value(w, "errors", "%zu", e->error_count);
         json_string(w, "device", s->log[i].device);
         json_string(w, "detail", s->log[i].detail);
         json_string(w, "marker", s->log[i].marker_label);
@@ -792,7 +787,6 @@ static void lte_state(struct json_writer *w, const struct viewer_models *m) {
     json_string(w, "marker", l->marker_label);
     json_value(w, "marker_hz", "%.0f", l->marker_hz);
     json_bool(w, "scanning", l->scanning);
-    json_bool(w, "confirming", l->confirming);
     json_value(w, "scan_selected", "%d", l->scan_selected);
     json_string(w, "scan_progress", l->scan_progress);
     json_string(w, "scan_note", l->scan_note);
@@ -813,8 +807,6 @@ static void lte_state(struct json_writer *w, const struct viewer_models *m) {
     }
     json_close(w, ']');
 
-    json_bool(w, "stats_valid", l->stats_valid);
-    json_value(w, "stats_pci", "%d", l->stats.pci);
     json_open(w, "stats", '{');
     lte_statistic(w, "frequency_khz", &l->stats.frequency_khz);
     lte_statistic(w, "pss", &l->stats.pss);
@@ -979,7 +971,6 @@ static void cal_state(struct json_writer *w, const struct viewer_models *m) {
     json_value(w, "offset_hz", "%.1f", c->offset_hz);
     json_bool(w, "have_level", c->have_level);
     json_value(w, "peak_dbfs", "%.1f", (double)c->peak_dbfs);
-    json_value(w, "floor_dbfs", "%.1f", (double)c->floor_dbfs);
     json_value(w, "prominence_db", "%.1f", (double)c->prominence_db);
     json_string(w, "status", c->status);
     json_string(w, "source", c->source);
@@ -989,7 +980,6 @@ static void cal_state(struct json_writer *w, const struct viewer_models *m) {
     json_value(w, "spread_ppm", "%.2f", c->spread_ppm);
     json_value(w, "measurements", "%d", c->measurements);
     json_value(w, "residuals", "%d", c->residuals);
-    json_value(w, "quality", "%.2f", c->quality);
     json_bool(w, "locked", c->locked);
     json_string(w, "unmet", c->unmet);
     json_value(w, "suggested_ppm", "%g", c->suggested_ppm);
@@ -1011,8 +1001,7 @@ static void cal_state(struct json_writer *w, const struct viewer_models *m) {
     json_bool(w, "valid", c->gps_valid);
     json_value(w, "ppm", "%g", c->gps_ppm);
     json_close(w, '}');
-    json_bool(w, "have_both", c->have_both);
-    json_value(w, "apart_ppm", "%.2f", c->references_apart_ppm);
+    json_string(w, "references_note", c->references_note);
     json_string(w, "passed_note", c->passed_note);
     json_open(w, "passed", '[');
     for (i = 0; i < c->passed_count && i < CALIBRATION_VIEW_PASSED_MAX; i++)

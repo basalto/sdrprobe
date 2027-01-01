@@ -7,6 +7,7 @@
 #include "runtime/app.h"
 #include "runtime/calibration_gate.h"
 #include "runtime/installation.h"
+#include "runtime/startup_session.h"
 
 /*
  * The Calibration overlay's staged reference, its residual buffer and its
@@ -127,6 +128,12 @@ void calibration_view_model_build(const struct calibration *cal, double now,
             high = ppm[i] > high ? ppm[i] : high;
         }
         out->references_apart_ppm = high - low;
+        /* The same distance Auto asks of its own two. */
+        snprintf(out->references_note, sizeof(out->references_note),
+                 high - low <= STARTUP_AGREE_PPM
+                     ? "they agree to %.1f ppm"
+                     : "they disagree by %.1f ppm, which is the most useful "
+                       "thing any has said", high - low);
     }
 
     snprintf(out->health, sizeof(out->health), "%s",

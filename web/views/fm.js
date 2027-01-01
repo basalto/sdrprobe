@@ -73,9 +73,10 @@ const FmView = (function () {
       // would otherwise tune straight back off it, and forgets the last
       // station's name and audio.
       els.bandiiRows.onclick = (ev) => {
-        const tr = ev.target.closest('tr[data-hz]');
+        const tr = ev.target.closest('tr');
         if (!tr) return;
-        sendCommand('fm tune ' + tr.dataset.hz);
+        const st = lastStations[tr.sectionRowIndex];
+        if (st) sendCommand('fm tune ' + Math.round(st.hz));
       };
     }
     return els;
@@ -93,10 +94,6 @@ const FmView = (function () {
   // changes the span can re-place the marks without waiting for the next
   // fm_state.
   let lastStations = [];
-  // A signature of what the Band II rows currently show, so they are rebuilt
-  // only when it changes rather than on every fm_state -- which is what keeps
-  // a click landing on a row that is still there (see renderBandII).
-  let bandiiSig = null;
 
   // The station's sound, in this browser. The server sends it only to a page
   // that has asked, which subscribing is.
@@ -220,10 +217,7 @@ const FmView = (function () {
   ];
 
   // The window's two row colours: a muted label, a bright value.
-  function pair(label, value) {
-    return ['<td style="color:' + ROW_LABEL + '">' + label + '</td>',
-            '<td style="color:' + ROW_VALUE + '">' + value + '</td>'];
-  }
+  const pair = labelRow(ROW_LABEL, ROW_VALUE);
 
   function renderState(s) {
     const e = elements();
@@ -326,55 +320,26 @@ const FmView = (function () {
     e.bandiiStatus.textContent = s.scan_status
       || (s.scanning ? 'looking...' : 'press Scan band');
 
-    // Rebuild the rows only when what they *show* changes, never per frame --
-    // and the reason is a click, not performance. `fm_state` arrives ~20 Hz,
-    // and replacing `innerHTML` destroys and recreates every row; a mouse
-    // click spans two of those, so the <tr> under mousedown is gone before
-    // mouseup, the `click` then fires on the surviving ancestor (the tbody),
-    // and `closest('tr[data-hz]')` returns null -- the handler bails and the
-    // station never tunes. A click
-    // needs the element it pressed to still be there when it is released. So
-    // a signature of everything a row shows, the highlighted one included,
-    // gates the rebuild: static between scans, the rows persist and the click
-    // lands. This is the "render the same rows always" rule one level deeper
-    // -- not just a steady row *count*, a steady row *identity*.
-    const sig = !stations.length ? 'empty' : stations.map(function (st) {
-      const name = st.name || (st.pi_valid ? st.pi : '');
-      const tuned = Math.abs(lastTunedHz - st.hz) < TUNED_NEAR_HZ ? 'T' : '';
-      return Math.round(st.hz) + ':' + st.dbfs.toFixed(1) + ':'
-        + (st.stereo ? 1 : 0) + (st.rds ? 1 : 0) + ':' + name + ':' + tuned;
-    }).join('|');
-    if (sig === bandiiSig) return;
-    bandiiSig = sig;
+    e.bandiiEmpty.style.display = stations.length ? 'none' : '';
+    e.bandiiEmpty.textContent = s.scanning ? 'looking...' : 'press Scan band';
 
-    if (!stations.length) {
-      e.bandiiRows.innerHTML = '';
-      e.bandiiEmpty.textContent = s.scanning ? 'looking...' : 'press Scan band';
-      e.bandiiEmpty.style.display = '';
-      return;
-    }
-    e.bandiiEmpty.style.display = 'none';
-
-    let html = '';
-    for (const st of stations) {
-      const name = st.name
-        || (st.pi_valid
-          ? '0x' + st.pi.toString(16).toUpperCase().padStart(4, '0') : '--');
+    // The carrier being listened to now, so the list says where the receiver is
+    // among what it found.
+    renderRows(e.bandiiRows, stations.map((st) => [
+      (st.hz / 1e6).toFixed(1),
+      st.dbfs.toFixed(1) + ' dBFS',
+      st.stereo ? 'stereo' : 'mono',
+      st.rds ? 'yes' : 'no',
+      st.name || (st.pi_valid
+        ? '0x' + st.pi.toString(16).toUpperCase().padStart(4, '0') : '--'),
+    ]), (i) => {
+      const st = stations[i];
       // The window's own row colour: a named station bright, a stereo one
       // plain, an RDS-less mono one muted.
-      const colour = st.name ? ROW_GOOD : st.stereo ? ROW_VALUE : ROW_LABEL;
-      // The carrier being listened to now, so the list says where the
-      // receiver is among what it found.
-      const tuned = Math.abs(lastTunedHz - st.hz) < TUNED_NEAR_HZ;
-      html += '<tr data-hz="' + Math.round(st.hz) + '" style="cursor:pointer;'
-        + 'color:' + colour + (tuned ? ';background:#1b3a2e' : '') + '">'
-        + '<td>' + (st.hz / 1e6).toFixed(1) + '</td>'
-        + '<td>' + st.dbfs.toFixed(1) + ' dBFS</td>'
-        + '<td>' + (st.stereo ? 'stereo' : 'mono') + '</td>'
-        + '<td>' + (st.rds ? 'yes' : 'no') + '</td>'
-        + '<td>' + name + '</td></tr>';
-    }
-    e.bandiiRows.innerHTML = html;
+      return 'cursor:pointer;color:'
+        + (st.name ? ROW_GOOD : st.stereo ? ROW_VALUE : ROW_LABEL)
+        + (Math.abs(lastTunedHz - st.hz) < TUNED_NEAR_HZ ? PICKED_ROW : '');
+    });
   }
 
   // One `[` or `]` with its corner at `x`, `[` opening right and `]` left --
@@ -555,18 +520,6 @@ const FmView = (function () {
       + '<div style="color:' + PANEL_CAPTION
       + ';font-size:16px;margin-bottom:10px">' + caption + '</div>'
       + bodyHtml + '</div>';
-  }
-
-  // One cell of the analysis grid: a label over a canvas that fills the rest
-  // of the cell. `capId` names the label for the one caption that changes at
-  // runtime -- the timing chart says which offset won.
-  function chartCell(canvasId, label, capId) {
-    const cap = '<div class="label"' + (capId ? ' id="' + capId + '"' : '')
-      + '>' + label + '</div>';
-    return '<div style="min-width:0;min-height:0;display:flex;'
-      + 'flex-direction:column">' + cap
-      + '<canvas id="' + canvasId + '" style="flex:1 1 0;min-height:0;'
-      + 'width:100%"></canvas></div>';
   }
 
   return {
