@@ -863,8 +863,8 @@ static void test_a_long_search_keeps_the_last_it_passed_over(void) {
  *
  * `.scratch/startup-installation/issues/08-*`: two parity-verified GSM cells
  * at one site measured this crystal 15 ppm apart, and nothing about either
- * measurement on its own said which to believe -- the spreads overlap, the
- * tone coherence is flat across a channel, and the wrong one decodes 284
+ * measurement on its own said which to believe -- the spreads overlapped, the
+ * tone coherence was flat across a channel, and the wrong one decoded 284
  * synchronisation bursts in 25 s. So the search does not lock on one.
  *
  * The residuals go in directly here: what is under test is the comparison and

@@ -46,6 +46,7 @@ make check-nr-shared  # 5G's shared channel: its code, and where SIB1 is in it
 make check-nr-sib1    # 5G's SIB1 and where it is, planted and on air
 make check-nr-sib1-message # whose cell 5G's SIB1 says it is
 make check-nr-scan    # the 5G raster, its tunings, which cells stay, and whose
+make check-nr-whose   # whose the cells of one 5G look are
 make check-nr-view    # the 5G scan step by step, and where it leaves the receiver
 make check-lte-transport # CRC-24A, the fillers, and the circular buffer
 make check-lte-control # the LTE control region, laid out and read
@@ -2051,17 +2052,20 @@ to **272 Hz**, with 71 Hz between two recordings at one tuning. An earlier
 -1.8 ppm-per-MHz "trend" across three channels was an artefact of the sweep
 that found it -- `.scratch/startup-installation/issues/09-*` has both.
 
-**The tone's frequency is read in its own 100 kHz, and until 0.70.1 it was
-not.** `gsm_fcch_detect()` took a lag-1 angle over the whole 2 MHz, which is
-the power-weighted mean frequency of everything in it, so other signals pulled
-the answer by up to kilohertz and by a different amount at every tuning.
-`fcch_refine()` takes it again after mixing down and filtering. Measured with a
-B210 on 2026-12-27: ARFCN 9 went from about 500 Hz of scatter to 5, and moved
-600 Hz with the tuning before and at most 8 after. **It also withdraws a
-finding**: ticket 09 called ARFCN 63 a transmitter 12 ppm low, and the same
-recordings that read it -9.1 to -10.6 ppm read -1.36 refined, where ARFCN 9, ARFCN 23
-and LTE EARFCN 6300 read -1.35 to -1.36 too. The cell was never wrong. The
-high coherence (0.998) hid it: a third of a percent of stray power is enough.
+**The tone is found, judged and read in its own channel, and it was not.**
+`gsm_fcch_detect()` took a lag-1 angle over the whole 2 MHz, which is the
+power-weighted mean frequency of everything in it. Until 0.70.1 that was the
+answer, kilohertz out and by a different amount at every tuning; it is why
+ticket 09 called ARFCN 63 12 ppm low, which is withdrawn. Until 0.94.2 it still
+chose the *moment*: when traffic channels stronger than the tone averaged out
+near it, that passed for the tone, and ARFCN 9 read +71 ppm or nothing,
+depending on the traffic. **It "found" a tone on ARFCN 8, which has none, in up to 114
+of 123 blocks.** The channel is filtered out first now, and the confidence is how
+much of it is one line: over 0.96 at a tone here, mostly under 0.5 in traffic and noise,
+0.72 at most.
+It hears weaker tones than it did, so a GSM scan marks more
+channels, and with an RTL-SDR that can be a harmonic of its own
+(`.scratch/startup-installation/issues/10-*`).
 
 **Two references, or none.** A search asks the band what to calibrate
 against, so it owes a second opinion: after one channel locks the gate the
@@ -2069,8 +2073,7 @@ machine measures the next-best verified carrier and requires the two within
 `STARTUP_AGREE_PPM`. Disagreement is a **refusal** that applies nothing and
 reports both numbers -- `app.h` said so before it was built, and
 `.scratch/startup-installation/issues/08-*` is why it had to be. Three channels here gave **+71, +51 and +35 ppm** through the unfiltered estimate above, and *no single-channel
-statistic separates them*: the spreads overlap, the tone coherence is flat across a
-channel (see below), and the worst offender decodes 284 synchronisation bursts
+statistic separates them*: the spreads overlap, and the worst offender decodes 284 synchronisation bursts
 in 25 s. A caller that **names** the channel is not second-guessed --
 `--calibrate gsm --arfcn N` is an instruction, not a question.
 **Only the browser's Auto button asks for that second opinion.** Commit f7ba192
@@ -2080,12 +2083,11 @@ it on.
 
 `make probe-fcch` is what settled the shape of it: it sweeps `gsm_fcch_detect`
 across a channel with a narrow search at each step, where the shipping
-detector takes one winner over +/-50 kHz. **Amplitude is the discriminator and
-confidence is not** -- GMSK is constant-envelope and continuous-phase, so the
-coherence reads 0.96 to 0.997 at *every* position inside an occupied carrier
-and says nothing about where the tone is. By amplitude each channel shows one
-clean peak, so the detector is not preferring a wrong line; it was misreading
-the right one. **Pass `RATE_FCCH`**: an empty `make` variable
+detector takes one winner over +/-50 kHz. Each channel
+shows one clean peak, so the detector was not preferring a wrong line; it was
+misreading the right one. Since 0.94.2 only the tone itself is reported, where the
+confidence used to read 0.96 to 0.997 at *every* position in an occupied carrier.
+**Pass `RATE_FCCH`**: an empty `make` variable
 vanishes from the argument list rather than becoming an empty argument, so
 omitting it shifts every positional after it. And **`STEP_FCCH` and
 `HALF_FCCH` are separate knobs on purpose** -- they were one, so resolving a
@@ -2348,7 +2350,10 @@ share the header -- which is exactly what makes it hard to notice.
   nothing, and two seconds names it only depending on where the segment cycle
   falls -- a separate two-second recording of the same station minutes earlier
   did not. The old capture was on the lucky side of that.
-  `gsm_arfcn_113.bin` is the only one whose cell is on air **at the site
+  `gsm_arfcn_9_beside_traffic.bin` is 1 s from the B210, 16-bit, at 936.4 MHz:
+  ARFCN 3, 5, 7, 9 and 11 must show a tone at 0 ppm, and 4, 6, 8 and 10, which are traffic
+  up to 15 dB stronger, none.
+  `gsm_arfcn_113.bin` is the only one of those three whose cell is on air **at the site
   these are worked on**. 69 and 73 were recorded elsewhere and their cells are
   not audible here, so they cannot be re-recorded from this desk — which is a
   fact about where the receiver is, not about the network. This file said they

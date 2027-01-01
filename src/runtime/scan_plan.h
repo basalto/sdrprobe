@@ -30,9 +30,10 @@
 #define SCAN_SENTINEL_DBFS (-300.0f)
 
 /* How sure the FCCH detector must be before a channel counts as carrying a
-   BCCH. Slightly relaxed from the calibration threshold: a strong neighbour
-   lowers coherence, and here the answer is only which channel to look at
-   next, not what correction to apply. */
+   BCCH. Slightly relaxed from the calibration threshold, since the answer here
+   is only which channel to look at next. Over the GSM captures whatever read
+   0.83 or more, one harmonic apart, was a tone at the crystal's own error, and
+   the most that was none read 0.72. */
 #define SCAN_BCCH_MIN_CONF 0.85f
 
 /* ARFCNs 1..124 are the GSM 900 downlink; index 0 is unused so an ARFCN can

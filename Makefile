@@ -129,7 +129,8 @@ LTE_SI_HDR=$(LTE_SI_SRC:.c=.h) $(SRC)/tech/packed_bits.h
 DSP_SRC=$(SRC)/tech/gsm_session.c $(SRC)/tech/tetra_session.c $(SRC)/tech/lte_session.c $(SRC)/tech/lte_hold.c $(SRC)/tech/lte_remove.c $(SRC)/tech/lte_scan_session.c $(SRC)/tech/adsb_session.c $(SRC)/tech/fm_session.c $(SRC)/tech/srd_session.c $(SRC)/core/signal_probe.c $(SRC)/core/sdr_dsp.c $(SRC)/tech/gsm_dsp.c $(SRC)/tech/gsm_bcch.c $(SRC)/tech/adsb_dsp.c \
 	$(SRC)/tech/lte_dsp.c $(SRC)/tech/nr_dsp.c $(SRC)/tech/nr_mib.c \
 	$(SRC)/tech/nr_polar.c $(SRC)/tech/nr_control.c $(SRC)/tech/nr_sib1.c \
-	$(SRC)/tech/nr_ldpc.c $(SRC)/tech/nr_shared.c $(SRC)/tech/nr_sib1_message.c $(SRC)/tech/lte_mib.c $(SRC)/tech/fm_dsp.c $(SRC)/tech/rds.c \
+	$(SRC)/tech/nr_ldpc.c $(SRC)/tech/nr_shared.c $(SRC)/tech/nr_sib1_message.c \
+	$(SRC)/tech/nr_whose.c $(SRC)/tech/lte_mib.c $(SRC)/tech/fm_dsp.c $(SRC)/tech/rds.c \
 	$(SRC)/tech/tetra_dsp.c $(SRC)/tech/tetra_sync.c $(SRC)/tech/srd_dsp.c $(SRC)/tech/srd_frame.c \
 	$(SRC)/tech/lte_sib1_session.c $(LTE_SI_SRC) \
 	$(SRC)/tech/lte_sib1.c $(SRC)/tech/lte_control.c \
@@ -187,7 +188,7 @@ DSP_HDR=$(SRC)/tech/packed_bits.h $(SRC)/tech/si_schedule.h $(SRC)/tech/lte_si_m
 	$(SRC)/tech/lte_transport.h $(SRC)/tech/lte_turbo.h \
 	$(SRC)/tech/gsm_session.h $(SRC)/tech/tetra_session.h $(SRC)/tech/lte_session.h $(SRC)/tech/lte_hold.h $(SRC)/tech/adsb_session.h $(SRC)/tech/fm_session.h $(SRC)/core/device_profile.h $(SRC)/core/signal_probe.h $(SRC)/core/signal_findings.h $(SRC)/core/sdr_dsp.h $(SRC)/tech/gsm_dsp.h $(SRC)/tech/gsm_bcch.h $(SRC)/tech/adsb_dsp.h \
 	$(SRC)/tech/lte_dsp.h $(SRC)/tech/lte_mib.h $(SRC)/tech/lte_gold.h $(SRC)/tech/lte_convolutional.h $(SRC)/tech/lte_scan.h $(SRC)/tech/lte_scan_session.h $(SRC)/tech/nr_dsp.h $(SRC)/tech/nr_mib.h $(SRC)/tech/nr_scan.h $(SRC)/tech/nr_watch.h \
-	$(SRC)/tech/nr_polar.h $(SRC)/tech/nr_control.h $(SRC)/tech/nr_sib1.h \
+	$(SRC)/tech/nr_polar.h $(SRC)/tech/nr_control.h $(SRC)/tech/nr_sib1.h $(SRC)/tech/nr_whose.h \
 	$(SRC)/tech/nr_ldpc.h $(SRC)/tech/nr_shared.h $(SRC)/tech/nr_sib1_message.h \
 	$(SRC)/tech/fm_dsp.h $(SRC)/tech/rds.h $(SRC)/tech/tetra_dsp.h $(SRC)/tech/tetra_sync.h \
 	$(SRC)/tech/srd_dsp.h $(SRC)/tech/srd_frame.h $(SRC)/tech/srd_record.h
@@ -607,7 +608,7 @@ check-sdr-dsp: $(TESTS)/sdr_dsp_test.c $(TESTS)/check.h $(SRC)/core/sdr_dsp.c $(
 
 check-gsm-dsp: $(TESTS)/gsm_dsp_test.c $(TESTS)/check.h $(SRC)/tech/gsm_dsp.c $(SRC)/tech/gsm_dsp.h \
 		$(SRC)/core/sdr_dsp.c $(SRC)/core/sdr_dsp.h \
-		$(SRC)/core/device_profile.h
+		$(SRC)/core/capture_sidecar.h $(SRC)/core/device_profile.h
 	@mkdir -p $(BUILD)
 	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/gsm_dsp_test \
 		$(TESTS)/gsm_dsp_test.c $(SRC)/tech/gsm_dsp.c $(SRC)/core/sdr_dsp.c -lm
@@ -773,14 +774,23 @@ check-nr-sib1: $(TESTS)/nr_sib1_test.c $(TESTS)/check.h $(NR_SIB1_SRC) \
 		$(TESTS)/nr_sib1_test.c $(NR_SIB1_SRC) -lm
 	$(Q)./$(BUILD)/nr_sib1_test
 
+check-nr-whose: $(TESTS)/nr_whose_test.c $(TESTS)/check.h \
+		$(SRC)/tech/nr_whose.c $(SRC)/tech/nr_whose.h $(NR_SIB1_SRC) \
+		$(NR_SIB1_HDR) $(SRC)/core/capture_sidecar.h \
+		$(SRC)/core/device_profile.h
+	@mkdir -p $(BUILD)
+	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/nr_whose_test \
+		$(TESTS)/nr_whose_test.c $(SRC)/tech/nr_whose.c $(NR_SIB1_SRC) -lm
+	$(Q)./$(BUILD)/nr_whose_test
+
 check-nr-view: $(TESTS)/nr_view_test.c $(TESTS)/check.h \
 		$(SRC)/runtime/nr_runtime.c $(SRC)/runtime/receiver_borrow.c \
-		$(SRC)/core/iq_ring.c $(SRC)/core/sdr_dsp.c $(CORE_HDR) $(DSP_HDR)
+		$(SRC)/tech/nr_whose.c $(SRC)/core/iq_ring.c $(SRC)/core/sdr_dsp.c $(CORE_HDR) $(DSP_HDR)
 	@mkdir -p $(BUILD)
 	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/nr_view_test \
 		$(TESTS)/nr_view_test.c $(SRC)/runtime/nr_runtime.c \
-		$(SRC)/runtime/receiver_borrow.c $(SRC)/core/iq_ring.c \
-		$(SRC)/core/sdr_dsp.c -lm
+		$(SRC)/runtime/receiver_borrow.c $(SRC)/tech/nr_whose.c \
+		$(SRC)/core/iq_ring.c $(SRC)/core/sdr_dsp.c -lm
 	$(Q)./$(BUILD)/nr_view_test
 
 check-nr-scan: $(TESTS)/nr_scan_test.c $(TESTS)/check.h $(NR_SIB1_HDR)
@@ -1414,7 +1424,7 @@ CHECK_UNITS=check-signal-probe check-scripted-runs check-layers check-no-graphic
 	check-fm-dsp check-lte-mib check-gsm-session check-fm-session \
 	check-lte-session check-survey-session check-startup-session check-startup-runtime \
 	check-gsm-dsp check-rds \
-	check-lte-scan check-nr-dsp check-nr-mib check-nr-control check-nr-shared check-nr-sib1 check-nr-sib1-message check-nr-scan check-nr-view check-nr-view-model check-tetra-dsp check-srd-dsp check-srd-frame check-srd-record check-srd-session check-adsb-session \
+	check-lte-scan check-nr-dsp check-nr-mib check-nr-control check-nr-shared check-nr-sib1 check-nr-sib1-message check-nr-whose check-nr-scan check-nr-view check-nr-view-model check-tetra-dsp check-srd-dsp check-srd-frame check-srd-record check-srd-session check-adsb-session \
 	check-sdr-dsp check-sample-format check-survey-store check-survey-record \
 	check-lte-transport check-lte-turbo check-lte-control check-lte-remove check-lte-sib1 check-lte-sib1-message check-lte-si-message check-lte-sib1-session check-lte-sib1-borrow check-lte-scan-session check-lte-whose check-options check-tetra-sync \
 	check-gsm-bcch check-adsb-dsp check-suspect check-acquisition check-iq-ring check-config \

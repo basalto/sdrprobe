@@ -374,8 +374,8 @@ static void verify_gsm_tick(struct startup_session *s,
 /*
  * The SCH gate proves a base station is transmitting on the channel. It does
  * not prove the line the tone detector locked onto is that station's FCCH:
- * the search is +/-50 kHz wide and returns the strongest thing inside it, so
- * on a channel whose FCCH is weak it returns traffic and calls it a tone.
+ * the search is +/-50 kHz wide and returns the most tone-like thing inside it,
+ * which may be the receiver's own: a strong neighbour's tone has harmonics.
  *
  * A real line has an absolute frequency and it cannot depend on where the
  * receiver is tuned. So the receiver is moved and the line is asked again.

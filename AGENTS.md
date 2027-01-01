@@ -387,6 +387,11 @@ C sources and headers live in `src/`; hardware-free DSP test sources live in
   SIB1's bits out of the shared channel it points to. `nr_sib1_remove()` takes
   both out of the samples again, for a cell under it. `--nr-scan` and `make
   probe-nr-sib1` call it.
+- `src/tech/nr_whose.h` / `src/tech/nr_whose.c` — whose the cells of one look
+  are: the order their SIB1s are read in, which are taken out for a cell under
+  them, and when one is asked again. Samples, cells and the scan's list in, so
+  `check-nr-whose` asks it of recordings. The probe has an order of its own,
+  since it prints every place.
 - `src/tech/packed_bits.h` — the bit reader LTE's and 5G's SIB1 messages share.
 - `src/tech/nr_ldpc.h` / `src/tech/nr_ldpc.c` — 5G's low-density parity-check
   code, base graph 2 and one code block, which is all system information uses.

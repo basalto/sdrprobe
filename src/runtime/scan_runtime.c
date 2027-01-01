@@ -33,10 +33,10 @@ void update_scan(struct app *app) {
                               1, 124, app->bandscan.power);
 
     /* Flag BCCH channels: probe each channel in this step's window for its
-       FCCH tone (carrier + 67.708 kHz). FCCH is intermittent and a strong
-       neighbour can lower its coherence, so keep the peak coherence seen at
-       the tone offset across the step's blocks (never clearing it) and treat a
-       channel as BCCH at a slightly relaxed scan threshold. */
+       FCCH tone (carrier + 67.708 kHz). FCCH is intermittent, so keep the
+       peak coherence seen at the tone offset across the step's blocks (never
+       clearing it) and treat a channel as BCCH at a slightly relaxed scan
+       threshold. */
     for (int arfcn = 1; arfcn <= 124; arfcn++) {
         double channel = GSM900_BASE_HZ +
                          (double)arfcn * GSM900_ARFCN_SPACING_HZ;

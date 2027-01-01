@@ -93,7 +93,7 @@ enum startup_phase {
      * confidence** and a correction 14 ppm from what ARFCN 113 gives for the
      * same crystal; the scan takes the loudest channel carrying a tone, so it
      * took 63. (The 14 ppm was the estimate and not the cell: see
-     * `GSM_FCCH_REFINE_RATE_HZ`.)
+     * `GSM_FCCH_CHANNEL_RATE_HZ`.)
      *
      * **This gate did not settle that case** -- 63 passes it, BSIC 42, so it
      * is a real base station and the disagreement is something else
@@ -163,15 +163,15 @@ enum startup_reason {
      *
      * `.scratch/startup-installation/issues/08-*`: at one site here ARFCN 63
      * and ARFCN 113 differ by 15 ppm, both parity-verified GSM cells, both
-     * locking the gate, and **no single-channel statistic separates them** --
-     * the spreads overlap, the tone coherence is flat across a channel, and
+     * locking the gate, and **no single-channel statistic separated them** --
+     * the spreads overlapped, the tone coherence was flat across a channel, and
      * the bad one decodes 284 synchronisation bursts in 25 s. A threshold on
      * how far a tone may sit from nominal cannot work either, because on an
      * uncalibrated receiver it legitimately sits tens of kHz out, which is
      * what calibration is for.
      *
      * Those 15 ppm were the detector reading the whole span, corrected since
-     * (`GSM_FCCH_REFINE_RATE_HZ`). The refusal stays: a search that chose its
+     * (`GSM_FCCH_CHANNEL_RATE_HZ`). The refusal stays: a search that chose its
      * own reference still owes a second opinion.
      *
      * So this is a refusal rather than a failure, and `app.h` already said so

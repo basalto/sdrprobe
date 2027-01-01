@@ -191,7 +191,7 @@ The GSM Frequency Correction Channel: an all-zeros burst that appears as a pure 
 _Avoid_: Sync burst, pilot
 
 **Coherence**:
-A zero-to-one measure of how tone-like a window of samples is, near one for a pure tone and near zero for modulation or noise; used as the confidence that a reference tone was found.
+A zero-to-one measure of how tone-like a window of samples is: near one for a pure tone, and well below it for modulation or noise; used as the confidence that a reference tone was found.
 _Avoid_: Correlation, match score
 
 **Channel power scan**:

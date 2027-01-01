@@ -34,25 +34,29 @@
    the detector will accept whatever narrowband component happens to be the
    most tone-like out there, report high coherence for it, and hand back a
    carrier estimate tens of kHz wrong; nothing about the result says it is
-   implausible. At +-100 kHz that cost 14 of 30 blocks on
-   testfiles/gsm_arfcn_73.bin. */
+   implausible. */
 #define GSM_FCCH_SEARCH_HALF_HZ 50000.0
 /*
- * The bandwidth the tone's frequency is finally read in.
+ * The rate the tone's own channel is brought down to, and everything about the
+ * tone is measured in: which moment it is at, whether it is one, and where.
  *
- * Measured on ten recordings of ARFCN 9 with a B210: over the whole 2 MHz the
- * reading scattered by 100 to 700 Hz and moved with the tuning; at 200, 100
- * and 50 kHz it repeats to about 8, 6 and 5 Hz. Three more cells, which the
- * whole span put up to 9 ppm away, then agree with it to 0.25 ppm. 100 kHz is the middle of
- * that, and leaves +/-50 kHz for the first estimate to be wrong by.
+ * Judged over the whole 2 MHz instead, a moment when stronger traffic channels
+ * averaged out near the tone passed for it: ARFCN 9 read +71 ppm in some blocks
+ * and 0 in others. In its channel that tone is at least 0.96 of the power in
+ * 491 blocks of 492. Traffic on the four channels about it is never over 0.47,
+ * noise 0.39, and the most like a tone that was none, in the other captures,
+ * was 0.72.
+ *
+ * It hears weaker tones than that did, and so a receiver's own: with an RTL-SDR
+ * the third harmonic of ARFCN 73's tone, folded back, is one on ARFCN 74.
  */
-#define GSM_FCCH_REFINE_RATE_HZ 100000.0
+#define GSM_FCCH_CHANNEL_RATE_HZ 200000.0
 
 struct gsm_fcch_result {
     int detected;
     double tone_frequency_hz; /* baseband; caller maps to the RF carrier */
-    float confidence;         /* lag-1 autocorrelation coherence, [0, 1] */
-    float amplitude;
+    float confidence;         /* how much of its channel is the tone, 0 to 1 */
+    float amplitude;          /* in its channel */
 };
 
 /*
@@ -79,9 +83,8 @@ int gsm_arfcn_for_hz(double hz);
 /*
  * The rate to measure a GSM channel at, given the one in force.
  *
- * gsm_fcch_detect() judges the tone against everything the receiver hears, so
- * noise from a wider span hides it: at 15.36 MS/s a tone 20 dB over the noise
- * in its own channel is missed. What an RTL-SDR can sample at is left alone.
+ * A tone comes once in 46 ms and a block at 15.36 MS/s lasts 8.5, so most would
+ * have none whole. What an RTL-SDR can sample at is left alone.
  */
 #define GSM_MEASURING_RATE_MAX_HZ 3200000U
 #define GSM_MEASURING_RATE_HZ 2000000U
@@ -91,9 +94,9 @@ static inline uint32_t gsm_measuring_rate(uint32_t rate_hz) {
 }
 
 /* Detect the FCCH pure tone near target_offset_hz (baseband) within
-   +/- search_window_hz. Returns 1 (and sets result->detected) when the peak
-   coherence meets the internal threshold; result->confidence carries the peak
-   coherence found even when it does not. */
+   +/- search_window_hz. Returns 1 (and sets result->detected) when enough of
+   its channel is one tone; result->confidence says how much was even when it is
+   not. */
 int gsm_fcch_detect(const float *i_samples, const float *q_samples,
                     size_t pair_count, double sample_rate,
                     double target_offset_hz, double search_half_width_hz,

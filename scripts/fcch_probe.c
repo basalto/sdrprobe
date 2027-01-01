@@ -113,14 +113,11 @@ int main(int argc, char **argv) {
            "searching +/-%.0f\n\n", span, step, half);
 
     /*
-     * **Amplitude is the discriminator, not confidence**, and that was worth
-     * finding out the hard way: `gsm_fcch_detect()`'s confidence is a lag-1
-     * autocorrelation coherence, and GMSK is constant-envelope and
-     * continuous-phase, so *every* narrow slice of an occupied GSM carrier
-     * reads 0.96 to 0.997. Swept across a channel the confidence is flat and
-     * says nothing about where the tone is. The shipping detector works
-     * because it searches +/-50 kHz and takes the **strongest** line, so
-     * strength is the quantity that decides, and it is the one to print.
+     * The confidence says what is the tone: it is how much of the channel round
+     * each place is one line. It was a lag-1 coherence over the whole span, which
+     * read 0.96 to 0.997 everywhere in an occupied carrier, GMSK being constant
+     * in envelope and continuous in phase. Of several that pass, the strongest
+     * is the channel's.
      */
     printf("  %12s  %12s  %10s  %10s  %s\n", "asked at", "tone found",
            "amplitude", "coherence", "from nominal");

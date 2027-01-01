@@ -2,7 +2,7 @@
 
 /*
  * The 5G band scan's hands: the tuner and the samples. nr_scan.h decides where
- * to look and what stays; nr_dsp.c finds the cells and nr_sib1.c says whose
+ * to look and what stays; nr_dsp.c finds the cells and nr_whose.c says whose
  * they are.
  *
  * A look needs 80 ms unbroken and a block is 8.5 at most, with blocks
@@ -23,6 +23,7 @@
 #include "runtime/runtime.h"
 #include "tech/lte_dsp.h"
 #include "tech/nr_sib1.h"
+#include "tech/nr_whose.h"
 
 /* The one a reader starts at. */
 #define NR_VIEW_BAND 78
@@ -30,9 +31,6 @@
 #define WATCH_EVERY_SECONDS 0.5
 /* A look that has not arrived by now is not going to. */
 #define LOOK_LIMIT_SECONDS 3.0
-#define CELLS_A_LOOK 16
-/* Every direction of every other frame. */
-#define CONTROL_LOOKS 80
 /* As many at either spacing. */
 #define WIDE_LOOK_PAIRS                                                       \
     (NR_SCAN_LOOK_PAIRS * (NR_WIDE_RATE_HZ / NR_SAMPLE_RATE_HZ))
@@ -233,7 +231,7 @@ static int look_take(struct app *app, int ended) {
 /* The cells in a look, the ones on the list asked for by name as well. */
 static int look_search(const struct nr_look *look,
                        const struct nr_scan_list *list,
-                       struct nr_cell cells[CELLS_A_LOOK]) {
+                       struct nr_cell cells[NR_WHOSE_CELLS_MAX]) {
     struct nr_known_cell known[NR_SCAN_MAX_FOUND];
     int k;
 
@@ -246,89 +244,29 @@ static int look_search(const struct nr_look *look,
                               nr_scan_look_pairs(look->spacing_khz),
                               look->spacing_khz, look->references,
                               look->reference_count, known, list->count,
-                              cells, CELLS_A_LOOK);
+                              cells, NR_WHOSE_CELLS_MAX);
 }
 
-/* What `cell` says in SIB1, if this look holds one that reads, alone or with
-   those before it. With `remove` every one that reads goes out of the look's
-   samples, for the cells under it. */
-static int read_sib1(struct nr_look *look, const struct nr_cell *cell,
-                     struct nr_shared_sum *sum, int remove,
-                     struct nr_sib1_message *out) {
-    static struct nr_control_look places[CONTROL_LOOKS];
-    static struct nr_sib1_block block;
-    int k, pointed = 0, removed = 0, said = 0;
-    int count = nr_control_find(look->i, look->q, look->pairs, cell, places,
-                                CONTROL_LOOKS);
-
-    for (k = 0; k < count && (remove || !said); k++) {
-        if (!places[k].read)
-            continue;
-        pointed++;
-        if (nr_sib1_read(look->i, look->q, look->pairs, look->tuned_hz, cell,
-                         &places[k], sum, &block) != 1)
-            continue;
-        if (!said)
-            said = nr_sib1_parse(block.bits, block.count, out);
-        if (remove && !nr_sib1_remove(look->i, look->q, look->pairs, cell,
-                                      &places[k], &block))
-            removed++;
-    }
-    /* Not the tracking area or cell identity: they name a mast. */
-    debug_log_write("nr-scan", "sib1 pci %d places %d pointed %d added %d "
-                    "read %d removed %d", cell->pci, count, pointed,
-                    sum->count, said, removed);
-    return said;
-}
-
-/* Whether another cell of a look, on the frequency of `known[k]`, has a SIB1
-   still to be read. */
-static int another_wanted(struct nr_found_cell *const *known, int count,
-                          int k) {
-    int n;
-
-    for (n = 0; n < count; n++)
-        if (n != k && known[n] && known[n]->gscn == known[k]->gscn &&
-            nr_scan_sib1_wanted(known[n]))
-            return 1;
-    return 0;
-}
-
-/*
- * Whose the cells of a look are, if it is wide enough to hold that. Any of them
- * may be under any other, since the search does not order them by level. So
- * what reads is taken out while another on its frequency has not, and a cell
- * that said whose it is in an earlier look is read again for that. Then those
- * left are asked once more; a third time read no more of what was recorded.
- */
+/* Whose the cells of a look are, if it is wide enough to hold that. */
 static void look_ask_whose(struct nr_look *look, const struct nr_cell *cells,
                            int found, struct nr_scan_list *list) {
-    struct nr_found_cell *known[CELLS_A_LOOK];
-    int k, again, taken = 0;
+    struct nr_whose_look wide = {
+        .i = look->i, .q = look->q, .pairs = look->pairs,
+        .centre_hz = look->tuned_hz, .references = look->references,
+        .reference_count = look->reference_count, .ended_at = look->ended_at
+    };
+    struct nr_whose_asked asked[2 * NR_WHOSE_CELLS_MAX];
+    int k, times;
 
     if (!look_is_wide(look))
         return;
-    for (k = 0; k < look->reference_count; k++)
-        nr_scan_sib1_looked(
-            list, nr_gscn_at(look->tuned_hz + look->references[k]),
-            look->ended_at);
-    for (k = 0; k < found; k++)
-        known[k] = nr_scan_sib1_cell(
-            list, nr_gscn_at(look->tuned_hz + cells[k].reference_hz), &cells[k]);
-    for (again = 0; again < 2 && (!again || taken); again++)
-        for (k = 0; k < found; k++) {
-            struct nr_sib1_message said;
-            int wanted = known[k] && nr_scan_sib1_wanted(known[k]);
-            int over = known[k] && another_wanted(known, found, k);
-
-            if (!wanted && (again || !over || !known[k]->sib1.plmn_count))
-                continue;
-            if (!read_sib1(look, &cells[k], &known[k]->heard, over, &said))
-                continue;
-            taken |= over;
-            if (wanted)
-                known[k]->sib1 = said;
-        }
+    times = nr_whose(&wide, cells, found, list, asked);
+    /* Not the tracking area or cell identity: they name a mast. */
+    for (k = 0; k < times; k++)
+        debug_log_write("nr-scan", "sib1 pci %d places %d pointed %d added %d "
+                        "read %d removed %d", asked[k].pci, asked[k].places,
+                        asked[k].pointed, asked[k].added, asked[k].read,
+                        asked[k].removed);
 }
 
 /* Tune, for the next look or after the last. `problem` is set when it does not
@@ -532,7 +470,7 @@ static int next_look(struct app *app) {
 static void look_done(struct app *app) {
     struct nr_band_scan *scan = &app->nr.scan;
     struct nr_look *look = scan->look;
-    struct nr_cell cells[CELLS_A_LOOK];
+    struct nr_cell cells[NR_WHOSE_CELLS_MAX];
     int k, found;
 
     look->reference_count = 1;
@@ -743,7 +681,7 @@ static int watch_take(struct app *app, struct nr_look *look) {
 static void watch_look(struct app *app, struct nr_look *look) {
     struct nr_watch *watch = &app->nr.watch;
     size_t pairs = nr_scan_look_pairs(look->spacing_khz);
-    struct nr_cell cells[CELLS_A_LOOK];
+    struct nr_cell cells[NR_WHOSE_CELLS_MAX];
     struct nr_found_cell *known;
     int k, found;
 
