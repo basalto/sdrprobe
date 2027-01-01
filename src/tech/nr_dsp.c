@@ -740,17 +740,33 @@ static float score_at(const struct nr_search *s, const float *i_samples,
     return (float)score;
 }
 
-int nr_cells_beside(const float *i_samples, const float *q_samples,
-                    size_t pair_count, const struct nr_cell *over,
-                    const int *known, int known_count, struct nr_cell *out,
-                    int max) {
+/* Two references are a raster apart, and that is far more than this. */
+#define SAME_REFERENCE_HZ 1.0
+
+static int listed(const struct nr_cell *cells, int count, int pci,
+                  double reference_hz) {
+    int k;
+
+    for (k = 0; k < count; k++)
+        if (cells[k].pci == pci &&
+            fabs(cells[k].reference_hz - reference_hz) < SAME_REFERENCE_HZ)
+            return 1;
+    return 0;
+}
+
+/* Add to the `count` cells of `out` those that begin with `over` and are not
+   among them. Returns how many there are then. */
+static int add_beside(const float *i_samples, const float *q_samples,
+                      size_t pair_count, const struct nr_cell *over,
+                      const struct nr_known_cell *known, int known_count,
+                      struct nr_cell *out, int count, int max) {
     struct nr_search *s = search_make(1, over->spacing_khz);
-    double hz = over->reference_hz + over->offset_hz;
+    double at = over->reference_hz, hz = at + over->offset_hz;
     size_t place;
-    int root, k, count = 0;
+    int root, k;
 
     if (!s)
-        return 0;
+        return count;
     place = (size_t)lround(over->at_seconds * s->rate_hz);
     for (root = 0; root < 3; root++) {
         float score[NR_N_ID_1_COUNT];
@@ -761,10 +777,14 @@ int nr_cells_beside(const float *i_samples, const float *q_samples,
         best = 3 * best_identity(score) + root;
         /* The likeliest first, and then the known ones of this root. */
         for (k = -1; k < known_count && count < max; k++) {
-            int pci = k < 0 ? best : known[k];
+            int pci = k < 0 ? best : known[k].pci;
             struct nr_cell cell = *over;
 
-            if (pci == over->pci || pci % 3 != root || (k >= 0 && pci == best))
+            if (k >= 0 &&
+                (pci == best || pci % 3 != root ||
+                 fabs(known[k].reference_hz - at) >= SAME_REFERENCE_HZ))
+                continue;
+            if (listed(out, count, pci, at))
                 continue;
             take_identity(score, pci / 3, root, &cell);
             if (!nr_broadcast_read(i_samples, q_samples, pair_count, &cell))
@@ -776,6 +796,26 @@ int nr_cells_beside(const float *i_samples, const float *q_samples,
     }
     search_free(s);
     return count;
+}
+
+int nr_cell_search_all(const float *i_samples, const float *q_samples,
+                       size_t pair_count, int spacing_khz,
+                       const double *reference_hz, int reference_count,
+                       const struct nr_known_cell *known, int known_count,
+                       struct nr_cell *out, int max) {
+    int k, searched = nr_cell_search(i_samples, q_samples, pair_count,
+                                     spacing_khz, reference_hz,
+                                     reference_count, out, max, NULL);
+    int found = searched;
+
+    for (k = 0; k < searched; k++) {
+        struct nr_cell over = out[k];
+
+        nr_broadcast_read(i_samples, q_samples, pair_count, &out[k]);
+        found = add_beside(i_samples, q_samples, pair_count, &over, known,
+                           known_count, out, found, max);
+    }
+    return found;
 }
 
 /* ------------------------------------------------------------------ */

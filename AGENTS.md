@@ -360,7 +360,9 @@ C sources and headers live in `src/`; hardware-free DSP test sources live in
   the one a scan confirmed, `lte_scan_add_beside()`.
 - `src/tech/nr_dsp.h` / `src/tech/nr_dsp.c` — the 5G NR cell search, primary
   and secondary sequences to a physical cell identity, at 30 kHz spacing and
-  15.36 MS/s or 15 kHz and 7.68; what a cell looks like, `nr_cell_measure()`:
+  15.36 MS/s or 15 kHz and 7.68; `nr_cell_search_all()`, which also finds the
+  cells of one mast that the search passes by under a stronger one, and is what
+  a scan, the 5G tab and `make probe-nr-sib1` use; what a cell looks like, `nr_cell_measure()`:
   its level, its signal to noise and what the charts draw; and the block's broadcast channel to soft bits, from its
   demodulation reference signal, which also says which of its directions it is:
   eight, or four below 3 GHz at 15 kHz.
@@ -391,7 +393,8 @@ C sources and headers live in `src/`; hardware-free DSP test sources live in
   7, 28, 38 and 78 with their block spacing, both rasters, seven or twelve
   references to a tuning, and a cell staying when its broadcast reads or
   it comes back in two of three more looks; then up to eight looks at 30.72 MS/s
-  for whose each one is. `src/runtime/nr_runtime.c` moves the receiver and takes
+  for whose each one is, each 100 ms further round the 160 ms that SIB1 may take
+  to come again, `nr_scan_sib1_due()`. `src/runtime/nr_runtime.c` moves the receiver and takes
   each look's 80 ms from the sample ring, one step at a time, for `--nr-scan`
   and for the browser. Between scans it looks at one cell twice a second,
   `nr_show_cell()`, without clearing the ring.
@@ -400,7 +403,7 @@ C sources and headers live in `src/`; hardware-free DSP test sources live in
 - `src/model/nr_view_model.h` / `src/runtime/nr_view_model.c` — what the 5G tab
   says: where the scan is, the cells by frequency with their operators or why
   there is none, their tracking areas and cell identities, the rest of what a
-  cell said for the panel beside the list, whether its subcarrier offset points
+  cell said and how it is heard for the two panels beside the list, whether its subcarrier offset points
   to a SIB1,
   the followed cell's numbers, and the marks over the waterfall. **Scan band N**
   is `scan nr`, Stop is `scan stop`, a band is `nr band <n>`, and a row of the

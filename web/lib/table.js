@@ -43,3 +43,13 @@ function renderBlocks(id, blocks) {
       + escapeHtml(text) + '</td>')));
   document.getElementById(id + '-note').textContent = blocks.note;
 }
+
+// A panel of the row under a waterfall, in the LTE view and the 5G one. `grow`
+// is its share of the width.
+function panelMarkup(caption, bodyHtml, grow) {
+  return '<div style="flex:' + grow + ' 1 0;min-width:0;background:#111a25;'
+    + 'border:1px solid #2c3e50;padding:8px 10px 10px;overflow:auto;'
+    + 'display:flex;flex-direction:column">'
+    + '<div style="color:#bbcdd8;font-size:14px;margin-bottom:6px">' + caption
+    + '</div>' + bodyHtml + '</div>';
+}

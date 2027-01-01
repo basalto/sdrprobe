@@ -562,9 +562,9 @@ static inline int nr_scan_next_sib1(const struct nr_scan_list *list) {
     return gscn;
 }
 
-/* A look wide enough for SIB1 was taken at `gscn` and ended `at`. It counts for every cell
-   there that has read and whose SIB1 has not, found in it or not, so that the
-   looks come to an end. */
+/* A look wide enough for SIB1 was taken at `gscn` and ended `at`. It counts for
+   every cell there that has read and whose SIB1 has not, found in it or not, so
+   that the looks come to an end. */
 static inline void nr_scan_sib1_looked(struct nr_scan_list *list, int gscn,
                                        double at) {
     int i;

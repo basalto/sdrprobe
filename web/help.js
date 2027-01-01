@@ -282,7 +282,8 @@ const HELP = {
       ['Broadcast', 'whether what the cell says about itself was read. One '
         + 'that was read is certain; one only heard came back when asked '
         + 'again.'],
-      ['The panel beside the list', 'everything else read from one cell. '
+      ['The panels beside the list', 'everything else known of one cell: how '
+        + 'it is heard, and what it says. '
         + 'Click a row to choose which. The receiver goes there and measures '
         + 'it, after the scan if one is running. A recording has one tuning, '
         + 'and its cells are measured from that. Block index is which of the '

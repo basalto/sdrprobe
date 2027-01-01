@@ -672,6 +672,22 @@ static inline double device_oscillator_offset(double sample_rate_hz,
 }
 
 /*
+ * Whether a device that divides its converter's rate down divides it by an odd
+ * number, which leaves out its half-band filters: the edges of what is received
+ * are then weaker, and more of what is beside it folds in. Not at a division
+ * by one, which has nothing to filter.
+ */
+static inline int device_decimation_is_odd(double sample_rate_hz,
+                                           double converter_rate_hz) {
+    long by;
+
+    if (!(sample_rate_hz > 0.0) || !(converter_rate_hz > 0.0))
+        return 0;
+    by = lround(converter_rate_hz / sample_rate_hz);
+    return by > 1 && by % 2;
+}
+
+/*
  * librtlsdr takes a whole number and applies it to the tuning and the sample
  * clock alike. It is given that much, and the rest is made in the tuning.
  */

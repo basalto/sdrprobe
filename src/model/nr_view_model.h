@@ -38,23 +38,25 @@ struct nr_view_context {
 #define NR_VIEW_MODEL_MARKS NR_SCAN_PER_TUNING
 
 /* The rest of what is known of a cell, a line each and always all of them.
-   nr_view_fact_name() is what each is called. */
+   nr_view_fact_name() is what each is called. What the cell says comes first,
+   NR_FACTS_SAID of them, and then how it is heard. */
 enum nr_view_fact {
     NR_FACT_BAND,
     NR_FACT_BARRED,
     NR_FACT_NEIGHBOURS,
-    NR_FACT_READS,
     NR_FACT_FRAME,
     NR_FACT_BLOCK_INDEX,
     NR_FACT_SIB1,            /* whether this block has one */
     NR_FACT_SIB1_CHANNEL,
     NR_FACT_SIB1_CONTROL,
     NR_FACT_BLOCK_OFFSET,
-    NR_FACT_SEQUENCES,
+    NR_FACT_SEQUENCES,           /* the first that it does not say */
+    NR_FACT_READS,
     NR_FACT_NEXT_SSS,
     NR_FACT_FREQUENCY_OFFSET,
     NR_FACT_COUNT
 };
+#define NR_FACTS_SAID NR_FACT_SEQUENCES
 
 static inline const char *nr_view_fact_name(enum nr_view_fact fact) {
     switch (fact) {
