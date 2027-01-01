@@ -50,7 +50,8 @@ static void remember(struct app *app, double now, int mcc, int mnc, int colour,
  * of pi/4, not the eight the raw symbols make. Drawing the raw symbols would
  * show a ring and say nothing.
  */
-void update_tetra(struct app *app, double now) {
+void update_tetra(struct app *app, double now,
+                  struct tetra_session_event *out) {
     struct tetra_view *t = &app->tetra;
     struct tetra_session_event event;
     int k;
@@ -59,6 +60,8 @@ void update_tetra(struct app *app, double now) {
                        app->frame.pair_count, (double)app->applied.sample_rate_hz,
                        &event);
     t->rate_unsupported = event.rate_unsupported;
+    if (out)
+        *out = event;
 
     t->point_count = 0;
     t->profile_valid = 0;

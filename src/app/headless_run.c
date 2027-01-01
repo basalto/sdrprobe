@@ -13,6 +13,7 @@
 #include <sys/stat.h>
 #include <time.h>
 
+#include "app/decode_report.h"
 #include "tech/adsb_dsp.h"
 #include "runtime/app.h"
 #include "runtime/block_loop.h"
@@ -50,135 +51,11 @@ int list_devices(void) {
 }
 
 
-/* Print what one block's worth of decoding produced. The views keep the same
-   results on screen; this is the same data as lines, so a capture can be
-   checked from a script without a display or a person. */
-/*
- * What the cell is saying, when this SCH is the one a broadcast block follows.
- *
- * The BCCH occupies frames 2 to 5 of the 51-multiframe, so only the SCH at
- * frame 1 is followed by one -- one in five of them. The other four are
- * followed by paging and access grants, which this does not read.
- */
-static void print_broadcast(struct app *app, const struct gsm_sch_result *sch)
-{
-    float soft[GSM_BCCH_BURSTS * GSM_BURST_DATA_BITS];
-    float bursts[GSM_BCCH_BURSTS][GSM_BURST_DATA_BITS];
-    float coded[GSM_BCCH_CODED_BITS];
-    struct gsm_bcch_block block;
-    struct gsm_si si;
-    const struct gsm_arfcn_list *list;
-
-    if (sch->frame_number % 51 != 1)
-        return;
-    memset(soft, 0, sizeof(soft));
-    if (gsm_normal_bursts(app->frame.i_samples, app->frame.q_samples, app->frame.pair_count,
-                          (double)app->applied.sample_rate_hz, sch,
-                          GSM_BCCH_BURSTS, soft) < GSM_BCCH_BURSTS)
-        return; /* the block ran past the end of this sample block */
-    for (int b = 0; b < GSM_BCCH_BURSTS; b++)
-        memcpy(bursts[b], &soft[b * GSM_BURST_DATA_BITS], sizeof(bursts[b]));
-    gsm_bcch_deinterleave((const float (*)[GSM_BURST_DATA_BITS])bursts, coded);
-    if (!gsm_bcch_decode_block(coded, &block))
-        return; /* the Fire code refused it, so it is not a message */
-    if (!gsm_si_parse(block.octets, &si))
-        return; /* a broadcast this does not read */
-
-    printf("BCCH %s", gsm_si_type_name(si.type));
-    if (si.have_lai)
-        printf("  MCC %d MNC %0*d  LAC %d", si.mcc, si.mnc_digits, si.mnc,
-               si.lac);
-    if (si.have_cell_id)
-        printf("  CI %d", si.cell_id);
-    /* A message has one list or the other, never both. */
-    list = si.channels.count ? &si.channels : &si.neighbours;
-    if (list->count)
-        printf("  ARFCN");
-    for (int i = 0; i < list->count; i++)
-        printf(" %d", list->arfcn[i]);
-    printf("\n");
-}
-
 /* Every operator a cell names, a word each. */
 static void print_plmns(const struct lte_sib1_message *said)
 {
     for (int n = 0; n < said->plmn_count; n++)
         printf(" %s-%s", said->plmn[n].mcc, said->plmn[n].mnc);
-}
-
-/* Whose cell it is, or why that could not be read. Once a cell: the message
-   does not change, and it is read once. */
-static void print_sib1(const struct app *app)
-{
-    const struct lte_sib1_cell *cell = lte_sib1_session_current(&app->lte.sib1);
-    const struct lte_sib1_message *said = &cell->message;
-    char why[160], who[160];
-
-    if (cell->outcome != LTE_SIB1_ANSWERED) {
-        lte_sib1_session_status(&app->lte.sib1, why, sizeof(why));
-        printf("SIB1  not read. %s\n", why);
-        return;
-    }
-    lte_sib1_operators(said, "MCC ", " MNC ", who, sizeof(who));
-    printf("SIB1  %s  TAC %d  cell identity %u  band %d  %s\n", who,
-           said->tracking_area, said->cell_identity, said->band,
-           said->barred ? "barred" : "not barred");
-}
-
-/* Its other blocks, a message to a group: "2,3,5 every 80 ms". */
-static void print_lte_blocks(const struct si_schedule *s)
-{
-    int i, message = 0;
-
-    if (!s->read) {
-        printf("SI    the list of the other blocks did not read\n");
-        return;
-    }
-    printf("SI    SIB ");
-    for (i = 0; i < s->count; i++) {
-        const struct si_block *b = &s->block[i];
-
-        if (message == b->message)
-            printf(",");
-        else if (message)
-            printf(" every %d ms, ", s->block[i - 1].period_ms);
-        printf("%d%.1s", b->type, b->letter ? &b->letter : "");
-        message = b->message;
-    }
-    printf(" every %d ms; all broadcast%s\n", s->block[i - 1].period_ms,
-           s->more ? "; the list goes on, unread" : "");
-}
-
-/* And about 5G, once SIB2 and SIB24 have had their time. */
-static void print_lte_nr(const struct app *app)
-{
-    const struct lte_sib1_cell *cell = lte_sib1_session_current(&app->lte.sib1);
-    const char *none = lte_nr_no_list(&cell->nr);
-    char offer[160];
-    int i;
-
-    print_lte_blocks(&cell->message.schedule);
-    lte_nr_offer(&cell->nr, &cell->message, offer, sizeof(offer));
-    printf("5G    %s; frequencies: %s", offer, none);
-    for (i = 0; !none[0] && i < cell->nr.sib24.count; i++) {
-        char label[48];
-
-        lte_nr_label(&cell->nr.sib24.frequency[i], label, sizeof(label));
-        printf("%s%s", i ? "; " : "", label);
-    }
-    printf("\n");
-}
-
-/* The run ended while SIB2 or SIB24 was still to come. SIB1 has the list. */
-static void print_lte_unfinished(struct app *app)
-{
-    const struct lte_sib1_cell *cell = lte_sib1_session_current(&app->lte.sib1);
-
-    if (!cell || cell->outcome != LTE_SIB1_ANSWERED ||
-        !lte_sib1_cell_open(cell))
-        return;
-    lte_sib1_session_refused(&app->lte.sib1);
-    print_lte_nr(app);
 }
 
 /* The same in words for a script: the two states, then 1 or 0 for each operator
@@ -275,281 +152,6 @@ static void print_chain_settled(const struct app *app, int settled)
         print_chain_sib1(app);
     if (settled & LTE_SETTLED_NR)
         print_chain_nr(app);
-}
-
-/* The carrier's other cells, each once for as long as the tuning stands. */
-static void print_other_cells(struct app *app)
-{
-    const struct lte_session *s = &app->lte.session;
-    int i;
-
-    if (app->lte.announced_here_hz != s->carrier_hz) {
-        memset(app->lte.announced_here, 0, sizeof(app->lte.announced_here));
-        app->lte.announced_here_hz = s->carrier_hz;
-    }
-    for (i = 0; i < s->carrier_count; i++) {
-        const struct lte_carrier_cell *c = &s->carrier[i];
-
-        if (c->pci == s->cell.pci || app->lte.announced_here[c->pci])
-            continue;
-        app->lte.announced_here[c->pci] = 1;
-        printf("LTE  also cell %d here  PSS %.2f  SSS %.2f\n", c->pci,
-               (double)c->cell.pss_correlation,
-               (double)c->cell.sss_correlation);
-    }
-}
-
-/*
- * What an LTE block yielded, printed only when it says something new.
- *
- * A cell is announced once and then only when it changes, because the search
- * finds the same one in every block and a line per block would bury the
- * message. The message itself is printed whenever it decodes: its frame number
- * advances, so consecutive lines are the cell's clock ticking rather than
- * repetition.
- */
-static void print_lte(struct app *app, double now)
-{
-    uint64_t cells_before = app->lte.session.cells_found;
-    uint64_t confirmed_before = app->lte.session.mibs_confirmed;
-    const struct lte_cell *cell = &app->lte.session.cell;
-    const struct lte_mib *mib = &app->lte.session.mib;
-    int settled;
-
-    settled = update_lte(app, now);
-
-    if (app->lte.session.cells_found > cells_before &&
-        cell->pci != app->lte.announced_pci) {
-        printf("LTE  cell %d (N_ID_1 %d, N_ID_2 %d)  %s CP"
-               "  offset %+.1f kHz (%+d subcarriers)  PSS %.2f  SSS %.2f\n",
-               cell->pci, cell->n_id_1, cell->n_id_2,
-               cell->extended_cp ? "extended" : "normal",
-               cell->frequency_offset_hz / 1e3, cell->integer_offset,
-               (double)cell->pss_correlation, (double)cell->sss_correlation);
-        app->lte.announced_pci = cell->pci;
-    }
-    /* Only a message that repeated counts, so this prints at most once per
-       cell rather than once per lucky parity. */
-    if (app->lte.session.mibs_confirmed > confirmed_before)
-        printf("MIB  %d blocks (%.2f MHz)  PHICH %s %s  SFN %d"
-               "  %d antenna port%s\n",
-               mib->bandwidth_prb,
-               lte_mib_occupied_hz(mib->bandwidth_prb) / 1e6,
-               mib->phich_extended ? "extended" : "normal",
-               lte_phich_resource_name(mib->phich_resource_sixths),
-               mib->system_frame_number, mib->antenna_ports,
-               mib->antenna_ports == 1 ? "" : "s");
-    print_other_cells(app);
-    if (settled & LTE_SETTLED_SIB1)
-        print_sib1(app);
-    if (settled & LTE_SETTLED_NR)
-        print_lte_nr(app);
-}
-
-/*
- * TETRA: one block of samples to whatever the network says about itself.
- *
- * Stateless per block, unlike the other decoders here, because a TETRA
- * downlink is continuous and every block carries several synchronization
- * bursts -- this base station sends one in every timeslot, about seventy a
- * second. There is nothing to accumulate across blocks and nothing to lose
- * lock on.
- *
- * One line per identity rather than one per burst. The identity repeats
- * seventy times a second and is the same every time; what a reader wants is
- * the network, and how many bursts stood behind it.
- */
-/*
- * One block of TETRA, printed.
- *
- * This was a second copy of the whole chain -- coarse offset, filter,
- * demodulate, walk the symbols, decode, pull the fields -- differing from the
- * view's only in spelling: it unrolled four bit loops where the view called a
- * `field()` helper. Both are transcriptions from ETSI EN 300 392-2 and either
- * could have been corrected without the other. Now this is an adapter that
- * prints what a session read.
- */
-static void print_tetra(struct app *app, double now)
-{
-    struct tetra_session_event event;
-    struct tetra_session *t = &app->tetra.session;
-
-    (void)now;
-    tetra_session_feed(t, app->frame.i_samples, app->frame.q_samples, app->frame.pair_count,
-                       (double)app->applied.sample_rate_hz, &event);
-
-    if (event.rate_unsupported) {
-        static int complained;
-        if (!complained++)
-            fprintf(stderr, "TETRA needs a sample rate that is a whole "
-                            "multiple of %.0f S/s; %u is not.\n",
-                    TETRA_WORK_RATE_HZ, app->applied.sample_rate_hz);
-        return;
-    }
-    if (!event.demodulated)
-        return;
-
-    if (t->blocks == 0) {
-        printf("TETRA  lock %.2f  %d burst(s), none with the parity "
-               "checking\n", (double)t->lock, t->bursts);
-        fflush(stdout);
-        return;
-    }
-    /* Only when the network moved: a base station here sends a
-       synchronisation burst in every timeslot, about seventy a second, and
-       printing each would bury the one line that says something. */
-    if (event.identity_changed) {
-        printf("TETRA  MCC %d  MNC %d  colour %d%s%d  "
-               "(%d burst(s), %d block(s), %d broadcast)\n",
-               t->mcc, t->mnc, t->colour, t->la >= 0 ? "  LA " : "  LA unread",
-               t->la >= 0 ? t->la : 0, t->bursts, t->blocks, t->broadcast);
-        fflush(stdout);
-    }
-}
-
-static void print_new_decodes(struct app *app, double now,
-                              enum decode_kind decoder)
-{
-    if (decoder == DECODE_TETRA) {
-        print_tetra(app, now);
-        return;
-    }
-    if (decoder == DECODE_SRD) {
-        struct srd_session_event event;
-        double sample_rate = (double)app->applied.sample_rate_hz;
-        float full_scale = app->device.full_scale > 0.0f ? app->device.full_scale : 127.5f;
-
-        srd_session_feed(&app->srd.session, app->frame.i_samples, app->frame.q_samples,
-                         app->frame.pair_count, sample_rate, full_scale,
-                         app->srd.polarity, now, &event);
-
-        for (int i = 0; i < event.undecoded_count; i++) {
-            struct srd_session_undecoded_event *ue = &event.undecoded[i];
-
-            /*
-             * The kind is the session's, not this adapter's. It used to call
-             * every 2-FSK burst a WAKEUP and print "preamble 0 chips" for one
-             * that had no chip period at all, while the screen called the same
-             * event UNDECODED.
-             */
-            if (ue->kind == SRD_FRAME_FSK_DETECTED) {
-                printf("SRD  2FSK    WAKEUP   %6.1fs  %+.1f kHz  preamble %zu chips (%.0fus)  ",
-                       ue->at, ue->carrier_hz / 1e3, ue->chip_count, ue->chip_us);
-                uint8_t packed[8] = {0};
-                size_t pb = srd_pack_bits(ue->raw_chips, ue->chip_count > 64 ? 64 : ue->chip_count, packed, 8);
-                for (size_t b = 0; b < pb; b++)
-                    printf("%02X ", packed[b]);
-                printf("\n");
-            } else {
-                printf("SRD  %s  UNDECODED  %6.1fs  %+.1f kHz  "
-                       "detected burst (no frame)\n",
-                       ue->modulation == SRD_MOD_FSK2 ? "2FSK" : "OOK ",
-                       ue->at, ue->carrier_hz / 1e3);
-            }
-        }
-
-        for (int i = 0; i < event.frame_count; i++) {
-            struct srd_session_frame_event *fe = &event.frames[i];
-            const struct srd_frame *f = &fe->frame;
-            enum srd_device_type device =
-                srd_device_type_of(f->kind, f->bytes, f->byte_count);
-
-            printf("SRD  %s  %s  %6.1fs  %+.1f kHz  %-14s  ",
-                   f->modulation == SRD_MOD_FSK2 ? "2FSK" : "OOK ",
-                   f->kind == SRD_FRAME_FULL ? "FULL   " :
-                   f->kind == SRD_FRAME_REPEAT ? "REPEAT " : "GENERIC",
-                   fe->at, fe->carrier_hz / 1e3,
-                   srd_device_type_name(device));
-            /* The prefix test lives in srd_frame.c; this asks it rather than
-               spelling it out a third time. */
-            if (device == SRD_DEVICE_REMOTE_FSK) {
-                uint32_t id = ((uint32_t)f->bytes[4] << 24) |
-                              ((uint32_t)f->bytes[5] << 16) |
-                              ((uint32_t)f->bytes[6] << 8) |
-                              (uint32_t)f->bytes[7];
-                uint16_t seq = ((uint16_t)f->bytes[8] << 8) | f->bytes[9];
-                uint8_t flags = f->bytes[3];
-                printf("id %08X seq %04X flg %02X  ", id, seq, flags);
-            }
-            for (size_t b = 0; b < f->byte_count; b++)
-                printf("%02X ", f->bytes[b]);
-            printf("\n");
-        }
-        fflush(stdout);
-        return;
-    }
-    if (decoder == DECODE_LTE) {
-        print_lte(app, now);
-        fflush(stdout);
-        return;
-    }
-    if (decoder == DECODE_FM) {
-        /*
-         * One line whenever the station's account of itself changes, rather
-         * than one per block: FM is continuous and a block adds a couple of
-         * groups, so per-block output would be four hundred lines saying the
-         * same thing. What changes is worth printing; what repeats is not.
-         */
-        static uint16_t announced_pi;
-        static int announced_valid;
-        static char announced_ps[9];
-        const struct rds_station *s = &app->fm.session.station;
-
-        update_fm(app, now);
-        if (s->pi_valid && (!announced_valid || s->pi != announced_pi)) {
-            printf("FM   station 0x%04X  %.3f MHz\n", s->pi,
-                   app->applied.frequency_hz / 1e6);
-            announced_pi = s->pi;
-            announced_valid = 1;
-            announced_ps[0] = '\0';
-        }
-        {
-            static char announced_rt[65];
-            if (s->rt_valid && strcmp(s->rt, announced_rt) != 0) {
-                printf("RT   \"%s\"\n", s->rt);
-                snprintf(announced_rt, sizeof(announced_rt), "%s", s->rt);
-            }
-        }
-        if (s->ps_valid && strcmp(s->ps, announced_ps) != 0) {
-            printf("RDS  \"%s\"  %s, %s  identification 0x%04X "
-                   "(%d agreeing)\n", s->ps,
-                   rds_pty_name(s->pty) ? rds_pty_name(s->pty) : "?",
-                   rds_traffic_name(s->tp, s->ta), s->pi, s->pi_repeats);
-            snprintf(announced_ps, sizeof(announced_ps), "%s", s->ps);
-        }
-        fflush(stdout);
-        return;
-    }
-    if (decoder == DECODE_GSM) {
-        int had = app->gsm.session.sch_valid;
-        double before = app->gsm.session.sch_time;
-        update_gsm_sch(app, now);
-        if (!app->gsm.session.sch_valid || (had && app->gsm.session.sch_time == before))
-            return;
-        const struct gsm_sch_result *sch = &app->gsm.session.sch;
-        printf("SCH  BSIC %d (NCC %d, BCC %d)  frame %d (T1/T2/T3 %d/%d/%d)"
-               "  match %.2f%s\n",
-               sch->bsic, sch->ncc, sch->bcc, sch->frame_number, sch->t1,
-               sch->t2, sch->t3, (double)sch->confidence,
-               app->gsm.session.continuity.implausible ? "  [T1 JUMPED]" : "");
-        print_broadcast(app, sch);
-    } else {
-        int before = app->adsb.log_count;
-        uint64_t frames = app->adsb.session.frames_total;
-        update_adsb(app, now);
-        int added = (int)(app->adsb.session.frames_total - frames);
-        if (added <= 0)
-            return;
-        (void)before;
-        /* The log is newest-first, so walk the new rows back to front to
-           print them in the order they arrived. */
-        for (int i = added - 1; i >= 0; i--) {
-            const struct adsb_log_entry *e = &app->adsb.log[i];
-            printf("%s  %s  %-3s  %-42s  %s\n", e->stamp, e->icao, e->label,
-                   e->detail, e->raw);
-        }
-    }
-    fflush(stdout);
 }
 
 /* An integer as text, for one printf field that takes either an ARFCN or an
@@ -1369,17 +971,19 @@ struct acquire_run {
     double started;
     enum decode_kind decoder;
     int recording;              /* one was begun, and the run ends with it */
+    struct decode_report report;
 };
 
 static enum block_next acquire_step(struct app *app,
                                     const struct block_turn *turn, void *run) {
-    const struct acquire_run *a = run;
+    struct acquire_run *a = run;
     double seconds = app->options.duration_seconds;
     uint64_t bytes = 0;
     char path[ACQUISITION_PATH_MAX];
 
     if (turn->have_new && app->options.decode && app->frame.pair_count > 0)
-        print_new_decodes(app, turn->now - a->started, a->decoder);
+        decode_report_block(app, turn->now - a->started, a->decoder,
+                            &a->report);
     if (a->recording && !acquisition_recording_status(&app->acq, &bytes, path,
                                                       sizeof(path))) {
         printf("%s\n", path);
@@ -1399,6 +1003,7 @@ static int acquire(struct app *app, double started, int recording) {
     run.started = started;
     run.decoder = decoder_named(app->options.technology);
     run.recording = recording;
+    decode_report_begin(&run.report);
     end = block_loop(app, app->options.decode, acquire_step, &run);
     if (end == BLOCK_LOOP_ENDED && app->options.decode)
         fprintf(stderr, "End of capture.\n");
@@ -1410,8 +1015,8 @@ static int acquire(struct app *app, double started, int recording) {
         acquisition_recording_status(&app->acq, &bytes, path, sizeof(path));
         printf("%s\n", path);
     }
-    if (app->options.decode && run.decoder == DECODE_LTE)
-        print_lte_unfinished(app);
+    if (app->options.decode)
+        decode_report_end(app, run.decoder);
     if (recording && end == BLOCK_LOOP_STOPPED)
         fprintf(stderr, "Stopped early; the capture is short but its sidecar "
                         "records what was written.\n");

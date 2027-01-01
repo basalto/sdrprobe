@@ -34,7 +34,7 @@ typedef char srd_chips_matches
  */
 static void srd_row_detail(const struct srd_log_entry *e, char *out,
                            size_t cap) {
-    enum srd_device_type device;
+    struct srd_remote_fsk remote;
 
     if (e->kind == SRD_FRAME_FULL && e->byte_count >= 10) {
         snprintf(out, cap, "hdr %02X  tag %02X  trailer %02X",
@@ -58,18 +58,9 @@ static void srd_row_detail(const struct srd_log_entry *e, char *out,
         snprintf(out, cap, "detected burst (no frame)");
         return;
     }
-    device = srd_device_type_of(e->kind, e->bytes, e->byte_count);
-    if (device == SRD_DEVICE_REMOTE_FSK) {
-        /* The prefix test is `srd_device_type_of()`'s and is asked rather
-           than spelled out -- it was written out here once and that is two
-           places to disagree about what the protocol is. */
-        uint32_t id = ((uint32_t)e->bytes[4] << 24) |
-                      ((uint32_t)e->bytes[5] << 16) |
-                      ((uint32_t)e->bytes[6] << 8) | (uint32_t)e->bytes[7];
-        uint16_t seq = (uint16_t)(((uint16_t)e->bytes[8] << 8) | e->bytes[9]);
-
-        snprintf(out, cap, "id %08X  seq %04X  flg %02X", id, seq,
-                 e->bytes[3]);
+    if (srd_remote_fsk_read(e->kind, e->bytes, e->byte_count, &remote)) {
+        snprintf(out, cap, "id %08X  seq %04X  flg %02X", remote.id,
+                 remote.sequence, remote.flags);
         return;
     }
     if (e->byte_count >= 8) {
@@ -96,6 +87,8 @@ static void srd_row_detail(const struct srd_log_entry *e, char *out,
  */
 static void srd_row_marker_label(const struct srd_log_entry *e, char *out,
                                  size_t cap) {
+    struct srd_remote_fsk remote;
+
     if (e->kind == SRD_FRAME_FSK_DETECTED) {
         snprintf(out, cap, "WAKEUP");
         return;
@@ -104,11 +97,8 @@ static void srd_row_marker_label(const struct srd_log_entry *e, char *out,
         out[0] = '\0';
         return;
     }
-    if (srd_device_type_of(e->kind, e->bytes, e->byte_count) ==
-        SRD_DEVICE_REMOTE_FSK) {
-        uint16_t seq = (uint16_t)(((uint16_t)e->bytes[8] << 8) | e->bytes[9]);
-
-        snprintf(out, cap, "seq %04X", seq);
+    if (srd_remote_fsk_read(e->kind, e->bytes, e->byte_count, &remote)) {
+        snprintf(out, cap, "seq %04X", remote.sequence);
         return;
     }
     snprintf(out, cap, "%s", srd_frame_kind_name(e->kind));

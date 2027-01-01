@@ -146,6 +146,17 @@ enum srd_device_type srd_device_type_of(enum srd_frame_kind kind,
     return SRD_DEVICE_UNKNOWN;
 }
 
+int srd_remote_fsk_read(enum srd_frame_kind kind, const uint8_t *bytes,
+                        size_t byte_count, struct srd_remote_fsk *out) {
+    if (srd_device_type_of(kind, bytes, byte_count) != SRD_DEVICE_REMOTE_FSK)
+        return 0;
+    out->flags = bytes[3];
+    out->id = ((uint32_t)bytes[4] << 24) | ((uint32_t)bytes[5] << 16) |
+              ((uint32_t)bytes[6] << 8) | (uint32_t)bytes[7];
+    out->sequence = (uint16_t)(((uint16_t)bytes[8] << 8) | bytes[9]);
+    return 1;
+}
+
 size_t srd_extract_frames(const struct srd_run *runs, size_t run_count,
                           double chip_period, enum srd_manchester_polarity polarity,
                           struct srd_frame *frames_out, size_t max_frames) {

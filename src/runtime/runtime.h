@@ -95,7 +95,10 @@ const char *waterfall_technology(const struct app *app);
 
 /* --- GSM: the channel, the synchronization decode, the view's own state --- */
 
-void update_gsm_sch(struct app *app, double now);
+/* A block to the decode. Each `event` is what it read, for the scripted report;
+   NULL when nobody asks. */
+void update_gsm_sch(struct app *app, double now,
+                    struct gsm_session_event *event);
 void enter_gsm(struct app *app, double now);
 void leave_gsm(struct app *app);
 void view_gsm_defaults(struct app *app);
@@ -104,7 +107,8 @@ void gsm_tune_selected(struct app *app, int arfcn);
 
 /* --- ADS-B: the tuning, one block of Mode S, the log's row format --- */
 
-void update_adsb(struct app *app, double now);
+/* How many messages the block put at the top of the log. */
+int update_adsb(struct app *app, double now);
 int adsb_tuned(const struct app *app);
 void enter_adsb(struct app *app, double now);
 void leave_adsb(struct app *app);
@@ -112,11 +116,12 @@ void view_adsb_defaults(struct app *app);
 
 /* --- TETRA: one carrier, one block, to a network identity --- */
 
-void update_tetra(struct app *app, double now);
+void update_tetra(struct app *app, double now,
+                  struct tetra_session_event *event);
 
 /* --- SRD 430-440 MHz: the tuning, one block of OOK/Manchester --- */
 
-void update_srd(struct app *app, double now);
+void update_srd(struct app *app, double now, struct srd_session_event *event);
 void view_srd_defaults(struct app *app);
 /* Whether the receiver is tuned within the SRD band and fast enough to see
    it, the same shape as adsb_tuned() above -- off it, the view offers a

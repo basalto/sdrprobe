@@ -95,11 +95,11 @@ static void adsb_format(const struct adsb_message *msg,
  * formatting a message into a row, and fading the previous rows' highlight,
  * are about looking at frames rather than reading them.
  */
-void update_adsb(struct app *app, double now) {
+int update_adsb(struct app *app, double now) {
     int count, i;
 
     if (!app->frame.have_samples || app->frame.pair_count == 0)
-        return;
+        return 0;
     count = adsb_session_feed(&app->adsb.session, app->frame.magnitudes,
                               app->frame.pair_count, now);
 
@@ -112,4 +112,5 @@ void update_adsb(struct app *app, double now) {
         adsb_log_push(app->adsb.log, &app->adsb.log_count, &entry);
         debug_log_write("adsb", "icao %s %s %s", entry.icao, entry.label, entry.detail);
     }
+    return count;
 }

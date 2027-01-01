@@ -88,8 +88,7 @@ static void remember_frame(struct app *app, double now, const struct srd_frame *
 
     debug_log_write("srd", "%s %s %zu bytes, %.1f us",
                     f->modulation == SRD_MOD_FSK2 ? "2FSK" : "OOK",
-                    f->kind == SRD_FRAME_FULL ? "FULL" :
-                    f->kind == SRD_FRAME_REPEAT ? "REPEAT" : "GENERIC",
+                    srd_frame_kind_name(f->kind),
                     f->byte_count, chip_us);
 }
 
@@ -130,7 +129,7 @@ static void remember_undecoded_detection(struct app *app, double now,
                     mod == SRD_MOD_FSK2 ? "2FSK" : "OOK", chip_count, chip_us);
 }
 
-void update_srd(struct app *app, double now) {
+void update_srd(struct app *app, double now, struct srd_session_event *out) {
     struct srd_view *s = &app->srd;
     struct srd_session_event event;
     double sample_rate = (double)app->applied.sample_rate_hz;
@@ -139,6 +138,8 @@ void update_srd(struct app *app, double now) {
     srd_session_feed(&s->session, app->frame.i_samples, app->frame.q_samples,
                      app->frame.pair_count, sample_rate, full_scale,
                      s->polarity, now, &event);
+    if (out)
+        *out = event;
 
     for (int i = 0; i < event.frame_count; i++) {
         struct srd_session_frame_event *fe = &event.frames[i];

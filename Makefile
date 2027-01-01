@@ -144,7 +144,7 @@ CORE_SRC=$(SRC)/runtime/installation.c $(SRC)/runtime/backend_rtlsdr.c $(SRC)/ru
 	$(SRC)/tech/lte_chain_analysis.c $(SRC)/core/signal_frame.c $(SRC)/runtime/receiver_runtime.c \
 	$(SRC)/runtime/frame_advance.c $(SRC)/runtime/decode_view.c $(SRC)/runtime/block_loop.c $(SRC)/runtime/app_runtime.c \
 	$(SRC)/runtime/receiver_borrow.c $(SRC)/runtime/drift_check.c \
-	$(SRC)/app/headless_run.c $(SRC)/runtime/receiver_view_model.c $(SRC)/runtime/scope_view_model.c \
+	$(SRC)/app/headless_run.c $(SRC)/app/decode_report.c $(SRC)/runtime/receiver_view_model.c $(SRC)/runtime/scope_view_model.c \
 	$(SRC)/runtime/scope_charts.c \
 	$(SRC)/runtime/survey_view_model.c $(SRC)/runtime/fm_view_model.c $(SRC)/runtime/gsm_view_model.c $(SRC)/runtime/adsb_view_model.c $(SRC)/runtime/tetra_view_model.c $(SRC)/runtime/srd_view_model.c $(SRC)/runtime/lte_view_model.c $(SRC)/runtime/nr_view_model.c $(SRC)/runtime/settings_view_model.c $(SRC)/runtime/settings_runtime.c $(SRC)/runtime/calibration_view_model.c $(SRC)/server/websocket.c \
 	$(SRC)/server/viewer_link.c $(SRC)/server/viewer_message.c \
@@ -160,7 +160,7 @@ CORE_SRC=$(SRC)/runtime/installation.c $(SRC)/runtime/backend_rtlsdr.c $(SRC)/ru
 	$(SRC)/runtime/survey_report.c $(SRC)/runtime/survey_store.c $(SRC)/runtime/survey_session.c \
 	$(SRC)/runtime/startup_session.c \
 	$(SRC)/runtime/debug_log.c $(SRC)/server/process_cpu.c $(SRC)/server/viewer_command.c $(SRC)/server/browser.c
-CORE_HDR=$(SRC)/core/ppm.h $(SRC)/model/si_list.h $(SRC)/runtime/options.h $(SRC)/runtime/config.h $(SRC)/core/reading_origin.h \
+CORE_HDR=$(SRC)/app/decode_report.h $(SRC)/core/ppm.h $(SRC)/model/si_list.h $(SRC)/runtime/options.h $(SRC)/runtime/config.h $(SRC)/core/reading_origin.h \
 	$(SRC)/core/clock_chain.h $(SRC)/tech/lte_chain_analysis.h $(SRC)/core/survey_carrier.h \
 	$(SRC)/core/survey_confirm.h $(SRC)/runtime/site_history.h $(SRC)/runtime/survey_store.h \
 	$(SRC)/runtime/survey_record.h $(SRC)/core/signal_frame.h $(SRC)/runtime/receiver_runtime.h \

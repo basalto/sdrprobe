@@ -103,25 +103,32 @@ void update_survey(struct app *app, double now, int spectrum_updated) {
     fake.update_survey_calls++;
 }
 
-void update_adsb(struct app *app, double now) {
+int update_adsb(struct app *app, double now) {
     (void)app;
     (void)now;
     fake.update_adsb_calls++;
+    return 0;
 }
 
-void update_gsm_sch(struct app *app, double now) {
+void update_gsm_sch(struct app *app, double now,
+                    struct gsm_session_event *event) {
+    (void)event;
     (void)app;
     (void)now;
     fake.update_gsm_sch_calls++;
 }
 
-void update_tetra(struct app *app, double now) {
+void update_tetra(struct app *app, double now,
+                  struct tetra_session_event *event) {
+    (void)event;
     (void)app;
     (void)now;
     fake.update_tetra_calls++;
 }
 
-void update_srd(struct app *app, double now) {
+void update_srd(struct app *app, double now,
+                struct srd_session_event *event) {
+    (void)event;
     (void)app;
     (void)now;
     fake.update_srd_calls++;

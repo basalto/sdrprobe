@@ -32,10 +32,14 @@ void gsm_tune_selected(struct app *app, int arfcn) {
  *
  * The channel carrier sits at +400 kHz, because gsm_tune_selected() tunes that
  * far below it. Everything past this line is `gsm_session.h`'s -- this is the
- * adapter, and the headless report has its own.
+ * adapter.
  */
-void update_gsm_sch(struct app *app, double now) {
+void update_gsm_sch(struct app *app, double now,
+                    struct gsm_session_event *out) {
     struct gsm_session_event event;
+
+    if (out)
+        memset(out, 0, sizeof(*out));
 
     if (app->gsm.selected_hz <= 0.0 || app->bandscan.walk.running ||
         app->frame.pair_count == 0)
@@ -56,6 +60,8 @@ void update_gsm_sch(struct app *app, double now) {
         debug_log_write("gsm-bcch", "mcc %d mnc %d lac %d ci %d",
                         event.si.mcc, event.si.mnc, event.si.lac, event.si.cell_id);
     }
+    if (out)
+        *out = event;
 }
 
 int start_record(struct app *app) {

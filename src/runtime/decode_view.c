@@ -15,6 +15,22 @@ static void step_lte(struct app *app, double now, int have_block, int ended) {
         lte_sib1_unstick(app);
 }
 
+static void step_adsb(struct app *app, double now) {
+    update_adsb(app, now);
+}
+
+static void step_gsm(struct app *app, double now) {
+    update_gsm_sch(app, now, NULL);
+}
+
+static void step_tetra(struct app *app, double now) {
+    update_tetra(app, now, NULL);
+}
+
+static void step_srd(struct app *app, double now) {
+    update_srd(app, now, NULL);
+}
+
 /* On every pass, as LTE's scan is: a cell is looked for in 80 ms of the ring,
    and a block is a tenth of that. */
 static void step_nr(struct app *app, double now, int have_block, int ended) {
@@ -48,13 +64,13 @@ static const struct decode_view {
     void (*on_pass)(struct app *app, double now, int have_block, int ended);
     int under_calibration;
 } views[DECODE_KIND_COUNT] = {
-    [DECODE_FM]    = { enter_fm,   leave_fm,   NULL,           step_fm,  1 },
-    [DECODE_ADSB]  = { enter_adsb, leave_adsb, update_adsb,    NULL,     0 },
-    [DECODE_GSM]   = { enter_gsm,  leave_gsm,  update_gsm_sch, NULL,     0 },
-    [DECODE_LTE]   = { enter_lte,  leave_lte,  NULL,           step_lte, 0 },
-    [DECODE_NR]    = { enter_nr,   leave_nr,   NULL,           step_nr,  0 },
-    [DECODE_TETRA] = { NULL,       NULL,       update_tetra,   NULL,     0 },
-    [DECODE_SRD]   = { enter_srd,  leave_srd,  update_srd,     NULL,     0 },
+    [DECODE_FM]    = { enter_fm,   leave_fm,   NULL,       step_fm,  1 },
+    [DECODE_ADSB]  = { enter_adsb, leave_adsb, step_adsb,  NULL,     0 },
+    [DECODE_GSM]   = { enter_gsm,  leave_gsm,  step_gsm,   NULL,     0 },
+    [DECODE_LTE]   = { enter_lte,  leave_lte,  NULL,       step_lte, 0 },
+    [DECODE_NR]    = { enter_nr,   leave_nr,   NULL,       step_nr,  0 },
+    [DECODE_TETRA] = { NULL,       NULL,       step_tetra, NULL,     0 },
+    [DECODE_SRD]   = { enter_srd,  leave_srd,  step_srd,   NULL,     0 },
 };
 
 static const struct decode_view *showing(const struct app *app) {

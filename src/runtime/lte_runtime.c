@@ -29,8 +29,6 @@ void view_lte_defaults(struct app *app) {
        indoors, so it is the one a reader most likely wants first. */
     app->lte.band_index = 1;
     lte_scan_session_clear(&app->lte.scan);
-    /* Cell 0 is a real identity, so "nothing announced yet" cannot be zero. */
-    app->lte.announced_pci = -1;
 }
 
 /*
@@ -265,7 +263,6 @@ static void show_row(struct app *app, int row, int pci) {
     scan->selected = row;
     lte_sib1_give_back(app);
     lte_session_pick(&app->lte.session, scan->found[row].frequency_hz, pci);
-    app->lte.announced_pci = -1;
     retune_receiver(app, scan->found[row].frequency_hz, app->applied.ppm);
 }
 
@@ -283,7 +280,6 @@ void lte_show_cell(struct app *app, int pci) {
 
     lte_sib1_give_back(app);
     lte_session_pick(&app->lte.session, app->applied.frequency_hz, pci);
-    app->lte.announced_pci = -1;
     scan->selected = -1;
     for (i = 0; i < scan->found_count; i++)
         if (scan->found[i].pci == pci &&

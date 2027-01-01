@@ -407,6 +407,7 @@ static void test_device_type_is_named_only_from_evidence(void) {
     uint8_t other[14] = { 0x12, 0x34, 0x56, 0x11, 0x22, 0x33, 0x44,
                           0x55, 0x66, 0x77, 0x88, 0x99, 0xAA, 0xBB };
     uint8_t short_frame[6] = { 0x27, 0xE5, 0x7B, 0x11, 0x22, 0x33 };
+    struct srd_remote_fsk remote;
 
     check_int("a full frame is the delimited OOK remote",
               srd_device_type_of(SRD_FRAME_FULL, NULL, 0),
@@ -417,6 +418,14 @@ static void test_device_type_is_named_only_from_evidence(void) {
     check_int("a 14-byte generic frame with the known prefix is the 2-FSK remote",
               srd_device_type_of(SRD_FRAME_GENERIC, known_fsk, 14),
               SRD_DEVICE_REMOTE_FSK);
+
+    check_int("and its fields are read",
+              srd_remote_fsk_read(SRD_FRAME_GENERIC, known_fsk, 14, &remote), 1);
+    check_true("where the protocol has them",
+               remote.flags == 0x11 && remote.id == 0x22334455U &&
+                   remote.sequence == 0x6677);
+    check_int("and from nothing else",
+              srd_remote_fsk_read(SRD_FRAME_GENERIC, other, 14, &remote), 0);
 
     /* Everything a decode does not prove. */
     check_int("a generic frame with an unknown prefix is unknown",

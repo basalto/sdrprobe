@@ -483,13 +483,6 @@ struct lte_view {
     struct lte_sib1_work sib1_work;
     struct lte_narrow_run narrow;   /* a wide capture, for the narrow chain */
     struct lte_remainder remainder; /* a block without the cells read */
-    /* The identity a scripted run has already printed. The search finds the
-       same cell in every block, and a line each would bury the message. This
-       is the printer's business, not the decode's, so it stays here. */
-    int announced_pci;
-    /* And the carrier's other cells it has named, on this tuning. */
-    uint8_t announced_here[LTE_PCI_COUNT];
-    uint32_t announced_here_hz;
 
     /*
      * The receiver's tuning and rate before this view took them.

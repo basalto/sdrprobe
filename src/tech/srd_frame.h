@@ -152,6 +152,17 @@ enum srd_device_type srd_device_type_of(enum srd_frame_kind kind,
                                         const uint8_t *bytes,
                                         size_t byte_count);
 
+/* What a frame of the 2-FSK remote protocol carries after its prefix. */
+struct srd_remote_fsk {
+    uint32_t id;
+    uint16_t sequence;
+    uint8_t flags;
+};
+
+/* Its fields, and 1; or 0 for a frame of anything else. */
+int srd_remote_fsk_read(enum srd_frame_kind kind, const uint8_t *bytes,
+                        size_t byte_count, struct srd_remote_fsk *out);
+
 size_t srd_extract_frames(const struct srd_run *runs, size_t run_count,
                           double chip_period, enum srd_manchester_polarity polarity,
                           struct srd_frame *frames_out, size_t max_frames);
