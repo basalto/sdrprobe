@@ -1,4 +1,4 @@
-// The wire format's one reader (viewer_link.c is the only writer): binary
+// The wire format's one reader (viewer_message.c and viewer_link.c write it): binary
 // headers and JSON payloads decoded in one place, so a message type is a
 // named constant here instead of a literal repeated in every view that
 // dispatches on it. Before this file existed the comment in

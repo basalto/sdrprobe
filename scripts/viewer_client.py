@@ -102,8 +102,8 @@ RANGE_HEADER_TYPES = (3, 4, 6)
 # found `--subscribe survey_spectrum` refused as an "unknown stream" --
 # this script's own copy of the stream list had not been touched since
 # before those two existed. `decode_binary()`'s header offsets below
-# needed the same catch-up (viewer_link.h's own comment on
-# VIEWER_MESSAGE_SURVEY_SPECTRUM is what they are transcribed from).
+# needed the same catch-up (viewer_message.h's own comment
+# is what they are transcribed from).
 ALL_STREAMS = ("spectrum", "waterfall", "receiver_state", "link_health",
                "survey_spectrum", "survey_state", "fm_spectrum",
                "fm_state", "fm_audio", "fm_audio_spectrum", "fm_scatter",
@@ -259,7 +259,7 @@ class ViewerClient:
 
 
 def decode_binary(payload):
-    """The wire format viewer_link.h documents: version, type, reserved,
+    """The wire format viewer_message.h documents: version, type, reserved,
     tuning_generation, timestamp_ms, bins, then the type's own arrays, all
     little-endian. Returns a dict; raises on a payload too short for its
     own declared header, which a version mismatch would produce.
@@ -269,7 +269,7 @@ def decode_binary(payload):
     than the base types -- `lower_hz`/`upper_hz` at offsets 20/24 before the
     one float32 array, rather than starting the array at 20 -- because neither
     array sits on the receiver's own frequency grid, so a bin index means
-    nothing without the range beside it (viewer_link.h's own comment on
+    nothing without the range beside it (viewer_message.h's own comment on
     VIEWER_RANGE_HEADER_BYTES). The FM waveform (5) is one plain array on the
     base header; the FM constellation (7) is two, i then q, like a spectrum's
     average/peak."""

@@ -28,6 +28,10 @@
  */
 static struct viewer_link vlink;
 
+static void publish(enum viewer_stream stream, struct viewer_models models) {
+    viewer_link_publish(&vlink, stream, &models);
+}
+
 static uint16_t open_test_link(void) {
     struct sockaddr_in addr;
     socklen_t addr_len = sizeof(addr);
@@ -293,7 +297,7 @@ static struct scope_view_model a_view_model(void) {
     svm.spectrum_average = average;
     svm.spectrum_peak = peak;
     /* The tuning is the embedded receiver model's, which is also what
-       viewer_link_publish_receiver_state() is handed -- see
+       `receiver_state` is made from -- see
        `.scratch/layer-boundaries/issues/03-*` item 4. */
     svm.receiver.center_hz = 948400000;
     svm.receiver.signal.picked = svm.receiver.signal.reported = 1;
@@ -375,7 +379,9 @@ static void test_survey_spectrum_wire_format(void) {
     client_send_text(&tc, "subscribe survey_spectrum");
     client_pump(&tc, 10);
 
-    viewer_link_publish_survey_spectrum(&vlink, &svm, 7, 999);
+    publish(VIEWER_STREAM_SURVEY_SPECTRUM,
+            (struct viewer_models){ .survey = &svm, .tuning_generation = 7,
+                .now_ms = 999 });
     client_pump(&tc, 10);
 
     check_true("a survey_spectrum message arrived",
@@ -420,7 +426,9 @@ static void test_survey_spectrum_with_no_bins_publishes_nothing(void) {
     client_send_text(&tc, "subscribe survey_spectrum");
     client_pump(&tc, 10);
 
-    viewer_link_publish_survey_spectrum(&vlink, &svm, 1, 0);
+    publish(VIEWER_STREAM_SURVEY_SPECTRUM,
+            (struct viewer_models){ .survey = &svm, .tuning_generation = 1,
+                .now_ms = 0 });
     client_pump(&tc, 10);
 
     check_true("nothing arrived",
@@ -464,7 +472,9 @@ static void test_survey_state_wire_format(void) {
     svm.missing_count = 1;
     svm.missing[0].hz = 101e6;
     snprintf(svm.missing[0].heard, sizeof(svm.missing[0].heard), "heard once");
-    viewer_link_publish_survey_state(&vlink, &svm, &detail, 500);
+    publish(VIEWER_STREAM_SURVEY_STATE,
+            (struct viewer_models){ .survey = &svm, .survey_detail = &detail,
+                .now_ms = 500 });
     client_pump(&tc, 10);
 
     check_true("a survey_state message arrived",
@@ -549,8 +559,10 @@ static void test_survey_marks_travel_by_name(void) {
     client_send_text(&tc, "subscribe survey_state");
     client_pump(&tc, 10);
 
-    viewer_link_publish_survey_state(&vlink, &svm,
-                                     &(struct survey_detail_view){0}, 0);
+    publish(VIEWER_STREAM_SURVEY_STATE,
+            (struct viewer_models){ .survey = &svm,
+                .survey_detail = &(struct survey_detail_view){0},
+                .now_ms = 0 });
     client_pump(&tc, 10);
 
     check_true("a survey_state message arrived",
@@ -592,9 +604,13 @@ static void test_survey_streams_are_not_sent_when_unsubscribed(void) {
     client_send_text(&tc, "subscribe receiver_state");
     client_pump(&tc, 10);
 
-    viewer_link_publish_survey_spectrum(&vlink, &svm, 1, 0);
-    viewer_link_publish_survey_state(&vlink, &svm,
-                                     &(struct survey_detail_view){0}, 0);
+    publish(VIEWER_STREAM_SURVEY_SPECTRUM,
+            (struct viewer_models){ .survey = &svm, .tuning_generation = 1,
+                .now_ms = 0 });
+    publish(VIEWER_STREAM_SURVEY_STATE,
+            (struct viewer_models){ .survey = &svm,
+                .survey_detail = &(struct survey_detail_view){0},
+                .now_ms = 0 });
     client_pump(&tc, 10);
 
     check_true("neither new stream reaches a client that did not ask",
@@ -700,7 +716,9 @@ static void test_fm_spectrum_wire_format(void) {
     client_send_text(&tc, "subscribe fm_spectrum");
     client_pump(&tc, 10);
 
-    viewer_link_publish_fm_spectrum(&vlink, &fvm, 3, 777);
+    publish(VIEWER_STREAM_FM_SPECTRUM,
+            (struct viewer_models){ .fm = &fvm, .tuning_generation = 3,
+                .now_ms = 777 });
     client_pump(&tc, 10);
 
     check_true("an fm_spectrum message arrived",
@@ -744,7 +762,9 @@ static void test_fm_spectrum_with_no_bins_publishes_nothing(void) {
     client_send_text(&tc, "subscribe fm_spectrum");
     client_pump(&tc, 10);
 
-    viewer_link_publish_fm_spectrum(&vlink, &fvm, 1, 0);
+    publish(VIEWER_STREAM_FM_SPECTRUM,
+            (struct viewer_models){ .fm = &fvm, .tuning_generation = 1,
+                .now_ms = 0 });
     client_pump(&tc, 10);
 
     check_true("nothing arrived",
@@ -768,7 +788,8 @@ static void test_fm_state_wire_format(void) {
     client_send_text(&tc, "subscribe fm_state");
     client_pump(&tc, 10);
 
-    viewer_link_publish_fm_state(&vlink, &fvm, 500);
+    publish(VIEWER_STREAM_FM_STATE,
+            (struct viewer_models){ .fm = &fvm, .now_ms = 500 });
     client_pump(&tc, 10);
 
     check_true("an fm_state message arrived",
@@ -849,7 +870,8 @@ static void test_settings_state_says_what_apply_will_save(void) {
     client_send_text(&tc, "subscribe settings_state");
     client_pump(&tc, 10);
 
-    viewer_link_publish_settings_state(&vlink, &svm, 500);
+    publish(VIEWER_STREAM_SETTINGS_STATE,
+            (struct viewer_models){ .settings = &svm, .now_ms = 500 });
     client_pump(&tc, 10);
 
     check_true("a settings_state message arrived",
@@ -897,7 +919,8 @@ static void test_cal_state_says_what_is_staged(void) {
     client_handshake(&tc);
     client_send_text(&tc, "subscribe cal_state");
     client_pump(&tc, 10);
-    viewer_link_publish_cal_state(&vlink, &cvm, 500);
+    publish(VIEWER_STREAM_CAL_STATE,
+            (struct viewer_models){ .calibration = &cvm, .now_ms = 500 });
     client_pump(&tc, 10);
 
     check_true("a cal_state message arrived",
@@ -937,7 +960,9 @@ static void test_fm_audio_wire_format(void) {
     client_send_text(&tc, "subscribe fm_audio");
     client_pump(&tc, 10);
 
-    viewer_link_publish_fm_audio(&vlink, &fvm, 2, 99);
+    publish(VIEWER_STREAM_FM_AUDIO,
+            (struct viewer_models){ .fm = &fvm, .tuning_generation = 2,
+                .now_ms = 99 });
     client_pump(&tc, 10);
 
     check_true("an fm_audio message arrived",
@@ -968,7 +993,9 @@ static void test_fm_audio_spectrum_wire_format(void) {
     client_send_text(&tc, "subscribe fm_audio_spectrum");
     client_pump(&tc, 10);
 
-    viewer_link_publish_fm_audio_spectrum(&vlink, &fvm, 2, 99);
+    publish(VIEWER_STREAM_FM_AUDIO_SPECTRUM,
+            (struct viewer_models){ .fm = &fvm, .tuning_generation = 2,
+                .now_ms = 99 });
     client_pump(&tc, 10);
 
     check_true("an fm_audio_spectrum message arrived",
@@ -999,7 +1026,9 @@ static void test_fm_scatter_wire_format(void) {
     client_send_text(&tc, "subscribe fm_scatter");
     client_pump(&tc, 10);
 
-    viewer_link_publish_fm_scatter(&vlink, &fvm, 2, 99);
+    publish(VIEWER_STREAM_FM_SCATTER,
+            (struct viewer_models){ .fm = &fvm, .tuning_generation = 2,
+                .now_ms = 99 });
     client_pump(&tc, 10);
 
     check_true("an fm_scatter message arrived",
@@ -1046,8 +1075,12 @@ static void test_scope_chart_wire_format(void) {
     check_int("and one nobody shows is not",
               viewer_link_wanted(&vlink, VIEWER_STREAM_SCATTER), 0);
 
-    viewer_link_publish_scatter(&vlink, &charts, 2, 99);
-    viewer_link_publish_magnitude(&vlink, &charts, 2, 99);
+    publish(VIEWER_STREAM_SCATTER,
+            (struct viewer_models){ .charts = &charts, .tuning_generation = 2,
+                .now_ms = 99 });
+    publish(VIEWER_STREAM_MAGNITUDE,
+            (struct viewer_models){ .charts = &charts, .tuning_generation = 2,
+                .now_ms = 99 });
     client_pump(&tc, 10);
     check_true("a magnitude message arrived",
               client_next_frame(&tc, &opcode, &payload, &len));
@@ -1064,7 +1097,9 @@ static void test_scope_chart_wire_format(void) {
 
     client_send_text(&tc, "subscribe scatter");
     client_pump(&tc, 10);
-    viewer_link_publish_scatter(&vlink, &charts, 2, 99);
+    publish(VIEWER_STREAM_SCATTER,
+            (struct viewer_models){ .charts = &charts, .tuning_generation = 2,
+                .now_ms = 99 });
     client_pump(&tc, 10);
     check_true("a scatter message arrived",
               client_next_frame(&tc, &opcode, &payload, &len));
@@ -1107,8 +1142,12 @@ static void test_tetra_chart_wire_format(void) {
     client_send_text(&tc, "subscribe tetra_scatter tetra_profile");
     client_pump(&tc, 10);
 
-    viewer_link_publish_tetra_scatter(&vlink, &tvm, 4, 55);
-    viewer_link_publish_tetra_profile(&vlink, &tvm, 4, 55);
+    publish(VIEWER_STREAM_TETRA_SCATTER,
+            (struct viewer_models){ .tetra = &tvm, .tuning_generation = 4,
+                .now_ms = 55 });
+    publish(VIEWER_STREAM_TETRA_PROFILE,
+            (struct viewer_models){ .tetra = &tvm, .tuning_generation = 4,
+                .now_ms = 55 });
     client_pump(&tc, 10);
 
     check_true("a tetra_scatter message arrived",
@@ -1154,8 +1193,12 @@ static void test_srd_chart_wire_format(void) {
     client_send_text(&tc, "subscribe srd_envelope srd_chips");
     client_pump(&tc, 10);
 
-    viewer_link_publish_srd_envelope(&vlink, &svm, 3, 44);
-    viewer_link_publish_srd_chips(&vlink, &svm, 3, 44);
+    publish(VIEWER_STREAM_SRD_ENVELOPE,
+            (struct viewer_models){ .srd = &svm, .tuning_generation = 3,
+                .now_ms = 44 });
+    publish(VIEWER_STREAM_SRD_CHIPS,
+            (struct viewer_models){ .srd = &svm, .tuning_generation = 3,
+                .now_ms = 44 });
     client_pump(&tc, 10);
 
     check_true("an srd_envelope message arrived",
@@ -1205,10 +1248,18 @@ static void test_adsb_chart_wire_format(void) {
                           "adsb_envelope adsb_scatter");
     client_pump(&tc, 10);
 
-    viewer_link_publish_adsb_landscape(&vlink, &avm, 7, 11);
-    viewer_link_publish_adsb_confidence(&vlink, &avm, 7, 11);
-    viewer_link_publish_adsb_envelope(&vlink, &avm, 7, 11);
-    viewer_link_publish_adsb_scatter(&vlink, &avm, 7, 11);
+    publish(VIEWER_STREAM_ADSB_LANDSCAPE,
+            (struct viewer_models){ .adsb = &avm, .tuning_generation = 7,
+                .now_ms = 11 });
+    publish(VIEWER_STREAM_ADSB_CONFIDENCE,
+            (struct viewer_models){ .adsb = &avm, .tuning_generation = 7,
+                .now_ms = 11 });
+    publish(VIEWER_STREAM_ADSB_ENVELOPE,
+            (struct viewer_models){ .adsb = &avm, .tuning_generation = 7,
+                .now_ms = 11 });
+    publish(VIEWER_STREAM_ADSB_SCATTER,
+            (struct viewer_models){ .adsb = &avm, .tuning_generation = 7,
+                .now_ms = 11 });
     client_pump(&tc, 10);
 
     check_true("an adsb_landscape message arrived",
@@ -1268,10 +1319,18 @@ static void test_gsm_chart_wire_format(void) {
     client_send_text(&tc, "subscribe gsm_corr gsm_soft gsm_phase gsm_scatter");
     client_pump(&tc, 10);
 
-    viewer_link_publish_gsm_corr(&vlink, &gvm, 2, 9);
-    viewer_link_publish_gsm_soft(&vlink, &gvm, 2, 9);
-    viewer_link_publish_gsm_phase(&vlink, &gvm, 2, 9);
-    viewer_link_publish_gsm_scatter(&vlink, &gvm, 2, 9);
+    publish(VIEWER_STREAM_GSM_CORR,
+            (struct viewer_models){ .gsm = &gvm, .tuning_generation = 2,
+                .now_ms = 9 });
+    publish(VIEWER_STREAM_GSM_SOFT,
+            (struct viewer_models){ .gsm = &gvm, .tuning_generation = 2,
+                .now_ms = 9 });
+    publish(VIEWER_STREAM_GSM_PHASE,
+            (struct viewer_models){ .gsm = &gvm, .tuning_generation = 2,
+                .now_ms = 9 });
+    publish(VIEWER_STREAM_GSM_SCATTER,
+            (struct viewer_models){ .gsm = &gvm, .tuning_generation = 2,
+                .now_ms = 9 });
     client_pump(&tc, 10);
 
     check_true("a gsm_corr message arrived",
@@ -1320,7 +1379,8 @@ static void test_the_decode_switches_travel(void) {
     client_handshake(&tc);
     client_send_text(&tc, "subscribe gsm_state");
     client_pump(&tc, 10);
-    viewer_link_publish_gsm_state(&vlink, &gvm, 9);
+    publish(VIEWER_STREAM_GSM_STATE,
+            (struct viewer_models){ .gsm = &gvm, .now_ms = 9 });
     client_pump(&tc, 10);
     check_true("a gsm_state arrived",
               client_next_frame(&tc, &opcode, &payload, &len));
@@ -1329,7 +1389,9 @@ static void test_the_decode_switches_travel(void) {
                        "\"filter\":false,\"fncfo\":true,\"trellis\":false"));
     client_send_text(&tc, "subscribe adsb_state");
     client_pump(&tc, 10);
-    viewer_link_publish_adsb_state(&vlink, &avm, 1.0, 9);
+    publish(VIEWER_STREAM_ADSB_STATE,
+            (struct viewer_models){ .adsb = &avm, .now_seconds = 1.0,
+                .now_ms = 9 });
     client_pump(&tc, 10);
     check_true("an adsb_state arrived",
               client_next_frame(&tc, &opcode, &payload, &len));
@@ -1367,7 +1429,8 @@ static void test_a_full_list_of_5g_cells_travels(void) {
     client_handshake(&tc);
     client_send_text(&tc, "subscribe nr_state");
     client_pump(&tc, 10);
-    viewer_link_publish_nr_state(&vlink, &nvm, 9);
+    publish(VIEWER_STREAM_NR_STATE,
+            (struct viewer_models){ .nr = &nvm, .now_ms = 9 });
     client_pump(&tc, 20);
     check_true("an nr_state arrived",
                client_next_frame(&tc, &opcode, &payload, &len));
@@ -1416,7 +1479,8 @@ static void test_a_full_list_of_lte_cells_travels(void) {
     client_handshake(&tc);
     client_send_text(&tc, "subscribe lte_state");
     client_pump(&tc, 10);
-    viewer_link_publish_lte_state(&vlink, &lvm, 9);
+    publish(VIEWER_STREAM_LTE_STATE,
+            (struct viewer_models){ .lte = &lvm, .now_ms = 9 });
     client_pump(&tc, 20);
     check_true("an lte_state arrived",
                client_next_frame(&tc, &opcode, &payload, &len));
@@ -1468,11 +1532,21 @@ static void test_lte_chart_wire_format(void) {
                           "lte_ports lte_scatter");
     client_pump(&tc, 10);
 
-    viewer_link_publish_lte_pss(&vlink, &lvm, 5, 22);
-    viewer_link_publish_lte_sss(&vlink, &lvm, 5, 22);
-    viewer_link_publish_lte_channel(&vlink, &lvm, 5, 22);
-    viewer_link_publish_lte_ports(&vlink, &lvm, 5, 22);
-    viewer_link_publish_lte_scatter(&vlink, &lvm, 5, 22);
+    publish(VIEWER_STREAM_LTE_PSS,
+            (struct viewer_models){ .lte = &lvm, .tuning_generation = 5,
+                .now_ms = 22 });
+    publish(VIEWER_STREAM_LTE_SSS,
+            (struct viewer_models){ .lte = &lvm, .tuning_generation = 5,
+                .now_ms = 22 });
+    publish(VIEWER_STREAM_LTE_CHANNEL,
+            (struct viewer_models){ .lte = &lvm, .tuning_generation = 5,
+                .now_ms = 22 });
+    publish(VIEWER_STREAM_LTE_PORTS,
+            (struct viewer_models){ .lte = &lvm, .tuning_generation = 5,
+                .now_ms = 22 });
+    publish(VIEWER_STREAM_LTE_SCATTER,
+            (struct viewer_models){ .lte = &lvm, .tuning_generation = 5,
+                .now_ms = 22 });
     client_pump(&tc, 10);
 
     check_true("an lte_pss message arrived",
@@ -1523,8 +1597,11 @@ static void test_fm_streams_are_not_sent_when_unsubscribed(void) {
     client_send_text(&tc, "subscribe receiver_state");
     client_pump(&tc, 10);
 
-    viewer_link_publish_fm_spectrum(&vlink, &fvm, 1, 0);
-    viewer_link_publish_fm_state(&vlink, &fvm, 0);
+    publish(VIEWER_STREAM_FM_SPECTRUM,
+            (struct viewer_models){ .fm = &fvm, .tuning_generation = 1,
+                .now_ms = 0 });
+    publish(VIEWER_STREAM_FM_STATE,
+            (struct viewer_models){ .fm = &fvm, .now_ms = 0 });
     client_pump(&tc, 10);
 
     check_true("neither FM stream reaches a client that did not ask",
@@ -1535,8 +1612,8 @@ static void test_fm_streams_are_not_sent_when_unsubscribed(void) {
 }
 
 /*
- * The subscribe parser matches `stream_names[]` itself now, rather than one
- * hand-written branch per name. Ticket 07 found that shape two names short
+ * The subscribe parser walks the stream table, rather than one hand-written
+ * branch per name. Ticket 07 found that shape two names short
  * -- `survey_spectrum` and `survey_state` were silently ignored -- so this
  * walks *every* name in the table and asserts each one is honoured, which is
  * the check that was missing then and is what a table makes possible.
@@ -1571,19 +1648,11 @@ static void test_every_stream_name_can_be_subscribed_to(void) {
     check_size("the table names every stream in the enum", n,
               (size_t)VIEWER_STREAM_COUNT);
 
-    /*
-     * And the list above is the same list the *link* holds.
-     *
-     * This was two independent statements of the same names and that was
-     * deliberate -- a second statement is what makes it a check. Now that
-     * `viewer_link_stream_name()` is public the two can be compared
-     * directly, which turns "both lists have 14 entries" into "both lists
-     * have the same 14 entries in the same order". A name typed into one
-     * and not the other is the fault this catches.
-     */
+    /* Written out again on purpose: the page spells these names, so a row
+       renamed or moved has to fail somewhere. */
     for (i = 0; i < n; i++)
         check_str("the link spells it the same way",
-                  viewer_link_stream_name((enum viewer_stream)i), names[i]);
+                  viewer_stream_info(i)->name, names[i]);
 
     /* One name at a time, each on its own fresh subscribe line -- a line
        replaces the whole set, so this also confirms each name reaches its
@@ -1597,9 +1666,12 @@ static void test_every_stream_name_can_be_subscribed_to(void) {
         snprintf(line, sizeof(line), "subscribe %s", names[i]);
         client_send_text(&tc, line);
         client_pump(&tc, 10);
-        viewer_link_publish_fm_state(&vlink, &fvm, 0);
-        viewer_link_publish_survey_state(&vlink, &svm,
-                                     &(struct survey_detail_view){0}, 0);
+        publish(VIEWER_STREAM_FM_STATE,
+                (struct viewer_models){ .fm = &fvm, .now_ms = 0 });
+        publish(VIEWER_STREAM_SURVEY_STATE,
+                (struct viewer_models){ .survey = &svm,
+                    .survey_detail = &(struct survey_detail_view){0},
+                    .now_ms = 0 });
         client_pump(&tc, 10);
         arrived = client_next_frame(&tc, &opcode, &payload, &len);
         /* Only the two names published above should deliver anything; the
@@ -1694,7 +1766,9 @@ static void test_upgrade_and_receiver_state(void) {
     client_send_text(&tc, "subscribe receiver_state");
     client_pump(&tc, 10);
 
-    viewer_link_publish_receiver_state(&vlink, &svm.receiver, 12345);
+    publish(VIEWER_STREAM_RECEIVER_STATE,
+            (struct viewer_models){ .receiver = &svm.receiver,
+                .now_ms = 12345 });
     client_pump(&tc, 10);
 
     check_true("a receiver_state message arrived",
@@ -1759,14 +1833,20 @@ static void test_link_health_reports_this_clients_own_counters(void) {
     /* One spectrum message sent, one dropped -- queued twice with no
        poll() in between, so the first is replaced-unsent rather than
        reaching the wire (the same freshness rule ticket 05 pins). */
-    viewer_link_publish_spectrum(&vlink, &svm, 0);
-    viewer_link_publish_spectrum(&vlink, &svm, 0);
+    publish(VIEWER_STREAM_SPECTRUM,
+            (struct viewer_models){ .scope = &svm, .tuning_generation = 1,
+                .now_ms = 0 });
+    publish(VIEWER_STREAM_SPECTRUM,
+            (struct viewer_models){ .scope = &svm, .tuning_generation = 1,
+                .now_ms = 0 });
     client_pump(&tc, 10);
     check_true("the first spectrum frame arrived",
               client_next_frame(&tc, &opcode, &payload, &len));
 
     vlink.clients[0].send_queue_high_water = 4096;
-    viewer_link_publish_link_health(&vlink, 42.5, 999);
+    publish(VIEWER_STREAM_LINK_HEALTH,
+            (struct viewer_models){ .server_cpu_percent = 42.5,
+                .now_ms = 999 });
     client_pump(&tc, 10);
 
     check_true("a link_health message arrived",
@@ -1833,7 +1913,9 @@ static void test_link_health_is_not_sent_when_unsubscribed(void) {
     client_send_text(&tc, "subscribe spectrum"); /* not link_health */
     client_pump(&tc, 10);
 
-    viewer_link_publish_link_health(&vlink, 10.0, 0);
+    publish(VIEWER_STREAM_LINK_HEALTH,
+            (struct viewer_models){ .server_cpu_percent = 10.0,
+                .now_ms = 0 });
     client_pump(&tc, 10);
 
     check_size("nothing arrives for a stream never subscribed to", tc.have, 0);
@@ -1859,7 +1941,9 @@ static void test_spectrum_wire_format(void) {
     client_send_text(&tc, "subscribe spectrum");
     client_pump(&tc, 10);
 
-    viewer_link_publish_spectrum(&vlink, &svm, 999);
+    publish(VIEWER_STREAM_SPECTRUM,
+            (struct viewer_models){ .scope = &svm, .tuning_generation = 1,
+                .now_ms = 999 });
     client_pump(&tc, 10);
 
     check_true("a spectrum message arrived",
@@ -1901,7 +1985,9 @@ static void test_waterfall_wire_format(void) {
     client_send_text(&tc, "subscribe waterfall");
     client_pump(&tc, 10);
 
-    viewer_link_publish_waterfall_row(&vlink, &svm, 0);
+    publish(VIEWER_STREAM_WATERFALL,
+            (struct viewer_models){ .scope = &svm, .tuning_generation = 1,
+                .now_ms = 0 });
     client_pump(&tc, 10);
 
     check_true("a waterfall message arrived",
@@ -1928,7 +2014,9 @@ static void test_unsubscribed_stream_receives_nothing(void) {
     client_send_text(&tc, "subscribe spectrum"); /* not waterfall */
     client_pump(&tc, 10);
 
-    viewer_link_publish_waterfall_row(&vlink, &svm, 0);
+    publish(VIEWER_STREAM_WATERFALL,
+            (struct viewer_models){ .scope = &svm, .tuning_generation = 1,
+                .now_ms = 0 });
     client_pump(&tc, 10);
 
     check_size("nothing arrives for a stream never subscribed to", tc.have, 0);
@@ -1953,8 +2041,12 @@ static void test_resubscribe_replaces_the_whole_set(void) {
     client_send_text(&tc, "subscribe waterfall"); /* drops spectrum */
     client_pump(&tc, 10);
 
-    viewer_link_publish_spectrum(&vlink, &svm, 0);
-    viewer_link_publish_waterfall_row(&vlink, &svm, 0);
+    publish(VIEWER_STREAM_SPECTRUM,
+            (struct viewer_models){ .scope = &svm, .tuning_generation = 1,
+                .now_ms = 0 });
+    publish(VIEWER_STREAM_WATERFALL,
+            (struct viewer_models){ .scope = &svm, .tuning_generation = 1,
+                .now_ms = 0 });
     client_pump(&tc, 10);
 
     check_true("the surviving subscription's message arrived",
@@ -1988,7 +2080,9 @@ static void test_a_client_that_never_reads_drops_not_queues(void) {
        hundred of those exceeds any socket buffer this vlink would use. */
     for (i = 0; i < 200; i++) {
         svm.receiver.tuning_generation = (uint32_t)i;
-        viewer_link_publish_spectrum(&vlink, &svm, (uint64_t)i);
+        publish(VIEWER_STREAM_SPECTRUM,
+                (struct viewer_models){ .scope = &svm,
+                    .now_ms = (uint64_t)i });
         viewer_link_poll(&vlink, 0);
     }
 
@@ -2048,7 +2142,9 @@ static void test_no_cross_stream_interleaving_under_backpressure(void) {
        not just accounted as such -- so the client genuinely holds the
        first half of it, exactly as a real partial send() leaves things,
        however many rounds that happens to take on a given machine. */
-    viewer_link_publish_waterfall_row(&vlink, &svm, 0);
+    publish(VIEWER_STREAM_WATERFALL,
+            (struct viewer_models){ .scope = &svm, .tuning_generation = 1,
+                .now_ms = 0 });
     check_true("the waterfall frame was queued", wf->length > 0);
     wf_stalled_at = wf->length / 2;
     check_size("the simulated partial send actually reached the socket",
@@ -2059,7 +2155,9 @@ static void test_no_cross_stream_interleaving_under_backpressure(void) {
 
     /* A fresh, fully-ready spectrum frame -- exactly what a real block's
        publish leaves queued alongside a stalled stream. */
-    viewer_link_publish_spectrum(&vlink, &svm, 0);
+    publish(VIEWER_STREAM_SPECTRUM,
+            (struct viewer_models){ .scope = &svm, .tuning_generation = 1,
+                .now_ms = 0 });
     check_true("the spectrum frame was queued", sp->length > 0);
     check_size("spectrum has not been touched yet", sp->sent, 0);
 
@@ -2162,8 +2260,11 @@ static void test_two_clients_are_independent(void) {
     client_pump(&spectrum_client, 10);
     client_pump(&state_client, 10);
 
-    viewer_link_publish_spectrum(&vlink, &svm, 0);
-    viewer_link_publish_receiver_state(&vlink, &svm.receiver, 0);
+    publish(VIEWER_STREAM_SPECTRUM,
+            (struct viewer_models){ .scope = &svm, .tuning_generation = 1,
+                .now_ms = 0 });
+    publish(VIEWER_STREAM_RECEIVER_STATE,
+            (struct viewer_models){ .receiver = &svm.receiver, .now_ms = 0 });
     client_pump(&spectrum_client, 10);
     client_pump(&state_client, 10);
 
@@ -2267,6 +2368,41 @@ static void test_a_malformed_command_is_refused_without_calling_the_handler(void
     viewer_link_close(&vlink);
 }
 
+static int long_winded_handler(void *ctx, const struct viewer_command *cmd,
+                               char *error, size_t error_cap) {
+    (void)ctx;
+    (void)cmd;
+    memset(error, 'r', error_cap - 1);
+    error[error_cap - 1] = '\0';
+    return -1;
+}
+
+/* A result has to arrive whatever was typed and however long the reason is. */
+static void test_the_longest_result_is_whole(void) {
+    uint16_t port = open_test_link();
+    struct test_client tc;
+    char line[VIEWER_COMMAND_LINE_MAX];
+    const uint8_t *payload;
+    size_t len = 0;
+    int opcode;
+
+    memset(line, 's', sizeof(line) - 1);
+    line[sizeof(line) - 1] = '\0';
+    memcpy(line, "survey site ", 12);
+    viewer_link_set_command_handler(&vlink, long_winded_handler, NULL);
+    client_connect(&tc, port);
+    client_handshake(&tc);
+    client_send_text(&tc, line);
+    client_pump(&tc, 30);
+    check_true("it arrives", client_next_frame(&tc, &opcode, &payload, &len));
+    check_true("with something in it", len > 0);
+    check_true("the reason is the handler's", contains(payload, len, "rrrr"));
+    check_true("and its end", len > 2 && payload[len - 2] == '"' &&
+                                  payload[len - 1] == '}');
+    client_close_conn(&tc);
+    viewer_link_close(&vlink);
+}
+
 static void test_a_command_with_no_handler_set_reports_why(void) {
     uint16_t port = open_test_link();
     struct test_client tc;
@@ -2328,7 +2464,9 @@ static void test_commands_are_never_dropped_while_state_updates_are(void) {
        same poll() calls building up the write side's backpressure. */
     for (i = 0; i < 200; i++) {
         svm.receiver.tuning_generation = (uint32_t)i;
-        viewer_link_publish_spectrum(&vlink, &svm, (uint64_t)i);
+        publish(VIEWER_STREAM_SPECTRUM,
+                (struct viewer_models){ .scope = &svm,
+                    .now_ms = (uint64_t)i });
         viewer_link_poll(&vlink, 0);
     }
 
@@ -2465,73 +2603,79 @@ static void test_the_token_is_found_among_other_query_parameters(void) {
 }
 
 /*
- * The name table itself: a list that must stay in step with an enum, with
- * nothing checking that it did.
- *
- * `stream_names[VIEWER_STREAM_COUNT]` is sized by the enum, so adding two
- * values left the last two entries **NULL** -- C zero-fills a short
- * initializer rather than overrunning -- and NULL went to `%s`, which is
- * undefined behaviour that glibc happens to render as "(null)". Nothing
- * failed. `web-visualization/12`.
+ * The stream table. Its names have to differ because the subscribe parser
+ * takes the first that matches, and its types because a page tells one binary
+ * message from another by nothing else.
  */
-static void test_the_name_table_keeps_up_with_the_enum(void) {
+static void test_the_stream_table(void) {
     int a, b;
     size_t total = 0;
 
     for (a = 0; a < VIEWER_STREAM_COUNT; a++) {
-        const char *name = viewer_link_stream_name((enum viewer_stream)a);
+        const struct viewer_stream_info *info = viewer_stream_info(a);
 
-        check_msg(name != NULL, "stream %d has a name at all\n", a);
-        if (!name)
-            continue;
-        check_msg(name[0] != '\0', "stream %d's name is not empty\n", a);
-        /* The bound the summary buffer is sized from. A name past it would
-           make that buffer's arithmetic a guess again. */
-        check_msg(strlen(name) <= VIEWER_STREAM_NAME_MAX,
-                  "stream %d's name fits the stated bound (%s, %zu)\n", a,
-                  name, strlen(name));
-        total += strlen(name) + 1;      /* the name and its separator */
-
-        /* Unique, because the subscribe parser takes the first match: two
-           streams sharing a name would make the second unreachable, with
-           no error and an empty stream -- the same silence the missing
-           branches produced. */
+        check_msg(info->name[0] != '\0' &&
+                      strlen(info->name) <= VIEWER_STREAM_NAME_MAX,
+                  "stream %d's name fits the stated bound (%s)\n", a,
+                  info->name);
+        total += strlen(info->name) + 1;
         for (b = 0; b < a; b++) {
-            const char *other = viewer_link_stream_name((enum viewer_stream)b);
+            const struct viewer_stream_info *other = viewer_stream_info(b);
 
-            check_msg(!other || strcmp(name, other) != 0,
-                      "stream %d's name is its own (%s)\n", a, name);
+            check_msg(strcmp(info->name, other->name) != 0,
+                      "stream %d's name is its own (%s)\n", a, info->name);
+            check_msg(!info->message_type ||
+                          info->message_type != other->message_type,
+                      "%s and %s are not one type\n", info->name,
+                      other->name);
         }
     }
-
-    /*
-     * And every name together fits the log's summary line. This is the
-     * assertion that was missing when the buffer was 64 and then 160: both
-     * were right when written, and both were truncating two streams later.
-     * At the moment this ticket was picked up 160 was four bytes short of
-     * the 164 the fourteen names need.
-     */
     check_true("every name together fits the subscription summary",
                total + 1 <= (size_t)VIEWER_SUBSCRIPTION_SUMMARY_MAX);
+}
 
-    /*
-     * `command_result` is pinned by name rather than looped over blindly.
-     * It is subscribable like any other -- a result is pushed whether it was
-     * asked for or not (ticket 06), and refusing the *name* would be a
-     * second rule nobody stated -- but it is the one stream the serve loop
-     * never publishes, so an exemption has to say which it is.
-     */
-    check_str("the reply stream is named, not special-cased silently",
-              viewer_link_stream_name(VIEWER_STREAM_COMMAND_RESULT),
-              "command_result");
+/* One that is too long is counted and said, and what the client was sent
+   before and after it is whole. */
+static void test_a_message_too_long_is_not_lost_in_silence(void) {
+    static struct survey_view_model survey;
+    static char name[4000];
+    uint16_t port = open_test_link();
+    struct survey_detail_view detail = { 0 };
+    struct viewer_models models = { .survey = &survey,
+                                    .survey_detail = &detail };
+    struct test_client tc;
+    const uint8_t *payload;
+    size_t len;
+    int opcode, i;
 
-    /* Outside the enum is NULL rather than a placeholder, so a caller
-       cannot mistake "no such stream" for a stream called something odd. */
-    check_true("no name outside the enum",
-               viewer_link_stream_name((enum viewer_stream)
-                                       VIEWER_STREAM_COUNT) == NULL);
-    check_true("nor below it",
-               viewer_link_stream_name((enum viewer_stream)-1) == NULL);
+    memset(name, 'x', sizeof(name) - 1);
+    survey.allocation_count = SURVEY_VIEW_MODEL_MAX_BANDS;
+    for (i = 0; i < SURVEY_VIEW_MODEL_MAX_BANDS; i++)
+        survey.allocations[i].name = name;
+    client_connect(&tc, port);
+    client_handshake(&tc);
+
+    publish(VIEWER_STREAM_SURVEY_STATE, models);
+    check_int("with nobody listening it is not even made",
+              (int)vlink.too_long[VIEWER_STREAM_SURVEY_STATE], 0);
+    client_send_text(&tc, "subscribe survey_state");
+    client_pump(&tc, 10);
+    publish(VIEWER_STREAM_SURVEY_STATE, models);
+    publish(VIEWER_STREAM_SURVEY_STATE, models);
+    client_pump(&tc, 10);
+    check_int("each is counted",
+              (int)vlink.too_long[VIEWER_STREAM_SURVEY_STATE], 2);
+    check_true("and none of it is sent",
+               !client_next_frame(&tc, &opcode, &payload, &len));
+
+    survey.allocation_count = 1;
+    publish(VIEWER_STREAM_SURVEY_STATE, models);
+    client_pump(&tc, 10);
+    check_true("the next that fits arrives",
+               client_next_frame(&tc, &opcode, &payload, &len) &&
+                   payload[len - 1] == '}');
+    client_close_conn(&tc);
+    viewer_link_close(&vlink);
 }
 
 /* Reads every sound frame the client has, checking they run on from `next`. */
@@ -2546,7 +2690,7 @@ static int32_t read_sound(struct test_client *tc, int32_t next, int *messages,
         uint32_t frames, k;
         float rate;
 
-        if (opcode != WEBSOCKET_OP_BINARY || p[1] != VIEWER_MESSAGE_FM_SOUND)
+        if (opcode != WEBSOCKET_OP_BINARY || p[1] != 27)
             continue;
         memcpy(generation, p + 4, 4);
         memcpy(&frames, p + 16, 4);
@@ -2668,7 +2812,8 @@ static void test_a_slow_listener_loses_only_its_own_sound(void) {
         size_t len;
 
         publish_sound(0, 3277, 1);
-        viewer_link_publish_receiver_state(&vlink, &rvm, 1);
+        publish(VIEWER_STREAM_RECEIVER_STATE,
+                (struct viewer_models){ .receiver = &rvm, .now_ms = 1 });
         client_pump(&reader, 3);
         while (client_next_frame(&reader, &opcode, &p, &len))
             states++;
@@ -2687,7 +2832,8 @@ static void test_a_slow_listener_loses_only_its_own_sound(void) {
 int main(void) {
     test_sound_is_ordered_and_only_for_listeners();
     test_a_slow_listener_loses_only_its_own_sound();
-    test_the_name_table_keeps_up_with_the_enum();
+    test_the_stream_table();
+    test_a_message_too_long_is_not_lost_in_silence();
     test_a_slow_browser_gets_the_whole_page();
     test_plain_get_serves_the_page();
     test_upgrade_and_receiver_state();
@@ -2704,6 +2850,7 @@ int main(void) {
     test_two_clients_are_independent();
     test_a_valid_tune_command_is_executed_and_reported_ok();
     test_a_malformed_command_is_refused_without_calling_the_handler();
+    test_the_longest_result_is_whole();
     test_a_command_with_no_handler_set_reports_why();
     test_commands_are_never_dropped_while_state_updates_are();
     test_survey_spectrum_wire_format();

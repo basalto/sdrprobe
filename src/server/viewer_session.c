@@ -624,12 +624,15 @@ static const char *environment(const char *name) {
    second, because a socket may be holding an older message. */
 static void say_it_failed(struct viewer_link *link,
                           struct receiver_view_model *rvm, const char *why) {
+    struct viewer_models models;
     int i;
 
+    memset(&models, 0, sizeof(models));
+    models.receiver = rvm;
     snprintf(rvm->failure, sizeof(rvm->failure), "%s", why);
     for (i = 0; i < 10; i++) {
-        viewer_link_publish_receiver_state(
-            link, rvm, (uint64_t)(monotonic_seconds() * 1000.0));
+        models.now_ms = (uint64_t)(monotonic_seconds() * 1000.0);
+        viewer_link_publish(link, VIEWER_STREAM_RECEIVER_STATE, &models);
         viewer_link_poll(link, 20);
     }
 }
@@ -683,49 +686,39 @@ int viewer_session_run(struct app *app) {
     int retuned = 0;
     struct loop_watch watch;
     struct process_cpu_sample cpu_previous;
-    double cpu_percent = 0.0;
-    /* Negative is "never published" -- see viewer_update_due(). A loop timing
-       from its own start reaches a real 0.0, so 0.0 cannot mean never. */
-    double health_published_at = -1.0;
-    double settings_published_at = -1.0;
-    double cal_published_at = -1.0;
-    double state_published_at = -1.0;
-    uint32_t state_generation = 0;
-    int state_ever_published = 0;
-    /* The FM analysis charts are paced on time, so they read the most recent
-       FM model on a 4 Hz heartbeat rather than only on the pass that built it.
-       The model therefore persists across iterations: zeroed here, rebuilt in
-       the on-data block, and its publishers guard on their own counts so a
-       zeroed model before the first block sends nothing. */
-    double fm_charts_published_at = -1.0;
-    struct fm_view_model fm_svm;
-    struct scope_charts scope_charts;
-    /* The TETRA analysis charts, persisted for the same reason as FM's. */
-    double tetra_charts_published_at = -1.0;
-    struct tetra_view_model tetra_svm;
-    /* The SRD analysis charts, persisted for the same reason. */
-    double srd_charts_published_at = -1.0;
-    struct srd_view_model srd_svm;
-    /* The ADS-B analysis charts, persisted for the same reason. */
-    double adsb_charts_published_at = -1.0;
-    struct adsb_view_model adsb_svm;
-    /* The GSM analysis charts, persisted for the same reason. */
-    double gsm_charts_published_at = -1.0;
-    struct gsm_view_model gsm_svm;
-    /* The LTE analysis charts, persisted for the same reason. */
-    double lte_charts_published_at = -1.0;
-    struct lte_view_model lte_svm;
-    double nr_charts_published_at = -1.0;
-    /* Too large for a stack beside the others, and there is one session. */
+    struct viewer_schedule schedule;
+    /* What the messages are made of. A chart is paced on time and goes out on
+       passes with no block, so these outlive the pass that filled them, and
+       zeroed they have nothing to say. Static for their size; there is one
+       session. */
+    static struct scope_charts scope_charts;
+    static struct survey_view_model survey_svm;
+    static struct survey_detail_view survey_detail;
+    static struct fm_view_model fm_svm;
+    static struct gsm_view_model gsm_svm;
+    static struct adsb_view_model adsb_svm;
+    static struct tetra_view_model tetra_svm;
+    static struct srd_view_model srd_svm;
+    static struct lte_view_model lte_svm;
     static struct nr_view_model nr_svm;
+    static struct settings_view_model settings_svm;
+    static struct calibration_view_model cal_svm;
+    struct viewer_models models;
 
-    memset(&fm_svm, 0, sizeof(fm_svm));
-    memset(&tetra_svm, 0, sizeof(tetra_svm));
-    memset(&srd_svm, 0, sizeof(srd_svm));
-    memset(&adsb_svm, 0, sizeof(adsb_svm));
-    memset(&gsm_svm, 0, sizeof(gsm_svm));
-    memset(&lte_svm, 0, sizeof(lte_svm));
-    memset(&nr_svm, 0, sizeof(nr_svm));
+    memset(&models, 0, sizeof(models));
+    models.charts = &scope_charts;
+    models.survey = &survey_svm;
+    models.survey_detail = &survey_detail;
+    models.fm = &fm_svm;
+    models.gsm = &gsm_svm;
+    models.adsb = &adsb_svm;
+    models.tetra = &tetra_svm;
+    models.srd = &srd_svm;
+    models.lte = &lte_svm;
+    models.nr = &nr_svm;
+    models.settings = &settings_svm;
+    models.calibration = &cal_svm;
+    viewer_schedule_init(&schedule);
     process_cpu_sample_now(&cpu_previous);
     loop_watch_begin(&watch, "");
 
@@ -876,10 +869,8 @@ int viewer_session_run(struct app *app) {
         double now = monotonic_seconds() - started;
         int spectrum_updated;
         struct scope_view_model svm;
-        struct survey_view_model survey_svm;
-        struct survey_detail_view survey_detail;
-        const struct receiver_view_model *rvm;
-        uint64_t now_ms;
+        uint32_t tuning_generation;
+        int stream;
         uint32_t generation = app->applied.generation;
         double advanced, published;
 
@@ -929,89 +920,45 @@ int viewer_session_run(struct app *app) {
             snprintf(svm.receiver.source, sizeof(svm.receiver.source), "%s",
                      app->source_label);
         }
-        /* The shell's half of what a Viewer is told -- the screen, the
-           tuning and ADR-0027's generation. Named here because the three
-           publishes below stamp every message with it. */
-        rvm = &svm.receiver;
-        now_ms = (uint64_t)(monotonic_seconds() * 1000.0);
+        tuning_generation = svm.receiver.tuning_generation;
+        models.scope = &svm;
+        models.receiver = &svm.receiver;
+        models.tuning_generation = tuning_generation;
+        models.now_ms = (uint64_t)(monotonic_seconds() * 1000.0);
+        models.now_seconds = now;
 
-        /*
-         * The data-paced streams, all eleven of them, through the one
-         * predicate rather than a bare `if`.
-         *
-         * `viewer_publish_due()` reads the pacing table in
-         * `viewer_session.h`, which names every value of `enum
-         * viewer_stream` and which `check-viewer-session` walks: a stream
-         * added without saying what paces it fails the gate. The table is
-         * asked with `VIEWER_STREAM_SPECTRUM` because every stream in this
-         * block is on-data and the answer is the same for all of them --
-         * what the call buys over `if (spectrum_updated)` is that the
-         * *reason* has a name and an enumeration behind it.
-         *
-         * What it cannot buy: nothing here can see the shape of this loop,
-         * so a publish written outside this block is still invisible to a
-         * check. `make bench-serve` is what catches that, and it is a
-         * number rather than an opinion.
-         */
-        if (viewer_publish_due(VIEWER_STREAM_SPECTRUM, spectrum_updated,
-                               now, -1.0, 0.0, 0)) {
-            viewer_link_publish_spectrum(&link, &svm, now_ms);
-            viewer_link_publish_waterfall_row(&link, &svm, now_ms);
-            if (viewer_link_wanted(&link, VIEWER_STREAM_MAGNITUDE)) {
+        /* What a block is made into, whatever tab is open. Without a block
+           there is nothing new to build. */
+        if (spectrum_updated) {
+            if (viewer_link_wanted(&link, VIEWER_STREAM_MAGNITUDE))
                 scope_charts_magnitude(&svm, &scope_charts);
-                viewer_link_publish_magnitude(&link, &scope_charts,
-                                              rvm->tuning_generation, now_ms);
-            }
-            if (viewer_link_wanted(&link, VIEWER_STREAM_SCATTER)) {
+            if (viewer_link_wanted(&link, VIEWER_STREAM_SCATTER))
                 scope_charts.scatter_points = (int)scope_scatter_points(
                     app->frame.i_samples, app->frame.q_samples,
                     app->frame.pair_count, app->device.full_scale,
                     scope_charts.scatter_i, scope_charts.scatter_q,
                     SCOPE_CHART_POINTS);
-                viewer_link_publish_scatter(&link, &scope_charts,
-                                            rvm->tuning_generation, now_ms);
-            }
-            /*
-             * Ticket 07's Survey tab, gated on the same signal and for the
-             * same reason spectrum/waterfall already are: `publish_*()`
-             * queues rather than sends, so publishing on every loop
-             * iteration -- rather than on every genuinely new block --
-             * is exactly ticket 10's spin, measured again here before this
-             * gate existed: **234216 survey_spectrum messages in 10
-             * seconds**, an unbounded loop rather than the 15.26/s a live
-             * receiver's own block rate would have capped it at. Building
-             * the view model inside the same gate, not just publishing it,
-             * because there is nothing new to build when no block arrived
-             * either.
-             */
             {
-        struct survey_record_tuning tuning;
-        int selected = app->survey.selected;
-        double selected_hz = 0.0;
+                struct survey_record_tuning tuning;
+                int selected = app->survey.selected;
+                double selected_hz = 0.0;
 
-        survey_tuning_from(&tuning, app);
-        survey_view_model_build(&app->survey.session, &tuning, &survey_svm);
-        survey_places_build(&app->config, &app->installation,
-                            &survey_svm);
-        /* The detail panel's selected candidate is the survey view's, not the
-           session's -- the session holds the measurement, the view the choice. */
-        if (selected >= 0 && selected < app->survey.session.peak_count)
-            selected_hz = survey_session_bin_hz(
-                &app->survey.session,
-                app->survey.session.peaks[selected].index);
-        survey_detail_view_build(&app->survey.session, &tuning, selected,
-                                 selected_hz, &survey_detail);
-    }
-            viewer_link_publish_survey_spectrum(&link, &survey_svm,
-                                                rvm->tuning_generation,
-                                                now_ms);
-            viewer_link_publish_survey_state(&link, &survey_svm, &survey_detail,
-                                             now_ms);
-            /* The FM view, on the same gate and for the same reason. */
+                survey_tuning_from(&tuning, app);
+                survey_view_model_build(&app->survey.session, &tuning,
+                                        &survey_svm);
+                survey_places_build(&app->config, &app->installation,
+                                    &survey_svm);
+                /* Which candidate is selected is the survey view's to say;
+                   the session has what was measured of it. */
+                if (selected >= 0 && selected < app->survey.session.peak_count)
+                    selected_hz = survey_session_bin_hz(
+                        &app->survey.session,
+                        app->survey.session.peaks[selected].index);
+                survey_detail_view_build(&app->survey.session, &tuning,
+                                         selected, selected_hz,
+                                         &survey_detail);
+            }
             fm_view_model_build(&app->fm, &fm_svm);
-            viewer_link_publish_fm_spectrum(&link, &fm_svm,
-                                            rvm->tuning_generation, now_ms);
-            viewer_link_publish_fm_state(&link, &fm_svm, now_ms);
             /* Taken once: on a screen that is not decoding FM, the last
                block's sound would otherwise be sent over and over. A scan
                stops on every carrier for a moment and is not listening. */
@@ -1019,33 +966,25 @@ int viewer_session_run(struct app *app) {
                 viewer_link_publish_fm_sound(&link, app->fm.block_audio,
                                              app->fm.block_audio_frames,
                                              fm_audio_rate(&app->fm.audio),
-                                             rvm->tuning_generation, now_ms);
+                                             tuning_generation, models.now_ms);
             app->fm.block_audio_frames = 0;
-            /* And GSM, on the same gate and for the same reason. */
             gsm_view_model_build(&app->gsm, &app->bandscan,
                                  &app->frame.signal_stats,
                                  app->frame.signal_stats_ready,
                                  acquisition_recording_status(&app->acq, NULL,
                                                               NULL, 0),
                                  app->receiver_mode, &gsm_svm);
-            viewer_link_publish_gsm_state(&link, &gsm_svm, now_ms);
-            /* And ADS-B, on the same gate. */
             adsb_view_model_build(&app->adsb, app->applied.frequency_hz,
                                   app->applied.sample_rate_hz,
                                   app->receiver_mode,
                                   app->frame.have_samples, &adsb_svm);
-            viewer_link_publish_adsb_state(&link, &adsb_svm, now, now_ms);
-            /* And TETRA, on the same gate. */
             tetra_view_model_build(&app->tetra, &tetra_svm);
-            viewer_link_publish_tetra_state(&link, &tetra_svm, now_ms);
-            /* And SRD, on the same gate. */
             srd_view_model_build(&app->srd, app->applied.frequency_hz,
                                  app->applied.sample_rate_hz,
                                  app->receiver_mode, &srd_svm);
-            viewer_link_publish_srd_state(&link, &srd_svm, now, now_ms);
-            /* And LTE, on the same gate. The tuning it is handed is the
-               applied one, because the crystal error in ppm is that offset
-               over *this* carrier and means nothing without it. */
+            /* The tuning it is handed is the applied one, because the crystal
+               error in ppm is that offset over *this* carrier and means
+               nothing without it. */
             {
                 const struct lte_band *lte_band = selected_band(app);
                 struct lte_view_context lte_ctx;
@@ -1076,8 +1015,6 @@ int viewer_session_run(struct app *app) {
                 lte_ctx.nr_band_count = nr_view_bands(app, lte_ctx.nr_bands);
                 lte_view_model_build(&app->lte, &lte_ctx, &lte_svm);
             }
-            viewer_link_publish_lte_state(&link, &lte_svm, now_ms);
-            /* And 5G, on the same gate. */
             if (viewer_link_wanted(&link, VIEWER_STREAM_NR_STATE)) {
                 struct nr_view_context nr_ctx;
 
@@ -1093,187 +1030,49 @@ int viewer_session_run(struct app *app) {
                     app->applied.sample_rate_hz);
                 nr_view_model_build(&app->nr.scan, &app->nr.watch, &nr_ctx,
                                     &nr_svm);
-                viewer_link_publish_nr_state(&link, &nr_svm, now_ms);
             }
         }
-        /*
-         * Not gated on spectrum_updated -- the tuning can change (the retune
-         * above, or a live receiver's own reconnects) independently of
-         * whether a spectrum came with this pass -- and not published every
-         * iteration either, which is what used to make this loop spin at
-         * ~100 000 iterations a second (viewer_session.h). A retune is
-         * immediate, because the tuning generation is what `changed` asks
-         * about; everything else is the quarter-second heartbeat.
-         */
-        if (viewer_publish_due(VIEWER_STREAM_RECEIVER_STATE, spectrum_updated,
-                               now, state_published_at,
-                               VIEWER_SESSION_STATE_INTERVAL_SECONDS,
-                               state_ever_published &&
-                                   rvm->tuning_generation !=
-                                       state_generation)) {
-            viewer_link_publish_receiver_state(&link, rvm, now_ms);
-            state_published_at = now;
-            state_generation = rvm->tuning_generation;
-            state_ever_published = 1;
-        }
-
-        /*
-         * The Settings panel, on the same clock as `receiver_state` and for
-         * the same reason: it changes when somebody types, not when a block
-         * arrives (`viewer_stream_pacing()`).
-         */
-        if (viewer_publish_due(VIEWER_STREAM_SETTINGS_STATE, spectrum_updated,
-                               now, settings_published_at,
-                               VIEWER_SESSION_STATE_INTERVAL_SECONDS, 0)) {
-            struct settings_view_model set_svm;
-
+        /* The three that are made from the clock rather than from a block. */
+        if (viewer_schedule_due(&schedule, VIEWER_STREAM_SETTINGS_STATE,
+                                spectrum_updated, now, tuning_generation))
             settings_view_model_build(&app->set, &app->device,
                                       app->receiver_mode,
                                       app->applied_manual_gain,
                                       app->applied_gain_tenths,
                                       app->applied.ppm, app->sv.fft_size,
                                       app->remove_dc, app->cal.auto_drift,
-                                      app->applied.sample_rate_hz, &set_svm);
-            viewer_link_publish_settings_state(&link, &set_svm, now_ms);
-            settings_published_at = now;
-        }
-
-        /* And the Calibration overlay, on the same clock as the Settings
-           panel and for the same reason. */
-        if (viewer_publish_due(VIEWER_STREAM_CAL_STATE, spectrum_updated,
-                               now, cal_published_at,
-                               VIEWER_SESSION_STATE_INTERVAL_SECONDS, 0)) {
-            struct calibration_view_model cvm;
-
+                                      app->applied.sample_rate_hz,
+                                      &settings_svm);
+        if (viewer_schedule_due(&schedule, VIEWER_STREAM_CAL_STATE,
+                                spectrum_updated, now, tuning_generation)) {
             /* `cal.started_at` is on the monotonic clock, not this loop's.
                Handed `now`, the gate read as "too soon" for ever and the page
                never showed a lock. */
             calibration_view_model_build(&app->cal, monotonic_seconds(),
                                          app->applied.ppm,
                                          app->bandscan.running,
-                                         &app->set.staged_lock, &cvm);
-            calibration_claim_build(&app->installation, &cvm);
-            calibration_gps_build(&app->clock, &cvm);
-            calibration_passed_build(&app->startup.session, &cvm);
-            viewer_link_publish_cal_state(&link, &cvm, now_ms);
-            cal_published_at = now;
+                                         &app->set.staged_lock, &cal_svm);
+            calibration_claim_build(&app->installation, &cal_svm);
+            calibration_gps_build(&app->clock, &cal_svm);
+            calibration_passed_build(&app->startup.session, &cal_svm);
         }
-
-        /*
-         * The FM analysis charts behind "Show charts", on a 4 Hz heartbeat.
-         * One `viewer_publish_due` gates all three because they share a pacing
-         * (the on-data block does the same with VIEWER_STREAM_SPECTRUM). They
-         * read the persisted `fm_svm`, rebuilt in the on-data block from the
-         * last block, and each publisher sends nothing for an array no decode
-         * has filled -- so before the first block, and for a chart with no
-         * data yet, this costs nothing. Subscribed only while the charts show.
-         */
-        if (viewer_publish_due(VIEWER_STREAM_FM_AUDIO, spectrum_updated,
-                               now, fm_charts_published_at,
-                               VIEWER_SESSION_CHART_INTERVAL_SECONDS, 0)) {
-            viewer_link_publish_fm_audio(&link, &fm_svm,
-                                         rvm->tuning_generation, now_ms);
-            viewer_link_publish_fm_audio_spectrum(&link, &fm_svm,
-                                                  rvm->tuning_generation,
-                                                  now_ms);
-            viewer_link_publish_fm_scatter(&link, &fm_svm,
-                                           rvm->tuning_generation, now_ms);
-            fm_charts_published_at = now;
-        }
-
-        /* The TETRA analysis charts, the same 4 Hz heartbeat and the same
-           persisted-model reasoning as FM's above. */
-        if (viewer_publish_due(VIEWER_STREAM_TETRA_SCATTER, spectrum_updated,
-                               now, tetra_charts_published_at,
-                               VIEWER_SESSION_CHART_INTERVAL_SECONDS, 0)) {
-            viewer_link_publish_tetra_scatter(&link, &tetra_svm,
-                                              rvm->tuning_generation, now_ms);
-            viewer_link_publish_tetra_profile(&link, &tetra_svm,
-                                              rvm->tuning_generation, now_ms);
-            tetra_charts_published_at = now;
-        }
-
-        /* The SRD analysis charts, the same 4 Hz heartbeat. */
-        if (viewer_publish_due(VIEWER_STREAM_SRD_ENVELOPE, spectrum_updated,
-                               now, srd_charts_published_at,
-                               VIEWER_SESSION_CHART_INTERVAL_SECONDS, 0)) {
-            viewer_link_publish_srd_envelope(&link, &srd_svm,
-                                             rvm->tuning_generation, now_ms);
-            viewer_link_publish_srd_chips(&link, &srd_svm,
-                                          rvm->tuning_generation, now_ms);
-            srd_charts_published_at = now;
-        }
-
-        /* The ADS-B analysis charts, the same 4 Hz heartbeat. */
-        if (viewer_publish_due(VIEWER_STREAM_ADSB_LANDSCAPE, spectrum_updated,
-                               now, adsb_charts_published_at,
-                               VIEWER_SESSION_CHART_INTERVAL_SECONDS, 0)) {
-            viewer_link_publish_adsb_landscape(&link, &adsb_svm,
-                                               rvm->tuning_generation, now_ms);
-            viewer_link_publish_adsb_confidence(&link, &adsb_svm,
-                                                rvm->tuning_generation, now_ms);
-            viewer_link_publish_adsb_envelope(&link, &adsb_svm,
-                                              rvm->tuning_generation, now_ms);
-            viewer_link_publish_adsb_scatter(&link, &adsb_svm,
-                                             rvm->tuning_generation, now_ms);
-            adsb_charts_published_at = now;
-        }
-
-        /* The GSM analysis charts, the same 4 Hz heartbeat. */
-        if (viewer_publish_due(VIEWER_STREAM_GSM_CORR, spectrum_updated,
-                               now, gsm_charts_published_at,
-                               VIEWER_SESSION_CHART_INTERVAL_SECONDS, 0)) {
-            viewer_link_publish_gsm_corr(&link, &gsm_svm,
-                                         rvm->tuning_generation, now_ms);
-            viewer_link_publish_gsm_soft(&link, &gsm_svm,
-                                         rvm->tuning_generation, now_ms);
-            viewer_link_publish_gsm_phase(&link, &gsm_svm,
-                                          rvm->tuning_generation, now_ms);
-            viewer_link_publish_gsm_scatter(&link, &gsm_svm,
-                                            rvm->tuning_generation, now_ms);
-            gsm_charts_published_at = now;
-        }
-
-        /* The LTE analysis charts, the same 4 Hz heartbeat. */
-        if (viewer_publish_due(VIEWER_STREAM_LTE_PSS, spectrum_updated,
-                               now, lte_charts_published_at,
-                               VIEWER_SESSION_CHART_INTERVAL_SECONDS, 0)) {
-            viewer_link_publish_lte_pss(&link, &lte_svm,
-                                        rvm->tuning_generation, now_ms);
-            viewer_link_publish_lte_sss(&link, &lte_svm,
-                                        rvm->tuning_generation, now_ms);
-            viewer_link_publish_lte_channel(&link, &lte_svm,
-                                            rvm->tuning_generation, now_ms);
-            viewer_link_publish_lte_ports(&link, &lte_svm,
-                                          rvm->tuning_generation, now_ms);
-            viewer_link_publish_lte_scatter(&link, &lte_svm,
-                                            rvm->tuning_generation, now_ms);
-            lte_charts_published_at = now;
-        }
-
-        /* The 5G analysis charts, the same 4 Hz heartbeat. */
-        if (viewer_publish_due(VIEWER_STREAM_NR_PSS, spectrum_updated,
-                               now, nr_charts_published_at,
-                               VIEWER_SESSION_CHART_INTERVAL_SECONDS, 0)) {
-            viewer_link_publish_nr_charts(&link, &nr_svm,
-                                          rvm->tuning_generation, now_ms);
-            nr_charts_published_at = now;
-        }
-
-        if (viewer_publish_due(VIEWER_STREAM_LINK_HEALTH, spectrum_updated,
-                               now, health_published_at,
-                               VIEWER_SESSION_HEALTH_INTERVAL_SECONDS, 0)) {
+        if (viewer_schedule_due(&schedule, VIEWER_STREAM_LINK_HEALTH,
+                                spectrum_updated, now, tuning_generation)) {
             struct process_cpu_sample cpu_now;
 
             if (process_cpu_sample_now(&cpu_now) == 0) {
-                cpu_percent = process_cpu_percent(&cpu_previous, &cpu_now);
+                models.server_cpu_percent =
+                    process_cpu_percent(&cpu_previous, &cpu_now);
                 cpu_previous = cpu_now;
             }
-            /* Sampled and published together: the CPU figure cannot be
-               fresher than its own sample, and the sent/dropped counts it
-               carries alongside are a Health panel's, not a meter's. */
-            viewer_link_publish_link_health(&link, cpu_percent, now_ms);
-            health_published_at = now;
+        }
+
+        for (stream = 0; stream < VIEWER_STREAM_COUNT; stream++) {
+            if (!viewer_schedule_due(&schedule, stream, spectrum_updated, now,
+                                     tuning_generation))
+                continue;
+            viewer_link_publish(&link, stream, &models);
+            viewer_schedule_sent(&schedule, stream, now, tuning_generation);
         }
 
         published = monotonic_seconds() - started;

@@ -146,7 +146,8 @@ CORE_SRC=$(SRC)/runtime/installation.c $(SRC)/runtime/backend_rtlsdr.c $(SRC)/ru
 	$(SRC)/app/headless_run.c $(SRC)/runtime/receiver_view_model.c $(SRC)/runtime/scope_view_model.c \
 	$(SRC)/runtime/scope_charts.c \
 	$(SRC)/runtime/survey_view_model.c $(SRC)/runtime/fm_view_model.c $(SRC)/runtime/gsm_view_model.c $(SRC)/runtime/adsb_view_model.c $(SRC)/runtime/tetra_view_model.c $(SRC)/runtime/srd_view_model.c $(SRC)/runtime/lte_view_model.c $(SRC)/runtime/nr_view_model.c $(SRC)/runtime/settings_view_model.c $(SRC)/runtime/settings_runtime.c $(SRC)/runtime/calibration_view_model.c $(SRC)/server/websocket.c \
-	$(SRC)/server/viewer_link.c $(SRC)/server/viewer_session.c $(SRC)/runtime/fm_runtime.c \
+	$(SRC)/server/viewer_link.c $(SRC)/server/viewer_message.c \
+	$(SRC)/server/json_writer.c $(SRC)/server/viewer_session.c $(SRC)/runtime/fm_runtime.c \
 	$(SRC)/runtime/gsm_runtime.c $(SRC)/runtime/adsb_runtime.c $(SRC)/runtime/tetra_runtime.c \
 	$(SRC)/runtime/srd_runtime.c $(SRC)/runtime/lte_runtime.c \
 	$(SRC)/runtime/lte_sib1_runtime.c $(SRC)/runtime/nr_runtime.c $(SRC)/runtime/scope_runtime.c \
@@ -165,7 +166,9 @@ CORE_HDR=$(SRC)/core/ppm.h $(SRC)/model/si_list.h $(SRC)/runtime/options.h $(SRC
 	$(SRC)/runtime/frame_advance.h $(SRC)/model/receiver_view_model.h $(SRC)/runtime/receiver_clock.h $(SRC)/runtime/gps_reference.h $(SRC)/core/nmea.h $(SRC)/model/scope_view_model.h $(SRC)/model/scope_charts.h \
 	$(SRC)/model/survey_view_model.h $(SRC)/model/band_plan_view.h $(SRC)/model/site_seen.h $(SRC)/model/survey_tuning.h \
 	$(SRC)/model/fm_view_model.h $(SRC)/model/gsm_view_model.h $(SRC)/model/adsb_view_model.h $(SRC)/model/tetra_view_model.h $(SRC)/model/srd_view_model.h $(SRC)/model/lte_view_model.h $(SRC)/model/nr_view_model.h $(SRC)/model/settings_view_model.h $(SRC)/model/calibration_view_model.h $(SRC)/runtime/runtime.h $(SRC)/server/websocket.h \
-	$(SRC)/server/viewer_link.h $(SRC)/server/viewer_session.h $(SRC)/server/loop_watch.h $(SRC)/server/process_cpu.h \
+	$(SRC)/server/viewer_link.h $(SRC)/server/viewer_message.h \
+	$(SRC)/server/viewer_stream.h $(SRC)/server/json_writer.h \
+	$(SRC)/server/wire_bytes.h $(SRC)/server/viewer_session.h $(SRC)/server/loop_watch.h $(SRC)/server/process_cpu.h \
 	$(SRC)/server/viewer_command.h $(SRC)/tech/srd_session.h $(SRC)/server/browser.h \
 	$(SRC)/core/survey_sweep.h \
 	$(SRC)/runtime/survey_session.h $(SRC)/runtime/startup_session.h $(SRC)/core/survey_suspect.h \
@@ -263,15 +266,9 @@ check-receiver-runtime: $(TESTS)/receiver_runtime_test.c $(TESTS)/check.h \
 	$(Q)./$(BUILD)/receiver_runtime_test
 
 # The per-block dispatch, with every callee faked -- see the file comment.
-# No sockets: viewer_session.h's pacing decision is a header
-# function precisely so a check can reach it without the loop it lives in.
-# Pure predicates: the pacing table and the two "is this due?" rules, which
-# take an enum and some doubles. Deliberately still `-lm` alone -- linking
-# viewer_link.c for the *name* of a stream would pull in sockets, the
-# embedded page and four view models to improve a failure message. The names
-# are pinned next door, in check-viewer-link, which already links the table.
+# When each stream is due, over the stream table: no sockets, no view models.
 check-viewer-session: $(TESTS)/viewer_session_test.c $(TESTS)/check.h \
-		$(SRC)/server/viewer_session.h $(SRC)/server/viewer_link.h
+		$(SRC)/server/viewer_session.h $(SRC)/server/viewer_stream.h
 	@mkdir -p $(BUILD)
 	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -I$(TESTS) \
 		-o $(BUILD)/viewer_session_test \
@@ -512,9 +509,29 @@ check-websocket: $(TESTS)/websocket_test.c $(TESTS)/check.h \
 		$(TESTS)/websocket_test.c $(SRC)/server/websocket.c -lm
 	$(Q)./$(BUILD)/websocket_test
 
+check-json-writer: $(TESTS)/json_writer_test.c $(TESTS)/check.h \
+		$(SRC)/server/json_writer.c $(SRC)/server/json_writer.h
+	@mkdir -p $(BUILD)
+	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -I$(TESTS) -o $(BUILD)/json_writer_test \
+		$(TESTS)/json_writer_test.c $(SRC)/server/json_writer.c -lm
+	$(Q)./$(BUILD)/json_writer_test
+
+check-viewer-message: $(TESTS)/viewer_message_test.c $(TESTS)/check.h \
+		$(SRC)/server/viewer_message.c $(SRC)/server/viewer_message.h \
+		$(SRC)/server/json_writer.c $(SRC)/server/json_writer.h \
+		$(SRC)/server/viewer_stream.h $(SRC)/server/wire_bytes.h
+	@mkdir -p $(BUILD)
+	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -I$(TESTS) \
+		-o $(BUILD)/viewer_message_test $(TESTS)/viewer_message_test.c \
+		$(SRC)/server/viewer_message.c $(SRC)/server/json_writer.c -lm
+	$(Q)./$(BUILD)/viewer_message_test
+
 # The Viewer link over real loopback sockets -- no receiver, no hardware.
 check-viewer-link: $(TESTS)/viewer_link_test.c $(TESTS)/check.h \
-		$(SRC)/server/viewer_link.c $(SRC)/server/viewer_link.h $(BUILD)/viewer_page.h \
+		$(SRC)/server/viewer_link.c $(SRC)/server/viewer_link.h \
+		$(SRC)/server/viewer_message.c $(SRC)/server/viewer_message.h \
+		$(SRC)/server/json_writer.c $(SRC)/server/json_writer.h \
+		$(SRC)/server/viewer_stream.h $(SRC)/server/wire_bytes.h $(BUILD)/viewer_page.h \
 		$(SRC)/server/websocket.c $(SRC)/server/websocket.h \
 		$(SRC)/runtime/scope_view_model.c $(SRC)/model/scope_view_model.h \
 		$(SRC)/runtime/receiver_view_model.c $(SRC)/model/receiver_view_model.h \
@@ -524,8 +541,9 @@ check-viewer-link: $(TESTS)/viewer_link_test.c $(TESTS)/check.h \
 	@mkdir -p $(BUILD)
 	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -I$(TESTS) $(WEB_CFLAGS) \
 		-o $(BUILD)/viewer_link_test \
-		$(TESTS)/viewer_link_test.c $(SRC)/server/viewer_link.c $(SRC)/server/websocket.c \
-		$(SRC)/runtime/scope_view_model.c $(SRC)/runtime/receiver_view_model.c \
+		$(TESTS)/viewer_link_test.c $(SRC)/server/viewer_link.c \
+		$(SRC)/server/viewer_message.c $(SRC)/server/json_writer.c \
+		$(SRC)/server/websocket.c $(SRC)/runtime/scope_view_model.c $(SRC)/runtime/receiver_view_model.c \
 		$(SRC)/runtime/debug_log.c $(SRC)/server/viewer_command.c -lm
 	$(Q)./$(BUILD)/viewer_link_test
 
@@ -1370,7 +1388,7 @@ check-receiver-lease: $(TESTS)/receiver_lease_test.c $(TESTS)/check.h \
 #
 #   for r in $(CHECK_UNITS); do /usr/bin/time -f "%e $$r" $(MAKE) $$r; done
 #
-CHECK_UNITS=check-signal-probe check-layers check-no-graphics check-signal-frame check-receiver-runtime check-frame-advance check-viewer-session check-loop-watch check-scope-view-model check-receiver-view-model check-gsm-view-model check-adsb-view-model check-tetra-view-model check-srd-view-model check-lte-view-model check-settings-view-model check-settings-apply check-gps-calibration check-calibration-view-model check-survey-view-model check-fm-view-model check-web-layout check-websocket check-viewer-link check-process-cpu check-viewer-command check-tetra-session check-lte-dsp \
+CHECK_UNITS=check-signal-probe check-layers check-no-graphics check-signal-frame check-receiver-runtime check-frame-advance check-viewer-session check-loop-watch check-scope-view-model check-receiver-view-model check-gsm-view-model check-adsb-view-model check-tetra-view-model check-srd-view-model check-lte-view-model check-settings-view-model check-settings-apply check-gps-calibration check-calibration-view-model check-survey-view-model check-fm-view-model check-web-layout check-websocket check-viewer-link check-viewer-message check-json-writer check-process-cpu check-viewer-command check-tetra-session check-lte-dsp \
 	check-fm-dsp check-lte-mib check-gsm-session check-fm-session \
 	check-lte-session check-survey-session check-startup-session check-startup-runtime \
 	check-gsm-dsp check-rds \

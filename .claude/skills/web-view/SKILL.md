@@ -263,21 +263,24 @@ the failure these exist for.
 
 ## The wire
 
-- **JSON state stream** (the usual case): add to `enum viewer_stream` and
-  `stream_names[]` in `viewer_link.c` (one table, matched by the subscribe
-  parser — do not add a hand-written branch), a `viewer_link_publish_*`,
-  and a call in `viewer_session.c` gated on `spectrum_updated`. **That gate
-  is load-bearing**: publishing every loop iteration measured at 234216
-  messages in 10 seconds, because publishing queues rather than sends.
-- **Binary array stream**: also a `enum viewer_message_type`, and `wire.js`.
-  If the array does not sit on the receiver's own frequency grid, use
-  `VIEWER_RANGE_HEADER_BYTES` and `publish_range_binary()` — it carries
-  `lower_hz`/`upper_hz` and both the survey sweep and the FM multiplex go
-  through it. **Two arrays ride one message** the way a spectrum carries
-  average-then-peak: `publish_binary()` takes `array_a` and `array_b`, and
-  the FM constellation sends i-then-q that way (one `bins`, two float runs).
-- **`stream_names[]` is matched by position.** A name added at the end while
-  its enum entry went in the middle subscribed to nothing, silently.
+- **A stream is a row in `VIEWER_STREAMS`** (`src/server/viewer_stream.h`): its
+  name, what paces it, how often, and its type byte, 0 for JSON. The enum, the
+  subscribe parser, the serve loop and `link_health` all read the rows, so there
+  is nothing to add to `viewer_link.c`.
+- **What it says is a case in `viewer_message.c`**: in `chart_of()` for an
+  array (`one()`, `two()` for i then q, `across()` for one that is not on the
+  receiver's own grid and so carries its range), or a function of `json_*()`
+  calls for JSON. `check-viewer-message` fails for a row with nothing behind it.
+  A view model of its own is a pointer in `struct viewer_models`, set in
+  `viewer_session.c`, where it is also built.
+- **A list that can be long ends with `json_keep()`**, which takes out the row
+  that did not fit. Anything else that is too long is not sent, and stderr and
+  the debug log say so once.
+- **Every string goes through `json_string()`.** Dozens of fields did not until
+  2027-01-01, on the strength of who wrote them.
+- **Publishing queues and does not send**, so a publish outside the loop over
+  `viewer_schedule_due()` spins the serve loop: 234216 messages in 10 seconds.
+  `make bench-serve` is what shows one.
 - **Sound is the one stream that is not a State update** (ADR-0027, 2026-12-27).
   `fm_sound` has a queue per listener, is never replaced, and is dropped whole
   on a retune or when full. Do not reach for it for anything a newer message
@@ -297,17 +300,11 @@ the failure these exist for.
   carries 2N"; the FM charts hit exactly that. `run_stats()` also skips a
   text message with no `timestamp_ms` — `command_result`, the reply to the
   `--send` line — rather than aging against a key it does not have.
-- **A measurement chart does not have to pace on data.** The FM analysis
-  charts are arrays but paced **on time** at a 4 Hz heartbeat
-  (`viewer_stream_pacing()` → `VIEWER_PACED_ON_TIME`, a `*_published_at` local
-  and `VIEWER_SESSION_CHART_INTERVAL_SECONDS`), because a human reading a
-  chart does not need 15 Hz and the audio spectrum recomputes only that often.
-  An on-time publish fires on passes with no new block, so its view model
-  must **persist across loop iterations** (declared before the `while`, zeroed
-  once, rebuilt in the on-data block) rather than being a loop-body local the
-  on-data block alone fills — else it reads garbage on a no-block pass. The
-  pacing table change makes `check-viewer-session`'s on-time count move, which
-  is the check forcing you to say the stream joined that family.
+- **An analysis chart is paced on time**, `VIEWER_CHART_SECONDS`, because
+  nobody reads one at 15 Hz. It goes out on passes with no block, so its view
+  model outlives the pass that filled it: they are all static in
+  `viewer_session_run()`. `check-viewer-session` counts each family, so a stream
+  added has to be put in one.
 - **A view can swap its own stream set.** `streams` can be a mutable array the
   view rewrites on an internal toggle, calling viewer.js's
   `subscribeToActiveView()` after. FM's "Show charts" does this: the signal
@@ -329,14 +326,11 @@ the failure these exist for.
     silent hole `fm_spectrum` had. Drop the gate (the cost is small and a
     computation should not answer to who is drawing); do not leave it and
     wonder why the browser chart is empty.
-  - **A constellation is two arrays, `publish_binary(a, b)`** — i/x then q/y,
+  - **A constellation is two arrays, `two(a, b, count, most)`** — i/x then q/y,
     the spectrum's average/peak layout. Everything else is one array. Carry
     the points already projected (GSM onto the unit
     circle; ADS-B's bit-decision y centred on the expected amplitude), so the
     browser only plots.
-  - **The link_health buffer is sized by the stream count.** Twenty-four chart
-    streams took it past the old 1280 bytes and the list truncated silently;
-    `check-viewer-link` walks every name and caught it. It is 4096 now.
   - **One caveat that is faithful, not a bug:** LTE's PSS-correlation chart
     is empty on a latched capture, because the session skips the full PSS
     search once it has a cell. It fills during acquisition.
@@ -354,7 +348,7 @@ the failure these exist for.
   check. Adding a stream means adding the name in three places; the suite
   fails by name until you do, which is how GSM's was caught.
 
-`link_health` names **every** stream, walked from `stream_names[]`, and the
+`link_health` names **every** stream, walked from the stream table, and the
 footer shows whichever the page is subscribed to plus any that has dropped.
 
 **Do not read a fresh stream's counts off a screenshot.** `link_health`

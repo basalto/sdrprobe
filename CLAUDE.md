@@ -81,6 +81,8 @@ make check-tetra-session # a TETRA decode, block by block
 make check-lte-session  # an LTE decode, and the repeat a message needs
 make check-adsb-session # Mode S, and the even/odd pairing across blocks
 make check-fm-session   # an RDS decode, and the bits it must not recount
+make check-json-writer # JSON into a buffer of fixed size, and its end
+make check-viewer-message # what each Viewer stream says, and when it is silent
 make check-web-layout # the page in a real browser, at several sizes
 make check-no-graphics # the shipped binary links no graphics library
 make check-pipelines  # the built program over testfiles/, asserting on stdout
@@ -1769,8 +1771,10 @@ Two hard constraints on this layer:
   `scripts/embed_web.py` joins it into the binary at build time. The `web-view`
   skill has how to change it.
 - `src/model/*_view_model.h` is what a view shows, as plain data and sentences
-  included; `src/runtime/*_view_model.c` fills it; `src/server/viewer_link.c`
-  sends it. The page draws it and concludes nothing (ADR-0012).
+  included; `src/runtime/*_view_model.c` fills it; `src/server/viewer_message.c`
+  spells it and `viewer_link.c` sends it. The page draws it and concludes
+  nothing (ADR-0012). **A stream is one row in `viewer_stream.h`**, which says
+  its name, its pacing and its type.
 - A gesture on the page is a **Viewer command**, parsed in
   `src/server/viewer_command.c` and carried out in `viewer_session.c`, which
   reports what came of it.

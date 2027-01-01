@@ -50,7 +50,7 @@ flowchart LR
     probe --> models[view models<br/>plain data]
     decoder --> models
     scope --> models
-    models --> link[viewer_link.c<br/>to the browser]
+    models --> link[viewer_message.c, viewer_link.c<br/>to the browser]
     probe --> text[text reports]
     decoder --> text
 ```
@@ -88,7 +88,7 @@ flowchart TD
 
     surveySession --> models[*_view_model.c]
     sessions --> models
-    models --> link[viewer_link.c]
+    models --> link[viewer_message.c, viewer_link.c]
     link -->|State update| browser
 
     headless --> surveySession
