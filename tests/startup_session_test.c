@@ -370,9 +370,36 @@ static void test_a_cell_that_reads_is_taken_at_once(void) {
 
     startup_session_begin(&s, RATE, 0, 0, lte_band_for_number(20), 0.0, &ev);
     startup_session_retuned(&s, 0.0);
-    startup_session_tick(&s, &block, 1, 1.0, &ev);
+    for (n = 1; n < 20 && s.lte.looks.taken == 0; n++)
+        startup_session_tick(&s, &block, 1, 0.07 * (double)n, &ev);
+    check_int("one look", s.lte.looks.taken, 1);
     check_int("measured from the first look", s.phase, STARTUP_MEASURE_LTE);
     check_int("against the cell that read", s.pci, 28);
+}
+
+/* To the end of the narrowest band there is, which a scan that stops at the
+   first cell reaches only when there is none. */
+static void test_a_whole_band_with_no_cell_says_so(void) {
+    const struct lte_band *band = lte_band_for_number(20);
+    struct startup_session s;
+    struct startup_session_event ev;
+    double now = 0.0;
+    int steps = 0;
+
+    startup_session_begin(&s, RATE, 0, 0, band, now, &ev);
+    while (startup_session_running(&s) && now < 2000.0) {
+        if (ev.retune_hz) {
+            steps++;
+            startup_session_retuned(&s, now);
+        }
+        now += 0.1;
+        startup_session_tick(&s, NULL, 0, now, &ev);
+    }
+    check_int("every channel", steps, lte_scan_count(band));
+    check_int("over", s.phase, STARTUP_FAILED);
+    check_int("no cell", s.reason, STARTUP_REASON_NO_CELL);
+    check_true("naming the band", strstr(s.status, "band 20") != NULL);
+    check_int("and no channel chosen", (int)s.earfcn, 0);
 }
 
 static void test_an_empty_band_finds_nothing_and_says_so(void) {
@@ -578,6 +605,15 @@ static void test_a_refused_tuning_moves_a_scan_on_but_ends_a_measurement(void) {
     check_int("the scan moved on", s.step, 1);
     check_int("still scanning", s.phase, STARTUP_SCAN_GSM);
     check_true("and asked for the next step", ev.retune_hz > 0);
+
+    /* Nor can the LTE scan, as the band scan it is: what was refused is as
+       likely the rate, and every channel needs that. */
+    startup_session_begin(&s, RATE, 0, 0, lte_band_for_number(20), 0.0, &ev);
+    startup_session_retune_failed(&s, ev.retune_hz, "no such rate", &ev);
+    check_int("the LTE scan ended", s.phase, STARTUP_FAILED);
+    check_int("because it could not tune", s.reason, STARTUP_REASON_NO_TUNE);
+    check_true("with the reason", strstr(s.status, "no such rate") != NULL);
+    check_int("asking for nothing more", (int)ev.retune_hz, 0);
 
     /* A measurement cannot: there is exactly one carrier it is measuring
        against. */
@@ -1257,6 +1293,7 @@ int main(void) {
     test_the_measured_correction_is_the_error_that_was_there();
     test_power_without_a_tone_falls_through_to_lte();
     test_a_cell_that_reads_is_taken_at_once();
+    test_a_whole_band_with_no_cell_says_so();
     test_an_empty_band_finds_nothing_and_says_so();
     test_the_settle_is_timed_from_the_tuning();
     test_a_measurement_does_not_believe_blocks_before_the_retune();

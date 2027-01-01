@@ -651,24 +651,13 @@ struct scope_view {
 /*
  * Finding a reference and measuring it, for the browser's Auto button and
  * `--calibrate auto`. `struct startup_session` decides; this holds the
- * receiver it borrowed and the retune it is waiting for.
+ * receiver it borrowed.
  */
 struct startup_view {
     struct startup_session session;
 
-    /* Which of the reachable LTE bands the fall-back would scan. An index
-       into view_lte_bands(), not a band number: the list is the receiver's
-       and a number that is not on it is not reachable. */
-    int band;
-
     /* The receiver, while the measurement owns it. */
     struct receiver_lease_token lease_token;
-    /* Whether the machine's last retune request has been passed to the
-       receiver yet, and what it was -- so the adapter can report the tuning
-       back exactly once. */
-    uint32_t pending_hz;
-    uint32_t pending_rate_hz;
-    int retune_pending;
 };
 
 /*

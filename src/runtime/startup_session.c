@@ -512,26 +512,48 @@ static void measure_lte_begin(struct startup_session *s,
              s->earfcn, carrier / 1e6);
 }
 
-static void lte_step_begin(struct startup_session *s,
-                           struct startup_session_event *out) {
-    unsigned int earfcn = lte_scan_candidate(s->band, s->lte_index);
-    uint32_t carrier = 0;
+/* What the band scan came to after this step of it: another channel, a cell to
+   measure, or the end of the search. */
+static void lte_scan_follow(struct startup_session *s,
+                            const struct lte_scan_event *scan, double now,
+                            struct startup_session_event *out) {
+    const struct lte_found_cell *cell = &s->lte.found[0];
 
-    lte_scan_looks_clear(&s->lte_looks);
-    if (!earfcn || !lte_earfcn_downlink_hz(earfcn, &carrier)) {
-        s->earfcn = 0;
-        return;                 /* the caller reads earfcn 0 as "band walked" */
+    if (scan->retune_hz) {
+        s->earfcn = lte_scan_candidate(s->band, s->lte.candidate);
+        want_tuning(s, scan->retune_hz, LTE_SAMPLE_RATE_HZ, out);
+        snprintf(s->status, sizeof(s->status),
+                 "Looking for a 4G reference in band %d: channel %d of %d",
+                 s->band->band, s->lte.candidate + 1, s->lte.total);
+        return;
     }
-    s->earfcn = earfcn;
-    want_tuning(s, carrier, LTE_SAMPLE_RATE_HZ, out);
+    if (lte_scan_session_running(&s->lte))
+        return;
+    if (s->lte.found_count) {
+        s->earfcn = cell->earfcn;
+        s->pci = cell->pci;
+        s->pss = cell->pss;
+        if (out)
+            out->scan_finished = 1;
+        measure_lte_begin(s, out, now);
+        return;
+    }
+    s->earfcn = 0;
+    if (s->lte.problem[0]) {
+        finish(s, STARTUP_FAILED, STARTUP_REASON_NO_TUNE, out);
+        snprintf(s->status, sizeof(s->status), "%s", s->lte.problem);
+        return;
+    }
+    finish(s, STARTUP_FAILED, STARTUP_REASON_NO_CELL, out);
     snprintf(s->status, sizeof(s->status),
-             "Looking for a 4G reference in band %d: channel %d of %d",
-             s->band ? s->band->band : 0, s->lte_index + 1,
-             lte_scan_count(s->band));
+             "No 4G cell found in band %d, and no GSM 900 broadcast carrier "
+             "either", s->band->band);
 }
 
 static void lte_scan_begin_at(struct startup_session *s,
                               struct startup_session_event *out, double now) {
+    struct lte_scan_event scan;
+
     if (!s->band) {
         finish(s, STARTUP_FAILED, STARTUP_REASON_NO_CELL, out);
         snprintf(s->status, sizeof(s->status),
@@ -540,66 +562,29 @@ static void lte_scan_begin_at(struct startup_session *s,
         return;
     }
     s->phase = STARTUP_SCAN_LTE;
-    s->lte_index = 0;
-    s->step_started_at = now;
-    lte_step_begin(s, out);
-    if (!s->earfcn)
-        finish(s, STARTUP_FAILED, STARTUP_REASON_NO_CELL, out);
+    lte_scan_session_begin(&s->lte, s->band, LTE_SCAN_FOR_REFERENCE, now,
+                           &scan);
+    lte_scan_follow(s, &scan, now, out);
 }
 
 static void lte_scan_tick(struct startup_session *s,
                           const struct startup_block *block, int have_block,
                           double now, struct startup_session_event *out) {
-    double elapsed;
+    struct lte_scan_block samples;
+    struct lte_scan_event scan;
 
     if (!s->tuned)
         return;
-    elapsed = now - s->step_started_at;
-    if (elapsed < LTE_SCAN_SETTLE_SECONDS)
-        return;
-
-    if (have_block && block && block->pair_count >=
-            (size_t)(LTE_HALF_FRAME_SAMPLES + LTE_FFT_SIZE)) {
-        struct lte_cell cell;
-        struct lte_mib mib;
-
-        s->lte_looks.taken++;
-        if (lte_cell_search(block->i_samples, block->q_samples,
-                            block->pair_count, block->sample_rate, &cell,
-                            NULL) == 1) {
-            /* An identity that reads, or repeats, is a cell; one that does
-               neither is what the sweep's loose gate lets through.
-               `lte_scan.h` owns that rule and the band scan has the same. */
-            lte_scan_looks_saw(&s->lte_looks, &cell,
-                               lte_broadcast_read(block->i_samples,
-                                                  block->q_samples,
-                                                  block->pair_count,
-                                                  block->sample_rate, &cell,
-                                                  &mib, NULL, NULL));
-            s->pci = cell.pci;
-            s->pss = cell.pss_correlation;
-            if (lte_scan_looks_best(&s->lte_looks) >= 0) {
-                if (out)
-                    out->scan_finished = 1;
-                measure_lte_begin(s, out, now);
-                return;
-            }
-        }
+    memset(&samples, 0, sizeof(samples));
+    if (have_block && block) {
+        samples.i_samples = block->i_samples;
+        samples.q_samples = block->q_samples;
+        samples.pair_count = block->pair_count;
+        samples.sample_rate = block->sample_rate;
     }
-
-    if (elapsed < LTE_SCAN_SETTLE_SECONDS +
-                      LTE_SCAN_PROBE_SECONDS * (double)STARTUP_LTE_LOOKS)
-        return;
-
-    s->lte_index++;
-    s->step_started_at = now;
-    lte_step_begin(s, out);
-    if (!s->earfcn) {
-        finish(s, STARTUP_FAILED, STARTUP_REASON_NO_CELL, out);
-        snprintf(s->status, sizeof(s->status),
-                 "No 4G cell found in band %d, and no GSM 900 broadcast "
-                 "carrier either", s->band ? s->band->band : 0);
-    }
+    lte_scan_session_tick(&s->lte, have_block ? &samples : NULL, NULL, now,
+                          &scan);
+    lte_scan_follow(s, &scan, now, out);
 }
 
 /* -------------------------------------------------------------------------
@@ -982,6 +967,8 @@ void startup_session_retuned(struct startup_session *s, double now) {
      * step measures as post-settle and the stale one among them is believed.
      */
     s->step_started_at = now;
+    if (s->phase == STARTUP_SCAN_LTE)
+        lte_scan_session_tuned(&s->lte, NULL, now);
     if (s->phase == STARTUP_MEASURE_GSM || s->phase == STARTUP_MEASURE_LTE)
         s->measure_started_at = now;
 }
@@ -993,9 +980,10 @@ void startup_session_retune_failed(struct startup_session *s, uint32_t hz,
     if (!s || !startup_session_running(s))
         return;
     /*
-     * A search can go on: the next step is a different frequency and the
+     * The GSM scan can go on: the next step is a different frequency and the
      * tuner may well take it. A measurement cannot -- there is exactly one
-     * carrier it is measuring against.
+     * carrier it is measuring against -- and nor can the LTE scan, where what
+     * is refused is as likely the rate, which every channel needs.
      */
     if (s->phase == STARTUP_SCAN_GSM) {
         if (s->step + 1 >= s->plan.step_count) {
@@ -1007,10 +995,10 @@ void startup_session_retune_failed(struct startup_session *s, uint32_t hz,
         return;
     }
     if (s->phase == STARTUP_SCAN_LTE) {
-        s->lte_index++;
-        lte_step_begin(s, out);
-        if (!s->earfcn)
-            finish(s, STARTUP_FAILED, STARTUP_REASON_NO_CELL, out);
+        struct lte_scan_event scan;
+
+        lte_scan_session_refused(&s->lte, why, &scan);
+        lte_scan_follow(s, &scan, s->step_started_at, out);
         return;
     }
     finish(s, STARTUP_FAILED, STARTUP_REASON_NO_TUNE, out);

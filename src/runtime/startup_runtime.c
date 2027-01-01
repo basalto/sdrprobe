@@ -20,7 +20,6 @@ void startup_release(struct app *app) {
 
     if (receiver_lease_token_active(&s->lease_token))
         receiver_return(app, &s->lease_token);
-    s->retune_pending = 0;
 }
 
 /* Whether this receiver can be asked about GSM 900 at all. A tuner with a
@@ -35,16 +34,36 @@ static int gsm_reachable(const struct app *app) {
     return lower <= SCAN_BAND_LOWER_HZ && upper >= SCAN_BAND_UPPER_HZ;
 }
 
-static const struct lte_band *fallback_band(const struct app *app) {
-    int bands[LTE_BANDS_MAX];
-    int count = view_lte_bands(app, bands);
-    int at = app->startup.band;
+/*
+ * Move the receiver where the machine wants it, and tell it what came of that.
+ *
+ * A refusal is answered with another tuning or with the end of the search, so
+ * this goes on until one is taken or there is none to try, and `ev` has all
+ * that happened on the way.
+ */
+void startup_obey(struct app *app, struct startup_session *s,
+                  struct startup_session_event *ev) {
+    while (ev->retune_hz) {
+        struct startup_session_event next;
+        uint32_t hz = ev->retune_hz;
+        uint32_t rate = ev->retune_rate_hz
+                            ? ev->retune_rate_hz
+                            : gsm_measuring_rate(app->applied.sample_rate_hz);
 
-    if (count <= 0)
-        return NULL;
-    if (at < 0 || at >= count)
-        at = 0;
-    return lte_band_for_number(bands[at]);
+        ev->retune_hz = 0;
+        if (retune_receiver_at_rate(app, hz, rate, app->applied.ppm) == 0) {
+            startup_session_retuned(s, monotonic_seconds());
+            return;
+        }
+        startup_session_retune_failed(s, hz, app->receiver_error, &next);
+        ev->retune_hz = next.retune_hz;
+        ev->retune_rate_hz = next.retune_rate_hz;
+        ev->scan_finished |= next.scan_finished;
+        ev->candidate_rejected |= next.candidate_rejected;
+        ev->measure_began |= next.measure_began;
+        ev->finished |= next.finished;
+        ev->release_receiver |= next.release_receiver;
+    }
 }
 
 int startup_begin(struct app *app, int cross_check) {
@@ -60,7 +79,7 @@ int startup_begin(struct app *app, int cross_check) {
                               (double)gsm_measuring_rate(
                                   app->applied.sample_rate_hz),
                               app->applied.ppm, gsm_reachable(app),
-                              fallback_band(app), monotonic_seconds(),
+                              selected_band(app), monotonic_seconds(),
                               &ev) < 0) {
         /* Nothing to measure at all: the machine says so in words, and the
            receiver is released at once rather than waiting for a budget. */
@@ -72,10 +91,12 @@ int startup_begin(struct app *app, int cross_check) {
     s->session.cross_check = cross_check;
     debug_log_write("startup", "begin, %s",
                     startup_phase_name(s->session.phase));
-    s->pending_hz = ev.retune_hz;
-    s->pending_rate_hz = ev.retune_rate_hz;
-    s->retune_pending = ev.retune_hz != 0;
-    return 0;
+    startup_obey(app, &s->session, &ev);
+    if (startup_session_running(&s->session))
+        return 0;
+    startup_release(app);
+    debug_log_write("startup", "ended at once: %.140s", s->session.status);
+    return -1;
 }
 
 /*
@@ -95,32 +116,6 @@ void update_startup(struct app *app, int have_block) {
     if (!app->cal.searching)
         return;
 
-    /*
-     * The tuning the machine asked for, obeyed here -- it never touches the
-     * receiver itself. The settle starts when the tuner has actually moved,
-     * which is what `startup_session_retuned()` is told and why a retune that
-     * takes a tenth of a second does not silently cost a step its settle.
-     */
-    if (s->retune_pending) {
-        int ok;
-
-        s->retune_pending = 0;
-        if (s->pending_rate_hz)
-            ok = retune_receiver_at_rate(app, s->pending_hz,
-                                         s->pending_rate_hz,
-                                         app->applied.ppm) == 0;
-        else
-            ok = retune_receiver_at_rate(
-                     app, s->pending_hz,
-                     gsm_measuring_rate(app->applied.sample_rate_hz),
-                     app->applied.ppm) == 0;
-        if (ok)
-            startup_session_retuned(&s->session, monotonic_seconds());
-        else
-            startup_session_retune_failed(&s->session, s->pending_hz,
-                                          app->receiver_error, &ev);
-    }
-
     memset(&block, 0, sizeof(block));
     if (have_block) {
         block.i_samples = app->frame.i_samples;
@@ -132,6 +127,7 @@ void update_startup(struct app *app, int have_block) {
     }
     startup_session_tick(&s->session, &block,
                          have_block && app->frame.spectrum_ready, now, &ev);
+    startup_obey(app, &s->session, &ev);
 
     if (ev.candidate_rejected)
         debug_log_write("startup", "rejected arfcn %d: %.140s",
@@ -165,11 +161,6 @@ void update_startup(struct app *app, int have_block) {
                         s->session.track.recent_sem,
                         s->session.suggested_ppm);
 
-    if (ev.retune_hz) {
-        s->pending_hz = ev.retune_hz;
-        s->pending_rate_hz = ev.retune_rate_hz;
-        s->retune_pending = 1;
-    }
     if (ev.release_receiver)
         startup_release(app);
     if (app->cal.searching)

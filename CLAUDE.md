@@ -25,6 +25,7 @@ make check-page-data  # waterfall rows through a retune, and a kept log (node)
 make check-survey-sweep # the sweep's step plan, fold, and measurement
 make check-survey-session # the survey's machine: sweep, ask again, watch, measure
 make check-startup-session # find a reference, measure the crystal, hold it at the gate
+make check-startup-runtime # what a tuning Auto's receiver refuses leads to
 make check-suspect    # candidates that look like the receiver, not the band
 make check-reading-origin # whose oscillator a reading belongs to
 make check-clock-chain # a clock family in octaves, not harmonics
@@ -867,7 +868,8 @@ from a solid one.
 
 **The three passes are one machine**, `src/tech/lte_scan_session.{c,h}`, which
 the LTE tab, a calibration's band scan and the scripted ones drive through
-`lte_runtime.c`. Auto calibration has a shorter walk of its own.
+`lte_runtime.c`. Auto calibration runs its sweep alone, from `startup_session`, and
+stops at the first cell that holds.
 It says where it wants the receiver and is told whether it got there, as
 `survey_session` is. A tuning the receiver refuses ends the first two passes
 with a sentence in `app->lte.scan.problem`: the page shows it beside the list,
@@ -2017,6 +2019,12 @@ The fall-through is on **"no BCCH"**, never "no power": `scan_choose()` sits
 beside `scan_select_bcch()` and falls back to the loudest channel, which for a
 band full of carriers that are not GSM hands the calibration one with no tone
 in it.
+
+**The band it falls to is the LTE tab's**, 20 unless another was picked. It was
+the lowest in reach, 28, which has no LTE here: 179 s and no cell, where band 20
+locks in 16. A refused tuning moves the GSM scan on and ends the LTE one with
+the reason. `startup_obey()` is the one place either loop tunes for it: while
+each did its own, a refusal's next step was thrown away and the search hung.
 
 **A tone that follows the receiver is not a signal.** The SCH gate proves a
 base station is transmitting on the channel; it does not prove the line the

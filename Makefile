@@ -1213,20 +1213,24 @@ check-survey-sweep: $(TESTS)/survey_sweep_test.c $(TESTS)/check.h \
 # in testfiles/ retunes (ADR-0012, ADR-0024).
 check-startup-session: $(TESTS)/startup_session_test.c $(TESTS)/check.h \
 		$(SRC)/runtime/startup_session.c $(SRC)/runtime/startup_session.h \
-		$(SRC)/runtime/scan_plan.h $(SRC)/tech/lte_scan.h $(SRC)/runtime/calibration_gate.h \
-		$(SRC)/tech/gsm_dsp.c $(SRC)/tech/gsm_dsp.h \
-		$(SRC)/tech/lte_dsp.c $(SRC)/tech/lte_dsp.h \
-		$(SRC)/tech/lte_session.c $(SRC)/tech/lte_hold.c $(SRC)/tech/lte_remove.c $(SRC)/tech/lte_mib.c \
-		$(SRC)/tech/lte_session.h $(SRC)/tech/lte_mib.h \
-		$(SRC)/core/sdr_dsp.c $(SRC)/core/sdr_dsp.h \
-		$(SRC)/core/ppm.h
+		$(SRC)/runtime/scan_plan.h $(SRC)/runtime/calibration_gate.h \
+		$(DSP_SRC) $(DSP_HDR) $(SRC)/core/ppm.h
 	@mkdir -p $(BUILD)
 	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/startup_session_test \
 		$(TESTS)/startup_session_test.c $(SRC)/runtime/startup_session.c \
-		$(SRC)/tech/gsm_dsp.c $(SRC)/tech/lte_dsp.c \
-		$(SRC)/tech/lte_session.c $(SRC)/tech/lte_hold.c $(SRC)/tech/lte_remove.c $(SRC)/tech/lte_mib.c \
-		$(SRC)/core/sdr_dsp.c -lm
+		$(DSP_SRC) -lm
 	$(Q)$(BUILD)/startup_session_test $(TEE)
+
+# And its adapter: what a tuning the receiver refuses leads to.
+check-startup-runtime: $(TESTS)/startup_runtime_test.c $(TESTS)/check.h \
+		$(SRC)/runtime/startup_runtime.c $(SRC)/runtime/startup_session.c \
+		$(SRC)/runtime/receiver_borrow.c $(DSP_SRC) $(CORE_HDR) $(DSP_HDR)
+	@mkdir -p $(BUILD)
+	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/startup_runtime_test \
+		$(TESTS)/startup_runtime_test.c $(SRC)/runtime/startup_runtime.c \
+		$(SRC)/runtime/startup_session.c $(SRC)/runtime/receiver_borrow.c \
+		$(DSP_SRC) -lm
+	$(Q)./$(BUILD)/startup_runtime_test
 
 # The survey's own state machine: which block is stale, when a step is over,
 # what a confirmation pass asks about and concludes, what a watch reports.
@@ -1368,7 +1372,7 @@ check-receiver-lease: $(TESTS)/receiver_lease_test.c $(TESTS)/check.h \
 #
 CHECK_UNITS=check-signal-probe check-layers check-no-graphics check-signal-frame check-receiver-runtime check-frame-advance check-viewer-session check-loop-watch check-scope-view-model check-receiver-view-model check-gsm-view-model check-adsb-view-model check-tetra-view-model check-srd-view-model check-lte-view-model check-settings-view-model check-settings-apply check-gps-calibration check-calibration-view-model check-survey-view-model check-fm-view-model check-web-layout check-websocket check-viewer-link check-process-cpu check-viewer-command check-tetra-session check-lte-dsp \
 	check-fm-dsp check-lte-mib check-gsm-session check-fm-session \
-	check-lte-session check-survey-session check-startup-session \
+	check-lte-session check-survey-session check-startup-session check-startup-runtime \
 	check-gsm-dsp check-rds \
 	check-lte-scan check-nr-dsp check-nr-mib check-nr-control check-nr-shared check-nr-sib1 check-nr-sib1-message check-nr-scan check-nr-view check-nr-view-model check-tetra-dsp check-srd-dsp check-srd-frame check-srd-record check-srd-session check-adsb-session \
 	check-sdr-dsp check-sample-format check-survey-store check-survey-record \

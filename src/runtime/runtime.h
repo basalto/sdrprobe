@@ -425,6 +425,10 @@ const struct lte_band *cal_selected_band(const struct app *app);
    saying why nothing began. */
 int startup_begin(struct app *app, int cross_check);
 void update_startup(struct app *app, int have_block);
+/* Take the receiver where `ev` says, and go on with what the machine makes of a
+   refusal. Shared with `--calibrate`, which has no lease. */
+void startup_obey(struct app *app, struct startup_session *s,
+                  struct startup_session_event *ev);
 /* Give the receiver back, whatever happened to the measurement. The form's
    own Cancel and Apply call it too, which is why it is exported. */
 void startup_release(struct app *app);

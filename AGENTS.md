@@ -361,7 +361,8 @@ C sources and headers live in `src/`; hardware-free DSP test sources live in
 - `src/tech/lte_scan_session.{c,h}` — the scan those rules are for, pass by
   pass: the sweep, the confirmation and whose each cell is. It takes one block
   at a time and returns what it wants done, a tuning or a step of the SIB1 read,
-  and `lte_runtime.c` does it. One rule covers a scan held still while another
+  and `lte_runtime.c` does it. Auto calibration's `startup_session` drives the
+  sweep alone, to its first cell. One rule covers a scan held still while another
   tab is up, whichever pass it was in. Checked with no receiver by
   `tests/lte_scan_session_test.c`, and moving one by `tests/lte_whose_test.c`.
 - `src/tech/nr_dsp.h` / `src/tech/nr_dsp.c` — the 5G NR cell search, primary

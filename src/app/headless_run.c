@@ -1206,33 +1206,21 @@ int run_headless(struct app *app) {
                            ? app->options.calibrate_seconds : 90.0;
         int reported = 0;
         int started;
-        uint32_t pending_hz = 0;
-        uint32_t pending_rate = 0;
-        int retune_pending = 0;
 
         sdr_dsp_init(&app->frame.dsp);
 
         if (app->options.calibrate == CALIBRATE_AUTO) {
             /*
              * The machine's own search: GSM 900 first, an LTE band only if
-             * nothing there carried a broadcast carrier. `--calibrate-band`
-             * names the fall-back; without one the lowest band this tuner can
-             * reach is used, which is what the form's picker defaults to.
+             * nothing there carried a broadcast carrier.
              */
-            int bands[LTE_BANDS_MAX];
-            int count = view_lte_bands(app, bands);
-            const struct lte_band *band = NULL;
-
-            if (app->options.calibrate_band)
-                band = lte_band_for_number(app->options.calibrate_band);
-            else if (count > 0)
-                band = lte_band_for_number(bands[0]);
             started = startup_session_begin(
-                session, (double)app->applied.sample_rate_hz,
+                session,
+                (double)gsm_measuring_rate(app->applied.sample_rate_hz),
                 app->applied.ppm,
                 app->device.tune_lower_hz <= SCAN_BAND_LOWER_HZ &&
                     app->device.tune_upper_hz >= SCAN_BAND_UPPER_HZ,
-                band, began, &ev);
+                selected_band(app), began, &ev);
             printf("calibrate searching, gsm first\n");
         } else if (app->options.calibrate == CALIBRATE_LTE &&
                    app->options.calibrate_band) {
@@ -1294,11 +1282,6 @@ int run_headless(struct app *app) {
             fprintf(stderr, "%s\n", session->status);
             return -1;
         }
-        if (ev.retune_hz) {
-            pending_hz = ev.retune_hz;
-            pending_rate = ev.retune_rate_hz;
-            retune_pending = 1;
-        }
         printf("calibrate technology %s channel %s expected_hz %u "
                "applied_ppm %g\n",
                app->options.calibrate == CALIBRATE_GSM ? "gsm"
@@ -1308,32 +1291,15 @@ int run_headless(struct app *app) {
                session->expected_hz, app->applied.ppm);
         fflush(stdout);
 
-        while (!stop_requested()) {
+        startup_obey(app, session, &ev);
+        if (ev.finished)
+            fprintf(stderr, "%s\n", session->status);
+        while (!stop_requested() && !ev.finished) {
             struct timespec tick = { 0, 5 * 1000000L };
             struct slot_snapshot snapshot;
             struct startup_block block;
             int have_new;
             double now;
-
-            /* The tuning the machine asked for, obeyed here. The settle
-               starts when the tuner has moved and not when it was asked to,
-               which is the fault no capture can reach. */
-            if (retune_pending) {
-                int ok;
-
-                retune_pending = 0;
-                if (pending_rate)
-                    ok = retune_receiver_at_rate(app, pending_hz, pending_rate,
-                                                 app->applied.ppm) == 0;
-                else
-                    ok = retune_receiver(app, pending_hz,
-                                         app->applied.ppm) == 0;
-                if (ok)
-                    startup_session_retuned(session, monotonic_seconds());
-                else
-                    startup_session_retune_failed(session, pending_hz,
-                                                  app->receiver_error, &ev);
-            }
 
             have_new = consume_latest(&app->acq, &snapshot);
             now = monotonic_seconds();
@@ -1356,6 +1322,7 @@ int run_headless(struct app *app) {
             startup_session_tick(session, &block,
                                  have_new && app->frame.spectrum_ready, now,
                                  &ev);
+            startup_obey(app, session, &ev);
             if (ev.scan_finished && session->arfcn > 0)
                 printf("calibrate checking arfcn %d fcch %.2f\n",
                        session->arfcn, (double)session->arfcn_confidence);
@@ -1378,11 +1345,6 @@ int run_headless(struct app *app) {
                    single residual was measured. */
                 began = monotonic_seconds();
                 startup_session_set_budget(session, limit);
-            }
-            if (ev.retune_hz) {
-                pending_hz = ev.retune_hz;
-                pending_rate = ev.retune_rate_hz;
-                retune_pending = 1;
             }
             if (session->track.measurements > reported) {
                 reported = session->track.measurements;

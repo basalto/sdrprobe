@@ -148,6 +148,10 @@ static void sweep_tick(struct lte_scan_session *s,
                 s->looks.identity[best].read > 0);
 
             s->found_count = lte_scan_add(s->found, s->found_count, &entry);
+            if (s->purpose == LTE_SCAN_FOR_REFERENCE) {
+                finish(s, out);
+                return;
+            }
         }
     } else if (!waited_for(s, LTE_SCAN_MAX_LOOKS, now)) {
         return;

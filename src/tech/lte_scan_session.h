@@ -23,8 +23,10 @@
  */
 
 /* What a scan is for. Calibration wants carriers alone and has no use for what
-   the last pass costs. */
+   the last pass costs, and when it looks for itself the first will do: that
+   scan ends at the first cell a channel's looks make one believe. */
 enum lte_scan_purpose {
+    LTE_SCAN_FOR_REFERENCE,
     LTE_SCAN_FOR_CARRIERS,
     LTE_SCAN_FOR_OPERATORS
 };
@@ -104,7 +106,7 @@ void lte_scan_session_refused(struct lte_scan_session *s, const char *why,
 /*
  * Called all the time and not only for a block, since most of a scan is spent
  * waiting for the tuner. `block` is NULL when none has come. `sib1` is the
- * view's read, which the last pass uses.
+ * view's read, which only a scan for operators uses; any other may have NULL.
  */
 void lte_scan_session_tick(struct lte_scan_session *s,
                            const struct lte_scan_block *block,

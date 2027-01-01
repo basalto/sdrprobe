@@ -7,7 +7,7 @@
 #include "runtime/calibration_gate.h"
 #include "tech/gsm_dsp.h"
 #include "tech/lte_dsp.h"
-#include "tech/lte_scan.h"
+#include "tech/lte_scan_session.h"
 #include "runtime/scan_plan.h"
 
 /*
@@ -190,18 +190,6 @@ const char *startup_phase_name(enum startup_phase phase);
 #define STARTUP_MEASURE_SECONDS 90.0
 
 /*
- * How long one LTE channel is looked at, and how many channels are tried.
- *
- * The look is `lte_scan.h`'s own settle and probe, because a shorter one here
- * would find different cells than the decode view's scan finds on the same
- * band. What is different is where it **stops**: this is looking for a
- * reference, not taking an inventory, so it stops at the first channel whose
- * identity repeats rather than walking the whole raster. The order is
- * `lte_scan_candidate()`'s, which tries whole megahertz first precisely
- * because that is where operators centre carriers, so the early stop usually
- * lands in the first thirty tunings rather than the three hundredth.
- */
-/*
  * How many blocks a candidate channel gets to produce a parity-valid SCH.
  *
  * A synchronisation burst comes once every ten TDMA frames -- about 46 ms, so
@@ -262,8 +250,6 @@ const char *startup_phase_name(enum startup_phase phase);
  */
 #define STARTUP_TONE_BLOCKS 5
 #define STARTUP_TONE_LOOK_BLOCKS (4 * STARTUP_TONE_BLOCKS)
-
-#define STARTUP_LTE_LOOKS LTE_SCAN_MIN_LOOKS
 
 /* The channels turned down that are kept with their reasons. */
 #define STARTUP_PASSED_MAX 16
@@ -361,8 +347,7 @@ struct startup_session {
 
     /* The LTE walk, when GSM had nothing. */
     const struct lte_band *band;
-    int lte_index;              /* which candidate of the band */
-    struct lte_scan_looks lte_looks;    /* what this one has said so far */
+    struct lte_scan_session lte;
     unsigned int earfcn;        /* the channel chosen, or 0 */
     int pci;
     float pss;
@@ -496,8 +481,9 @@ void startup_session_set_budget(struct startup_session *s, double seconds);
 
 void startup_session_retuned(struct startup_session *s, double now);
 
-/* The adapter could not tune where the machine asked. A search moves on to
-   the next step; a measurement cannot, and ends. */
+/* The adapter could not tune where the machine asked. The GSM scan moves on,
+   which is **another tuning wanted in `out`**; the LTE scan and a measurement
+   cannot, and end. */
 void startup_session_retune_failed(struct startup_session *s, uint32_t hz,
                                    const char *why,
                                    struct startup_session_event *out);
