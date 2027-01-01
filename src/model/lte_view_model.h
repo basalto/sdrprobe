@@ -229,8 +229,8 @@ struct lte_view_model {
        -1 when none, as `scan_select()` leaves it until a row is chosen. */
     int scan_selected;
     /* The two sentences the scan panel shows, chosen here: how far along the
-       pass is, and -- when nothing has been found -- which of four reasons
-       that is. "Nothing held up: every candidate failed its second look" and
+       pass is, and why a scan ended early or, when nothing has been found,
+       which of four reasons that is. "Nothing held up: every candidate failed its second look" and
        "A scan needs a live receiver" are different answers, and a reader who
        sees an empty table without them cannot tell them apart. */
     char scan_progress[96];

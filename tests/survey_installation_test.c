@@ -551,9 +551,9 @@ static void test_a_recheck_waits_for_a_walk(void) {
     app.bandscan.running = 1;
     it_waits_for("a GSM scan");
     app.bandscan.running = 0;
-    app.lte.scan.running = 1;
+    app.lte.scan.phase = LTE_SCAN_SWEEP;
     it_waits_for("an LTE scan");
-    app.lte.scan.running = 0;
+    app.lte.scan.phase = LTE_SCAN_IDLE;
     app.fm.scan.running = 1;
     it_waits_for("an FM scan");
     app.fm.scan.running = 0;

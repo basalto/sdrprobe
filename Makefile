@@ -126,7 +126,7 @@ LTE_SI_SRC=$(SRC)/tech/lte_sib1_message.c $(SRC)/tech/lte_si_message.c \
 	$(SRC)/tech/si_schedule.c
 LTE_SI_HDR=$(LTE_SI_SRC:.c=.h) $(SRC)/tech/packed_bits.h
 
-DSP_SRC=$(SRC)/tech/gsm_session.c $(SRC)/tech/tetra_session.c $(SRC)/tech/lte_session.c $(SRC)/tech/lte_hold.c $(SRC)/tech/lte_remove.c $(SRC)/tech/adsb_session.c $(SRC)/tech/fm_session.c $(SRC)/tech/srd_session.c $(SRC)/core/signal_probe.c $(SRC)/core/sdr_dsp.c $(SRC)/tech/gsm_dsp.c $(SRC)/tech/gsm_bcch.c $(SRC)/tech/adsb_dsp.c \
+DSP_SRC=$(SRC)/tech/gsm_session.c $(SRC)/tech/tetra_session.c $(SRC)/tech/lte_session.c $(SRC)/tech/lte_hold.c $(SRC)/tech/lte_remove.c $(SRC)/tech/lte_scan_session.c $(SRC)/tech/adsb_session.c $(SRC)/tech/fm_session.c $(SRC)/tech/srd_session.c $(SRC)/core/signal_probe.c $(SRC)/core/sdr_dsp.c $(SRC)/tech/gsm_dsp.c $(SRC)/tech/gsm_bcch.c $(SRC)/tech/adsb_dsp.c \
 	$(SRC)/tech/lte_dsp.c $(SRC)/tech/nr_dsp.c $(SRC)/tech/nr_mib.c \
 	$(SRC)/tech/nr_polar.c $(SRC)/tech/nr_control.c $(SRC)/tech/nr_sib1.c \
 	$(SRC)/tech/nr_ldpc.c $(SRC)/tech/nr_shared.c $(SRC)/tech/nr_sib1_message.c $(SRC)/tech/lte_mib.c $(SRC)/tech/fm_dsp.c $(SRC)/tech/rds.c \
@@ -149,7 +149,7 @@ CORE_SRC=$(SRC)/runtime/installation.c $(SRC)/runtime/backend_rtlsdr.c $(SRC)/ru
 	$(SRC)/server/viewer_link.c $(SRC)/server/viewer_session.c $(SRC)/runtime/fm_runtime.c \
 	$(SRC)/runtime/gsm_runtime.c $(SRC)/runtime/adsb_runtime.c $(SRC)/runtime/tetra_runtime.c \
 	$(SRC)/runtime/srd_runtime.c $(SRC)/runtime/lte_runtime.c \
-	$(SRC)/runtime/lte_sib1_runtime.c $(SRC)/runtime/lte_whose_runtime.c $(SRC)/runtime/nr_runtime.c $(SRC)/runtime/scope_runtime.c \
+	$(SRC)/runtime/lte_sib1_runtime.c $(SRC)/runtime/nr_runtime.c $(SRC)/runtime/scope_runtime.c \
 	$(SRC)/runtime/scan_runtime.c $(SRC)/runtime/calibration_runtime.c $(SRC)/runtime/calibration_reference.c $(SRC)/runtime/calibration_apply.c $(SRC)/runtime/gps_calibration.c $(SRC)/runtime/startup_runtime.c \
 	$(SRC)/runtime/survey_runtime.c $(SRC)/runtime/survey_installation.c \
 	$(SRC)/runtime/survey_handoff.c $(SRC)/core/band_plan.c \
@@ -183,7 +183,7 @@ DSP_HDR=$(SRC)/tech/packed_bits.h $(SRC)/tech/si_schedule.h $(SRC)/tech/lte_si_m
 	$(SRC)/tech/lte_sib1.h $(SRC)/tech/lte_control.h \
 	$(SRC)/tech/lte_transport.h $(SRC)/tech/lte_turbo.h \
 	$(SRC)/tech/gsm_session.h $(SRC)/tech/tetra_session.h $(SRC)/tech/lte_session.h $(SRC)/tech/lte_hold.h $(SRC)/tech/adsb_session.h $(SRC)/tech/fm_session.h $(SRC)/core/device_profile.h $(SRC)/core/signal_probe.h $(SRC)/core/signal_findings.h $(SRC)/core/sdr_dsp.h $(SRC)/tech/gsm_dsp.h $(SRC)/tech/gsm_bcch.h $(SRC)/tech/adsb_dsp.h \
-	$(SRC)/tech/lte_dsp.h $(SRC)/tech/lte_mib.h $(SRC)/tech/lte_gold.h $(SRC)/tech/lte_convolutional.h $(SRC)/tech/lte_scan.h $(SRC)/tech/nr_dsp.h $(SRC)/tech/nr_mib.h $(SRC)/tech/nr_scan.h $(SRC)/tech/nr_watch.h \
+	$(SRC)/tech/lte_dsp.h $(SRC)/tech/lte_mib.h $(SRC)/tech/lte_gold.h $(SRC)/tech/lte_convolutional.h $(SRC)/tech/lte_scan.h $(SRC)/tech/lte_scan_session.h $(SRC)/tech/nr_dsp.h $(SRC)/tech/nr_mib.h $(SRC)/tech/nr_scan.h $(SRC)/tech/nr_watch.h \
 	$(SRC)/tech/nr_polar.h $(SRC)/tech/nr_control.h $(SRC)/tech/nr_sib1.h \
 	$(SRC)/tech/nr_ldpc.h $(SRC)/tech/nr_shared.h $(SRC)/tech/nr_sib1_message.h \
 	$(SRC)/tech/fm_dsp.h $(SRC)/tech/rds.h $(SRC)/tech/tetra_dsp.h $(SRC)/tech/tetra_sync.h \
@@ -658,6 +658,16 @@ check-lte-scan: $(TESTS)/lte_scan_test.c $(TESTS)/check.h $(SRC)/tech/lte_scan.h
 	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/lte_scan_test \
 		$(TESTS)/lte_scan_test.c $(SRC)/tech/lte_dsp.c -lm
 	$(Q)./$(BUILD)/lte_scan_test
+
+# And its sequence, pass by pass, over the same rules.
+check-lte-scan-session: $(TESTS)/lte_scan_session_test.c $(TESTS)/check.h \
+		$(TESTS)/lte_si_stub.h $(SRC)/tech/lte_scan_session.c \
+		$(SRC)/tech/lte_sib1_session.c $(SRC)/tech/si_schedule.c $(DSP_HDR)
+	@mkdir -p $(BUILD)
+	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/lte_scan_session_test \
+		$(TESTS)/lte_scan_session_test.c $(SRC)/tech/lte_scan_session.c \
+		$(SRC)/tech/lte_sib1_session.c $(SRC)/tech/si_schedule.c -lm
+	$(Q)./$(BUILD)/lte_scan_session_test
 
 check-nr-dsp: $(TESTS)/nr_dsp_test.c $(TESTS)/check.h $(SRC)/tech/nr_dsp.c \
 		$(SRC)/tech/nr_dsp.h $(SRC)/tech/nr_mib.c $(SRC)/tech/nr_mib.h $(SRC)/tech/nr_polar.c $(SRC)/tech/nr_polar.h \
@@ -1362,7 +1372,7 @@ CHECK_UNITS=check-signal-probe check-layers check-no-graphics check-signal-frame
 	check-gsm-dsp check-rds \
 	check-lte-scan check-nr-dsp check-nr-mib check-nr-control check-nr-shared check-nr-sib1 check-nr-sib1-message check-nr-scan check-nr-view check-nr-view-model check-tetra-dsp check-srd-dsp check-srd-frame check-srd-record check-srd-session check-adsb-session \
 	check-sdr-dsp check-sample-format check-survey-store check-survey-record \
-	check-lte-transport check-lte-turbo check-lte-control check-lte-remove check-lte-sib1 check-lte-sib1-message check-lte-si-message check-lte-sib1-session check-lte-sib1-borrow check-lte-whose check-options check-tetra-sync \
+	check-lte-transport check-lte-turbo check-lte-control check-lte-remove check-lte-sib1 check-lte-sib1-message check-lte-si-message check-lte-sib1-session check-lte-sib1-borrow check-lte-scan-session check-lte-whose check-options check-tetra-sync \
 	check-gsm-bcch check-adsb-dsp check-suspect check-acquisition check-iq-ring check-config \
 	check-signal-findings check-signal-analysis check-device-backend check-site-history \
 	check-installation check-survey-installation check-survey-handoff check-decode-controls check-calibration-reference check-signal-pick check-calibration check-device-profile \
@@ -1610,12 +1620,12 @@ check-lte-sib1-borrow: $(TESTS)/lte_sib1_borrow_test.c $(TESTS)/check.h $(TESTS)
 	$(Q)./$(BUILD)/lte_sib1_borrow_test
 
 check-lte-whose: $(TESTS)/lte_whose_test.c $(TESTS)/check.h $(TESTS)/lte_si_stub.h \
-		$(SRC)/runtime/lte_whose_runtime.c $(SRC)/runtime/lte_runtime.c \
+		$(SRC)/tech/lte_scan_session.c $(SRC)/runtime/lte_runtime.c \
 		$(SRC)/runtime/lte_sib1_runtime.c $(SRC)/runtime/receiver_borrow.c \
 		$(SRC)/tech/lte_sib1_session.c $(SRC)/tech/si_schedule.c $(CORE_HDR) $(DSP_HDR)
 	@mkdir -p $(BUILD)
 	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/lte_whose_test \
-		$(TESTS)/lte_whose_test.c $(SRC)/runtime/lte_whose_runtime.c \
+		$(TESTS)/lte_whose_test.c $(SRC)/tech/lte_scan_session.c \
 		$(SRC)/runtime/lte_runtime.c \
 		$(SRC)/runtime/lte_sib1_runtime.c $(SRC)/runtime/receiver_borrow.c \
 		$(SRC)/tech/lte_sib1_session.c $(SRC)/tech/si_schedule.c -lm

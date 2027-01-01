@@ -52,7 +52,8 @@ make check-lte-sib1-message # whose cell SIB1 says it is
 make check-lte-si-message # what a cell says about 5G, and the blocks it lists
 make check-lte-sib1-session # when to widen for SIB1, when to stop, whose it is
 make check-lte-sib1-borrow # the borrowed rate always goes back
-make check-lte-whose  # a scan's last pass: whose each cell it found is
+make check-lte-scan-session # a band scan's passes, one after another
+make check-lte-whose  # a band scan moving the receiver, and what it borrows
 make check-tetra-dsp  # a TETRA carrier to dibits
 make check-srd-dsp    # SRD 430-440 MHz OOK/Manchester DSP
 make check-srd-frame  # SRD 430-440 MHz frame extraction
@@ -864,7 +865,16 @@ pass goes on for. Those looks also search under the cells that read
 the PSS correlation and the SSS margin, so a weak survivor can still be told
 from a solid one.
 
-**A last pass asks each cell left whose it is** (`src/runtime/lte_whose_runtime.c`):
+**The three passes are one machine**, `src/tech/lte_scan_session.{c,h}`, which
+the LTE tab, a calibration's band scan and the scripted ones drive through
+`lte_runtime.c`. Auto calibration has a shorter walk of its own.
+It says where it wants the receiver and is told whether it got there, as
+`survey_session` is. A tuning the receiver refuses ends the first two passes
+with a sentence in `app->lte.scan.problem`: the page shows it beside the list,
+and `--lte-scan` prints it and exits 1, as it does when acquisition fails. In the
+last pass that cell alone is marked `refused`.
+
+**The last pass asks each cell left whose it is**:
 it finds the cell again, borrows the whole-cell rate for its SIB1 and gives it
 back. A `sib1` line under each `cell` has the band and operators, or one word
 for why not. The page's list has the tracking area and cell identity too, so

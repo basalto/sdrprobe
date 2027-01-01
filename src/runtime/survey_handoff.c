@@ -223,7 +223,7 @@ static void pick_lte_band(struct app *app, int earfcn) {
 
     for (i = 0; band && i < count; i++)
         if (bands[i] == band->band)
-            app->lte.scan.band = i;
+            app->lte.band_index = i;
 }
 
 /*

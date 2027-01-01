@@ -240,9 +240,9 @@ static void test_each_decoder(void) {
 
         view_lte_bands(&app, bands);
         check_int("in the band the view will park in",
-                  bands[app.lte.scan.band], 20);
+                  bands[app.lte.band_index], 20);
         inspecting(760000000.0);
-        check_int("whichever band that is", bands[app.lte.scan.band], 28);
+        check_int("whichever band that is", bands[app.lte.band_index], 28);
     }
 
     /* Tuned first: entering FM outside band II starts a scan. */

@@ -367,7 +367,7 @@ static void test_lte_dispatch(void) {
     fake_reset();
     app.tab = TAB_DECODE;
     app.decode = DECODE_LTE;
-    app.lte.scan.running = 1;
+    app.lte.scan.phase = LTE_SCAN_SWEEP;
     frame_advance(&app, &snapshot, 4.0, 2048);
     check_int("LTE: scan step runs while the scan is running",
               fake.update_lte_scan_calls, 1);
@@ -375,7 +375,7 @@ static void test_lte_dispatch(void) {
               fake.update_lte_calls, 0);
 
     fake_reset();
-    app.lte.scan.running = 0;
+    app.lte.scan.phase = LTE_SCAN_IDLE;
     frame_advance(&app, &snapshot, 4.0, 2048);
     check_int("LTE: cell search runs once the scan is not",
               fake.update_lte_calls, 1);

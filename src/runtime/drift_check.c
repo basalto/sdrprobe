@@ -37,7 +37,7 @@ int drift_check_end(struct app *app) {
 static int receiver_walking(const struct app *app) {
     const struct survey_session *ss = &app->survey.session;
 
-    if (app->bandscan.running || app->lte.scan.running ||
+    if (app->bandscan.running || lte_scan_session_running(&app->lte.scan) ||
         lte_sib1_session_borrowing(&app->lte.sib1) ||
         app->fm.scan.running || nr_scan_running(app))
         return 1;

@@ -74,11 +74,11 @@ void gsm_tune_selected(struct app *a, int arfcn) {
 }
 
 void lte_choose_band(struct app *a, int index) {
-    a->lte.scan.band = index;
+    a->lte.band_index = index;
 }
 
 void scan_stop(struct app *a) {
-    a->lte.scan.running = 0;
+    a->lte.scan.phase = LTE_SCAN_IDLE;
 }
 
 void scan_select(struct app *a, int row) {
@@ -373,11 +373,11 @@ static void test_lte_offers_only_what_it_reaches(void) {
     app.device.tune_lower_hz = 24e6;
     app.device.tune_upper_hz = 900e6;
     check_int("band 20", decode_lte_band(&app, 20, error, sizeof(error)), 0);
-    check_int("by its place", app.lte.scan.band, 1);
+    check_int("by its place", app.lte.band_index, 1);
     check_int("band 3", decode_lte_band(&app, 3, error, sizeof(error)), -1);
     check_str("is refused by name", error,
               "this receiver does not reach LTE band 3");
-    app.lte.scan.running = 1;
+    app.lte.scan.phase = LTE_SCAN_SWEEP;
     check_int("a cell during a scan",
               decode_lte_select(&app, 0, error, sizeof(error)), -1);
 }
@@ -394,7 +394,7 @@ static void test_lte_shows_a_cell_it_has_read(void) {
     check_int("and changes nothing", app.lte.session.picked_pci, 158);
     check_int("any", decode_lte_cell(&app, -1, error, sizeof(error)), 0);
     check_int("of them", app.lte.session.picked_pci, -1);
-    app.lte.scan.running = 1;
+    app.lte.scan.phase = LTE_SCAN_SWEEP;
     check_int("not during a scan",
               decode_lte_cell(&app, 158, error, sizeof(error)), -1);
     begin(DECODE_GSM);
@@ -426,10 +426,10 @@ static void test_lte_reads_again_when_it_can(void) {
     check_int("not under a recording",
               decode_lte_read_again(&app, error, sizeof(error)), -1);
     recording = 0;
-    app.lte.scan.running = 1;
+    app.lte.scan.phase = LTE_SCAN_SWEEP;
     check_int("nor under a scan",
               decode_lte_read_again(&app, error, sizeof(error)), -1);
-    app.lte.scan.running = 0;
+    app.lte.scan.phase = LTE_SCAN_IDLE;
     check_int("then it does", decode_lte_read_again(&app, error,
                                                     sizeof(error)), 0);
     check_int("by forgetting the answer", app.lte.sib1.cells[0].outcome,

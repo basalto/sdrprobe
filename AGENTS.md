@@ -358,6 +358,12 @@ C sources and headers live in `src/`; hardware-free DSP test sources live in
   channel's looks add up to, `struct lte_scan_looks`, for the band scan and
   Auto calibration both, and which other cells of a carrier are listed beside
   the one a scan confirmed, `lte_scan_add_beside()`.
+- `src/tech/lte_scan_session.{c,h}` — the scan those rules are for, pass by
+  pass: the sweep, the confirmation and whose each cell is. It takes one block
+  at a time and returns what it wants done, a tuning or a step of the SIB1 read,
+  and `lte_runtime.c` does it. One rule covers a scan held still while another
+  tab is up, whichever pass it was in. Checked with no receiver by
+  `tests/lte_scan_session_test.c`, and moving one by `tests/lte_whose_test.c`.
 - `src/tech/nr_dsp.h` / `src/tech/nr_dsp.c` — the 5G NR cell search, primary
   and secondary sequences to a physical cell identity, at 30 kHz spacing and
   15.36 MS/s or 15 kHz and 7.68; `nr_cell_search_all()`, which also finds the
@@ -444,7 +450,7 @@ C sources and headers live in `src/`; hardware-free DSP test sources live in
   `--lte-chain`, which prints an `lte-chain-sib1` line. The LTE view shows the
   answer in its Broadcast panel, or a sentence saying why there is none, and
   a band scan ends by asking every cell it found
-  (`src/runtime/lte_whose_runtime.c`), which fills the operator, tracking area
+  (`src/tech/lte_scan_session.c`), which fills the operator, tracking area
   and cell identity columns of its list and the `sib1` lines of `--lte-scan`.
   **Cells here** lists every cell of the carrier whose broadcast has been read,
   those under a stronger one too; a click keeps the panels on one

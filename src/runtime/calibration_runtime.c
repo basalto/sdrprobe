@@ -330,7 +330,7 @@ static void update_lte_calibration_scan(struct app *app) {
     if (!app->cal.lte_scanning)
         return;
     update_lte_scan(app, monotonic_seconds(), 1);
-    if (lte_scan_running(app)) {
+    if (lte_scan_session_running(&app->lte.scan)) {
         const struct lte_band *band =
             cal_selected_band(app);
         snprintf(app->cal.status, sizeof(app->cal.status),
@@ -340,6 +340,11 @@ static void update_lte_calibration_scan(struct app *app) {
         return;
     }
     app->cal.lte_scanning = 0;
+    if (app->lte.scan.problem[0]) {
+        snprintf(app->cal.status, sizeof(app->cal.status), "%s",
+                 app->lte.scan.problem);
+        return;
+    }
     snprintf(app->cal.status, sizeof(app->cal.status),
              app->lte.scan.found_count > 0
                  ? "%d cells found -- pick one to calibrate against"

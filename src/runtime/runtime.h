@@ -4,7 +4,7 @@
 #include <stdint.h>
 
 #include "runtime/app.h"
-#include "tech/lte_scan.h"
+#include "tech/lte_scan_session.h"
 #include "tech/nr_scan.h"
 #include "runtime/survey_record.h"
 #include "runtime/survey_session.h"
@@ -205,18 +205,10 @@ void leave_lte(struct app *app);
    most of its time is spent waiting for the tuner. */
 void update_lte_scan(struct app *app, double now, int have_block);
 /* Start one, by band number rather than by button. Returns 0 when it began.
-   Shared with the headless scan (ADR-0012). */
+   Shared with the headless scan (ADR-0012). -1 with `app->lte.scan.problem`
+   empty is a band this receiver does not reach. */
 int lte_scan_begin(struct app *app, int band_number,
                    enum lte_scan_purpose purpose, double now);
-int lte_scan_running(const struct app *app);
-/* The scan's last pass, which asks each cell found whose it is. A cell the
-   receiver would not tune to is marked refused and passed over. Beginning
-   returns -1 when that leaves nobody to ask, and a step 1 when it was the
-   last. */
-int lte_whose_begin(struct app *app, double now);
-int lte_whose_step(struct app *app, double now, int have_block);
-/* Put the answer the view has just read in the list as well. */
-void lte_whose_keep_answer(struct app *app);
 
 /* Begin the kept samples again, at the tuning in force. */
 void ring_follow_tuning(struct app *app);

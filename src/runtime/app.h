@@ -21,7 +21,7 @@
 #include "tech/lte_remove.h"
 #include "tech/lte_stats.h"
 #include "tech/lte_mib.h"
-#include "tech/lte_scan.h"
+#include "tech/lte_scan_session.h"
 #include "tech/nr_scan.h"
 #include "tech/nr_watch.h"
 #include "runtime/receiver_lease.h"
@@ -530,60 +530,6 @@ struct srd_view {
  * actually succeeded, which is the difference between a marginal cell and a
  * strong one.
  */
-/* One cell a scan found, and enough about it to be worth listing. */
-/*
- * A walk along a band's channels, looking for a cell at each.
- *
- * It has to tune to every one of them -- see lte_scan.h for why -- so it is
- * slow enough that the reader watches it happen, which is why the results
- * accumulate in a list rather than being replaced, and why the list is what
- * gets picked from rather than a single winner being chosen for them. The GSM
- * scan hands back one ARFCN; this hands back everything it saw.
- */
-/* What a band scan is run for: a carrier to measure against, or to say whose
-   each cell is as well. */
-enum lte_scan_purpose {
-    LTE_SCAN_FOR_CARRIERS,
-    LTE_SCAN_FOR_OPERATORS
-};
-
-struct lte_band_scan {
-    int running;
-    int band;                   /* index into lte_band_at() */
-    int candidate;              /* how far along the order */
-    int total;
-    double step_started;
-    /* When the scan last ran. Calibration, and any other tab, holds it still
-       for as long as it is open. */
-    double last_ran;
-    int settled;                /* past the tuner's settling time */
-    struct lte_scan_looks looks;    /* what this one has said so far */
-    struct lte_found_cell found[LTE_SCAN_MAX_FOUND];
-    int found_count;
-    int selected;               /* the row the reader picked, -1 for none */
-    /*
-     * The confirmation pass, which runs once the sweep has walked the band:
-     * every entry above is revisited and asked again, and one that does not
-     * repeat its identity is dropped. `confirming` says the pass is under
-     * way, `confirm_index` which entry is being revisited, and
-     * `confirm_total` how many there were when it began, and any listed beside
-     * them since -- the list shortens as entries fail, so it cannot be
-     * recovered afterwards, and the caption needs it to say how far along the
-     * pass is.
-     */
-    int confirming;
-    int confirm_index;
-    int confirm_total;
-    int confirm_dropped;
-    /*
-     * The last pass, which asks whose each cell is (lte_whose_runtime.c), when
-     * that is the purpose.
-     */
-    enum lte_scan_purpose purpose;
-    int asking_whose;
-    int whose_index;
-};
-
 struct lte_view {
     int earfcn;                 /* 0 when the tuning is not on the raster */
     /* The decode itself: the cell, its measurements, the run's statistics and
@@ -619,7 +565,9 @@ struct lte_view {
        cal_return_sample_rate the calibration overlay used to need. */
     struct receiver_lease_token lease_token;
 
-    struct lte_band_scan scan;
+    int band_index;             /* the band picked, into view_lte_bands() */
+    /* The walk along that band, and the list a reader picks a cell from. */
+    struct lte_scan_session scan;
 
     /* What the search saw on its way to the numbers, for the charts. */
     struct lte_trace trace;

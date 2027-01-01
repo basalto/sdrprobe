@@ -167,12 +167,16 @@ int calibration_scan_lte(struct app *app, int band_number) {
         lte_scan_begin(app, band_number, LTE_SCAN_FOR_CARRIERS,
                        monotonic_seconds()) < 0) {
         calibration_stop_measuring(app);
-        snprintf(app->cal.status, sizeof(app->cal.status),
-                 "This receiver does not reach LTE band %d", band_number);
+        if (band && app->lte.scan.problem[0])
+            snprintf(app->cal.status, sizeof(app->cal.status), "%s",
+                     app->lte.scan.problem);
+        else
+            snprintf(app->cal.status, sizeof(app->cal.status),
+                     "This receiver does not reach LTE band %d", band_number);
         return -1;
     }
     app->cal.lte_scanning = 1;
-    app->cal.lte_band = app->lte.scan.band;
+    app->cal.lte_band = app->lte.band_index;
     snprintf(app->cal.status, sizeof(app->cal.status),
              "Scanning band %d, about %.0f s for the first pass", band->band,
              lte_scan_first_pass_seconds(band));

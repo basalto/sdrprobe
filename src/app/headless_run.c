@@ -732,6 +732,53 @@ static int nr_scan_report(struct app *app) {
     return stop_acquisition(app) < 0 || failed ? -1 : 0;
 }
 
+/*
+ * See a band scan through to its end. 0 when it got there or was stopped, and
+ * -1, with the reason on stderr, when the samples ended or the receiver would
+ * not go on. What it had found by then stays.
+ */
+static int run_lte_scan(struct app *app) {
+    while (lte_scan_session_running(&app->lte.scan) && !stop_requested()) {
+        struct timespec tick = { 0, 5 * 1000000L };
+        struct slot_snapshot snapshot;
+        double now = monotonic_seconds();
+        int have_new = consume_latest(&app->acq, &snapshot);
+
+        if (have_new)
+            process_block(app, now, scope_requested_fft_size(app));
+        if (snapshot.worker_failed) {
+            fprintf(stderr, "Acquisition failed: %s\n", snapshot.worker_error);
+            return -1;
+        }
+        update_lte_scan(app, now, have_new);
+        if (!have_new)
+            nanosleep(&tick, NULL);
+    }
+    if (!app->lte.scan.problem[0])
+        return 0;
+    fprintf(stderr, "%s\n", app->lte.scan.problem);
+    return -1;
+}
+
+/* The same for a run that wants a band's best carrier, which an unfinished scan
+   does not know. */
+static int scan_for_carrier(struct app *app, int band_number) {
+    if (retune_receiver_at_rate(app, app->applied.frequency_hz,
+                                LTE_SAMPLE_RATE_HZ, app->applied.ppm) < 0) {
+        fprintf(stderr, "Could not start the band scan: %s\n",
+                app->receiver_error);
+        return -1;
+    }
+    if (lte_scan_begin(app, band_number, LTE_SCAN_FOR_CARRIERS,
+                       monotonic_seconds()) < 0) {
+        fprintf(stderr, "Could not start the band scan: %s\n",
+                app->lte.scan.problem[0] ? app->lte.scan.problem
+                                         : "the receiver does not reach it");
+        return -1;
+    }
+    return run_lte_scan(app);
+}
+
 int run_headless(struct app *app) {
     const char *basename;
     const char *technology;
@@ -779,8 +826,7 @@ int run_headless(struct app *app) {
      */
     if (app->options.lte_scan_band) {
         const struct lte_band *band = NULL;
-        double began = monotonic_seconds();
-        int i;
+        int i, failed;
 
         sdr_dsp_init(&app->frame.dsp);
         for (i = 0; i < lte_band_count(); i++)
@@ -788,12 +834,15 @@ int run_headless(struct app *app) {
                 band = lte_band_at(i);
         if (!band || lte_scan_begin(app, app->options.lte_scan_band,
                                     LTE_SCAN_FOR_OPERATORS,
-                                    monotonic_seconds() - began) < 0) {
-            fprintf(stderr, band ? "This receiver does not reach all of LTE "
-                                   "band %d.\n"
-                                 : "LTE band %d is not one this program "
-                                   "knows.\n",
-                    app->options.lte_scan_band);
+                                    monotonic_seconds()) < 0) {
+            if (app->lte.scan.problem[0])
+                fprintf(stderr, "%s\n", app->lte.scan.problem);
+            else
+                fprintf(stderr,
+                        band ? "This receiver does not reach all of LTE "
+                               "band %d.\n"
+                             : "LTE band %d is not one this program knows.\n",
+                        app->options.lte_scan_band);
             stop_acquisition(app);
             return -1;
         }
@@ -808,22 +857,7 @@ int run_headless(struct app *app) {
                "<0|1>... sib24 <read|absent|missed|unlisted> "
                "<hz>/<band>/<khz>... blocks <sib>/<period_ms>... "
                "[more|unread]\n");
-        while (lte_scan_running(app) && !stop_requested()) {
-            struct timespec tick = { 0, 5 * 1000000L };
-            struct slot_snapshot snapshot;
-            double now = monotonic_seconds() - began;
-            int have_new = consume_latest(&app->acq, &snapshot);
-            if (have_new)
-                process_block(app, now, scope_requested_fft_size(app));
-            if (snapshot.worker_failed) {
-                fprintf(stderr, "Acquisition failed: %s\n",
-                        snapshot.worker_error);
-                break;
-            }
-            update_lte_scan(app, now, have_new);
-            if (!have_new)
-                nanosleep(&tick, NULL);
-        }
+        failed = run_lte_scan(app) < 0;
         for (i = 0; i < app->lte.scan.found_count; i++) {
             const struct lte_found_cell *found = &app->lte.scan.found[i];
             printf("cell %u %u %d %d %d %.3f %.3f %s\n", found->earfcn,
@@ -841,9 +875,7 @@ int run_headless(struct app *app) {
                band->band, lte_scan_count(band), app->lte.scan.candidate,
                app->lte.scan.found_count, app->lte.scan.confirm_dropped);
         fflush(stdout);
-        if (stop_acquisition(app) < 0)
-            return -1;
-        return 0;
+        return stop_acquisition(app) < 0 || failed ? -1 : 0;
     }
 
     if (app->options.nr_scan_band)
@@ -884,29 +916,13 @@ int run_headless(struct app *app) {
         if (app->options.lte_chain_band) {
             printf("lte-chain scanning band %d\n", app->options.lte_chain_band);
             fflush(stdout);
-            if (retune_receiver_at_rate(app, app->applied.frequency_hz,
-                                        LTE_SAMPLE_RATE_HZ,
-                                        app->applied.ppm) < 0 ||
-                lte_scan_begin(app, app->options.lte_chain_band,
-                               LTE_SCAN_FOR_CARRIERS,
-                               monotonic_seconds()) != 0) {
-                fprintf(stderr, "Could not start the band scan\n");
-                return -1;
-            }
-            while (lte_scan_running(app) && !stop_requested()) {
-                struct timespec tick = { 0, 5 * 1000000L };
-                struct slot_snapshot snapshot;
-                int have_new = consume_latest(&app->acq, &snapshot);
-                if (have_new)
-                    process_block(app, monotonic_seconds(), scope_requested_fft_size(app));
-                if (snapshot.worker_failed) {
-                    fprintf(stderr, "Acquisition failed: %s\n",
-                            snapshot.worker_error);
-                    return -1;
+            if (scan_for_carrier(app, app->options.lte_chain_band) < 0) {
+                if (app->lte.scan.problem[0]) {
+                    printf("lte-chain-summary blocks 0 cells 0 decoded 0 "
+                           "agreed 0 reason no-tune\n");
+                    fflush(stdout);
                 }
-                update_lte_scan(app, monotonic_seconds(), have_new);
-                if (!have_new)
-                    nanosleep(&tick, NULL);
+                return -1;
             }
             if (app->lte.scan.found_count < 1) {
                 printf("lte-chain-summary blocks 0 cells 0 decoded 0 "
@@ -1228,29 +1244,12 @@ int run_headless(struct app *app) {
              */
             printf("calibrate scanning band %d\n", app->options.calibrate_band);
             fflush(stdout);
-            if (retune_receiver_at_rate(app, app->applied.frequency_hz,
-                                        LTE_SAMPLE_RATE_HZ,
-                                        app->applied.ppm) < 0 ||
-                lte_scan_begin(app, app->options.calibrate_band,
-                               LTE_SCAN_FOR_CARRIERS,
-                               monotonic_seconds()) != 0) {
-                fprintf(stderr, "Could not start the band scan\n");
-                return -1;
-            }
-            while (lte_scan_running(app) && !stop_requested()) {
-                struct timespec tick = { 0, 5 * 1000000L };
-                struct slot_snapshot snapshot;
-                int have_new = consume_latest(&app->acq, &snapshot);
-                if (have_new)
-                    process_block(app, monotonic_seconds() - began, scope_requested_fft_size(app));
-                if (snapshot.worker_failed) {
-                    fprintf(stderr, "Acquisition failed: %s\n",
-                            snapshot.worker_error);
-                    return -1;
+            if (scan_for_carrier(app, app->options.calibrate_band) < 0) {
+                if (app->lte.scan.problem[0]) {
+                    printf("calibrate-result locked 0 reason no-tune\n");
+                    fflush(stdout);
                 }
-                update_lte_scan(app, monotonic_seconds(), have_new);
-                if (!have_new)
-                    nanosleep(&tick, NULL);
+                return -1;
             }
             if (app->lte.scan.found_count < 1) {
                 printf("calibrate-result locked 0 reason no-cell\n");

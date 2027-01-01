@@ -231,8 +231,8 @@ static void test_a_row_says_whose_it_is(void) {
     lte.scan.purpose = LTE_SCAN_FOR_OPERATORS;
     m = build(796000000u);
     check_str("one that was stopped", m.found[0].operators, "not asked");
-    lte.scan.running = lte.scan.asking_whose = 1;
-    lte.scan.whose_index = 1;
+    lte.scan.phase = LTE_SCAN_WHOSE;
+    lte.scan.entry = 1;
     m = build(796000000u);
     check_str("one under way", m.found[0].operators, "still to be asked");
     check_str("and how far it is", m.scan_progress,
@@ -287,7 +287,7 @@ static void test_an_empty_table_says_why(void) {
     check_str("looked at, and everything withdrawn", m.scan_note,
               "Nothing held up: every candidate failed its second look.");
 
-    lte.scan.running = 1;
+    lte.scan.phase = LTE_SCAN_SWEEP;
     m = build(796000000u);
     check_str("still going", m.scan_note, "Looking...");
     check_true("and the progress line is empty without a band",
@@ -295,12 +295,22 @@ static void test_an_empty_table_says_why(void) {
 
     /* The confirmation pass counts its own entries, because the sweep's line
        would sit at 100% and read as a scan that had hung. */
-    lte.scan.confirming = 1;
-    lte.scan.confirm_index = 2;
+    lte.scan.phase = LTE_SCAN_CONFIRM;
+    lte.scan.entry = 2;
     lte.scan.confirm_total = 9;
     m = build(796000000u);
     check_str("the pass says where it is", m.scan_progress,
               "confirming 6 of 9   3 dropped");
+
+    /* Ended by the receiver, which is neither of those, and is said beside
+       whatever had been found. */
+    lte.scan.phase = LTE_SCAN_IDLE;
+    strcpy(lte.scan.problem, "The receiver would not tune to 796.0 MHz: no");
+    m = build(796000000u);
+    check_str("why it ended", m.scan_note, lte.scan.problem);
+    lte.scan.found_count = 1;
+    m = build(796000000u);
+    check_str("with cells in the list too", m.scan_note, lte.scan.problem);
 }
 
 /*
@@ -398,7 +408,7 @@ static void test_the_scan_says_what_it_would_cost(void) {
               "300 channels; about 40 s for the first pass, 170 s for all "
               "of them");
 
-    lte.scan.running = 1;
+    lte.scan.phase = LTE_SCAN_SWEEP;
     m = build(796000000u);
     check_str("silent while one is running", m.scan_cost, "");
 }
@@ -564,7 +574,7 @@ static void test_the_cells_of_the_carrier(void) {
               "Measured with cell 59 taken out.");
     m = build(801000000u);
     check_int("a list is about one carrier", m.here_count, 0);
-    lte.scan.running = 1;
+    lte.scan.phase = LTE_SCAN_SWEEP;
     m = build(796000000u);
     check_int("and a scan is on none", m.here_count, 0);
 }

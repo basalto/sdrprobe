@@ -143,7 +143,7 @@ int decode_lte_read_again(struct app *app, char *error, size_t cap) {
 
     if (!view_is_up(app, DECODE_LTE, "LTE", error, cap))
         return -1;
-    if (app->lte.scan.running) {
+    if (lte_scan_session_running(&app->lte.scan)) {
         snprintf(error, cap, "a band scan is running; stop it first");
         return -1;
     }
@@ -169,7 +169,7 @@ int decode_lte_read_again(struct app *app, char *error, size_t cap) {
 int decode_lte_select(struct app *app, int row, char *error, size_t cap) {
     if (!view_is_up(app, DECODE_LTE, "LTE", error, cap))
         return -1;
-    if (app->lte.scan.running) {
+    if (lte_scan_session_running(&app->lte.scan)) {
         snprintf(error, cap, "a band scan is running; stop it first");
         return -1;
     }
@@ -183,7 +183,7 @@ int decode_lte_cell(struct app *app, int pci, char *error, size_t cap) {
 
     if (!view_is_up(app, DECODE_LTE, "LTE", error, cap))
         return -1;
-    if (app->lte.scan.running) {
+    if (lte_scan_session_running(&app->lte.scan)) {
         snprintf(error, cap, "a band scan is running; stop it first");
         return -1;
     }

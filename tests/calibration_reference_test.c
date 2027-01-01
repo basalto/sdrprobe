@@ -55,7 +55,7 @@ void gsm_scan_stop(struct app *a) { a->bandscan.running = 0; }
 static int resumed;
 int gsm_resume_inspecting(struct app *a) { (void)a; return ++resumed; }
 
-void scan_stop(struct app *a) { a->lte.scan.running = 0; }
+void scan_stop(struct app *a) { a->lte.scan.phase = LTE_SCAN_IDLE; }
 
 int calibration_borrow(struct app *a, int *acquired) {
     (void)a;
@@ -87,8 +87,8 @@ int lte_scan_begin(struct app *a, int band, enum lte_scan_purpose purpose,
               LTE_SCAN_FOR_CARRIERS);
     if (band != 20)
         return -1;
-    a->lte.scan.running = 1;
-    a->lte.scan.band = 4;
+    a->lte.scan.phase = LTE_SCAN_SWEEP;
+    a->lte.band_index = 4;
     return 0;
 }
 
@@ -161,12 +161,19 @@ static void test_scans_give_way_to_each_other(void) {
     check_int("on LTE's rate", (int)app.applied.sample_rate_hz,
               LTE_SAMPLE_RATE_HZ);
     check_int("stop", calibration_stop_measuring(&app), 0);
-    check_int("ends the walk", app.lte.scan.running || app.cal.lte_scanning,
+    check_int("ends the walk",
+              lte_scan_session_running(&app.lte.scan) || app.cal.lte_scanning,
               0);
     check_int("gives the rate back", (int)app.applied.sample_rate_hz, 2000000);
 }
 
 static void test_a_refusal_keeps_nothing(void) {
+    begin();
+    strcpy(app.lte.scan.problem, "what an earlier scan said");
+    check_int("no such band", calibration_scan_lte(&app, 99), -1);
+    check_str("is not what went wrong before", app.cal.status,
+              "This receiver does not reach LTE band 99");
+
     begin();
     check_int("a band out of reach", calibration_scan_lte(&app, 3), -1);
     check_str("is named", app.cal.status,

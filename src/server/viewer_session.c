@@ -408,12 +408,11 @@ static int viewer_session_handle_command(void *ctx, const struct viewer_command 
         if (cmd->scan == VIEWER_SCAN_NR)
             return decode_nr_scan(app, error, error_cap);
         if (cmd->scan == VIEWER_SCAN_LTE) {
-            /* scan_start() returns -1 without a receiver or without a band
-               picked; `app->lte.scan.status` is not a thing, so the message is
-               this layer's. */
+            /* Without a receiver or a band there is no scan to say why. */
             if (scan_start(app, LTE_SCAN_FOR_OPERATORS, now) < 0) {
-                snprintf(error, error_cap, "%s",
-                         "an LTE band scan needs a live receiver and a band");
+                snprintf(error, error_cap, "%s", app->lte.scan.problem[0]
+                         ? app->lte.scan.problem
+                         : "an LTE band scan needs a live receiver and a band");
                 return -1;
             }
             return 0;
@@ -1065,7 +1064,7 @@ int viewer_session_run(struct app *app) {
                         lte_scan_first_pass_seconds(lte_band);
                     lte_ctx.scan_all_seconds = lte_scan_seconds(lte_band);
                 }
-                if (lte_band && app->lte.scan.running)
+                if (lte_band && app->lte.scan.phase == LTE_SCAN_SWEEP)
                     lte_earfcn_downlink_hz(
                         lte_scan_candidate(lte_band,
                                            app->lte.scan.candidate),

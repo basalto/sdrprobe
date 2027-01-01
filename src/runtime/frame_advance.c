@@ -45,7 +45,7 @@ int frame_advance(struct app *app, struct slot_snapshot *snapshot, double now,
            when a block arrives: most of its time is spent waiting for the
            tuner to settle, and nothing arrives worth having then. */
         update_lte_scan(app, now, have_new);
-        if (have_new && !app->lte.scan.running)
+        if (have_new && !lte_scan_session_running(&app->lte.scan))
             update_lte(app, now);
         else if (!have_new)
             lte_sib1_unstick(app);
