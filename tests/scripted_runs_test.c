@@ -135,42 +135,55 @@ static void gps_with_a_fix(void) {
 
 /* At the rate options.c gives it. */
 static void as_lte_scan(void) {
+    app.options.run = RUN_LTE_SCAN;
     app.options.lte_scan_band = 20;
     app.applied.sample_rate_hz = (uint32_t)LTE_SAMPLE_RATE_HZ;
 }
-static void as_nr_scan(void) { app.options.nr_scan_band = 78; }
+static void as_nr_scan(void) {
+    app.options.run = RUN_NR_SCAN;
+    app.options.nr_scan_band = 78;
+}
 
 static void as_lte_chain(void) {
+    app.options.run = RUN_LTE_CHAIN;
     app.options.lte_chain = 1;
     app.options.earfcn = 6200;
     app.options.lte_chain_seconds = 20.0;
 }
 
 static void as_lte_chain_band(void) {
+    app.options.run = RUN_LTE_CHAIN;
     app.options.lte_chain = 1;
     app.options.lte_chain_band = 20;
 }
 
 static void as_calibrate_gsm(void) {
+    app.options.run = RUN_CALIBRATE;
     app.options.calibrate = CALIBRATE_GSM;
     app.options.arfcn = 69;
     app.options.calibrate_seconds = 20.0;
 }
 
-static void as_calibrate_auto(void) { app.options.calibrate = CALIBRATE_AUTO; }
+static void as_calibrate_auto(void) {
+    app.options.run = RUN_CALIBRATE;
+    app.options.calibrate = CALIBRATE_AUTO;
+}
 
 static void as_calibrate_band(void) {
+    app.options.run = RUN_CALIBRATE;
     app.options.calibrate = CALIBRATE_LTE;
     app.options.calibrate_band = 20;
 }
 
 static void as_calibrate_gps(void) {
+    app.options.run = RUN_CALIBRATE;
     app.options.calibrate = CALIBRATE_GPS;
     app.options.calibrate_seconds = 20.0;
     gps_with_a_fix();
 }
 
 static void as_survey(void) {
+    app.options.run = RUN_SURVEY;
     app.options.survey_report = 1;
     app.options.survey_seen = 1;
     app.options.survey_from_hz = 88000000;

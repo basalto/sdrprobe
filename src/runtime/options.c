@@ -350,6 +350,44 @@ static int flag_gone_with_window(const char *option) {
     return 0;
 }
 
+/* Which run was asked for: one, or a refusal that names the second. */
+static int settle_run(struct options *options) {
+    const struct {
+        const char *name;
+        int asked;
+        enum scripted_run run;
+    } runs[] = {
+        { "--decode", options->decode, RUN_ACQUIRE },
+        { "--survey", options->survey_report, RUN_SURVEY },
+        { "--calibrate", options->calibrate != 0, RUN_CALIBRATE },
+        { "--lte-chain", options->lte_chain, RUN_LTE_CHAIN },
+        { "--lte-scan", options->lte_scan_band, RUN_LTE_SCAN },
+        { "--nr-scan", options->nr_scan_band, RUN_NR_SCAN }
+    };
+    const char *first = NULL;
+    size_t i;
+
+    for (i = 0; i < sizeof(runs) / sizeof(runs[0]); i++) {
+        if (!runs[i].asked)
+            continue;
+        if (options->command != COMMAND_HEADLESS) {
+            snprintf(options->refusal, sizeof(options->refusal),
+                     "%s prints what it finds and needs \"headless\" first",
+                     runs[i].name);
+            return -1;
+        }
+        if (first) {
+            snprintf(options->refusal, sizeof(options->refusal),
+                     "%s and %s are each a run of their own; ask for one",
+                     first, runs[i].name);
+            return -1;
+        }
+        first = runs[i].name;
+        options->run = runs[i].run;
+    }
+    return 0;
+}
+
 int parse_options(int argc, char **argv, struct options *options) {
     int headless;
     int frequency_seen = 0;
@@ -539,8 +577,8 @@ int parse_options(int argc, char **argv, struct options *options) {
 
             if (options->serve_bind_kind != SERVE_BIND_LOOPBACK ||
                 i + 1 >= argc) {
-                snprintf(options->serve_bind_error,
-                        sizeof(options->serve_bind_error),
+                snprintf(options->refusal,
+                        sizeof(options->refusal),
                         "--serve-bind needs a value (\"any\" or an IPv4 "
                         "address), and only once");
                 return -1;
@@ -554,8 +592,8 @@ int parse_options(int argc, char **argv, struct options *options) {
                 options->serve_bind_addr = ntohl(parsed.s_addr);
             } else {
                 /* neither "any" nor a parseable IPv4 address */
-                snprintf(options->serve_bind_error,
-                        sizeof(options->serve_bind_error),
+                snprintf(options->refusal,
+                        sizeof(options->refusal),
                         "--serve-bind \"%.90s\" is neither \"any\" nor a "
                         "parseable IPv4 address",
                         options->serve_bind_text);
@@ -574,8 +612,8 @@ int parse_options(int argc, char **argv, struct options *options) {
             size_t token_len;
 
             if (options->serve_token || i + 1 >= argc) {
-                snprintf(options->serve_bind_error,
-                        sizeof(options->serve_bind_error),
+                snprintf(options->refusal,
+                        sizeof(options->refusal),
                         "--serve-token needs a value, and only once");
                 return -1;
             }
@@ -584,8 +622,8 @@ int parse_options(int argc, char **argv, struct options *options) {
             if (token_len < 8 || token_len > 128) {
                 /* too short to be a secret, or too long for the fixed
                    buffers a printed URL uses */
-                snprintf(options->serve_bind_error,
-                        sizeof(options->serve_bind_error),
+                snprintf(options->refusal,
+                        sizeof(options->refusal),
                         "--serve-token must be 8-128 characters (got %zu)",
                         token_len);
                 return -1;
@@ -593,8 +631,8 @@ int parse_options(int argc, char **argv, struct options *options) {
             for (p = options->serve_token; *p; p++)
                 if (!((*p >= 'a' && *p <= 'z') || (*p >= 'A' && *p <= 'Z') ||
                       (*p >= '0' && *p <= '9') || *p == '-' || *p == '_')) {
-                    snprintf(options->serve_bind_error,
-                            sizeof(options->serve_bind_error),
+                    snprintf(options->refusal,
+                            sizeof(options->refusal),
                             "--serve-token may only contain letters, "
                             "digits, - or _ (found '%c')", *p);
                     return -1;
@@ -787,7 +825,7 @@ int parse_options(int argc, char **argv, struct options *options) {
      */
     if (options->serve && options->serve_bind_kind != SERVE_BIND_LOOPBACK &&
         !options->serve_token && !options->serve_allow_no_token) {
-        snprintf(options->serve_bind_error, sizeof(options->serve_bind_error),
+        snprintf(options->refusal, sizeof(options->refusal),
                 "--serve-bind beyond loopback requires --serve-token, or "
                 "--no-token to say explicitly that none is wanted "
                 "(ADR-0027's 2026-09-17 amendment)");
@@ -797,11 +835,13 @@ int parse_options(int argc, char **argv, struct options *options) {
        contradiction, not a preference between them -- refused rather
        than silently letting one win. */
     if (options->serve_token && options->serve_allow_no_token) {
-        snprintf(options->serve_bind_error, sizeof(options->serve_bind_error),
+        snprintf(options->refusal, sizeof(options->refusal),
                 "--serve-token and --no-token contradict each other");
         return -1;
     }
 
+    if (settle_run(options) < 0)
+        return -1;
     if (options->file_path && options->gain_seen)
         return -1;
     if (options->file_path && device_seen)
@@ -827,24 +867,6 @@ int parse_options(int argc, char **argv, struct options *options) {
     if ((options->lte_chain_band || options->lte_chain_seconds > 0.0) &&
         !options->lte_chain)
         return -1;
-    /* Its own run, like the calibration and the survey. */
-    if (options->lte_chain && (options->calibrate || options->survey_seen ||
-                               options->decode || options->lte_scan_band))
-        return -1;
-    /*
-     * Serving is its own run too, chosen over the same one-shot headless
-     * modes `lte_chain` and `calibrate` already refuse to share -- one
-     * process, one stdout, one thing to be doing. `--survey`
-     * (`survey_report`) is exactly that kind of one-shot run --
-     * `survey_report_run()` sweeps, prints and exits -- and stays refused
-     * here for the same reason.
-     * `--survey-range` is not in this list: the Survey tab sweeps it
-     * (`view_survey_enter()`).
-     */
-    if (options->serve && (options->calibrate || options->survey_report ||
-                           options->decode || options->lte_scan_band ||
-                           options->lte_chain))
-        return -1;
     /*
      * A calibration needs to know what to point at: an ARFCN for GSM, and for
      * LTE either an EARFCN or a band to find one in.
@@ -860,12 +882,6 @@ int parse_options(int argc, char **argv, struct options *options) {
         return -1;
     if (options->calibrate_seconds > 0.0 && !options->calibrate)
         return -1;
-    /* And it is a run of its own, not something to bolt onto a sweep or a
-       decode. */
-    if (options->calibrate &&
-        (options->survey_seen || options->decode || options->lte_scan_band))
-        return -1;
-
     /* Saving is saving a sweep, so there has to be one. */
     if (options->survey_save && !options->survey_report)
         return -1;
@@ -884,36 +900,18 @@ int parse_options(int argc, char **argv, struct options *options) {
         return -1;
     if (options->earfcn && options->arfcn)
         return -1;
-    /* Looping is a property of playback, and decoding needs to know which
-       decoder to run: --technology names it, and --arfcn implies GSM. */
+    /* Looping is a property of playback. */
     if (options->play_once && !options->file_path)
         return -1;
-    if (options->decode && !headless)
-        return -1;
-    /* A headless survey prints candidates; a headless decode prints messages.
-       Asking for both leaves two things interleaved on one stdout. */
-    if (options->survey_report && !headless)
-        return -1;
-    if (options->survey_report && options->decode)
-        return -1;
-    /* A scan walks the band and prints what it found; a decode prints
-       messages from one tuning. Asking for both interleaves two things on one
-       stdout, and the scan is retuning under the decode's feet besides. */
-    if (options->lte_scan_band && !headless)
-        return -1;
-    if (options->lte_scan_band && (options->decode || options->survey_report))
-        return -1;
-    /* And it needs a receiver: a capture holds one tuning. */
+    /* A band scan needs a receiver: a capture holds one tuning. */
     if (options->lte_scan_band && options->file_path)
         return -1;
     if (options->lte_scan_band && (options->earfcn || frequency_seen))
         return -1;
-    /* A run of its own too. A capture will do, being one tuning of the band. */
+    /* A capture will do for this one, being one tuning of the band. */
     if (options->nr_scan_band) {
-        if (!headless || options->decode || options->survey_report ||
-            options->lte_scan_band || options->lte_chain ||
-            options->calibrate || options->earfcn || options->arfcn ||
-            options->technology || options->record_seconds > 0.0)
+        if (options->earfcn || options->arfcn || options->technology ||
+            options->record_seconds > 0.0)
             return -1;
         /* It sets a receiver's tuning and rate itself. */
         if (!options->file_path && (frequency_seen || sample_rate_seen))

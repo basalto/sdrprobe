@@ -95,6 +95,17 @@ enum device_driver {
     DEVICE_DRIVER_SOAPY
 };
 
+/* What `headless` does. One to a command line: each has the receiver and
+   stdout to itself. */
+enum scripted_run {
+    RUN_ACQUIRE = 0,        /* decode, record, or neither */
+    RUN_SURVEY,
+    RUN_CALIBRATE,
+    RUN_LTE_CHAIN,
+    RUN_LTE_SCAN,
+    RUN_NR_SCAN
+};
+
 struct options {
     uint32_t frequency;
     uint32_t sample_rate;
@@ -106,6 +117,7 @@ struct options {
     int ppm_seen;
 
     enum start_command command;
+    enum scripted_run run;
     /* A flag that went with the window, when that is why the line was
        refused; NULL otherwise. */
     const char *gone_option;
@@ -180,16 +192,9 @@ struct options {
        and then also declaring "no token" is a contradiction this ought
        to catch rather than quietly pick a side of. */
     int serve_allow_no_token;
-    /* Which clause refused --serve-bind or --serve-token, if either did:
-       empty ("") ordinarily, since a plain `struct options` memset to
-       zero already makes it so. Unlike every other flag combination's
-       refusal, this one names its own reason -- the same exception
-       `unknown_command` already is, and for the same stated reason
-       (main()'s own comment): a bad address or a token that fails one
-       specific, nameable rule is not "a bad flag or a bad combination"
-       the usage text already answers, it is a rule this flag alone has
-       that a first-time reader has no way to guess at from the dump. */
-    char serve_bind_error[160];
+    /* Why the line was refused, for a rule the usage text does not spell out.
+       Empty for a bad flag or a bad value, which it does. */
+    char refusal[160];
     /* A scripted, one-shot retune during a --serve session, for exercising
        the tuning generation without a Viewer command -- retuning from the
        wire is ticket 06's, not this one's. 0 seconds means disabled. */

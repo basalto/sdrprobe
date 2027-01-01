@@ -1461,17 +1461,20 @@ int run_headless(struct app *app) {
     if (app->options.serve)
         return finish_run(app, viewer_session_run(app) < 0);
     sdr_dsp_init(&app->frame.dsp);
-    if (app->options.lte_scan_band)
+    switch (app->options.run) {
+    case RUN_LTE_SCAN:
         return lte_scan_report(app);
-    if (app->options.nr_scan_band)
+    case RUN_NR_SCAN:
         return nr_scan_report(app);
-    if (app->options.lte_chain)
+    case RUN_LTE_CHAIN:
         return lte_chain_report(app);
-    if (app->options.calibrate == CALIBRATE_GPS)
-        return calibrate_on_gps(app);
-    if (app->options.calibrate)
-        return calibrate_report(app);
-    if (app->options.survey_report)
+    case RUN_CALIBRATE:
+        return app->options.calibrate == CALIBRATE_GPS ? calibrate_on_gps(app)
+                                                       : calibrate_report(app);
+    case RUN_SURVEY:
         return finish_run(app, survey_report_run(app) < 0);
+    case RUN_ACQUIRE:
+        break;
+    }
     return acquire(app, started, recording_started);
 }
