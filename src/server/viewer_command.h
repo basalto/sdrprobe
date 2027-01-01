@@ -223,14 +223,8 @@ enum viewer_setting {
  * The screens `view <name>` can ask for -- `view` names the screen, which is
  * the whole of what a command is for.
  *
- * This said "a third is one more name and one more `set_tab()` branch", and
- * the third turned out not to be. FM is not a tab: it is the Decode tab with
- * `DECODE_FM` chosen, so reaching it is a `set_decode()` *and* a `set_tab()`,
- * in that order since switching the tab first enters whichever decode kind is
- * already recorded and leaves it again on the way past. A screen name here is
- * therefore a name for a *destination*, not for a member of `enum active_tab`,
- * and the four decode views still to come (ticket 07) are each one more name
- * and one more line of that mapping.
+ * A screen name is a name for a *destination*, not for a member of `enum
+ * active_tab`: a decode view is the Decode tab with that view chosen.
  */
 enum viewer_screen {
     VIEWER_SCREEN_SCOPE = 0,
@@ -313,6 +307,9 @@ struct viewer_command {
  */
 int viewer_command_parse(const char *line, size_t len, struct viewer_command *out,
                          char *error, size_t error_cap);
+
+/* The word `view` takes for a screen. */
+const char *viewer_screen_name(enum viewer_screen screen);
 
 /*
  * Whether a command may move the receiver, or change which screen holds it.

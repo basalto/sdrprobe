@@ -27,6 +27,7 @@
 #include "runtime/options.h"
 #include "runtime/runtime.h"
 #include "core/sdr_dsp.h"
+#include "model/receiver_view_model.h"
 #include "tech/tetra_dsp.h"
 #include "tech/tetra_sync.h"
 #include "runtime/version.h"
@@ -1357,20 +1358,11 @@ static int calibrate_report(struct app *app) {
                                why == STARTUP_REASON_NO_TUNE);
 }
 
+/* Mode S where none is named. */
 static enum decode_kind decoder_named(const char *technology) {
-    static const struct {
-        const char *name;
-        enum decode_kind decoder;
-    } decoders[] = {
-        { "gsm", DECODE_GSM }, { "lte", DECODE_LTE }, { "fm", DECODE_FM },
-        { "tetra", DECODE_TETRA }, { "srd", DECODE_SRD },
-    };
-    size_t i;
+    int kind = decode_kind_named(technology);
 
-    for (i = 0; technology && i < sizeof(decoders) / sizeof(decoders[0]); i++)
-        if (strcmp(technology, decoders[i].name) == 0)
-            return decoders[i].decoder;
-    return DECODE_ADSB;
+    return kind < 0 ? DECODE_ADSB : (enum decode_kind)kind;
 }
 
 struct acquire_run {

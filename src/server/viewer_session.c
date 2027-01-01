@@ -185,20 +185,14 @@ static int viewer_session_handle_command(void *ctx, const struct viewer_command 
     }
     case VIEWER_COMMAND_VIEW:
         /*
-         * `set_tab()` and `set_decode()` are the one way a screen is changed.
          * `monotonic_seconds()` rather than a `now` threaded in from the
          * caller: this handler runs from inside `viewer_link_poll()`, at a
          * moment between blocks that frame_advance()'s own `now` does not
          * reach.
-         *
-         * The decode kind is set *before* the tab: switching to the Decode tab
-         * first enters whichever kind is already recorded and then leaves it
-         * again on the way to the one asked for, retuning twice.
-         * `set_decode()` off the Decode tab only records the choice, which is
-         * exactly what is wanted here.
          */
         {
             double now = monotonic_seconds() - viewer_session_started_at;
+            int kind;
 
             /*
              * Leaving for a tab puts the overlays away. Left up, a visit to
@@ -216,41 +210,12 @@ static int viewer_session_handle_command(void *ctx, const struct viewer_command 
                                "back");
                 return -1;
             }
-            switch (cmd->screen) {
+            kind = decode_kind_named(viewer_screen_name(cmd->screen));
+            if (kind >= 0)
+                show_decode(app, kind, now);
+            else switch (cmd->screen) {
             case VIEWER_SCREEN_SURVEY:
                 set_tab(app, TAB_SURVEY, now);
-                break;
-            case VIEWER_SCREEN_FM:
-                set_decode(app, DECODE_FM, now);
-                set_tab(app, TAB_DECODE, now);
-                /* Back from a calibration that ended a scan, the tab has not
-                   changed and nothing else would begin it again. */
-                if (app->fm.scan_cut_short)
-                    enter_fm(app, now);
-                break;
-            case VIEWER_SCREEN_GSM:
-                set_decode(app, DECODE_GSM, now);
-                set_tab(app, TAB_DECODE, now);
-                break;
-            case VIEWER_SCREEN_ADSB:
-                set_decode(app, DECODE_ADSB, now);
-                set_tab(app, TAB_DECODE, now);
-                break;
-            case VIEWER_SCREEN_TETRA:
-                set_decode(app, DECODE_TETRA, now);
-                set_tab(app, TAB_DECODE, now);
-                break;
-            case VIEWER_SCREEN_SRD:
-                set_decode(app, DECODE_SRD, now);
-                set_tab(app, TAB_DECODE, now);
-                break;
-            case VIEWER_SCREEN_LTE:
-                set_decode(app, DECODE_LTE, now);
-                set_tab(app, TAB_DECODE, now);
-                break;
-            case VIEWER_SCREEN_NR:
-                set_decode(app, DECODE_NR, now);
-                set_tab(app, TAB_DECODE, now);
                 break;
             /*
              * The overlays are opened rather than tabbed to, because that is

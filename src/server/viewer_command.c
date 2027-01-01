@@ -43,6 +43,15 @@ static const struct {
     { "calibration", VIEWER_SCREEN_CALIBRATION }
 };
 
+const char *viewer_screen_name(enum viewer_screen screen) {
+    size_t i;
+
+    for (i = 0; i < sizeof(viewer_screens) / sizeof(viewer_screens[0]); i++)
+        if (viewer_screens[i].screen == screen)
+            return viewer_screens[i].name;
+    return NULL;
+}
+
 /*
  * The Settings fields `set` can name, and what each accepts.
  *

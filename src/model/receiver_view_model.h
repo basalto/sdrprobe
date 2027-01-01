@@ -125,6 +125,11 @@ struct receiver_view_model {
     float waterfall_top_dbfs;
 };
 
+/* What a decode view is called, on the link and on the command line, and the
+   view of that name. NULL and -1 when there is none. */
+const char *decode_kind_name(int kind);
+int decode_kind_named(const char *name);
+
 /*
  * Tab plus decode kind as the one name above. Exposed so a check can walk
  * every screen without building a receiver or a `struct app`.

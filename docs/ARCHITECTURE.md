@@ -81,7 +81,8 @@ flowchart TD
     command --> serve
     serve --> runtimes[*_runtime.c<br/>one per area]
     serve --> advance[frame_advance.c<br/>what each block advances]
-    advance --> runtimes
+    advance --> decodeView[decode_view.c<br/>a row for each decode view]
+    decodeView --> runtimes
 
     runtimes --> surveySession[survey_session]
     runtimes --> startupSession[startup_session<br/>calibration]

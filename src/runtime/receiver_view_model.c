@@ -11,21 +11,28 @@
 #include "runtime/version.h"
 #include "core/device_profile.h"
 
-/*
- * The screen names, in `enum decode_kind`'s own order -- the table is
- * indexed by that enum, so the two agree or nothing does.
- */
 static const char *const decode_screens[] = {
-    "fm", "adsb", "gsm", "lte", "nr", "tetra", "srd"
+    [DECODE_FM] = "fm", [DECODE_ADSB] = "adsb", [DECODE_GSM] = "gsm",
+    [DECODE_LTE] = "lte", [DECODE_NR] = "nr", [DECODE_TETRA] = "tetra",
+    [DECODE_SRD] = "srd"
 };
 
-#define DECODE_SCREEN_COUNT \
-    ((int)(sizeof(decode_screens) / sizeof(decode_screens[0])))
+_Static_assert(sizeof(decode_screens) / sizeof(decode_screens[0]) ==
+                   DECODE_KIND_COUNT,
+               "every decode view has a name");
 
-/* Extending or reordering `enum decode_kind` without touching the table is a
-   build error, not a screen that comes back named as its neighbour. */
-typedef char decode_screens_match_the_enum
-    [(DECODE_SRD + 1 == DECODE_SCREEN_COUNT) ? 1 : -1];
+const char *decode_kind_name(int kind) {
+    return kind >= 0 && kind < DECODE_KIND_COUNT ? decode_screens[kind] : NULL;
+}
+
+int decode_kind_named(const char *name) {
+    int kind;
+
+    for (kind = 0; name && kind < DECODE_KIND_COUNT; kind++)
+        if (strcmp(name, decode_screens[kind]) == 0)
+            return kind;
+    return -1;
+}
 
 /*
  * Tab plus decode kind, as the one name a reader needs. On the Decode tab the
@@ -55,8 +62,7 @@ void receiver_screen_name(char *out, size_t size, int tab, int decode,
     if (tab == TAB_SURVEY)
         name = "survey";
     else if (tab == TAB_DECODE)
-        name = (decode >= 0 && decode < DECODE_SCREEN_COUNT)
-                   ? decode_screens[decode] : "decode";
+        name = decode_kind_name(decode) ? decode_kind_name(decode) : "decode";
     snprintf(out, size, "%s", name);
 }
 

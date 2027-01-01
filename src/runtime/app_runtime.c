@@ -15,6 +15,7 @@
 
 #include "runtime/app.h"
 #include "core/capture_sidecar.h"
+#include "runtime/decode_view.h"
 #include "runtime/debug_log.h"
 #include "core/device_profile.h"
 #include "runtime/frame_advance.h"
@@ -719,83 +720,45 @@ int retune_receiver(struct app *app, uint32_t frequency, double ppm) {
     return result;
 }
 
-/* Switch tabs. The GSM decode view retunes the receiver, so leaving the Decode
-   tab (while on the GSM view) restores tuning. Calibration is a separate global
-   overlay (a button), not a tab, so tabs do not touch it. */
+/* Switch tabs. The view being left gives the receiver back before the next one
+   takes it. Settings and Calibration are overlays and not tabs (ADR-0008);
+   Settings is put away here. */
 void set_tab(struct app *app, int new_tab, double now) {
     if (new_tab == (int)app->tab)
         return;
-    if (app->tab == TAB_DECODE && app->decode == DECODE_GSM)
-        leave_gsm(app);
-    if (app->tab == TAB_DECODE && app->decode == DECODE_FM)
-        leave_fm(app);
-    if (app->tab == TAB_DECODE && app->decode == DECODE_LTE)
-        leave_lte(app);
-    if (app->tab == TAB_DECODE && app->decode == DECODE_NR)
-        leave_nr(app);
-    if (app->tab == TAB_DECODE && app->decode == DECODE_SRD)
-        leave_srd(app);
-    if (app->tab == TAB_DECODE && app->decode == DECODE_ADSB)
-        leave_adsb(app);
-    /* Leaving the survey puts the receiver back where it was before a sweep
-       walked it away. */
+    decode_view_leave(app);
     if (app->tab == TAB_SURVEY)
         view_survey_leave(app);
     app->set.open = 0;
     app->tab = new_tab;
     if (new_tab == TAB_SURVEY)
         view_survey_enter(app, now);
-    if (new_tab == TAB_DECODE && app->decode == DECODE_GSM)
-        enter_gsm(app);
-    if (new_tab == TAB_DECODE && app->decode == DECODE_FM)
-        enter_fm(app, now);
-    if (new_tab == TAB_DECODE && app->decode == DECODE_LTE)
-        enter_lte(app);
-    if (new_tab == TAB_DECODE && app->decode == DECODE_NR)
-        enter_nr(app);
-    if (new_tab == TAB_DECODE && app->decode == DECODE_SRD)
-        enter_srd(app);
-    if (new_tab == TAB_DECODE && app->decode == DECODE_ADSB)
-        enter_adsb(app);
+    decode_view_enter(app, now);
 }
 
 /*
- * Switch the Decode sub-view. Entering and leaving GSM retunes the receiver,
- * so it happens only when that view is the one on screen: called from the
- * Scope tab -- which is how the startup flags and the survey's handoff both
- * reach it -- this records the choice and leaves the tuning to the set_tab
- * that follows. Doing it here as well would enter the GSM view twice and
- * retune twice on the way in.
+ * Switch the Decode sub-view. Off the Decode tab -- which is how the startup
+ * flags and the survey's handoff both reach it -- this records the choice and
+ * leaves the receiver to the set_tab that follows, or the view would be entered
+ * twice on the way in.
  */
 void set_decode(struct app *app, int kind, double now) {
-    int showing = app->tab == TAB_DECODE;
     if (kind == (int)app->decode)
         return;
-    if (showing && app->decode == DECODE_GSM)
-        leave_gsm(app);
-    if (showing && app->decode == DECODE_FM)
-        leave_fm(app);
-    if (showing && app->decode == DECODE_LTE)
-        leave_lte(app);
-    if (showing && app->decode == DECODE_NR)
-        leave_nr(app);
-    if (showing && app->decode == DECODE_SRD)
-        leave_srd(app);
-    if (showing && app->decode == DECODE_ADSB)
-        leave_adsb(app);
+    decode_view_leave(app);
     app->decode = kind;
-    if (showing && kind == DECODE_GSM)
-        enter_gsm(app);
-    if (showing && kind == DECODE_LTE)
-        enter_lte(app);
-    if (showing && kind == DECODE_NR)
-        enter_nr(app);
-    if (showing && kind == DECODE_FM)
+    decode_view_enter(app, now);
+}
+
+void show_decode(struct app *app, int kind, double now) {
+    /* The choice first: entering the tab on the old one would enter that and
+       then leave it, retuning twice. */
+    set_decode(app, kind, now);
+    set_tab(app, TAB_DECODE, now);
+    /* Back from a calibration that ended a scan, the tab has not changed and
+       nothing else would begin it again. */
+    if (app->decode == DECODE_FM && app->fm.scan_cut_short)
         enter_fm(app, now);
-    if (showing && kind == DECODE_SRD)
-        enter_srd(app);
-    if (showing && kind == DECODE_ADSB)
-        enter_adsb(app);
 }
 
 /* Start a timestamped 2 s capture in captures/, with a sidecar describing the

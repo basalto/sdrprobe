@@ -106,7 +106,8 @@ void gsm_scan_stop(struct app *app) {
     scan_release_receiver(app);
 }
 
-void enter_gsm(struct app *app) {
+void enter_gsm(struct app *app, double now) {
+    (void)now;
     /* Borrow where the operator had it, before anything below moves it. */
     receiver_borrow(app, &app->gsm.lease_token, NULL);
     int arfcn = 0;

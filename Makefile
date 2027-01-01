@@ -142,7 +142,7 @@ CORE_SRC=$(SRC)/runtime/installation.c $(SRC)/runtime/backend_rtlsdr.c $(SRC)/ru
 	$(SRC)/runtime/acquisition.c $(SRC)/core/iq_ring.c $(SRC)/runtime/options.c \
 	$(SRC)/runtime/config.c $(SRC)/runtime/site_history.c $(SRC)/runtime/survey_record.c \
 	$(SRC)/tech/lte_chain_analysis.c $(SRC)/core/signal_frame.c $(SRC)/runtime/receiver_runtime.c \
-	$(SRC)/runtime/frame_advance.c $(SRC)/runtime/block_loop.c $(SRC)/runtime/app_runtime.c \
+	$(SRC)/runtime/frame_advance.c $(SRC)/runtime/decode_view.c $(SRC)/runtime/block_loop.c $(SRC)/runtime/app_runtime.c \
 	$(SRC)/runtime/receiver_borrow.c $(SRC)/runtime/drift_check.c \
 	$(SRC)/app/headless_run.c $(SRC)/runtime/receiver_view_model.c $(SRC)/runtime/scope_view_model.c \
 	$(SRC)/runtime/scope_charts.c \
@@ -164,7 +164,7 @@ CORE_HDR=$(SRC)/core/ppm.h $(SRC)/model/si_list.h $(SRC)/runtime/options.h $(SRC
 	$(SRC)/core/clock_chain.h $(SRC)/tech/lte_chain_analysis.h $(SRC)/core/survey_carrier.h \
 	$(SRC)/core/survey_confirm.h $(SRC)/runtime/site_history.h $(SRC)/runtime/survey_store.h \
 	$(SRC)/runtime/survey_record.h $(SRC)/core/signal_frame.h $(SRC)/runtime/receiver_runtime.h \
-	$(SRC)/runtime/frame_advance.h $(SRC)/runtime/block_loop.h $(SRC)/model/receiver_view_model.h $(SRC)/runtime/receiver_clock.h $(SRC)/runtime/gps_reference.h $(SRC)/core/nmea.h $(SRC)/model/scope_view_model.h $(SRC)/model/scope_charts.h \
+	$(SRC)/runtime/frame_advance.h $(SRC)/runtime/decode_view.h $(SRC)/runtime/block_loop.h $(SRC)/model/receiver_view_model.h $(SRC)/runtime/receiver_clock.h $(SRC)/runtime/gps_reference.h $(SRC)/core/nmea.h $(SRC)/model/scope_view_model.h $(SRC)/model/scope_charts.h \
 	$(SRC)/model/survey_view_model.h $(SRC)/model/band_plan_view.h $(SRC)/model/site_seen.h $(SRC)/model/survey_tuning.h \
 	$(SRC)/model/fm_view_model.h $(SRC)/model/gsm_view_model.h $(SRC)/model/adsb_view_model.h $(SRC)/model/tetra_view_model.h $(SRC)/model/srd_view_model.h $(SRC)/model/lte_view_model.h $(SRC)/model/nr_view_model.h $(SRC)/model/settings_view_model.h $(SRC)/model/calibration_view_model.h $(SRC)/runtime/runtime.h $(SRC)/server/websocket.h \
 	$(SRC)/server/viewer_link.h $(SRC)/server/viewer_message.h \
@@ -308,11 +308,12 @@ check-scripted-runs: $(TESTS)/scripted_runs_test.c $(TESTS)/check.h \
 check-frame-advance: $(TESTS)/frame_advance_test.c $(TESTS)/check.h \
 		$(SRC)/runtime/fm_runtime.c $(SRC)/tech/fm_session.c $(SRC)/tech/fm_scan_session.c $(SRC)/tech/fm_dsp.c \
 		$(SRC)/tech/rds.c $(SRC)/core/sdr_dsp.c $(SRC)/runtime/debug_log.c \
-		$(SRC)/runtime/frame_advance.c $(SRC)/runtime/frame_advance.h $(SRC)/runtime/app.h
+		$(SRC)/runtime/frame_advance.c $(SRC)/runtime/frame_advance.h $(SRC)/runtime/app.h \
+		$(SRC)/runtime/decode_view.c $(SRC)/runtime/decode_view.h
 	@mkdir -p $(BUILD)
 	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -I$(TESTS) \
 		-o $(BUILD)/frame_advance_test \
-		$(TESTS)/frame_advance_test.c $(SRC)/runtime/frame_advance.c \
+		$(TESTS)/frame_advance_test.c $(SRC)/runtime/frame_advance.c $(SRC)/runtime/decode_view.c \
 		$(SRC)/runtime/fm_runtime.c $(SRC)/tech/fm_session.c $(SRC)/tech/fm_scan_session.c $(SRC)/tech/fm_dsp.c \
 		$(SRC)/tech/rds.c $(SRC)/core/sdr_dsp.c $(SRC)/runtime/debug_log.c -lm
 	$(Q)./$(BUILD)/frame_advance_test
@@ -1349,12 +1350,12 @@ check-survey-installation: $(TESTS)/survey_installation_test.c \
 
 #: [Checks] the decode views' controls as a browser asks for them, and refusals
 check-decode-controls: $(TESTS)/decode_controls_test.c $(TESTS)/check.h \
-		$(SRC)/runtime/decode_controls.c $(CORE_HDR) $(DSP_HDR) \
+		$(SRC)/runtime/decode_controls.c $(SRC)/runtime/receiver_view_model.c $(CORE_HDR) $(DSP_HDR) \
 		$(SRC)/tech/lte_sib1_session.c $(LTE_SI_SRC) \
 		$(LTE_SIB1_SRC)
 	@mkdir -p $(BUILD)
 	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/decode_controls_test \
-		$(TESTS)/decode_controls_test.c $(SRC)/runtime/decode_controls.c \
+		$(TESTS)/decode_controls_test.c $(SRC)/runtime/decode_controls.c $(SRC)/runtime/receiver_view_model.c \
 		$(SRC)/tech/lte_sib1_session.c $(LTE_SI_SRC) \
 		$(LTE_SIB1_SRC) -lm
 	$(Q)./$(BUILD)/decode_controls_test

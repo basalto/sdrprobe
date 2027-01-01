@@ -9,6 +9,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "model/receiver_view_model.h"
 #include "runtime/app.h"
 #include "runtime/runtime.h"
 
@@ -303,8 +304,7 @@ int decode_nr_at(struct app *app, uint32_t hz, double now, char *error,
     }
     /* The view it leaves, a scan of its own included, gives the receiver back
        before the other borrows it. The 5G tab's list becomes this one's. */
-    set_decode(app, DECODE_NR, now);
-    set_tab(app, TAB_DECODE, now);
+    show_decode(app, DECODE_NR, now);
     app->nr.band = band->band;
     if (nr_scan_running(app))
         nr_scan_stop(app);
@@ -372,18 +372,7 @@ const char *waterfall_technology(const struct app *app) {
         return NULL;
     if (app->tab == TAB_SCOPE)
         return "scope";
-    if (app->tab != TAB_DECODE)
-        return NULL;
-    switch (app->decode) {
-    case DECODE_FM:    return "fm";
-    case DECODE_ADSB:  return "adsb";
-    case DECODE_GSM:   return "gsm";
-    case DECODE_LTE:   return "lte";
-    case DECODE_NR:    return "nr";
-    case DECODE_TETRA: return "tetra";
-    case DECODE_SRD:   return "srd";
-    default:           return NULL;
-    }
+    return app->tab == TAB_DECODE ? decode_kind_name(app->decode) : NULL;
 }
 
 int decode_signal_open(struct app *app, double hz, double age_seconds,

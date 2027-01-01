@@ -81,7 +81,8 @@ static int lte_scanning(const struct app *app) {
     return lte_scan_session_running(&app->lte.scan);
 }
 
-void enter_lte(struct app *app) {
+void enter_lte(struct app *app, double now) {
+    (void)now;
     if (!app->receiver_mode)
         return;
     if (receiver_borrow(app, &app->lte.lease_token, lte_scanning) < 0)

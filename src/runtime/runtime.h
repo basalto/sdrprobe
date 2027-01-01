@@ -96,7 +96,7 @@ const char *waterfall_technology(const struct app *app);
 /* --- GSM: the channel, the synchronization decode, the view's own state --- */
 
 void update_gsm_sch(struct app *app, double now);
-void enter_gsm(struct app *app);
+void enter_gsm(struct app *app, double now);
 void leave_gsm(struct app *app);
 void view_gsm_defaults(struct app *app);
 int start_record(struct app *app);
@@ -106,7 +106,7 @@ void gsm_tune_selected(struct app *app, int arfcn);
 
 void update_adsb(struct app *app, double now);
 int adsb_tuned(const struct app *app);
-void enter_adsb(struct app *app);
+void enter_adsb(struct app *app, double now);
 void leave_adsb(struct app *app);
 void view_adsb_defaults(struct app *app);
 
@@ -127,7 +127,7 @@ int srd_tuned(const struct app *app);
    a manual "Retune to 434 MHz" click depends on a click landing correctly,
    and the whole point of opening this view is to be listening in the right
    place. leave_srd() gives the borrowed tuning back. */
-void enter_srd(struct app *app);
+void enter_srd(struct app *app, double now);
 void leave_srd(struct app *app);
 /* Both return -1 when the receiver would not move. */
 int srd_tune(struct app *app, uint32_t hz);
@@ -224,7 +224,7 @@ void view_survey_defaults(struct app *app);
 int set_frequency_correction(struct device_session *source, double ppm);
 /* The LTE view borrows the receiver: it needs 1.92 MS/s and a carrier centre,
    and gives both back on the way out. */
-void enter_lte(struct app *app);
+void enter_lte(struct app *app, double now);
 void leave_lte(struct app *app);
 /* The band scan. Driven every frame, not only when a block arrives, because
    most of its time is spent waiting for the tuner. */
@@ -267,7 +267,7 @@ const struct nr_band *nr_view_band(const struct app *app);
 /* The bands this receiver reaches, by number; none for a recording. */
 int nr_view_bands(const struct app *app, int out[NR_BANDS_MAX]);
 int nr_show_cell(struct app *app, int entry);
-void enter_nr(struct app *app);
+void enter_nr(struct app *app, double now);
 void leave_nr(struct app *app);
 void nr_view_stop(struct app *app);
 void update_nr(struct app *app, int ended);
@@ -509,6 +509,8 @@ int worker_is_reading(struct app *app, int *done);
    application layer, and a Viewer command reaches them. */
 void set_tab(struct app *app, int new_tab, double now);
 void set_decode(struct app *app, int kind, double now);
+/* Both, for a decode view asked for by itself. */
+void show_decode(struct app *app, int kind, double now);
 int configure_receiver(struct app *app);
 int start_acquisition(struct app *app);
 int stop_acquisition(struct app *app);

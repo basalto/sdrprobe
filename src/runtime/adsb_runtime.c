@@ -23,7 +23,8 @@ void view_adsb_defaults(struct app *app) {
     memset(&app->adsb, 0, sizeof(app->adsb));
 }
 
-void enter_adsb(struct app *app) {
+void enter_adsb(struct app *app, double now) {
+    (void)now;
     if (!app->receiver_mode)
         return;
     if (adsb_tuned(app)) {

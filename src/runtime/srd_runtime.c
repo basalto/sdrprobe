@@ -46,7 +46,8 @@ void view_srd_defaults(struct app *app) {
  * the mismatch as informational text instead), and a retune that fails --
  * the button offers a retry with app->receiver_error already in place.
  */
-void enter_srd(struct app *app) {
+void enter_srd(struct app *app, double now) {
+    (void)now;
     if (!app->receiver_mode)
         return;
     if (srd_tuned(app)) {

@@ -253,7 +253,7 @@ static void test_a_scan_from_the_view(void) {
     const struct nr_scan_list *list = &app.nr.scan.list;
 
     begin();
-    enter_nr(&app);
+    enter_nr(&app, 0.0);
     check_int("the view takes the search's rate", app.applied.sample_rate_hz,
               NR_SAMPLE_RATE_HZ);
     check_close("in the band", app.applied.frequency_hz,
@@ -321,7 +321,7 @@ static void test_a_look_waits_for_its_samples(void) {
 
 static void test_a_scan_that_cannot_go_on(void) {
     begin();
-    enter_nr(&app);
+    enter_nr(&app, 0.0);
     on_air(nr_gscn_at(nr_scan_centre_hz(nr_view_band(&app), 0)), 5, 4, 0, 0);
     start();
     nr_scan_step(&app, 0);
@@ -336,7 +336,7 @@ static void test_a_scan_that_cannot_go_on(void) {
 
     /* Between one look and the next. */
     begin();
-    enter_nr(&app);
+    enter_nr(&app, 0.0);
     app.applied.frequency_hz = HOME;
     start();
     nr_scan_step(&app, 0);
@@ -353,7 +353,7 @@ static void test_a_scan_that_cannot_go_on(void) {
 
     /* Stopped before the next step could see it. */
     begin();
-    enter_nr(&app);
+    enter_nr(&app, 0.0);
     start();
     nr_scan_step(&app, 0);
     app.applied.frequency_hz = HOME;
@@ -385,7 +385,7 @@ static void test_a_scan_that_cannot_go_on(void) {
 /* One that cannot do the wider rate exactly loses whose the cells are. */
 static void test_an_inexact_wide_rate(void) {
     begin();
-    enter_nr(&app);
+    enter_nr(&app, 0.0);
     on_air(GSCN, 190, 4, 1, 0);
     inexact = NR_WIDE_RATE_HZ;
     start();
@@ -412,7 +412,7 @@ static void test_a_cell_is_followed(void) {
     int k, other = -1, looks;
 
     begin();
-    enter_nr(&app);
+    enter_nr(&app, 0.0);
     update_nr(&app, 0);
     check_int("no cell, no look", searches, 0);
     on_air(GSCN, 190, 4, 1, 0);
@@ -487,7 +487,7 @@ static void test_a_cell_is_followed(void) {
     looks = watch->looks;
     look_for(1000);
     check_int("not while another view is up", watch->looks, looks);
-    enter_nr(&app);
+    enter_nr(&app, 0.0);
     check_int("coming back, the same cell", nr_gscn_at(
                   app.applied.frequency_hz), GSCN);
     look_for(200);
@@ -536,7 +536,7 @@ static void test_another_band(void) {
     begin();
     check_int("a B210 reaches all six", nr_view_bands(&app, bands), 6);
     app.nr.band = 28;
-    enter_nr(&app);
+    enter_nr(&app, 0.0);
     check_int("half the rate", app.applied.sample_rate_hz, 7680000);
     on_air(1902, 930, 4, 1, 0);
     check_int("it starts", start(), 0);
@@ -552,7 +552,7 @@ static void test_another_band(void) {
     check_int("and followed", app.nr.watch.heard, 1);
     app.nr.band = 78;
     leave_nr(&app);
-    enter_nr(&app);
+    enter_nr(&app, 0.0);
     check_int("the followed one is kept when the band is changed",
               nr_gscn_at(app.applied.frequency_hz), 1902);
     check_int("at its own rate", app.applied.sample_rate_hz, 7680000);
@@ -567,7 +567,7 @@ static void test_one_frequency_alone(void) {
     const struct nr_band *band = nr_band_for_number(78);
 
     begin();
-    enter_nr(&app);
+    enter_nr(&app, 0.0);
     on_air(7930, 402, 4, 1, 0);
     on_air(7800, 9, 4, 1, 0);
     check_int("it starts", nr_scan_begin_at(&app, band, 7930), 0);
@@ -591,7 +591,7 @@ static void test_one_frequency_alone(void) {
 /* Ended while asking whose, which is at the wider rate. */
 static void to_the_wide_pass(void) {
     begin();
-    enter_nr(&app);
+    enter_nr(&app, 0.0);
     on_air(GSCN, 190, 4, 0, 0);
     start();
     while (app.applied.sample_rate_hz != NR_WIDE_RATE_HZ) {
@@ -642,7 +642,7 @@ static void test_a_cell_under_another(void) {
         int late = n % 2, last = n / 2;
 
         begin();
-        enter_nr(&app);
+        enter_nr(&app, 0.0);
         on_air(GSCN, 190, 4, 1, 0);
         on_air(GSCN, 191, 4, 1, 0);
         over_pci = last ? 191 : 190;
@@ -667,7 +667,7 @@ static void test_a_cell_under_another(void) {
     }
 
     begin();
-    enter_nr(&app);
+    enter_nr(&app, 0.0);
     on_air(GSCN, 190, 4, 1, 0);
     on_air(GSCN + 3, 191, 4, 0, 0);
     start();
@@ -684,7 +684,7 @@ static void test_a_cell_asked_for_by_name(void) {
     int k;
 
     begin();
-    enter_nr(&app);
+    enter_nr(&app, 0.0);
     on_air(GSCN, 190, 4, 1, 0);
     on_air(GSCN, 191, 4, 1, 0);
     passed_pci = 191;
@@ -707,7 +707,7 @@ static void test_a_cell_asked_for_by_name(void) {
     check_int("every time", app.nr.watch.heard, app.nr.watch.looks);
 
     begin();
-    enter_nr(&app);
+    enter_nr(&app, 0.0);
     on_air(GSCN, 190, 4, 1, 0);
     on_air(GSCN, 191, 4, 1, 0);
     passed_pci = 191;
@@ -765,7 +765,7 @@ static void test_looks_that_keep_step(void) {
 
 static void test_stopping(void) {
     begin();
-    enter_nr(&app);
+    enter_nr(&app, 0.0);
     on_air(GSCN, 190, 0, 0, 0);
     start();
     while (!app.nr.scan.list.count) {
@@ -790,7 +790,7 @@ static void test_stopping(void) {
 static void test_a_receiver_that_cannot(void) {
     begin();
     app.device = device_profile_rtlsdr("", DEVICE_TUNER_R820T, NULL, 0);
-    enter_nr(&app);
+    enter_nr(&app, 0.0);
     check_int("it is left alone", retunes, 0);
     check_int("Scan is not offered",
               nr_scan_can_start(&app, nr_view_band(&app)),

@@ -1,6 +1,7 @@
 #include "check.h"
 
 #include "runtime/app.h"
+#include "runtime/decode_view.h"
 #include "runtime/frame_advance.h"
 
 #include <math.h>
@@ -131,6 +132,24 @@ void update_nr(struct app *app, int ended) {
     (void)ended;
     fake.update_nr_calls++;
 }
+
+/* Which view was entered last, and which was left. */
+static char entered[8], left[8];
+
+#define VIEW(name) \
+    void enter_##name(struct app *app, double now) { \
+        (void)app; (void)now; \
+        snprintf(entered, sizeof(entered), "%s", #name); \
+    } \
+    void leave_##name(struct app *app) { \
+        (void)app; \
+        snprintf(left, sizeof(left), "%s", #name); \
+    }
+VIEW(adsb)
+VIEW(gsm)
+VIEW(lte)
+VIEW(nr)
+VIEW(srd)
 
 void update_lte_scan(struct app *app, double now, int have_block) {
     (void)app;
@@ -358,6 +377,34 @@ static void test_decode_dispatch_by_tab_and_kind(void) {
         calls = fake.update_adsb_calls + fake.update_gsm_sch_calls +
                 fake.update_tetra_calls + fake.update_srd_calls;
         check_int(cases[i].name, calls, 0);
+    }
+}
+
+/* A view is entered and left as itself, and only on its own tab. */
+static void test_each_view_is_entered_and_left_as_itself(void) {
+    static const char *const own[DECODE_KIND_COUNT] = {
+        [DECODE_ADSB] = "adsb", [DECODE_GSM] = "gsm", [DECODE_LTE] = "lte",
+        [DECODE_NR] = "nr", [DECODE_SRD] = "srd",
+        [DECODE_TETRA] = "",    /* goes nowhere of its own */
+        [DECODE_FM] = ""        /* the real one: check-scripted-runs has it */
+    };
+    static struct app app;
+    int kind;
+
+    zero_app(&app);
+    for (kind = 0; kind < DECODE_KIND_COUNT; kind++) {
+        entered[0] = left[0] = '\0';
+        app.decode = (enum decode_kind)kind;
+        app.tab = TAB_SCOPE;
+        decode_view_enter(&app, 0.0);
+        decode_view_leave(&app);
+        check_str("off the Decode tab, nothing is entered", entered, "");
+        check_str("nor left", left, "");
+        app.tab = TAB_DECODE;
+        decode_view_enter(&app, 0.0);
+        decode_view_leave(&app);
+        check_str("on it, the one that is up is", entered, own[kind]);
+        check_str("and left", left, own[kind]);
     }
 }
 
@@ -597,6 +644,7 @@ int main(void) {
     test_spectrum_updated_gates_two_calls();
     test_have_new_without_spectrum_updated();
     test_decode_dispatch_by_tab_and_kind();
+    test_each_view_is_entered_and_left_as_itself();
     test_lte_dispatch();
     test_nr_dispatch();
     test_fm_dispatch_ignores_calibration();

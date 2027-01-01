@@ -104,7 +104,8 @@ enum decode_kind {
     DECODE_LTE,
     DECODE_NR,
     DECODE_TETRA,
-    DECODE_SRD
+    DECODE_SRD,
+    DECODE_KIND_COUNT
 };
 /* What the ADS-B view decides -- the log row, which frame the charts are
    drawn from, and the funnel -- is in a header the checks can reach. */

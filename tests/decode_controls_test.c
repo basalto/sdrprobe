@@ -160,14 +160,10 @@ int nr_scan_begin_at(struct app *a, const struct nr_band *band, int gscn) {
 
 void nr_scan_stop(struct app *a) { a->nr.scan.phase = NR_SCAN_IDLE; }
 
-void set_decode(struct app *a, int kind, double now) {
+void show_decode(struct app *a, int kind, double now) {
     (void)now;
     a->decode = (enum decode_kind)kind;
-}
-
-void set_tab(struct app *a, int tab, double now) {
-    (void)now;
-    a->tab = (enum active_tab)tab;
+    a->tab = TAB_DECODE;
 }
 
 void nr_view_stop(struct app *a) {

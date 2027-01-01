@@ -263,19 +263,19 @@ static void test_a_receiver_that_goes_on(void) {
     check_run("--decode", 0, "");
 }
 
-static void gsm_scan(void) { enter_gsm(&app); start_scan(&app); }
+static void gsm_scan(void) { enter_gsm(&app, 0.0); start_scan(&app); }
 static void gsm_end(void) { gsm_scan_stop(&app); }
 static void fm_scan(void) { fm_scan_begin(&app, monotonic_seconds()); }
 static void fm_end(void) { fm_scan_stop(&app); }
 
 static void lte_scan(void) {
-    enter_lte(&app);
+    enter_lte(&app, 0.0);
     scan_start(&app, LTE_SCAN_FOR_OPERATORS, monotonic_seconds());
 }
 static void lte_end(void) { scan_stop(&app); }
 
 static void nr_scan(void) {
-    enter_nr(&app);
+    enter_nr(&app, 0.0);
     nr_scan_begin(&app, nr_view_band(&app));
 }
 static void nr_end(void) { nr_view_stop(&app); }
@@ -357,7 +357,7 @@ static void test_an_fm_scan_ends_with_its_screen(void) {
     app.applied.frequency_hz = 1090000000;
     close_overlays(&app);
     check_int("FM: which it remembers", app.fm.scan_cut_short, 1);
-    enter_fm(&app, 101.0);
+    show_decode(&app, DECODE_FM, 101.0);
     check_true("FM: shown again, it looks again", receiver_busy(&app));
     check_int("FM: once", app.fm.scan_cut_short, 0);
     fm_scan_stop(&app);
@@ -412,7 +412,37 @@ static void test_how_an_fm_scan_leaves_the_receiver(void) {
     unplug();
 }
 
+/* No view has to be remembered here: each is shown, left for another tab and
+   left for every other view, and the receiver has to come back each time. */
+static void test_every_decode_view_gives_the_receiver_back(void) {
+    int kind, other;
+
+    for (kind = 0; kind < DECODE_KIND_COUNT; kind++) {
+        for (other = 0; other < DECODE_KIND_COUNT; other++) {
+            plug_in(1 << 20);
+            app.decode = (enum decode_kind)other;
+            set_decode(&app, kind, 0.0);
+            check_msg(app.lease.depth == 0,
+                      "%d: chosen from the Scope, it takes nothing\n", kind);
+            set_tab(&app, TAB_DECODE, 0.0);
+            check_msg(app.tab == TAB_DECODE && (int)app.decode == kind,
+                      "%d: is up\n", kind);
+            set_decode(&app, other, 0.1);
+            set_tab(&app, TAB_SCOPE, 0.2);
+            check_msg(app.lease.depth == 0 && !receiver_busy(&app),
+                      "%d then %d: holds the receiver after it\n", kind,
+                      other);
+            check_msg(app.applied.frequency_hz == 100000000 &&
+                          app.applied.sample_rate_hz == 2000000,
+                      "%d then %d: leaves it at %u, %u\n", kind, other,
+                      app.applied.frequency_hz, app.applied.sample_rate_hz);
+            unplug();
+        }
+    }
+}
+
 int main(void) {
+    test_every_decode_view_gives_the_receiver_back();
     test_an_fm_scan_ends_with_its_screen();
     test_how_an_fm_scan_leaves_the_receiver();
     test_a_scan_says_it_is_busy();

@@ -1,5 +1,6 @@
 #define _POSIX_C_SOURCE 200809L
 
+#include "runtime/decode_view.h"
 #include "runtime/frame_advance.h"
 #include "runtime/runtime.h"
 
@@ -24,45 +25,7 @@ int frame_advance(struct app *app, struct slot_snapshot *snapshot, double now,
     update_startup(app, spectrum_updated);
     if (app->tab == TAB_SURVEY && !app->cal.open)
         update_survey(app, now, spectrum_updated);
-    if (have_new && app->tab == TAB_DECODE &&
-        app->decode == DECODE_ADSB && !app->cal.open)
-        update_adsb(app, now);
-    if (have_new && app->tab == TAB_DECODE &&
-        app->decode == DECODE_GSM && !app->cal.open)
-        update_gsm_sch(app, now);
-    /* Every block, and only when one arrived: a TETRA downlink is continuous
-       and each block carries several synchronization bursts, so there is
-       nothing to carry between them. */
-    if (have_new && app->tab == TAB_DECODE &&
-        app->decode == DECODE_TETRA && !app->cal.open)
-        update_tetra(app, now);
-    if (have_new && app->tab == TAB_DECODE &&
-        app->decode == DECODE_SRD && !app->cal.open)
-        update_srd(app, now);
-    if (app->tab == TAB_DECODE && app->decode == DECODE_LTE &&
-        !app->cal.open) {
-        /* The scan drives the tuning, so it runs every frame and not only
-           when a block arrives: most of its time is spent waiting for the
-           tuner to settle, and nothing arrives worth having then. */
-        update_lte_scan(app, now, have_new);
-        if (have_new && !lte_scan_session_running(&app->lte.scan))
-            update_lte(app, now);
-        else if (!have_new)
-            lte_sib1_unstick(app);
-    }
-    /* Every frame, as LTE's scan is, and nothing else: a cell is looked for in
-       80 ms of the ring, and a block is a tenth of that. */
-    if (app->tab == TAB_DECODE && app->decode == DECODE_NR && !app->cal.open)
-        update_nr(app, snapshot->worker_done);
-    if (app->tab == TAB_DECODE && app->decode == DECODE_FM) {
-        /* Every block, and only when one arrived: the pilot loop is a
-           continuous thing and a block skipped is a quarter second of its
-           lock thrown away. While the scan is walking the band it owns the
-           receiver and feeds the chain itself. */
-        update_fm_scan(app, now, have_new);
-        if (have_new && !fm_scan_session_running(&app->fm.scan))
-            update_fm(app, now);
-    }
+    decode_view_step(app, now, have_new, snapshot->worker_done);
     update_drift_check(app, spectrum_updated);
 
     return spectrum_updated;

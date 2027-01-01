@@ -578,6 +578,11 @@ C sources and headers live in `src/`; hardware-free DSP test sources live in
   `--survey`, `--survey-confirm`, `--survey-watch` and `--survey-save`. One
   step for the sweep, the pass and the measurement, because the session makes
   them one machine.
+- `src/runtime/decode_view.{c,h}` — one row for each decode view: what it does
+  when it is shown, when it is left, and while it is up. `set_tab()` and
+  `set_decode()` go through it, and so does `frame_advance()`.
+  `check-scripted-runs` shows every view, leaves it for every other, and asks
+  whether the receiver came back.
 - `src/runtime/block_loop.c` — the loop under every scripted run: take a block,
   process it, hand it to the run's step, and stop when the step is done, the
   source fails or ends, or on Ctrl-C. `check-scripted-runs` holds what each run

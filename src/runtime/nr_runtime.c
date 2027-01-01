@@ -636,7 +636,8 @@ static void park(struct app *app, const struct nr_band *band) {
     tune(app, hz, (uint32_t)rate);
 }
 
-void enter_nr(struct app *app) {
+void enter_nr(struct app *app, double now) {
+    (void)now;
     if (receiver_borrow(app, &app->nr.lease_token, nr_scan_running) < 0)
         return;
     park(app, nr_view_band(app));

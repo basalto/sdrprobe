@@ -1910,7 +1910,8 @@ Its shape:
   after the browser has gone. A subscription
   decides what is *sent*, not what is computed; the Scope's own path runs on
   every block (`.scratch/web-visualization/issues/09-*`). Don't add a mode
-  flag; extend those enums (ADR-0008).
+  flag; extend those enums (ADR-0008). What a decode view does when shown, left
+  and up is its row in `src/runtime/decode_view.c`.
 
 `--survey-save` writes a scripted sweep to `surveys/` and folds it into the
 site's history, which is what the page's Save button does.

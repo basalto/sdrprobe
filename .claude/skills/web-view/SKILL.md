@@ -334,11 +334,11 @@ the failure these exist for.
   - **One caveat that is faithful, not a bug:** LTE's PSS-correlation chart
     is empty on a latched capture, because the session skips the full PSS
     search once it has a cell. It fills during acquisition.
-- **A decode view is not a tab.** `view <name>` for one is a `set_decode()`
-  *then* a `set_tab()`, in that order — switching the tab first enters
-  whichever decode kind is already recorded and leaves it again on the way
-  past, retuning twice. Add the name to `viewer_screens[]` in
-  `viewer_command.c` and to `enum viewer_screen`.
+- **A new decode view is a row in `views[]`**, in `src/runtime/decode_view.c`:
+  what it does when shown, when left, and while it is up. Give it its name in
+  `decode_screens[]` (`receiver_view_model.c`), and the same name in
+  `viewer_screens[]` and `enum viewer_screen`. `show_decode()` is how one is
+  opened.
 - `receiver_state` carries one **`screen` name**, which is the view's own
   `id`; `viewForState()` matches on it. It used to carry `tab` and `decode`
   as integers, which is what drew the survey's marks swapped

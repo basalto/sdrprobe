@@ -472,7 +472,7 @@ static void test_a_whole_scan(void) {
     begin(band, 2);
     app.applied.frequency_hz = 100000000;
     app.applied.sample_rate_hz = 2000000;
-    enter_lte(&app);
+    enter_lte(&app, 0.0);
     lte_scan_begin(&app, 20, LTE_SCAN_FOR_OPERATORS, clock_now);
     scan_until(1);
     leave_lte(&app);

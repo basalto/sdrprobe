@@ -118,6 +118,9 @@ static void test_every_screen_has_a_name(void) {
                   "tab %d decode %d spells \"%s\", expected \"%s\"\n",
                   cases[i].tab, cases[i].decode, name, cases[i].want);
     }
+    check_int("a name is its view", decode_kind_named("tetra"), DECODE_TETRA);
+    check_int("and a tab's is not one", decode_kind_named("scope"), -1);
+    check_int("nor is none", decode_kind_named(NULL), -1);
     /* The tab decides on the Decode tab and nowhere else: the Survey's name
        must not change with whatever decode kind was last chosen. */
     receiver_screen_name(name, sizeof(name), TAB_SURVEY, DECODE_SRD, 0, 0);
