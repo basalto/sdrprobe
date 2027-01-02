@@ -21,7 +21,7 @@ t0=$(date +%s)
 # Run make check targets, stream to stdout and capture to temporary file
 set +e
 CHECK_TALLY="$TALLY" make --no-print-directory -j"$CHECK_JOBS" \
-    --output-sync=target check-pipelines "$@" 2>&1 | tee "$BUILD/check_current.tmp"
+    --output-sync=target "$@" 2>&1 | tee "$BUILD/check_current.tmp"
 rc=${PIPESTATUS[0]}
 set -e
 

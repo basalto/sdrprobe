@@ -4,15 +4,14 @@
  * test. nr_view_test.c has the same order over planted answers.
  */
 #include "check.h"
+#include "capture.h"
 
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
-#include "core/capture_sidecar.h"
 #include "core/device_profile.h"
-#include "core/sdr_dsp.h"
 #include "tech/lte_dsp.h"
 #include "tech/nr_sib1.h"
 #include "tech/nr_whose.h"
@@ -21,7 +20,6 @@
 #define ENDED 12.5
 
 static float *i, *q, *magnitude, *narrow_i, *narrow_q;
-static uint8_t *raw;
 static double references[NR_SCAN_PER_TUNING];
 static struct nr_cell cells[NR_WHOSE_CELLS_MAX];
 static struct nr_scan_list list;
@@ -32,22 +30,13 @@ static int found, times;
 /* The first look of a recording and its cells. Returns 0 when it is not here. */
 static int take(const char *path, int band_number, double centre_hz) {
     const struct nr_band *band = nr_band_for_number(band_number);
-    size_t narrow = nr_scan_look_pairs(band->spacing_khz), got;
-    struct capture_sidecar about;
-    struct device_profile device;
-    FILE *file = fopen(path, "rb");
+    size_t narrow = nr_scan_look_pairs(band->spacing_khz);
+    struct capture c;
 
-    if (!file) {
-        check_skip(path);
+    if (!capture_open(&c, path, NR_WIDE_RATE_HZ))
         return 0;
-    }
-    check_int("its sidecar", capture_sidecar_read(path, &about), 0);
-    device = device_profile_capture(path, about.format, about.full_scale,
-                                    centre_hz, NR_WIDE_RATE_HZ);
-    got = fread(raw, 1, PAIRS * 4, file);
-    fclose(file);
-    check_size("80 ms", got, PAIRS * 4);
-    sdr_dsp_convert_iq(&device, raw, got, i, q, magnitude, PAIRS);
+    check_size("80 ms", capture_block(&c, i, q, magnitude, PAIRS), PAIRS);
+    capture_close(&c);
     lte_decimate(i, q, PAIRS, (int)(PAIRS / narrow), narrow_i, narrow_q,
                  narrow);
     look.i = i;
@@ -206,8 +195,7 @@ int main(void) {
     magnitude = malloc(PAIRS * sizeof(*magnitude));
     narrow_i = malloc(NR_SCAN_LOOK_PAIRS * sizeof(*narrow_i));
     narrow_q = malloc(NR_SCAN_LOOK_PAIRS * sizeof(*narrow_q));
-    raw = malloc(PAIRS * 4);
-    if (!i || !q || !magnitude || !narrow_i || !narrow_q || !raw)
+    if (!i || !q || !magnitude || !narrow_i || !narrow_q)
         return 1;
     test_every_cell_of_a_look();
     test_one_under_another("testfiles/nr_n28_loud_symbol.bin");
@@ -220,6 +208,5 @@ int main(void) {
     free(magnitude);
     free(narrow_i);
     free(narrow_q);
-    free(raw);
     return check_report("whose the cells of one 5G look are");
 }

@@ -14,10 +14,10 @@
  */
 
 #include "check.h"
+#include "capture.h"
 #include "lte_blank.h"
 
 #include "tech/lte_session.h"
-#include "core/sdr_dsp.h"
 
 #include <math.h>
 #include <stdint.h>
@@ -26,12 +26,10 @@
 #include <string.h>
 
 /* 131072 pairs at 1.92 MS/s is 68.3 ms, not the house 65.5. */
-#define BLOCK_BYTES (16 * 16384)
-#define BLOCK_PAIRS (BLOCK_BYTES / 2)
+#define BLOCK_PAIRS (8 * 16384)
 #define RATE 1920000.0
 #define FULL_SCALE 127.5f
 
-static uint8_t raw[BLOCK_BYTES];
 static float I[BLOCK_PAIRS], Q[BLOCK_PAIRS], M[BLOCK_PAIRS];
 static struct lte_session session;
 
@@ -93,34 +91,50 @@ static void raise_the_weaker(size_t pairs) {
 }
 
 static int replay(const char *path, double rate, struct replay *out) {
-    struct device_profile profile =
-        device_profile_capture(path, SAMPLE_FORMAT_U8, FULL_SCALE, 0.0,
-                               1920000);
-    FILE *f = fopen(path, "rb");
-
+    struct {
+        char path[64];
+        double rate;
+        enum placing placing;
+        int blanking, room, picked;
+        float raised;
+    } key;
+    static struct {
+        struct replay r;
+        struct lte_session session;
+        struct lte_trace trace;
+    } kept;
+    struct capture c;
     uint64_t block = 0;
+    size_t pairs;
 
+    memset(&key, 0, sizeof(key));
+    snprintf(key.path, sizeof(key.path), "%s", path);
+    key.rate = rate;
+    key.placing = placing;
+    key.blanking = blanking;
+    key.room = room != NULL;
+    key.picked = picked;
+    key.raised = raised;
+    if (capture_recall(&key, sizeof(key), &kept, sizeof(kept))) {
+        *out = kept.r;
+        session = kept.session;
+        trace = kept.trace;
+        return 1;
+    }
     memset(out, 0, sizeof(*out));
     out->last_pci = -1;
     lte_session_reset(&session);
     lte_session_pick(&session, TEST_CARRIER, picked);
-    if (!f) {
-        check_skip(path);
+    if (!capture_open(&c, path, RATE))
         return 0;
-    }
-    for (;; block++) {
+    for (; (pairs = capture_block(&c, I, Q, M, BLOCK_PAIRS)); block++) {
         struct lte_session_event event;
         struct lte_place place = { 1, 0, TEST_CARRIER };
-        size_t got = fread(raw, 1, sizeof(raw), f);
-        size_t pairs;
 
-        if (got < sizeof(raw))
-            break;  /* whole blocks only, so a run is repeatable */
         if (placing == PLACED_GAPS && block > 3 && block % 3)
             continue;
         place.first_pair = block * BLOCK_PAIRS +
                            (placing == PLACED_WRONG ? block * 4001 : 0);
-        pairs = sdr_dsp_convert_iq(&profile, raw, got, I, Q, M, BLOCK_PAIRS);
         if (blanking && lte_blank_this((int)block))
             out->blanked += lte_blank_primary(I, Q, pairs);
         if (raised > 0.0f)
@@ -149,7 +163,10 @@ static int replay(const char *path, double rate, struct replay *out) {
         if (event.message_confirmed)
             out->messages++;
     }
-    fclose(f);
+    kept.r = *out;
+    kept.session = session;
+    kept.trace = trace;
+    capture_keep(&key, sizeof(key), &kept, sizeof(kept));
     return 1;
 }
 
@@ -296,9 +313,7 @@ static void test_a_wrong_place_holds_nothing(void) {
 
 /* The rules around the measurement, with the block loaded once. */
 static void test_when_a_cell_is_held(void) {
-    struct device_profile profile =
-        device_profile_capture("", SAMPLE_FORMAT_U8, FULL_SCALE, 0.0, 1920000);
-    FILE *f = fopen("testfiles/lte_b20_pci28.bin", "rb");
+    struct capture c;
     static struct lte_hold hold;
     struct lte_place place = { 1, 1000000, 796000000 };
     struct lte_place later = place;
@@ -307,13 +322,11 @@ static void test_when_a_cell_is_held(void) {
     struct lte_mib mib;
     int i;
 
-    if (!f) {
-        check_skip("testfiles/lte_b20_pci28.bin");
+    if (!capture_open(&c, "testfiles/lte_b20_pci28.bin", RATE))
         return;
-    }
-    check_size("a block", fread(raw, 1, sizeof(raw), f), sizeof(raw));
-    fclose(f);
-    sdr_dsp_convert_iq(&profile, raw, sizeof(raw), I, Q, M, BLOCK_PAIRS);
+    check_size("a block", capture_block(&c, I, Q, M, BLOCK_PAIRS),
+               BLOCK_PAIRS);
+    capture_close(&c);
     check_int("holding cell 28",
               lte_cell_search(I, Q, BLOCK_PAIRS, RATE, &cell, NULL), 1);
     check_int("which reads",

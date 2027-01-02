@@ -49,7 +49,7 @@ int nr_cell_search_all(const float *i_samples, const float *q_samples,
 
 int nr_whose(const struct nr_whose_look *look, const struct nr_cell *cells,
              int count, struct nr_scan_list *list,
-             struct nr_whose_asked *asked) {
+             struct nr_whose_asked asked[2 * NR_WHOSE_CELLS_MAX]) {
     int k, i;
 
     wide_looks++;

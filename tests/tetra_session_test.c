@@ -14,19 +14,17 @@
  */
 
 #include "check.h"
+#include "capture.h"
 
 #include "tech/tetra_session.h"
-#include "core/sdr_dsp.h"
 
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
 
-#define BLOCK_BYTES (16 * 16384)
-#define BLOCK_PAIRS (BLOCK_BYTES / 2)
+#define BLOCK_PAIRS (8 * 16384)
 #define RATE 2000000.0
 
-static uint8_t raw[BLOCK_BYTES];
 static float I[BLOCK_PAIRS], Q[BLOCK_PAIRS], M[BLOCK_PAIRS];
 static struct tetra_session session;
 
@@ -38,26 +36,16 @@ struct replay {
 };
 
 static int replay(const char *path, double rate, struct replay *out) {
-    struct device_profile profile =
-        device_profile_capture(path, SAMPLE_FORMAT_U8,
-                               device_default_full_scale(SAMPLE_FORMAT_U8),
-                               0.0, 2000000);
-    FILE *f = fopen(path, "rb");
+    struct capture c;
+    size_t pairs;
 
     memset(out, 0, sizeof(*out));
     tetra_session_reset(&session);
-    if (!f) {
-        check_skip(path);
+    if (!capture_open(&c, path, RATE))
         return 0;
-    }
-    for (;;) {
+    while ((pairs = capture_block(&c, I, Q, M, BLOCK_PAIRS))) {
         struct tetra_session_event event;
-        size_t got = fread(raw, 1, sizeof(raw), f);
-        size_t pairs;
 
-        if (got < sizeof(raw))
-            break;  /* whole blocks only, so a run is repeatable */
-        pairs = sdr_dsp_convert_iq(&profile, raw, got, I, Q, M, BLOCK_PAIRS);
         out->blocks_fed++;
         tetra_session_feed(&session, I, Q, pairs, rate, &event);
         if (event.demodulated)
@@ -67,7 +55,6 @@ static int replay(const char *path, double rate, struct replay *out) {
         if (event.rate_unsupported)
             out->rate_refusals++;
     }
-    fclose(f);
     return 1;
 }
 

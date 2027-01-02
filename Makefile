@@ -79,6 +79,10 @@ V?=0
 Q_0=@
 Q=$(Q_$(V))
 
+# Asked once: as `=` they were asked again for every command.
+CFLAGS:=$(CFLAGS)
+LDLIBS:=$(LDLIBS)
+
 SRC=src
 # One -I, and every include names its layer: `#include "core/sdr_dsp.h"`
 # (ADR-0028). It was seven -I flags for one commit, so the move itself was
@@ -95,9 +99,40 @@ PROBE_HDR=scripts/probe_capture.h $(SRC)/runtime/acquisition.h $(SRC)/core/captu
 TESTS=tests
 BUILD=build
 
+# **Every source of the program and its suites is compiled once**, into an
+# object that they link. A suite had its own compiler call over its own list until
+# 2027-01-02: 791 compilations of 252 files in each gate, 448 s of them in
+# series against 337 s of running what they built.
+#
+# What an object depends on is what the compiler says it read (-MD), so no rule
+# lists a header, and there is no list to go stale. What it was built with is
+# in the name of its folder: another CC or CFLAGS has objects of its own.
+OBJ:=$(BUILD)/obj/$(shell { $(CC) --version; echo '$(CC) $(CFLAGS)'; } | \
+	cksum | cut -d' ' -f1)
+objects=$(patsubst %.c,$(OBJ)/%.o,$(sort $(1)))
+.DELETE_ON_ERROR:
+
+# A binary has one path whatever it was built with, so what it was linked with is
+# written down, and a change of that links it again.
+LINKED:=$(BUILD)/linked-with
+$(shell mkdir -p $(BUILD); what='$(OBJ) $(LDFLAGS) $(LDLIBS)'; \
+	[ "$$(cat $(LINKED) 2>/dev/null)" = "$$what" ] || echo "$$what" >$(LINKED))
+$(LINKED): ;
+
+$(OBJ)/%.o: %.c
+	@mkdir -p $(@D)
+	$(Q)$(CC) $(CFLAGS) $(SRC_INC) $(INC) -pthread -MD -MP -c -o $@ $<
+
+$(OBJ)/$(TESTS)/%.o: INC=-I$(TESTS) -Iscripts
+
+# A suite, from the objects its own rule names. The Makefile is what says which
+# those are, so a change to it links them again.
+$(BUILD)/%_test: Makefile $(LINKED)
+	$(Q)$(CC) -pthread -o $@ $(filter %.o,$^) $(LIBS) -lm
+
 # `make` with no target prints the list of targets rather than building.
 #
-# Ninety-five targets, and the one that used to be first is not the one most
+# Over a hundred targets, and the one that used to be first is not the one most
 # often wanted: a bare `make` built a binary, which is what `make all` and
 # `make sdrprobe` still do, while what a newcomer to this repository needs is
 # the name of the suite that covers their change. So the default goal is the
@@ -106,7 +141,7 @@ BUILD=build
 # It is generated rather than written down: `scripts/make_help.py` reads the
 # `#:` line above each target, and describes a check with **its own suite's**
 # `check_report()` sentence -- the same line the suite prints when it runs.
-# A hand-kept list of sixty-eight checks is a caption that stops agreeing
+# A hand-kept list of them is a caption that stops agreeing
 # with the picture above it.
 .DEFAULT_GOAL := help
 
@@ -119,19 +154,16 @@ all: sdrprobe
 
 LTE_SIB1_SRC=$(SRC)/tech/lte_sib1.c $(SRC)/tech/lte_control.c \
 	$(SRC)/tech/lte_transport.c $(SRC)/tech/lte_turbo.c $(SRC)/tech/lte_dsp.c
-LTE_SIB1_HDR=$(LTE_SIB1_SRC:.c=.h) $(SRC)/tech/si_schedule.h $(SRC)/tech/lte_block_code.h $(SRC)/tech/lte_gold.h $(SRC)/tech/lte_convolutional.h
 
 # What is read out of LTE's system information, without the samples.
 LTE_SI_SRC=$(SRC)/tech/lte_sib1_message.c $(SRC)/tech/lte_si_message.c \
 	$(SRC)/tech/si_schedule.c
-LTE_SI_HDR=$(LTE_SI_SRC:.c=.h) $(SRC)/tech/packed_bits.h
 
 # A WiFi frame, from samples to what it says.
 WIFI_SRC=$(SRC)/tech/wifi_stream.c $(SRC)/tech/wifi_ofdm.c \
 	$(SRC)/tech/wifi_dsss.c $(SRC)/tech/wifi_frame.c \
 	$(SRC)/tech/wifi_session.c $(SRC)/tech/wifi_scan_session.c \
 	$(SRC)/tech/wifi_pcap.c
-WIFI_HDR=$(WIFI_SRC:.c=.h) $(SRC)/tech/wifi_phy.h $(SRC)/tech/wifi_channel.h
 
 DSP_SRC=$(WIFI_SRC) $(SRC)/tech/gsm_session.c $(SRC)/tech/gsm_scan_session.c $(SRC)/tech/tetra_session.c $(SRC)/tech/lte_session.c $(SRC)/tech/lte_measure.c $(SRC)/tech/lte_hold.c $(SRC)/tech/lte_remove.c $(SRC)/tech/lte_scan_session.c $(SRC)/tech/adsb_session.c $(SRC)/tech/fm_session.c $(SRC)/tech/fm_scan_session.c $(SRC)/tech/srd_session.c $(SRC)/core/signal_probe.c $(SRC)/core/sdr_dsp.c $(SRC)/tech/gsm_dsp.c $(SRC)/tech/gsm_bcch.c $(SRC)/tech/adsb_dsp.c \
 	$(SRC)/tech/lte_dsp.c $(SRC)/tech/nr_dsp.c $(SRC)/tech/nr_mib.c \
@@ -167,38 +199,6 @@ CORE_SRC=$(SRC)/runtime/installation.c $(SRC)/runtime/backend_rtlsdr.c $(SRC)/ru
 	$(SRC)/runtime/survey_report.c $(SRC)/runtime/survey_store.c $(SRC)/runtime/survey_session.c \
 	$(SRC)/runtime/startup_session.c \
 	$(SRC)/runtime/debug_log.c $(SRC)/server/process_cpu.c $(SRC)/server/viewer_command.c $(SRC)/server/browser.c
-CORE_HDR=$(SRC)/core/hertz.h $(SRC)/server/viewer_models.h $(SRC)/model/wifi_view_model.h $(SRC)/runtime/wifi_listen.h $(SRC)/app/decode_report.h $(SRC)/app/wifi_report.h $(SRC)/core/ppm.h $(SRC)/model/si_list.h $(SRC)/runtime/options.h $(SRC)/runtime/config.h $(SRC)/core/reading_origin.h \
-	$(SRC)/core/clock_chain.h $(SRC)/tech/lte_chain_analysis.h $(SRC)/core/survey_carrier.h \
-	$(SRC)/core/survey_confirm.h $(SRC)/runtime/site_history.h $(SRC)/runtime/survey_store.h \
-	$(SRC)/runtime/survey_record.h $(SRC)/core/signal_frame.h $(SRC)/runtime/receiver_runtime.h \
-	$(SRC)/runtime/frame_advance.h $(SRC)/runtime/decode_view.h $(SRC)/runtime/block_loop.h $(SRC)/model/receiver_view_model.h $(SRC)/runtime/receiver_clock.h $(SRC)/runtime/gps_reference.h $(SRC)/runtime/gps_clock.h $(SRC)/runtime/gps_history.h $(SRC)/core/nmea.h $(SRC)/model/gps_view_model.h $(SRC)/model/scope_view_model.h $(SRC)/model/scope_charts.h \
-	$(SRC)/model/survey_view_model.h $(SRC)/model/band_plan_view.h $(SRC)/model/site_seen.h $(SRC)/model/survey_tuning.h \
-	$(SRC)/model/fm_view_model.h $(SRC)/model/gsm_view_model.h $(SRC)/model/adsb_view_model.h $(SRC)/model/tetra_view_model.h $(SRC)/model/srd_view_model.h $(SRC)/model/lte_view_model.h $(SRC)/model/nr_view_model.h $(SRC)/model/settings_view_model.h $(SRC)/model/calibration_view_model.h $(SRC)/runtime/runtime.h $(SRC)/server/websocket.h \
-	$(SRC)/server/viewer_link.h $(SRC)/server/viewer_message.h \
-	$(SRC)/server/viewer_stream.h $(SRC)/server/json_writer.h \
-	$(SRC)/server/wire_bytes.h $(SRC)/server/viewer_session.h $(SRC)/server/loop_watch.h $(SRC)/server/process_cpu.h \
-	$(SRC)/server/viewer_command.h $(SRC)/tech/srd_session.h $(SRC)/server/browser.h \
-	$(SRC)/core/survey_sweep.h \
-	$(SRC)/runtime/survey_session.h $(SRC)/runtime/startup_session.h $(SRC)/core/survey_suspect.h \
-	$(SRC)/core/reading_origin.h $(SRC)/core/clock_chain.h $(SRC)/core/band_plan.h \
-	$(SRC)/runtime/calibration_gate.h $(SRC)/tech/scan_plan.h $(SRC)/tech/gsm_scan_session.h $(SRC)/tech/adsb_analysis.h \
-	$(SRC)/tech/gsm_continuity.h $(SRC)/runtime/screen.h \
-	$(SRC)/tech/srd_log.h $(SRC)/runtime/debug_log.h $(SRC)/runtime/receiver_lease.h \
-	$(SRC)/core/device_profile.h $(SRC)/runtime/signal_analysis.h $(SRC)/runtime/signal_pick.h $(SRC)/model/signal_report.h $(SRC)/runtime/installation.h \
-	$(SRC)/core/capture_sidecar.h $(SRC)/runtime/device_backend.h $(SRC)/runtime/app.h \
-	$(SRC)/runtime/stream_gate.h \
-	$(SRC)/runtime/version.h $(SRC)/tech/lte_stats.h $(SRC)/tech/lte_confirm.h \
-	$(SRC)/tech/lte_findings.h $(SRC)/tech/fm_scan.h $(SRC)/tech/fm_scan_session.h $(SRC)/core/iq_ring.h \
-	$(SRC)/core/survey_bands.h $(SRC)/model/survey_mark.h $(SRC)/runtime/acquisition.h
-DSP_HDR=$(WIFI_HDR) $(SRC)/tech/packed_bits.h $(SRC)/tech/si_schedule.h $(SRC)/tech/lte_si_message.h $(SRC)/tech/lte_remove.h $(SRC)/tech/lte_block_code.h $(SRC)/tech/lte_sib1_session.h $(SRC)/tech/lte_sib1_message.h \
-	$(SRC)/tech/lte_sib1.h $(SRC)/tech/lte_control.h \
-	$(SRC)/tech/lte_transport.h $(SRC)/tech/lte_turbo.h \
-	$(SRC)/tech/gsm_session.h $(SRC)/tech/tetra_session.h $(SRC)/tech/lte_session.h $(SRC)/tech/lte_measure.h $(SRC)/tech/lte_hold.h $(SRC)/tech/adsb_session.h $(SRC)/tech/fm_session.h $(SRC)/core/device_profile.h $(SRC)/core/signal_probe.h $(SRC)/core/signal_findings.h $(SRC)/core/sdr_dsp.h $(SRC)/tech/gsm_dsp.h $(SRC)/tech/gsm_bcch.h $(SRC)/tech/adsb_dsp.h \
-	$(SRC)/tech/lte_dsp.h $(SRC)/tech/lte_mib.h $(SRC)/tech/lte_gold.h $(SRC)/tech/lte_convolutional.h $(SRC)/tech/lte_scan.h $(SRC)/tech/lte_scan_session.h $(SRC)/tech/nr_dsp.h $(SRC)/tech/nr_mib.h $(SRC)/tech/nr_scan.h $(SRC)/tech/nr_scan_session.h $(SRC)/tech/nr_watch.h \
-	$(SRC)/tech/nr_polar.h $(SRC)/tech/nr_control.h $(SRC)/tech/nr_sib1.h $(SRC)/tech/nr_whose.h \
-	$(SRC)/tech/nr_ldpc.h $(SRC)/tech/nr_shared.h $(SRC)/tech/nr_sib1_message.h \
-	$(SRC)/tech/fm_dsp.h $(SRC)/tech/rds.h $(SRC)/tech/tetra_dsp.h $(SRC)/tech/tetra_sync.h \
-	$(SRC)/tech/srd_dsp.h $(SRC)/tech/srd_frame.h $(SRC)/tech/srd_record.h
 
 # The Viewer page (tickets 13 and 14): a person edits these,
 # `scripts/embed_web.py` turns them into the C string `viewer_link.c`
@@ -211,10 +211,10 @@ WEB_HTML=web/viewer.html
 WEB_SRC=$(shell python3 scripts/embed_web.py --list $(WEB_HTML))
 
 # `build/` and not `src/`, per ticket 13: it keeps `src/` free of generated
-# files and keeps the `MISSING:` audit in CLAUDE.md (every header must be in
-# CORE_HDR) meaning what it says, at the cost of this -I on every compile
-# that reaches `viewer_link.c`.
-WEB_CFLAGS=-I$(BUILD)
+# files, at the cost of this -I on the one file that reads it. That file has to
+# wait for the page the first time; after that its own dependencies say so.
+$(OBJ)/$(SRC)/server/viewer_link.o: INC=-I$(BUILD)
+$(OBJ)/$(SRC)/server/viewer_link.o: | $(BUILD)/viewer_page.h
 
 # Viewport sizes check-web-layout measures the browser page at: an ordinary
 # one, and a short one, which is where a view runs out of room -- Calibration
@@ -222,22 +222,16 @@ WEB_CFLAGS=-I$(BUILD)
 # at. Pass a comma-separated list to sweep more.
 WEB_SIZES?=1400x900,1024x600
 
-# A real prerequisite, not a convention -- CLAUDE.md records `version.h`
-# sitting outside APP_HDR as the shape of fault this guards against: "the
-# header says one version, `make` reports nothing to do, and the binary
-# keeps claiming" the page it was last built from.
 $(BUILD)/viewer_page.h: scripts/embed_web.py $(WEB_SRC)
 	@mkdir -p $(BUILD)
 	$(Q)printf '  gen %s\n' $@
 	$(Q)python3 scripts/embed_web.py $(WEB_HTML) $@
 
 #: [Build] build ./sdrprobe: the browser Viewer and headless (needs librtlsdr)
-sdrprobe: $(SRC)/app/app_main.c $(CORE_SRC) $(CORE_HDR) $(DSP_SRC) $(DSP_HDR) \
-		$(BUILD)/viewer_page.h
-	$(Q)printf '  cc  %s\n' $@
-	$(Q)$(CC) $(CFLAGS) $(SRC_INC) $(WEB_CFLAGS) -pthread \
-		-o $@ $(SRC)/app/app_main.c $(CORE_SRC) $(DSP_SRC) \
-		$(LDFLAGS) $(LDLIBS) -pthread
+sdrprobe: $(call objects,$(SRC)/app/app_main.c $(CORE_SRC) $(DSP_SRC)) Makefile \
+		$(LINKED)
+	$(Q)printf '  ld  %s\n' $@
+	$(Q)$(CC) -pthread -o $@ $(filter %.o,$^) $(LDFLAGS) $(LDLIBS)
 
 # Folders are link boundaries (ADR-0028): core -> tech -> model -> runtime
 # -> server -> app, and a layer may include only what is beneath it.
@@ -262,125 +256,81 @@ check-no-graphics: sdrprobe
 # Per-technology hardware-free DSP checks. Each technology's checks build and
 # run in isolation so they are easy to inspect and extend; check-dsp runs all.
 # Test sources live in $(TESTS)/ and include the DSP headers from $(SRC)/.
-check-receiver-runtime: $(TESTS)/receiver_runtime_test.c $(TESTS)/check.h \
-		$(TESTS)/fake_backend.c $(TESTS)/fake_backend.h \
-		$(SRC)/runtime/receiver_runtime.c $(SRC)/runtime/receiver_runtime.h \
-		$(SRC)/runtime/device_backend.h $(SRC)/core/device_profile.h
-	@mkdir -p $(BUILD)
-	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -I$(TESTS) \
-		-o $(BUILD)/receiver_runtime_test \
-		$(TESTS)/receiver_runtime_test.c $(TESTS)/fake_backend.c \
-		$(SRC)/runtime/receiver_runtime.c -lm
-	$(Q)./$(BUILD)/receiver_runtime_test
+check-receiver-runtime: $(BUILD)/receiver_runtime_test
+	$(Q)./$<
+$(BUILD)/receiver_runtime_test: \
+		$(call objects,$(TESTS)/receiver_runtime_test.c $(TESTS)/fake_backend.c \
+		$(SRC)/runtime/receiver_runtime.c)
 
 # The per-block dispatch, with every callee faked -- see the file comment.
 # When each stream is due, over the stream table: no sockets, no view models.
-check-viewer-session: $(TESTS)/viewer_session_test.c $(TESTS)/check.h \
-		$(SRC)/server/viewer_session.h $(SRC)/server/viewer_stream.h
-	@mkdir -p $(BUILD)
-	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -I$(TESTS) \
-		-o $(BUILD)/viewer_session_test \
-		$(TESTS)/viewer_session_test.c -lm
-	$(Q)./$(BUILD)/viewer_session_test
+check-viewer-session: $(BUILD)/viewer_session_test
+	$(Q)./$<
+$(BUILD)/viewer_session_test: $(call objects,$(TESTS)/viewer_session_test.c)
 
-check-loop-watch: $(TESTS)/loop_watch_test.c $(TESTS)/check.h \
-		$(SRC)/server/loop_watch.h
-	@mkdir -p $(BUILD)
-	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -I$(TESTS) -o $(BUILD)/loop_watch_test \
-		$(TESTS)/loop_watch_test.c -lm
-	$(Q)./$(BUILD)/loop_watch_test
+check-loop-watch: $(BUILD)/loop_watch_test
+	$(Q)./$<
+$(BUILD)/loop_watch_test: $(call objects,$(TESTS)/loop_watch_test.c)
 
 # The loop under every scripted run, over a made-up source.
-check-block-loop: $(TESTS)/block_loop_test.c $(TESTS)/check.h \
-		$(SRC)/runtime/block_loop.c $(SRC)/runtime/block_loop.h $(SRC)/runtime/app.h
-	@mkdir -p $(BUILD)
-	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -I$(TESTS) -o $(BUILD)/block_loop_test \
-		$(TESTS)/block_loop_test.c $(SRC)/runtime/block_loop.c -lm
-	$(Q)./$(BUILD)/block_loop_test
+check-block-loop: $(BUILD)/block_loop_test
+	$(Q)./$<
+$(BUILD)/block_loop_test: $(call objects,$(TESTS)/block_loop_test.c \
+		$(SRC)/runtime/block_loop.c)
 
 # Every scripted run, whole, over a receiver that fails or refuses: what each
-# reports and what it exits with. It links the program but its server, at -O0
-# because building that is most of what this costs.
-check-scripted-runs: $(TESTS)/scripted_runs_test.c $(TESTS)/check.h \
-		$(TESTS)/fake_backend.c $(TESTS)/fake_backend.h \
-		$(CORE_SRC) $(CORE_HDR) $(DSP_SRC) $(DSP_HDR)
-	@mkdir -p $(BUILD)
-	$(Q)$(CC) $(CFLAGS) -O0 -Wno-format-truncation $(SRC_INC) -I$(TESTS) -pthread \
-		-o $(BUILD)/scripted_runs_test \
-		$(TESTS)/scripted_runs_test.c $(TESTS)/fake_backend.c \
-		$(filter-out $(SRC)/server/%,$(CORE_SRC)) $(DSP_SRC) \
-		$(LDFLAGS) $(LDLIBS) -pthread
-	$(Q)./$(BUILD)/scripted_runs_test
+# reports and what it exits with. It links the program but its server.
+check-scripted-runs: $(BUILD)/scripted_runs_test
+	$(Q)./$<
+$(BUILD)/scripted_runs_test: $(call objects,$(TESTS)/scripted_runs_test.c \
+		$(TESTS)/fake_backend.c $(filter-out $(SRC)/server/%,$(CORE_SRC)) \
+		$(DSP_SRC))
+$(BUILD)/scripted_runs_test: LIBS=$(LDFLAGS) $(LDLIBS)
 
-check-frame-advance: $(TESTS)/frame_advance_test.c $(TESTS)/check.h \
-		$(SRC)/runtime/fm_runtime.c $(SRC)/tech/fm_session.c $(SRC)/tech/fm_scan_session.c $(SRC)/tech/fm_dsp.c \
-		$(SRC)/tech/rds.c $(SRC)/core/sdr_dsp.c $(SRC)/runtime/debug_log.c \
-		$(SRC)/runtime/frame_advance.c $(SRC)/runtime/frame_advance.h $(SRC)/runtime/app.h \
-		$(SRC)/runtime/decode_view.c $(SRC)/runtime/decode_view.h
-	@mkdir -p $(BUILD)
-	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -I$(TESTS) \
-		-o $(BUILD)/frame_advance_test \
-		$(TESTS)/frame_advance_test.c $(SRC)/runtime/frame_advance.c $(SRC)/runtime/decode_view.c \
-		$(SRC)/runtime/fm_runtime.c $(SRC)/tech/fm_session.c $(SRC)/tech/fm_scan_session.c $(SRC)/tech/fm_dsp.c \
-		$(SRC)/tech/rds.c $(SRC)/core/sdr_dsp.c $(SRC)/runtime/debug_log.c -lm
-	$(Q)./$(BUILD)/frame_advance_test
+check-frame-advance: $(BUILD)/frame_advance_test
+	$(Q)./$<
+$(BUILD)/frame_advance_test: $(call objects,$(TESTS)/frame_advance_test.c \
+		$(SRC)/runtime/frame_advance.c $(SRC)/runtime/decode_view.c \
+		$(SRC)/runtime/fm_runtime.c $(SRC)/tech/fm_session.c \
+		$(SRC)/tech/fm_scan_session.c $(SRC)/tech/fm_dsp.c $(SRC)/tech/rds.c \
+		$(SRC)/core/sdr_dsp.c $(SRC)/runtime/debug_log.c)
 
 # The Scope's view model, built from known inputs -- see the file comment
 # in scope_view_model.h for what stays view-owned and why.
-check-scope-view-model: $(TESTS)/scope_view_model_test.c $(TESTS)/check.h \
-		$(SRC)/runtime/scope_view_model.c $(SRC)/model/scope_view_model.h \
-		$(SRC)/runtime/scope_charts.c $(SRC)/model/scope_charts.h \
-		$(SRC)/core/sdr_dsp.c $(SRC)/core/sdr_dsp.h \
-		$(SRC)/runtime/receiver_view_model.c $(SRC)/model/receiver_view_model.h $(SRC)/runtime/app.h
-	@mkdir -p $(BUILD)
-	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -I$(TESTS) \
-		-o $(BUILD)/scope_view_model_test \
-		$(TESTS)/scope_view_model_test.c $(SRC)/runtime/scope_view_model.c \
+check-scope-view-model: $(BUILD)/scope_view_model_test
+	$(Q)./$<
+$(BUILD)/scope_view_model_test: \
+		$(call objects,$(TESTS)/scope_view_model_test.c $(SRC)/runtime/scope_view_model.c \
 		$(SRC)/runtime/scope_charts.c $(SRC)/core/sdr_dsp.c \
-		$(SRC)/runtime/receiver_view_model.c -lm
-	$(Q)./$(BUILD)/scope_view_model_test
+		$(SRC)/runtime/receiver_view_model.c)
 
 # The shell's half of what a Viewer is told -- the screen's name and the
 # applied tuning -- which was six fields on the Scope's chart model until
 # `.scratch/layer-boundaries/issues/03-*` item 4. No sample block and no
 # scatter history: two plain structs in, one out, and `-lm` alone.
-check-receiver-view-model: $(TESTS)/receiver_view_model_test.c $(TESTS)/check.h \
-		$(SRC)/runtime/receiver_clock.h $(SRC)/core/nmea.h $(SRC)/runtime/device_backend.h \
-		$(SRC)/runtime/receiver_view_model.c $(SRC)/model/receiver_view_model.h $(SRC)/runtime/app.h
-	@mkdir -p $(BUILD)
-	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -I$(TESTS) \
-		-o $(BUILD)/receiver_view_model_test \
-		$(TESTS)/receiver_view_model_test.c $(SRC)/runtime/receiver_view_model.c -lm
-	$(Q)./$(BUILD)/receiver_view_model_test
+check-receiver-view-model: $(BUILD)/receiver_view_model_test
+	$(Q)./$<
+$(BUILD)/receiver_view_model_test: \
+		$(call objects,$(TESTS)/receiver_view_model_test.c \
+		$(SRC)/runtime/receiver_view_model.c)
 
 # The GPS tab, from the sentences to the lines and the charts, with no GPS.
-check-gps-view: $(TESTS)/gps_view_test.c $(TESTS)/check.h \
-		$(TESTS)/fake_backend.c $(TESTS)/fake_backend.h \
-		$(SRC)/runtime/gps_runtime.c $(SRC)/runtime/gps_view_model.c \
-		$(CORE_HDR) $(DSP_HDR)
-	@mkdir -p $(BUILD)
-	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -I$(TESTS) \
-		-o $(BUILD)/gps_view_test $(TESTS)/gps_view_test.c \
+check-gps-view: $(BUILD)/gps_view_test
+	$(Q)./$<
+$(BUILD)/gps_view_test: $(call objects,$(TESTS)/gps_view_test.c \
 		$(TESTS)/fake_backend.c $(SRC)/runtime/gps_runtime.c \
-		$(SRC)/runtime/gps_view_model.c -lm
-	$(Q)./$(BUILD)/gps_view_test
+		$(SRC)/runtime/gps_view_model.c)
 
 # The survey's candidate view model, built from known inputs -- see the file
 # comment in survey_view_model.h for the two drawings' duplicated decision it
 # replaces.
-check-survey-view-model: $(TESTS)/survey_view_model_test.c $(TESTS)/check.h \
-		$(SRC)/runtime/survey_view_model.c $(SRC)/model/survey_view_model.h \
-		$(SRC)/model/band_plan_view.h $(SRC)/runtime/survey_session.c $(SRC)/runtime/survey_session.h \
+check-survey-view-model: $(BUILD)/survey_view_model_test
+	$(Q)./$<
+$(BUILD)/survey_view_model_test: \
+		$(call objects,$(TESTS)/survey_view_model_test.c \
+		$(SRC)/runtime/survey_view_model.c $(SRC)/runtime/survey_session.c \
 		$(SRC)/runtime/site_history.c $(SRC)/core/band_plan.c \
-		$(SRC)/runtime/installation.h $(SRC)/runtime/config.h \
-		$(SRC)/core/signal_probe.c $(SRC)/core/sdr_dsp.c
-	@mkdir -p $(BUILD)
-	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -I$(TESTS) \
-		-o $(BUILD)/survey_view_model_test \
-		$(TESTS)/survey_view_model_test.c $(SRC)/runtime/survey_view_model.c \
-		$(SRC)/runtime/survey_session.c $(SRC)/runtime/site_history.c \
-		$(SRC)/core/band_plan.c $(SRC)/core/signal_probe.c $(SRC)/core/sdr_dsp.c -lm
-	$(Q)./$(BUILD)/survey_view_model_test
+		$(SRC)/core/signal_probe.c $(SRC)/core/sdr_dsp.c)
 
 # The FM view's model, built from known inputs -- most of it the funnel's
 # closing sentence, which is the one thing in that view a drawing used to
@@ -389,139 +339,77 @@ check-survey-view-model: $(TESTS)/survey_view_model_test.c $(TESTS)/check.h \
 # inside `DrawText` calls until `web-visualization/07`. Two plain structs in,
 # so `-lm` alone; no `struct app`.
 #: [Checks] Calibration's source, gate clause and references
-check-calibration-view-model: $(TESTS)/calibration_view_model_test.c \
-		$(TESTS)/check.h $(SRC)/runtime/calibration_view_model.c \
-		$(SRC)/model/calibration_view_model.h $(SRC)/runtime/app.h \
-		$(SRC)/runtime/calibration_gate.h $(SRC)/runtime/startup_session.h \
-		$(SRC)/core/ppm.h
-	@mkdir -p $(BUILD)
-	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -I$(TESTS) \
-		-o $(BUILD)/calibration_view_model_test \
-		$(TESTS)/calibration_view_model_test.c \
-		$(SRC)/runtime/calibration_view_model.c -lm
-	$(Q)./$(BUILD)/calibration_view_model_test
+check-calibration-view-model: $(BUILD)/calibration_view_model_test
+	$(Q)./$<
+$(BUILD)/calibration_view_model_test: \
+		$(call objects,$(TESTS)/calibration_view_model_test.c \
+		$(SRC)/runtime/calibration_view_model.c)
 
 #: [Checks] the Settings panel's staged set against what is applied
-check-settings-view-model: $(TESTS)/settings_view_model_test.c $(TESTS)/check.h \
-		$(SRC)/runtime/settings_view_model.c \
-		$(SRC)/model/settings_view_model.h $(SRC)/runtime/app.h \
-		$(SRC)/core/ppm.h
-	@mkdir -p $(BUILD)
-	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -I$(TESTS) \
-		-o $(BUILD)/settings_view_model_test \
-		$(TESTS)/settings_view_model_test.c \
-		$(SRC)/runtime/settings_view_model.c $(SRC)/core/sdr_dsp.c -lm
-	$(Q)./$(BUILD)/settings_view_model_test
+check-settings-view-model: $(BUILD)/settings_view_model_test
+	$(Q)./$<
+$(BUILD)/settings_view_model_test: \
+		$(call objects,$(TESTS)/settings_view_model_test.c \
+		$(SRC)/runtime/settings_view_model.c $(SRC)/core/sdr_dsp.c)
 
 # Pressing Apply, from the staged set to the configuration on disk, over a
 # fake receiver and in a configuration directory of its own.
 #: [Checks] applying Settings: what is measured is saved and what is typed is not
-check-settings-apply: $(TESTS)/settings_apply_test.c $(TESTS)/check.h \
-		$(TESTS)/fake_backend.c $(TESTS)/fake_backend.h \
-		$(SRC)/runtime/settings_runtime.c $(SRC)/runtime/calibration_apply.c \
-		$(SRC)/runtime/drift_check.c $(SRC)/runtime/receiver_borrow.c \
-		$(SRC)/runtime/receiver_runtime.c $(SRC)/runtime/installation.c \
-		$(SRC)/runtime/config.c $(SRC)/runtime/site_history.c \
-		$(SRC)/runtime/options.c $(SRC)/runtime/debug_log.c \
-		$(SRC)/core/signal_frame.c $(SRC)/core/sdr_dsp.c \
-		$(SRC)/tech/gsm_dsp.c $(SRC)/runtime/app.h $(SRC)/runtime/runtime.h \
-		$(SRC)/runtime/receiver_lease.h $(SRC)/runtime/calibration_gate.h $(SRC)/model/settings_view_model.h \
-		$(SRC)/runtime/installation.h $(SRC)/runtime/config.h \
-		$(SRC)/core/ppm.h $(SRC)/runtime/gps_reference.h \
-		$(SRC)/runtime/receiver_clock.h
-	@mkdir -p $(BUILD)
-	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -I$(TESTS) \
-		-o $(BUILD)/settings_apply_test \
-		$(TESTS)/settings_apply_test.c $(TESTS)/fake_backend.c \
-		$(SRC)/runtime/settings_runtime.c $(SRC)/runtime/calibration_apply.c \
-		$(SRC)/runtime/drift_check.c $(SRC)/runtime/receiver_borrow.c \
-		$(SRC)/runtime/receiver_runtime.c $(SRC)/runtime/installation.c \
-		$(SRC)/runtime/config.c $(SRC)/runtime/site_history.c \
-		$(SRC)/runtime/options.c $(SRC)/runtime/debug_log.c \
-		$(SRC)/core/signal_frame.c $(SRC)/core/sdr_dsp.c \
-		$(SRC)/tech/gsm_dsp.c -lm
-	$(Q)./$(BUILD)/settings_apply_test
+check-settings-apply: $(BUILD)/settings_apply_test
+	$(Q)./$<
+$(BUILD)/settings_apply_test: $(call objects,$(TESTS)/settings_apply_test.c \
+		$(TESTS)/fake_backend.c $(SRC)/runtime/settings_runtime.c \
+		$(SRC)/runtime/calibration_apply.c $(SRC)/runtime/drift_check.c \
+		$(SRC)/runtime/receiver_borrow.c $(SRC)/runtime/receiver_runtime.c \
+		$(SRC)/runtime/installation.c $(SRC)/runtime/config.c \
+		$(SRC)/runtime/site_history.c $(SRC)/runtime/options.c \
+		$(SRC)/runtime/debug_log.c $(SRC)/core/signal_frame.c \
+		$(SRC)/core/sdr_dsp.c $(SRC)/tech/gsm_dsp.c)
 
 #: [Checks] the LTE screen's cell, statistics, broadcast and findings
-check-lte-view-model: $(TESTS)/lte_view_model_test.c $(TESTS)/check.h \
-		$(SRC)/runtime/lte_view_model.c $(SRC)/model/lte_view_model.h \
-		$(SRC)/runtime/app.h $(SRC)/tech/lte_sib1_session.c \
-		$(SRC)/model/si_list.h $(SRC)/tech/nr_scan.h $(SRC)/tech/nr_scan_session.h \
-		$(LTE_SI_SRC) $(LTE_SI_HDR) $(LTE_SIB1_SRC) $(LTE_SIB1_HDR)
-	@mkdir -p $(BUILD)
-	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -I$(TESTS) \
-		-o $(BUILD)/lte_view_model_test \
-		$(TESTS)/lte_view_model_test.c $(SRC)/runtime/lte_view_model.c \
-		$(SRC)/tech/lte_mib.c $(SRC)/tech/lte_sib1_session.c \
-		$(LTE_SI_SRC) $(LTE_SIB1_SRC) -lm
-	$(Q)./$(BUILD)/lte_view_model_test
+check-lte-view-model: $(BUILD)/lte_view_model_test
+	$(Q)./$<
+$(BUILD)/lte_view_model_test: $(call objects,$(TESTS)/lte_view_model_test.c \
+		$(SRC)/runtime/lte_view_model.c $(SRC)/tech/lte_mib.c \
+		$(SRC)/tech/lte_sib1_session.c $(LTE_SI_SRC) $(LTE_SIB1_SRC))
 
 #: [Checks] the 5G screen's scan, cells and operators
-check-nr-view-model: $(TESTS)/nr_view_model_test.c $(TESTS)/check.h \
-		$(SRC)/runtime/nr_view_model.c $(SRC)/model/nr_view_model.h \
-		$(SRC)/model/si_list.h $(SRC)/tech/si_schedule.c $(NR_SIB1_HDR)
-	@mkdir -p $(BUILD)
-	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/nr_view_model_test \
-		$(TESTS)/nr_view_model_test.c $(SRC)/runtime/nr_view_model.c \
-		$(SRC)/tech/si_schedule.c -lm
-	$(Q)./$(BUILD)/nr_view_model_test
+check-nr-view-model: $(BUILD)/nr_view_model_test
+	$(Q)./$<
+$(BUILD)/nr_view_model_test: $(call objects,$(TESTS)/nr_view_model_test.c \
+		$(SRC)/runtime/nr_view_model.c $(SRC)/tech/si_schedule.c)
 
 #: [Checks] the SRD screen's tuning, counters and frame log, without a screen
-check-srd-view-model: $(TESTS)/srd_view_model_test.c $(TESTS)/check.h \
-		$(SRC)/runtime/srd_view_model.c $(SRC)/model/srd_view_model.h \
-		$(SRC)/tech/srd_frame.c $(SRC)/tech/srd_dsp.c \
-		$(SRC)/core/sdr_dsp.c $(SRC)/core/signal_probe.c \
-		$(SRC)/runtime/app.h
-	@mkdir -p $(BUILD)
-	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -I$(TESTS) \
-		-o $(BUILD)/srd_view_model_test \
-		$(TESTS)/srd_view_model_test.c $(SRC)/runtime/srd_view_model.c \
-		$(SRC)/tech/srd_frame.c $(SRC)/tech/srd_dsp.c \
-		$(SRC)/core/sdr_dsp.c $(SRC)/core/signal_probe.c -lm
-	$(Q)./$(BUILD)/srd_view_model_test
+check-srd-view-model: $(BUILD)/srd_view_model_test
+	$(Q)./$<
+$(BUILD)/srd_view_model_test: $(call objects,$(TESTS)/srd_view_model_test.c \
+		$(SRC)/runtime/srd_view_model.c $(SRC)/tech/srd_frame.c \
+		$(SRC)/tech/srd_dsp.c $(SRC)/core/sdr_dsp.c $(SRC)/core/signal_probe.c)
 
 #: [Checks] the TETRA screen's identity, funnel and log, without a screen
-check-tetra-view-model: $(TESTS)/tetra_view_model_test.c $(TESTS)/check.h \
-		$(SRC)/runtime/tetra_view_model.c $(SRC)/model/tetra_view_model.h \
-		$(SRC)/runtime/app.h
-	@mkdir -p $(BUILD)
-	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -I$(TESTS) \
-		-o $(BUILD)/tetra_view_model_test \
-		$(TESTS)/tetra_view_model_test.c $(SRC)/runtime/tetra_view_model.c -lm
-	$(Q)./$(BUILD)/tetra_view_model_test
+check-tetra-view-model: $(BUILD)/tetra_view_model_test
+	$(Q)./$<
+$(BUILD)/tetra_view_model_test: \
+		$(call objects,$(TESTS)/tetra_view_model_test.c \
+		$(SRC)/runtime/tetra_view_model.c)
 
 #: [Checks] the ADS-B screen's log and funnel, decided without a screen
-check-adsb-view-model: $(TESTS)/adsb_view_model_test.c $(TESTS)/check.h \
-		$(SRC)/runtime/adsb_view_model.c $(SRC)/model/adsb_view_model.h \
-		$(SRC)/runtime/app.h
-	@mkdir -p $(BUILD)
-	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -I$(TESTS) \
-		-o $(BUILD)/adsb_view_model_test \
-		$(TESTS)/adsb_view_model_test.c $(SRC)/runtime/adsb_view_model.c -lm
-	$(Q)./$(BUILD)/adsb_view_model_test
+check-adsb-view-model: $(BUILD)/adsb_view_model_test
+	$(Q)./$<
+$(BUILD)/adsb_view_model_test: \
+		$(call objects,$(TESTS)/adsb_view_model_test.c $(SRC)/runtime/adsb_view_model.c)
 
 #: [Checks] the GSM screen's readouts, decided without a screen
-check-gsm-view-model: $(TESTS)/gsm_view_model_test.c $(TESTS)/check.h \
-		$(SRC)/runtime/gsm_view_model.c $(SRC)/model/gsm_view_model.h \
-		$(SRC)/tech/gsm_bcch.c $(SRC)/tech/gsm_bcch.h \
-		$(SRC)/runtime/app.h $(SRC)/tech/scan_plan.h
-	@mkdir -p $(BUILD)
-	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -I$(TESTS) \
-		-o $(BUILD)/gsm_view_model_test \
-		$(TESTS)/gsm_view_model_test.c $(SRC)/runtime/gsm_view_model.c \
-		$(SRC)/tech/gsm_bcch.c -lm
-	$(Q)./$(BUILD)/gsm_view_model_test
+check-gsm-view-model: $(BUILD)/gsm_view_model_test
+	$(Q)./$<
+$(BUILD)/gsm_view_model_test: $(call objects,$(TESTS)/gsm_view_model_test.c \
+		$(SRC)/runtime/gsm_view_model.c $(SRC)/tech/gsm_bcch.c)
 
-check-fm-view-model: $(TESTS)/fm_view_model_test.c $(TESTS)/check.h \
-		$(SRC)/runtime/fm_view_model.c $(SRC)/model/fm_view_model.h $(SRC)/runtime/app.h \
-		$(SRC)/tech/fm_dsp.c $(SRC)/tech/fm_dsp.h $(SRC)/tech/rds.c $(SRC)/tech/rds.h \
-		$(SRC)/core/sdr_dsp.c
-	@mkdir -p $(BUILD)
-	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -I$(TESTS) \
-		-o $(BUILD)/fm_view_model_test \
-		$(TESTS)/fm_view_model_test.c $(SRC)/runtime/fm_view_model.c \
-		$(SRC)/tech/fm_dsp.c $(SRC)/tech/rds.c $(SRC)/core/sdr_dsp.c -lm
-	$(Q)./$(BUILD)/fm_view_model_test
+check-fm-view-model: $(BUILD)/fm_view_model_test
+	$(Q)./$<
+$(BUILD)/fm_view_model_test: $(call objects,$(TESTS)/fm_view_model_test.c \
+		$(SRC)/runtime/fm_view_model.c $(SRC)/tech/fm_dsp.c $(SRC)/tech/rds.c \
+		$(SRC)/core/sdr_dsp.c)
 
 # The browser page's own layout, in a real browser (ticket 11). A Node DOM
 # shim can assert what the page *decided* and is structurally blind to
@@ -544,96 +432,60 @@ check-web-layout: sdrprobe scripts/web_layout.mjs scripts/gps_planted.mjs script
 			"SKIPPED: no chromium"; exit 0; fi; \
 	CHECK_TALLY=$(CHECK_TALLY) node scripts/web_layout.mjs --sizes $(WEB_SIZES)
 
-check-websocket: $(TESTS)/websocket_test.c $(TESTS)/check.h \
-		$(SRC)/server/websocket.c $(SRC)/server/websocket.h
-	@mkdir -p $(BUILD)
-	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -I$(TESTS) \
-		-o $(BUILD)/websocket_test \
-		$(TESTS)/websocket_test.c $(SRC)/server/websocket.c -lm
-	$(Q)./$(BUILD)/websocket_test
+check-websocket: $(BUILD)/websocket_test
+	$(Q)./$<
+$(BUILD)/websocket_test: $(call objects,$(TESTS)/websocket_test.c \
+		$(SRC)/server/websocket.c)
 
-check-json-writer: $(TESTS)/json_writer_test.c $(TESTS)/check.h \
-		$(SRC)/server/json_writer.c $(SRC)/server/json_writer.h
-	@mkdir -p $(BUILD)
-	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -I$(TESTS) -o $(BUILD)/json_writer_test \
-		$(TESTS)/json_writer_test.c $(SRC)/server/json_writer.c -lm
-	$(Q)./$(BUILD)/json_writer_test
+check-json-writer: $(BUILD)/json_writer_test
+	$(Q)./$<
+$(BUILD)/json_writer_test: $(call objects,$(TESTS)/json_writer_test.c \
+		$(SRC)/server/json_writer.c)
 
-check-viewer-message: $(TESTS)/viewer_message_test.c $(TESTS)/check.h \
-		$(SRC)/server/viewer_message.c $(SRC)/server/viewer_message.h \
-		$(SRC)/server/json_writer.c $(SRC)/server/json_writer.h \
-		$(SRC)/server/viewer_stream.h $(SRC)/server/wire_bytes.h
-	@mkdir -p $(BUILD)
-	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -I$(TESTS) \
-		-o $(BUILD)/viewer_message_test $(TESTS)/viewer_message_test.c \
+check-viewer-message: $(BUILD)/viewer_message_test
+	$(Q)./$<
+$(BUILD)/viewer_message_test: $(call objects,$(TESTS)/viewer_message_test.c \
 		$(SRC)/server/viewer_message.c $(SRC)/server/json_writer.c \
-		$(SRC)/tech/wifi_frame.c -lm
-	$(Q)./$(BUILD)/viewer_message_test
+		$(SRC)/tech/wifi_frame.c)
 
 # The Viewer link over real loopback sockets -- no receiver, no hardware.
-check-viewer-link: $(TESTS)/viewer_link_test.c $(TESTS)/check.h \
-		$(SRC)/server/viewer_link.c $(SRC)/server/viewer_link.h \
-		$(SRC)/server/viewer_message.c $(SRC)/server/viewer_message.h \
-		$(SRC)/server/json_writer.c $(SRC)/server/json_writer.h \
-		$(SRC)/server/viewer_stream.h $(SRC)/server/wire_bytes.h $(BUILD)/viewer_page.h \
-		$(SRC)/server/websocket.c $(SRC)/server/websocket.h \
-		$(SRC)/runtime/scope_view_model.c $(SRC)/model/scope_view_model.h \
-		$(SRC)/runtime/receiver_view_model.c $(SRC)/model/receiver_view_model.h \
-		$(SRC)/model/survey_view_model.h $(SRC)/model/fm_view_model.h $(SRC)/model/survey_mark.h \
-		$(SRC)/runtime/debug_log.c $(SRC)/runtime/debug_log.h \
-		$(SRC)/server/viewer_command.c $(SRC)/server/viewer_command.h $(SRC)/runtime/screen.h
-	@mkdir -p $(BUILD)
-	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -I$(TESTS) $(WEB_CFLAGS) \
-		-o $(BUILD)/viewer_link_test \
-		$(TESTS)/viewer_link_test.c $(SRC)/server/viewer_link.c \
-		$(SRC)/server/viewer_message.c $(SRC)/server/json_writer.c \
-		$(SRC)/server/websocket.c $(SRC)/runtime/scope_view_model.c $(SRC)/runtime/receiver_view_model.c \
-		$(SRC)/runtime/debug_log.c $(SRC)/server/viewer_command.c -lm
-	$(Q)./$(BUILD)/viewer_link_test
+check-viewer-link: $(BUILD)/viewer_link_test
+	$(Q)./$<
+$(BUILD)/viewer_link_test: $(call objects,$(TESTS)/viewer_link_test.c \
+		$(SRC)/server/viewer_link.c $(SRC)/server/viewer_message.c \
+		$(SRC)/server/json_writer.c $(SRC)/server/websocket.c \
+		$(SRC)/runtime/scope_view_model.c $(SRC)/runtime/receiver_view_model.c \
+		$(SRC)/runtime/debug_log.c $(SRC)/server/viewer_command.c)
 
 # The percentage arithmetic behind the Health panel's server-CPU reading,
 # against synthetic (wall, cpu) samples -- no process, no socket.
-check-process-cpu: $(TESTS)/process_cpu_test.c $(TESTS)/check.h \
-		$(SRC)/server/process_cpu.c $(SRC)/server/process_cpu.h
-	@mkdir -p $(BUILD)
-	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -I$(TESTS) -o $(BUILD)/process_cpu_test \
-		$(TESTS)/process_cpu_test.c $(SRC)/server/process_cpu.c -lm
-	$(Q)./$(BUILD)/process_cpu_test
+check-process-cpu: $(BUILD)/process_cpu_test
+	$(Q)./$<
+$(BUILD)/process_cpu_test: $(call objects,$(TESTS)/process_cpu_test.c \
+		$(SRC)/server/process_cpu.c)
 
 # The Viewer command line parser (ticket 06), alone: no socket, no
 # struct app, no receiver -- what it accepts and, deliberately more of
 # what it rejects.
-check-viewer-command: $(TESTS)/viewer_command_test.c $(TESTS)/check.h \
-		$(SRC)/server/viewer_command.c $(SRC)/server/viewer_command.h $(SRC)/runtime/screen.h \
-		$(SRC)/core/ppm.h
-	@mkdir -p $(BUILD)
-	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -I$(TESTS) -o $(BUILD)/viewer_command_test \
-		$(TESTS)/viewer_command_test.c $(SRC)/server/viewer_command.c -lm
-	$(Q)./$(BUILD)/viewer_command_test
+check-viewer-command: $(BUILD)/viewer_command_test
+	$(Q)./$<
+$(BUILD)/viewer_command_test: $(call objects,$(TESTS)/viewer_command_test.c \
+		$(SRC)/server/viewer_command.c)
 
-check-signal-frame: $(TESTS)/signal_frame_test.c $(TESTS)/check.h \
-		$(SRC)/core/signal_frame.c $(SRC)/core/signal_frame.h \
-		$(SRC)/core/sdr_dsp.c $(SRC)/core/sdr_dsp.h $(SRC)/core/device_profile.h
-	@mkdir -p $(BUILD)
-	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/signal_frame_test \
-		$(TESTS)/signal_frame_test.c $(SRC)/core/signal_frame.c \
-		$(SRC)/core/sdr_dsp.c -lm
-	$(Q)./$(BUILD)/signal_frame_test
+check-signal-frame: $(BUILD)/signal_frame_test
+	$(Q)./$<
+$(BUILD)/signal_frame_test: $(call objects,$(TESTS)/signal_frame_test.c \
+		$(SRC)/core/signal_frame.c $(SRC)/core/sdr_dsp.c)
 
-check-sdr-dsp: $(TESTS)/sdr_dsp_test.c $(TESTS)/check.h $(SRC)/core/sdr_dsp.c $(SRC)/core/sdr_dsp.h \
-		$(SRC)/core/device_profile.h
-	@mkdir -p $(BUILD)
-	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/sdr_dsp_test \
-		$(TESTS)/sdr_dsp_test.c $(SRC)/core/sdr_dsp.c -lm
-	$(Q)./$(BUILD)/sdr_dsp_test
+check-sdr-dsp: $(BUILD)/sdr_dsp_test
+	$(Q)./$<
+$(BUILD)/sdr_dsp_test: $(call objects,$(TESTS)/sdr_dsp_test.c \
+		$(SRC)/core/sdr_dsp.c)
 
-check-gsm-dsp: $(TESTS)/gsm_dsp_test.c $(TESTS)/check.h $(SRC)/tech/gsm_dsp.c $(SRC)/tech/gsm_dsp.h \
-		$(SRC)/core/sdr_dsp.c $(SRC)/core/sdr_dsp.h \
-		$(SRC)/core/capture_sidecar.h $(SRC)/core/device_profile.h
-	@mkdir -p $(BUILD)
-	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/gsm_dsp_test \
-		$(TESTS)/gsm_dsp_test.c $(SRC)/tech/gsm_dsp.c $(SRC)/core/sdr_dsp.c -lm
-	$(Q)./$(BUILD)/gsm_dsp_test
+check-gsm-dsp: $(BUILD)/gsm_dsp_test
+	$(Q)./$<
+$(BUILD)/gsm_dsp_test: $(call objects,$(TESTS)/gsm_dsp_test.c \
+		$(SRC)/tech/gsm_dsp.c $(SRC)/core/sdr_dsp.c)
 
 # The band plan is a table, not DSP: its own check, and the only one here that
 # links nothing at all.
@@ -642,287 +494,188 @@ check-gsm-dsp: $(TESTS)/gsm_dsp_test.c $(TESTS)/check.h $(SRC)/tech/gsm_dsp.c $(
 # RDS: the block code, the search that finds group boundaries without a
 # preamble, and what a station says about itself. Decoder side; links fm_dsp
 # only to reach the real capture.
-check-rds: $(TESTS)/rds_test.c $(TESTS)/check.h $(SRC)/tech/rds.c $(SRC)/tech/rds.h \
-		$(SRC)/tech/fm_dsp.c $(SRC)/tech/fm_dsp.h \
-		$(SRC)/core/device_profile.h
-	@mkdir -p $(BUILD)
-	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/rds_test \
-		$(TESTS)/rds_test.c $(SRC)/tech/rds.c $(SRC)/tech/fm_dsp.c -lm
-	$(Q)./$(BUILD)/rds_test
+check-rds: $(BUILD)/rds_test
+	$(Q)./$<
+$(BUILD)/rds_test: $(call objects,$(TESTS)/rds_test.c $(SRC)/tech/rds.c \
+		$(SRC)/tech/fm_dsp.c)
 
 # Band II's scan: the 100 kHz raster, that the coarse sweep covers the band
 # with no gap, and what the two passes cost.
-check-fm-scan: $(TESTS)/fm_scan_test.c $(TESTS)/check.h $(SRC)/tech/fm_scan.h
-	@mkdir -p $(BUILD)
-	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/fm_scan_test \
-		$(TESTS)/fm_scan_test.c -lm
-	$(Q)./$(BUILD)/fm_scan_test
+check-fm-scan: $(BUILD)/fm_scan_test
+	$(Q)./$<
+$(BUILD)/fm_scan_test: $(call objects,$(TESTS)/fm_scan_test.c)
 
 # And its sequence, pass by pass, over the same rules.
-check-fm-scan-session: $(TESTS)/fm_scan_session_test.c $(TESTS)/check.h \
-		$(SRC)/tech/fm_scan_session.c $(SRC)/tech/fm_scan_session.h \
-		$(SRC)/tech/fm_scan.h $(SRC)/core/sdr_dsp.c $(SRC)/core/sdr_dsp.h
-	@mkdir -p $(BUILD)
-	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/fm_scan_session_test \
-		$(TESTS)/fm_scan_session_test.c $(SRC)/tech/fm_scan_session.c \
-		$(SRC)/core/sdr_dsp.c -lm
-	$(Q)./$(BUILD)/fm_scan_session_test
+check-fm-scan-session: $(BUILD)/fm_scan_session_test
+	$(Q)./$<
+$(BUILD)/fm_scan_session_test: \
+		$(call objects,$(TESTS)/fm_scan_session_test.c $(SRC)/tech/fm_scan_session.c \
+		$(SRC)/core/sdr_dsp.c)
 
-check-fm-dsp: $(TESTS)/fm_dsp_test.c $(TESTS)/check.h $(SRC)/tech/fm_dsp.c \
-		$(SRC)/tech/fm_dsp.h \
-		$(SRC)/core/device_profile.h
-	@mkdir -p $(BUILD)
-	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/fm_dsp_test \
-		$(TESTS)/fm_dsp_test.c $(SRC)/tech/fm_dsp.c -lm
-	$(Q)./$(BUILD)/fm_dsp_test
+check-fm-dsp: $(BUILD)/fm_dsp_test
+	$(Q)./$<
+$(BUILD)/fm_dsp_test: $(call objects,$(TESTS)/fm_dsp_test.c \
+		$(SRC)/tech/fm_dsp.c)
 
 # Which allocations the survey offers to sweep, what range each means, and
 # the dwell that comes with it. Reads the band plan, links no receiver.
-check-survey-bands: $(TESTS)/survey_bands_test.c $(TESTS)/check.h \
-		$(SRC)/core/survey_bands.h $(SRC)/core/band_plan.c $(SRC)/core/band_plan.h \
-		$(SRC)/core/survey_sweep.h
-	@mkdir -p $(BUILD)
-	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/survey_bands_test \
-		$(TESTS)/survey_bands_test.c $(SRC)/core/band_plan.c -lm
-	$(Q)./$(BUILD)/survey_bands_test
+check-survey-bands: $(BUILD)/survey_bands_test
+	$(Q)./$<
+$(BUILD)/survey_bands_test: $(call objects,$(TESTS)/survey_bands_test.c \
+		$(SRC)/core/band_plan.c)
 
-check-band-plan: $(TESTS)/band_plan_test.c $(TESTS)/check.h $(SRC)/core/band_plan.c $(SRC)/core/band_plan.h $(SRC)/model/band_plan_view.h
-	@mkdir -p $(BUILD)
-	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/band_plan_test \
-		$(TESTS)/band_plan_test.c $(SRC)/core/band_plan.c -lm
-	$(Q)./$(BUILD)/band_plan_test
+check-band-plan: $(BUILD)/band_plan_test
+	$(Q)./$<
+$(BUILD)/band_plan_test: $(call objects,$(TESTS)/band_plan_test.c \
+		$(SRC)/core/band_plan.c)
 
-check-adsb-dsp: $(TESTS)/adsb_dsp_test.c $(TESTS)/check.h $(SRC)/tech/adsb_dsp.c $(SRC)/tech/adsb_dsp.h
-	@mkdir -p $(BUILD)
-	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/adsb_dsp_test \
-		$(TESTS)/adsb_dsp_test.c $(SRC)/tech/adsb_dsp.c -lm
-	$(Q)./$(BUILD)/adsb_dsp_test
+check-adsb-dsp: $(BUILD)/adsb_dsp_test
+	$(Q)./$<
+$(BUILD)/adsb_dsp_test: $(call objects,$(TESTS)/adsb_dsp_test.c \
+		$(SRC)/tech/adsb_dsp.c)
 
 # The LTE cell search: the channel map, the three sequences the standard
 # fixes, and a whole frame synthesised here and read back. The frame is what
 # makes it worth running -- every mapping the plugin uses is written out a
 # second time and independently, so agreement means something.
-check-lte-dsp: $(TESTS)/lte_dsp_test.c $(TESTS)/check.h $(SRC)/tech/lte_dsp.c \
-		$(SRC)/tech/lte_dsp.h $(SRC)/tech/lte_gold.h $(SRC)/tech/lte_convolutional.h $(SRC)/tech/lte_mib.c $(SRC)/tech/lte_mib.h \
-		$(SRC)/core/device_profile.h
-	@mkdir -p $(BUILD)
-	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/lte_dsp_test \
-		$(TESTS)/lte_dsp_test.c $(SRC)/tech/lte_dsp.c $(SRC)/tech/lte_mib.c -lm
-	$(Q)./$(BUILD)/lte_dsp_test
+check-lte-dsp: $(BUILD)/lte_dsp_test
+	$(Q)./$<
+$(BUILD)/lte_dsp_test: $(call objects,$(TESTS)/lte_dsp_test.c \
+		$(SRC)/tech/lte_dsp.c $(SRC)/tech/lte_mib.c)
 
 # And the Decoder side of LTE: 480 soft bits to a Master Information Block.
 # Scrambling, rate matching, a tail-biting trellis and a masked parity, each
 # pushed on in both directions. No samples, no receiver.
-check-lte-mib: $(TESTS)/lte_mib_test.c $(TESTS)/check.h $(SRC)/tech/lte_mib.c \
-		$(SRC)/tech/lte_mib.h $(SRC)/tech/lte_gold.h $(SRC)/tech/lte_convolutional.h
-	@mkdir -p $(BUILD)
-	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/lte_mib_test \
-		$(TESTS)/lte_mib_test.c $(SRC)/tech/lte_mib.c -lm
-	$(Q)./$(BUILD)/lte_mib_test
+check-lte-mib: $(BUILD)/lte_mib_test
+	$(Q)./$<
+$(BUILD)/lte_mib_test: $(call objects,$(TESTS)/lte_mib_test.c \
+		$(SRC)/tech/lte_mib.c)
 
 # The LTE band scan's order: every channel of a band named exactly once, and
 # the likely carrier centres named first. Links lte_dsp.c for the band table.
-check-lte-scan: $(TESTS)/lte_scan_test.c $(TESTS)/check.h $(SRC)/tech/lte_scan.h \
-		$(SRC)/tech/lte_remove.h $(SRC)/tech/lte_sib1_session.h \
-		$(SRC)/tech/lte_dsp.c $(SRC)/tech/lte_dsp.h \
-		$(SRC)/core/device_profile.h
-	@mkdir -p $(BUILD)
-	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/lte_scan_test \
-		$(TESTS)/lte_scan_test.c $(SRC)/tech/lte_dsp.c -lm
-	$(Q)./$(BUILD)/lte_scan_test
+check-lte-scan: $(BUILD)/lte_scan_test
+	$(Q)./$<
+$(BUILD)/lte_scan_test: $(call objects,$(TESTS)/lte_scan_test.c \
+		$(SRC)/tech/lte_dsp.c)
 
 # And its sequence, pass by pass, over the same rules.
-check-lte-scan-session: $(TESTS)/lte_scan_session_test.c $(TESTS)/check.h \
-		$(TESTS)/lte_si_stub.h $(SRC)/tech/lte_scan_session.c \
-		$(SRC)/tech/lte_sib1_session.c $(SRC)/tech/si_schedule.c $(DSP_HDR)
-	@mkdir -p $(BUILD)
-	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/lte_scan_session_test \
-		$(TESTS)/lte_scan_session_test.c $(SRC)/tech/lte_scan_session.c \
-		$(SRC)/tech/lte_sib1_session.c $(SRC)/tech/si_schedule.c -lm
-	$(Q)./$(BUILD)/lte_scan_session_test
+check-lte-scan-session: $(BUILD)/lte_scan_session_test
+	$(Q)./$<
+$(BUILD)/lte_scan_session_test: \
+		$(call objects,$(TESTS)/lte_scan_session_test.c $(SRC)/tech/lte_scan_session.c \
+		$(SRC)/tech/lte_sib1_session.c $(SRC)/tech/si_schedule.c)
 
-check-wifi-ofdm: $(TESTS)/wifi_ofdm_test.c $(TESTS)/check.h \
-		$(TESTS)/wifi_annex.h $(TESTS)/wifi_tx.h $(SRC)/tech/wifi_ofdm.c \
-		$(SRC)/tech/wifi_ofdm.h $(SRC)/tech/wifi_phy.h
-	@mkdir -p $(BUILD)
-	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/wifi_ofdm_test \
-		$(TESTS)/wifi_ofdm_test.c $(SRC)/tech/wifi_ofdm.c -lm
-	$(Q)./$(BUILD)/wifi_ofdm_test
+check-wifi-ofdm: $(BUILD)/wifi_ofdm_test
+	$(Q)./$<
+$(BUILD)/wifi_ofdm_test: $(call objects,$(TESTS)/wifi_ofdm_test.c \
+		$(SRC)/tech/wifi_ofdm.c)
 
-check-wifi-dsss: $(TESTS)/wifi_dsss_test.c $(TESTS)/check.h \
-		$(TESTS)/wifi_b_tx.h $(TESTS)/wifi_tx.h $(SRC)/tech/wifi_dsss.c \
-		$(SRC)/tech/wifi_dsss.h $(SRC)/tech/wifi_phy.h
-	@mkdir -p $(BUILD)
-	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/wifi_dsss_test \
-		$(TESTS)/wifi_dsss_test.c $(SRC)/tech/wifi_dsss.c -lm
-	$(Q)./$(BUILD)/wifi_dsss_test
+check-wifi-dsss: $(BUILD)/wifi_dsss_test
+	$(Q)./$<
+$(BUILD)/wifi_dsss_test: $(call objects,$(TESTS)/wifi_dsss_test.c \
+		$(SRC)/tech/wifi_dsss.c)
 
-check-wifi-frame: $(TESTS)/wifi_frame_test.c $(TESTS)/check.h \
-		$(TESTS)/wifi_annex.h $(TESTS)/wifi_frames.h \
-		$(SRC)/tech/wifi_frame.c $(SRC)/tech/wifi_frame.h
-	@mkdir -p $(BUILD)
-	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/wifi_frame_test \
-		$(TESTS)/wifi_frame_test.c $(SRC)/tech/wifi_frame.c -lm
-	$(Q)./$(BUILD)/wifi_frame_test
+check-wifi-frame: $(BUILD)/wifi_frame_test
+	$(Q)./$<
+$(BUILD)/wifi_frame_test: $(call objects,$(TESTS)/wifi_frame_test.c \
+		$(SRC)/tech/wifi_frame.c)
 
-check-wifi-stream: $(TESTS)/wifi_stream_test.c $(TESTS)/check.h \
-		$(TESTS)/wifi_b_tx.h $(TESTS)/wifi_tx.h $(TESTS)/wifi_frames.h \
-		$(WIFI_SRC) $(WIFI_HDR)
-	@mkdir -p $(BUILD)
-	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/wifi_stream_test \
-		$(TESTS)/wifi_stream_test.c $(WIFI_SRC) -lm
-	$(Q)./$(BUILD)/wifi_stream_test
+check-wifi-stream: $(BUILD)/wifi_stream_test
+	$(Q)./$<
+$(BUILD)/wifi_stream_test: $(call objects,$(TESTS)/wifi_stream_test.c \
+		$(WIFI_SRC))
 
-check-wifi-session: $(TESTS)/wifi_session_test.c $(TESTS)/check.h \
-		$(TESTS)/wifi_tx.h $(TESTS)/wifi_frames.h $(WIFI_SRC) $(WIFI_HDR)
-	@mkdir -p $(BUILD)
-	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/wifi_session_test \
-		$(TESTS)/wifi_session_test.c $(WIFI_SRC) -lm
-	$(Q)./$(BUILD)/wifi_session_test
+check-wifi-session: $(BUILD)/wifi_session_test
+	$(Q)./$<
+$(BUILD)/wifi_session_test: $(call objects,$(TESTS)/wifi_session_test.c \
+		$(WIFI_SRC))
 
-check-wifi-listen: $(TESTS)/wifi_listen_test.c $(TESTS)/check.h \
-		$(TESTS)/wifi_tx.h $(TESTS)/wifi_frames.h $(WIFI_SRC) $(WIFI_HDR) \
-		$(SRC)/runtime/wifi_listen.c $(SRC)/runtime/wifi_listen.h \
-		$(SRC)/runtime/acquisition.h $(SRC)/core/iq_ring.c \
-		$(SRC)/core/iq_ring.h $(SRC)/core/sdr_dsp.c $(SRC)/core/sdr_dsp.h
-	@mkdir -p $(BUILD)
-	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -pthread -o $(BUILD)/wifi_listen_test \
-		$(TESTS)/wifi_listen_test.c $(SRC)/runtime/wifi_listen.c \
-		$(WIFI_SRC) $(SRC)/core/iq_ring.c $(SRC)/core/sdr_dsp.c -lm -pthread
-	$(Q)./$(BUILD)/wifi_listen_test
+check-wifi-listen: $(BUILD)/wifi_listen_test
+	$(Q)./$<
+$(BUILD)/wifi_listen_test: $(call objects,$(TESTS)/wifi_listen_test.c \
+		$(SRC)/runtime/wifi_listen.c $(WIFI_SRC) $(SRC)/core/iq_ring.c \
+		$(SRC)/core/sdr_dsp.c)
 
-check-wifi-scan-session: $(TESTS)/wifi_scan_session_test.c $(TESTS)/check.h \
-		$(SRC)/tech/wifi_scan_session.c $(SRC)/tech/wifi_scan_session.h \
-		$(SRC)/tech/wifi_channel.h $(SRC)/tech/wifi_phy.h
-	@mkdir -p $(BUILD)
-	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/wifi_scan_session_test \
-		$(TESTS)/wifi_scan_session_test.c $(SRC)/tech/wifi_scan_session.c -lm
-	$(Q)./$(BUILD)/wifi_scan_session_test
+check-wifi-scan-session: $(BUILD)/wifi_scan_session_test
+	$(Q)./$<
+$(BUILD)/wifi_scan_session_test: \
+		$(call objects,$(TESTS)/wifi_scan_session_test.c $(SRC)/tech/wifi_scan_session.c)
 
-WIFI_AIR=$(TESTS)/check.h $(TESTS)/wifi_air.h $(TESTS)/wifi_tx.h \
-	$(TESTS)/wifi_frames.h $(WIFI_SRC) $(WIFI_HDR)
 
-check-wifi-pcap: $(TESTS)/wifi_pcap_test.c $(WIFI_AIR)
-	@mkdir -p $(BUILD)
-	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/wifi_pcap_test \
-		$(TESTS)/wifi_pcap_test.c $(WIFI_SRC) -lm
-	$(Q)./$(BUILD)/wifi_pcap_test
+check-wifi-pcap: $(BUILD)/wifi_pcap_test
+	$(Q)./$<
+$(BUILD)/wifi_pcap_test: $(call objects,$(TESTS)/wifi_pcap_test.c \
+		$(WIFI_SRC))
 
-check-wifi-view-model: $(TESTS)/wifi_view_model_test.c $(WIFI_AIR) \
-		$(SRC)/runtime/wifi_view_model.c $(SRC)/model/wifi_view_model.h
-	@mkdir -p $(BUILD)
-	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/wifi_view_model_test \
-		$(TESTS)/wifi_view_model_test.c $(SRC)/runtime/wifi_view_model.c \
-		$(WIFI_SRC) -lm
-	$(Q)./$(BUILD)/wifi_view_model_test
+check-wifi-view-model: $(BUILD)/wifi_view_model_test
+	$(Q)./$<
+$(BUILD)/wifi_view_model_test: \
+		$(call objects,$(TESTS)/wifi_view_model_test.c $(SRC)/runtime/wifi_view_model.c \
+		$(WIFI_SRC))
 
-check-wifi-view: $(TESTS)/wifi_view_test.c $(TESTS)/check.h \
-		$(TESTS)/wifi_tx.h $(TESTS)/wifi_frames.h $(SRC)/runtime/wifi_runtime.c \
-		$(SRC)/runtime/wifi_listen.c $(SRC)/runtime/receiver_borrow.c \
-		$(SRC)/core/iq_ring.c $(SRC)/core/sdr_dsp.c $(WIFI_SRC) $(CORE_HDR) $(DSP_HDR)
-	@mkdir -p $(BUILD)
-	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -pthread -o $(BUILD)/wifi_view_test \
-		$(TESTS)/wifi_view_test.c $(SRC)/runtime/wifi_runtime.c \
-		$(SRC)/runtime/wifi_listen.c $(SRC)/runtime/receiver_borrow.c \
-		$(WIFI_SRC) $(SRC)/core/iq_ring.c $(SRC)/core/sdr_dsp.c -lm -pthread
-	$(Q)./$(BUILD)/wifi_view_test
+check-wifi-view: $(BUILD)/wifi_view_test
+	$(Q)./$<
+$(BUILD)/wifi_view_test: $(call objects,$(TESTS)/wifi_view_test.c \
+		$(SRC)/runtime/wifi_runtime.c $(SRC)/runtime/wifi_listen.c \
+		$(SRC)/runtime/receiver_borrow.c $(WIFI_SRC) $(SRC)/core/iq_ring.c \
+		$(SRC)/core/sdr_dsp.c)
 
-check-nr-dsp: $(TESTS)/nr_dsp_test.c $(TESTS)/check.h $(SRC)/tech/nr_dsp.c \
-		$(SRC)/tech/nr_dsp.h $(SRC)/tech/nr_mib.c $(SRC)/tech/nr_mib.h $(SRC)/tech/nr_polar.c $(SRC)/tech/nr_polar.h \
-		$(SRC)/tech/lte_gold.h $(SRC)/tech/lte_dsp.c $(SRC)/tech/lte_dsp.h
-	@mkdir -p $(BUILD)
-	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/nr_dsp_test \
-		$(TESTS)/nr_dsp_test.c $(SRC)/tech/nr_dsp.c $(SRC)/tech/nr_mib.c \
-		$(SRC)/tech/nr_polar.c $(SRC)/tech/lte_dsp.c -lm
-	$(Q)./$(BUILD)/nr_dsp_test
+check-nr-dsp: $(BUILD)/nr_dsp_test
+	$(Q)./$<
+$(BUILD)/nr_dsp_test: $(call objects,$(TESTS)/nr_dsp_test.c \
+		$(SRC)/tech/nr_dsp.c $(SRC)/tech/nr_mib.c $(SRC)/tech/nr_polar.c \
+		$(SRC)/tech/lte_dsp.c)
 
-check-nr-mib: $(TESTS)/nr_mib_test.c $(TESTS)/check.h $(SRC)/tech/nr_mib.c \
-		$(SRC)/tech/nr_mib.h $(SRC)/tech/nr_polar.c $(SRC)/tech/nr_polar.h \
-		$(SRC)/tech/lte_gold.h
-	@mkdir -p $(BUILD)
-	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/nr_mib_test \
-		$(TESTS)/nr_mib_test.c $(SRC)/tech/nr_mib.c $(SRC)/tech/nr_polar.c -lm
-	$(Q)./$(BUILD)/nr_mib_test
+check-nr-mib: $(BUILD)/nr_mib_test
+	$(Q)./$<
+$(BUILD)/nr_mib_test: $(call objects,$(TESTS)/nr_mib_test.c \
+		$(SRC)/tech/nr_mib.c $(SRC)/tech/nr_polar.c)
 
-check-nr-control: $(TESTS)/nr_control_test.c $(TESTS)/check.h \
-		$(SRC)/tech/nr_control.c $(SRC)/tech/nr_control.h \
-		$(SRC)/tech/nr_polar.c $(SRC)/tech/nr_polar.h $(SRC)/tech/lte_gold.h
-	@mkdir -p $(BUILD)
-	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/nr_control_test \
-		$(TESTS)/nr_control_test.c $(SRC)/tech/nr_control.c \
-		$(SRC)/tech/nr_polar.c -lm
-	$(Q)./$(BUILD)/nr_control_test
+check-nr-control: $(BUILD)/nr_control_test
+	$(Q)./$<
+$(BUILD)/nr_control_test: $(call objects,$(TESTS)/nr_control_test.c \
+		$(SRC)/tech/nr_control.c $(SRC)/tech/nr_polar.c)
 
-check-nr-shared: $(TESTS)/nr_shared_test.c $(TESTS)/check.h \
-		$(SRC)/tech/nr_shared.c $(SRC)/tech/nr_shared.h \
-		$(SRC)/tech/nr_ldpc.c $(SRC)/tech/nr_ldpc.h \
-		$(SRC)/tech/nr_control.h $(SRC)/tech/lte_gold.h \
-		$(SRC)/tech/lte_convolutional.h
-	@mkdir -p $(BUILD)
-	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/nr_shared_test \
-		$(TESTS)/nr_shared_test.c $(SRC)/tech/nr_shared.c \
-		$(SRC)/tech/nr_ldpc.c -lm
-	$(Q)./$(BUILD)/nr_shared_test
+check-nr-shared: $(BUILD)/nr_shared_test
+	$(Q)./$<
+$(BUILD)/nr_shared_test: $(call objects,$(TESTS)/nr_shared_test.c \
+		$(SRC)/tech/nr_shared.c $(SRC)/tech/nr_ldpc.c)
 
-check-nr-sib1-message: $(TESTS)/nr_sib1_message_test.c $(TESTS)/check.h \
-		$(SRC)/tech/nr_sib1_message.c $(SRC)/tech/nr_sib1_message.h \
-		$(SRC)/tech/packed_bits.h $(SRC)/tech/si_schedule.h
-	@mkdir -p $(BUILD)
-	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/nr_sib1_message_test \
-		$(TESTS)/nr_sib1_message_test.c $(SRC)/tech/nr_sib1_message.c
-	$(Q)./$(BUILD)/nr_sib1_message_test
+check-nr-sib1-message: $(BUILD)/nr_sib1_message_test
+	$(Q)./$<
+$(BUILD)/nr_sib1_message_test: \
+		$(call objects,$(TESTS)/nr_sib1_message_test.c $(SRC)/tech/nr_sib1_message.c)
 
 NR_SIB1_SRC=$(SRC)/tech/nr_sib1.c $(SRC)/tech/nr_control.c \
 	$(SRC)/tech/nr_shared.c $(SRC)/tech/nr_ldpc.c $(SRC)/tech/nr_sib1_message.c \
 	$(SRC)/tech/nr_dsp.c $(SRC)/tech/nr_mib.c $(SRC)/tech/nr_polar.c \
 	$(SRC)/tech/lte_dsp.c $(SRC)/core/sdr_dsp.c
-NR_SIB1_HDR=$(SRC)/tech/nr_sib1.h $(SRC)/tech/nr_control.h \
-	$(SRC)/tech/nr_shared.h $(SRC)/tech/nr_ldpc.h $(SRC)/tech/nr_sib1_message.h \
-	$(SRC)/tech/packed_bits.h $(SRC)/tech/si_schedule.h $(SRC)/tech/lte_convolutional.h \
-	$(SRC)/tech/nr_dsp.h $(SRC)/tech/nr_mib.h $(SRC)/tech/nr_polar.h \
-	$(SRC)/tech/nr_scan.h $(SRC)/tech/lte_dsp.h $(SRC)/tech/lte_gold.h \
-	$(SRC)/core/sdr_dsp.h
 
-check-nr-sib1: $(TESTS)/nr_sib1_test.c $(TESTS)/check.h $(NR_SIB1_SRC) \
-		$(NR_SIB1_HDR) $(SRC)/core/capture_sidecar.h \
-		$(SRC)/core/device_profile.h
-	@mkdir -p $(BUILD)
-	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/nr_sib1_test \
-		$(TESTS)/nr_sib1_test.c $(NR_SIB1_SRC) -lm
-	$(Q)./$(BUILD)/nr_sib1_test
+check-nr-sib1: $(BUILD)/nr_sib1_test
+	$(Q)./$<
+$(BUILD)/nr_sib1_test: $(call objects,$(TESTS)/nr_sib1_test.c \
+		$(NR_SIB1_SRC))
 
-check-nr-whose: $(TESTS)/nr_whose_test.c $(TESTS)/check.h \
-		$(SRC)/tech/nr_whose.c $(SRC)/tech/nr_whose.h $(NR_SIB1_SRC) \
-		$(NR_SIB1_HDR) $(SRC)/core/capture_sidecar.h \
-		$(SRC)/core/device_profile.h
-	@mkdir -p $(BUILD)
-	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/nr_whose_test \
-		$(TESTS)/nr_whose_test.c $(SRC)/tech/nr_whose.c $(NR_SIB1_SRC) -lm
-	$(Q)./$(BUILD)/nr_whose_test
+check-nr-whose: $(BUILD)/nr_whose_test
+	$(Q)./$<
+$(BUILD)/nr_whose_test: $(call objects,$(TESTS)/nr_whose_test.c \
+		$(SRC)/tech/nr_whose.c $(NR_SIB1_SRC))
 
-check-nr-view: $(TESTS)/nr_view_test.c $(TESTS)/check.h \
+check-nr-view: $(BUILD)/nr_view_test
+	$(Q)./$<
+$(BUILD)/nr_view_test: $(call objects,$(TESTS)/nr_view_test.c \
 		$(SRC)/runtime/nr_runtime.c $(SRC)/runtime/receiver_borrow.c \
-		$(SRC)/tech/nr_whose.c $(SRC)/tech/nr_scan_session.c $(SRC)/core/iq_ring.c $(SRC)/core/sdr_dsp.c $(CORE_HDR) $(DSP_HDR)
-	@mkdir -p $(BUILD)
-	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/nr_view_test \
-		$(TESTS)/nr_view_test.c $(SRC)/runtime/nr_runtime.c \
-		$(SRC)/runtime/receiver_borrow.c $(SRC)/tech/nr_whose.c $(SRC)/tech/nr_scan_session.c \
-		$(SRC)/core/iq_ring.c $(SRC)/core/sdr_dsp.c -lm
-	$(Q)./$(BUILD)/nr_view_test
+		$(SRC)/tech/nr_whose.c $(SRC)/tech/nr_scan_session.c $(SRC)/core/iq_ring.c \
+		$(SRC)/core/sdr_dsp.c)
 
-check-nr-scan-session: $(TESTS)/nr_scan_session_test.c $(TESTS)/check.h \
-		$(SRC)/tech/nr_scan_session.c $(SRC)/tech/nr_scan_session.h \
-		$(SRC)/tech/nr_whose.h $(NR_SIB1_HDR)
-	@mkdir -p $(BUILD)
-	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/nr_scan_session_test \
-		$(TESTS)/nr_scan_session_test.c $(SRC)/tech/nr_scan_session.c -lm
-	$(Q)./$(BUILD)/nr_scan_session_test
+check-nr-scan-session: $(BUILD)/nr_scan_session_test
+	$(Q)./$<
+$(BUILD)/nr_scan_session_test: \
+		$(call objects,$(TESTS)/nr_scan_session_test.c $(SRC)/tech/nr_scan_session.c)
 
-check-nr-scan: $(TESTS)/nr_scan_test.c $(TESTS)/check.h $(NR_SIB1_HDR)
-	@mkdir -p $(BUILD)
-	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/nr_scan_test \
-		$(TESTS)/nr_scan_test.c -lm
-	$(Q)./$(BUILD)/nr_scan_test
+check-nr-scan: $(BUILD)/nr_scan_test
+	$(Q)./$<
+$(BUILD)/nr_scan_test: $(call objects,$(TESTS)/nr_scan_test.c)
 
 # Command-line parsing: every flag, every rejection. Pure text in, options
 # out, so it links nothing at all.
@@ -930,284 +683,191 @@ check-nr-scan: $(TESTS)/nr_scan_test.c $(TESTS)/check.h $(NR_SIB1_HDR)
 # and one test that writes files, because ADR-0022's amended promise is that a
 # legacy site-only history is never opened, which nothing pure can assert. It
 # runs in a temporary directory of its own and never touches surveys/.
-check-installation: $(TESTS)/installation_test.c $(TESTS)/check.h \
-		$(SRC)/runtime/config.h \
-		$(SRC)/runtime/installation.h $(SRC)/runtime/installation.c $(SRC)/runtime/config.c \
-		$(SRC)/runtime/debug_log.c $(SRC)/runtime/debug_log.h \
-		$(SRC)/runtime/site_history.h $(SRC)/runtime/site_history.c
-	@mkdir -p $(BUILD)
-	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/installation_test \
-		$(TESTS)/installation_test.c $(SRC)/runtime/installation.c \
-		$(SRC)/runtime/config.c $(SRC)/runtime/site_history.c $(SRC)/runtime/debug_log.c -lm
-	$(Q)./$(BUILD)/installation_test
+check-installation: $(BUILD)/installation_test
+	$(Q)./$<
+$(BUILD)/installation_test: $(call objects,$(TESTS)/installation_test.c \
+		$(SRC)/runtime/installation.c $(SRC)/runtime/config.c \
+		$(SRC)/runtime/site_history.c $(SRC)/runtime/debug_log.c)
 
-check-config: $(TESTS)/config_test.c $(TESTS)/check.h $(SRC)/runtime/config.c \
-		$(SRC)/runtime/debug_log.c $(SRC)/runtime/debug_log.h \
-		$(SRC)/runtime/config.h $(SRC)/core/sdr_dsp.h \
-		$(SRC)/core/device_profile.h \
-		$(SRC)/core/ppm.h
-	@mkdir -p $(BUILD)
-	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/config_test \
-		$(TESTS)/config_test.c $(SRC)/runtime/config.c $(SRC)/runtime/debug_log.c -lm
-	$(Q)./$(BUILD)/config_test
+check-config: $(BUILD)/config_test
+	$(Q)./$<
+$(BUILD)/config_test: $(call objects,$(TESTS)/config_test.c \
+		$(SRC)/runtime/config.c $(SRC)/runtime/debug_log.c)
 
 # Naming a saved sweep, and escaping what goes in it. The write itself needs a
 # receiver and a directory; these two do not, and they are where it goes wrong.
-check-survey-record: $(TESTS)/survey_record_test.c $(TESTS)/check.h \
-		$(SRC)/runtime/survey_record.c $(SRC)/runtime/survey_record.h \
-		$(SRC)/core/survey_carrier.h $(SRC)/core/survey_confirm.h \
-		$(SRC)/core/survey_suspect.h $(SRC)/core/reading_origin.h $(SRC)/core/clock_chain.h $(SRC)/core/survey_sweep.h \
-		$(SRC)/core/band_plan.c $(SRC)/core/band_plan.h \
-		$(SRC)/core/sdr_dsp.c $(SRC)/core/sdr_dsp.h $(SRC)/runtime/installation.h
-	@mkdir -p $(BUILD)
-	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/survey_record_test \
-		$(TESTS)/survey_record_test.c $(SRC)/runtime/survey_record.c \
-		$(SRC)/core/band_plan.c $(SRC)/core/sdr_dsp.c -lm
-	$(Q)./$(BUILD)/survey_record_test
+check-survey-record: $(BUILD)/survey_record_test
+	$(Q)./$<
+$(BUILD)/survey_record_test: $(call objects,$(TESTS)/survey_record_test.c \
+		$(SRC)/runtime/survey_record.c $(SRC)/core/band_plan.c \
+		$(SRC)/core/sdr_dsp.c)
 
-check-survey-store: $(TESTS)/survey_store_test.c $(TESTS)/check.h \
-		$(SRC)/runtime/survey_store.c $(SRC)/runtime/survey_store.h \
-		$(SRC)/runtime/survey_record.c $(SRC)/runtime/survey_record.h
-	@mkdir -p $(BUILD)
-	$(Q)$(CC) $(CFLAGS) $(SRC_INC) \
-		-o $(BUILD)/survey_store_test $(TESTS)/survey_store_test.c \
-		$(SRC)/runtime/survey_store.c $(SRC)/runtime/survey_record.c $(SRC)/core/sdr_dsp.c \
-		$(SRC)/core/band_plan.c -lm
-	$(Q)./$(BUILD)/survey_store_test
+check-survey-store: $(BUILD)/survey_store_test
+	$(Q)./$<
+$(BUILD)/survey_store_test: $(call objects,$(TESTS)/survey_store_test.c \
+		$(SRC)/runtime/survey_store.c $(SRC)/runtime/survey_record.c \
+		$(SRC)/core/sdr_dsp.c $(SRC)/core/band_plan.c)
 
 # One LTE chain walk, over both external captures. No window, no receiver.
-check-lte-chain-analysis: $(TESTS)/lte_chain_analysis_test.c $(TESTS)/check.h $(TESTS)/lte_blank.h \
-		$(SRC)/tech/lte_chain_analysis.c $(SRC)/tech/lte_chain_analysis.h \
-		$(SRC)/tech/lte_confirm.h $(SRC)/tech/lte_stats.h $(SRC)/tech/lte_session.c $(SRC)/tech/lte_measure.c $(SRC)/tech/lte_hold.c $(SRC)/tech/lte_remove.c \
-		$(SRC)/tech/lte_session.h $(SRC)/tech/lte_measure.h $(SRC)/tech/lte_hold.h $(SRC)/tech/lte_dsp.c $(SRC)/tech/lte_dsp.h \
-		$(SRC)/tech/lte_mib.c $(SRC)/tech/lte_mib.h $(SRC)/core/sdr_dsp.c \
-		$(SRC)/core/device_profile.h
-	@mkdir -p $(BUILD)
-	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/lte_chain_analysis_test \
-		$(TESTS)/lte_chain_analysis_test.c $(SRC)/tech/lte_chain_analysis.c \
-		$(SRC)/tech/lte_session.c $(SRC)/tech/lte_measure.c $(SRC)/tech/lte_hold.c $(SRC)/tech/lte_remove.c $(SRC)/tech/lte_dsp.c $(SRC)/tech/lte_mib.c \
-		$(SRC)/core/sdr_dsp.c -lm
-	$(Q)./$(BUILD)/lte_chain_analysis_test
+check-lte-chain-analysis: $(BUILD)/lte_chain_analysis_test
+	$(Q)./$<
+$(BUILD)/lte_chain_analysis_test: \
+		$(call objects,$(TESTS)/lte_chain_analysis_test.c \
+		$(SRC)/tech/lte_chain_analysis.c $(SRC)/tech/lte_session.c \
+		$(SRC)/tech/lte_measure.c $(SRC)/tech/lte_hold.c $(SRC)/tech/lte_remove.c \
+		$(SRC)/tech/lte_dsp.c $(SRC)/tech/lte_mib.c $(SRC)/core/sdr_dsp.c)
 
 # A clock family in octaves rather than harmonics: f, 2f, 4f and never 3f.
-check-clock-chain: $(TESTS)/clock_chain_test.c $(TESTS)/check.h \
-		$(SRC)/core/clock_chain.h
-	@mkdir -p $(BUILD)
-	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/clock_chain_test \
-		$(TESTS)/clock_chain_test.c -lm
-	$(Q)./$(BUILD)/clock_chain_test
+check-clock-chain: $(BUILD)/clock_chain_test
+	$(Q)./$<
+$(BUILD)/clock_chain_test: $(call objects,$(TESTS)/clock_chain_test.c)
 
 # Whose oscillator a reading belongs to: three numbers, no receiver.
-check-reading-origin: $(TESTS)/reading_origin_test.c $(TESTS)/check.h \
-		$(SRC)/core/reading_origin.h
-	@mkdir -p $(BUILD)
-	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/reading_origin_test \
-		$(TESTS)/reading_origin_test.c -lm
-	$(Q)./$(BUILD)/reading_origin_test
+check-reading-origin: $(BUILD)/reading_origin_test
+	$(Q)./$<
+$(BUILD)/reading_origin_test: $(call objects,$(TESTS)/reading_origin_test.c)
 
 # What a site has heard before, and how a sweep is judged against it.
-check-site-history: $(TESTS)/site_history_test.c $(TESTS)/check.h \
-		$(SRC)/runtime/site_history.c $(SRC)/runtime/site_history.h
-	@mkdir -p $(BUILD)
-	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/site_history_test \
-		$(TESTS)/site_history_test.c $(SRC)/runtime/site_history.c -lm
-	$(Q)./$(BUILD)/site_history_test
+check-site-history: $(BUILD)/site_history_test
+	$(Q)./$<
+$(BUILD)/site_history_test: $(call objects,$(TESTS)/site_history_test.c \
+		$(SRC)/runtime/site_history.c)
 
 # Asking again about what a sweep called new or missing.
-check-survey-confirm: $(TESTS)/survey_confirm_test.c $(TESTS)/check.h \
-		$(SRC)/core/survey_confirm.h $(SRC)/core/survey_sweep.h
-	@mkdir -p $(BUILD)
-	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/survey_confirm_test \
-		$(TESTS)/survey_confirm_test.c -lm
-	$(Q)./$(BUILD)/survey_confirm_test
+check-survey-confirm: $(BUILD)/survey_confirm_test
+	$(Q)./$<
+$(BUILD)/survey_confirm_test: $(call objects,$(TESTS)/survey_confirm_test.c)
 
 # Local maxima to signals: one carrier has several, and reporting each is how
 # one station becomes five things to remember.
-check-survey-carrier: $(TESTS)/survey_carrier_test.c $(TESTS)/check.h \
-		$(SRC)/core/survey_carrier.h $(SRC)/core/sdr_dsp.h \
-		$(SRC)/core/device_profile.h
-	@mkdir -p $(BUILD)
-	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/survey_carrier_test \
-		$(TESTS)/survey_carrier_test.c -lm
-	$(Q)./$(BUILD)/survey_carrier_test
+check-survey-carrier: $(BUILD)/survey_carrier_test
+	$(Q)./$<
+$(BUILD)/survey_carrier_test: $(call objects,$(TESTS)/survey_carrier_test.c)
 
-check-options: $(TESTS)/options_test.c $(TESTS)/check.h $(SRC)/runtime/options.c $(SRC)/runtime/options.h $(SRC)/runtime/screen.h \
-		$(SRC)/core/ppm.h $(NR_SIB1_HDR)
-	@mkdir -p $(BUILD)
-	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/options_test \
-		$(TESTS)/options_test.c $(SRC)/runtime/options.c -lm
-	$(Q)./$(BUILD)/options_test
+check-options: $(BUILD)/options_test
+	$(Q)./$<
+$(BUILD)/options_test: $(call objects,$(TESTS)/options_test.c \
+		$(SRC)/runtime/options.c)
 
 # Whole paths through the built program, over the captures in testfiles/:
-# decode, record, and the flags that reach them. Needs the binary and about ten
-# seconds; needs no receiver and nobody watching.
-#: [Gate] the built program over testfiles/, asserting on stdout
-check-pipelines: sdrprobe $(TESTS)/pipelines.sh $(FORMAT16)
-	@$(TESTS)/pipelines.sh
+# decode, record, and the flags that reach them. Needs the binary; needs no
+# receiver and nobody watching. A group of captures is a suite of its own, so
+# that five run side by side: 24 s in a row, 7 s for the longest.
+PIPELINES=check-pipelines-cells check-pipelines-gsm check-pipelines-remote \
+	check-pipelines-others check-pipelines-container
+#: [Gate] the built program over testfiles/, asserting on stdout (five groups)
+check-pipelines: $(PIPELINES)
+$(PIPELINES): check-pipelines-%: sdrprobe $(TESTS)/pipelines.sh $(FORMAT16)
+	@$(TESTS)/pipelines.sh $*
 
 # When a frequency correction may be trusted (ADR-0004). Pure arithmetic, so
 # the rule can be checked clause by clause without a receiver.
-check-calibration: $(TESTS)/calibration_gate_test.c $(TESTS)/check.h $(SRC)/runtime/calibration_gate.h \
-		$(SRC)/core/ppm.h $(SRC)/runtime/gps_reference.h $(SRC)/runtime/device_backend.h
-	@mkdir -p $(BUILD)
-	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/calibration_gate_test \
-		$(TESTS)/calibration_gate_test.c -lm
-	$(Q)./$(BUILD)/calibration_gate_test
+check-calibration: $(BUILD)/calibration_gate_test
+	$(Q)./$<
+$(BUILD)/calibration_gate_test: \
+		$(call objects,$(TESTS)/calibration_gate_test.c)
 
 #: [Checks] calibrating on the GPS's pulse, and losing the fix or the pulse
-check-gps-calibration: $(TESTS)/gps_calibration_test.c $(TESTS)/check.h \
-		$(TESTS)/fake_backend.c $(TESTS)/fake_backend.h \
+check-gps-calibration: $(BUILD)/gps_calibration_test
+	$(Q)./$<
+$(BUILD)/gps_calibration_test: \
+		$(call objects,$(TESTS)/gps_calibration_test.c $(TESTS)/fake_backend.c \
 		$(SRC)/runtime/gps_calibration.c $(SRC)/runtime/calibration_apply.c \
 		$(SRC)/runtime/installation.c $(SRC)/runtime/config.c \
 		$(SRC)/runtime/site_history.c $(SRC)/runtime/options.c \
-		$(SRC)/runtime/debug_log.c $(CORE_HDR) $(DSP_HDR)
-	@mkdir -p $(BUILD)
-	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -I$(TESTS) \
-		-o $(BUILD)/gps_calibration_test \
-		$(TESTS)/gps_calibration_test.c $(TESTS)/fake_backend.c \
-		$(SRC)/runtime/gps_calibration.c $(SRC)/runtime/calibration_apply.c \
-		$(SRC)/runtime/installation.c $(SRC)/runtime/config.c \
-		$(SRC)/runtime/site_history.c $(SRC)/runtime/options.c \
-		$(SRC)/runtime/debug_log.c -lm
-	$(Q)./$(BUILD)/gps_calibration_test
+		$(SRC)/runtime/debug_log.c)
 
 # The debug log: off unless asked for, and one flushed line per event.
-check-debug-log: $(TESTS)/debug_log_test.c $(TESTS)/check.h \
-		$(SRC)/runtime/debug_log.c $(SRC)/runtime/debug_log.h $(SRC)/runtime/screen.h
-	@mkdir -p $(BUILD)
-	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/debug_log_test \
-		$(TESTS)/debug_log_test.c $(SRC)/runtime/debug_log.c -lm
-	$(Q)./$(BUILD)/debug_log_test
+check-debug-log: $(BUILD)/debug_log_test
+	$(Q)./$<
+$(BUILD)/debug_log_test: $(call objects,$(TESTS)/debug_log_test.c \
+		$(SRC)/runtime/debug_log.c)
 
 # The BCCH: four bursts to a System Information message. The Decoder context's
 # side of GSM -- interleaving, the Fire code, the convolutional code, and what
 # the message says. No samples, no receiver.
-check-gsm-bcch: $(TESTS)/gsm_bcch_test.c $(TESTS)/check.h $(SRC)/tech/gsm_bcch.c \
-		$(SRC)/tech/gsm_bcch.h
-	@mkdir -p $(BUILD)
-	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/gsm_bcch_test \
-		$(TESTS)/gsm_bcch_test.c $(SRC)/tech/gsm_bcch.c -lm
-	$(Q)./$(BUILD)/gsm_bcch_test
+check-gsm-bcch: $(BUILD)/gsm_bcch_test
+	$(Q)./$<
+$(BUILD)/gsm_bcch_test: $(call objects,$(TESTS)/gsm_bcch_test.c \
+		$(SRC)/tech/gsm_bcch.c)
 
 # Whether consecutive SCH decodes hang together: the hyperframe wrap, the
 # elapsed time a frame number is judged against, and a BSIC that changes.
-check-fm-session: $(TESTS)/fm_session_test.c $(TESTS)/check.h \
-		$(SRC)/tech/fm_session.c $(SRC)/tech/fm_session.h $(SRC)/tech/fm_dsp.c \
-		$(SRC)/tech/rds.c $(SRC)/tech/fm_scan.h $(SRC)/core/sdr_dsp.c \
-		$(SRC)/core/device_profile.h
-	@mkdir -p $(BUILD)
-	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/fm_session_test \
-		$(TESTS)/fm_session_test.c $(SRC)/tech/fm_session.c $(SRC)/tech/fm_dsp.c \
-		$(SRC)/tech/rds.c $(SRC)/core/sdr_dsp.c -lm
-	$(Q)./$(BUILD)/fm_session_test
+check-fm-session: $(BUILD)/fm_session_test
+	$(Q)./$<
+$(BUILD)/fm_session_test: $(call objects,$(TESTS)/fm_session_test.c \
+		$(SRC)/tech/fm_session.c $(SRC)/tech/fm_dsp.c $(SRC)/tech/rds.c \
+		$(SRC)/core/sdr_dsp.c)
 
-check-adsb-session: $(TESTS)/adsb_session_test.c $(TESTS)/check.h \
-		$(SRC)/tech/adsb_session.c $(SRC)/tech/adsb_session.h $(SRC)/tech/adsb_dsp.c \
-		$(SRC)/tech/adsb_analysis.h $(SRC)/core/sdr_dsp.c $(SRC)/core/device_profile.h
-	@mkdir -p $(BUILD)
-	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/adsb_session_test \
-		$(TESTS)/adsb_session_test.c $(SRC)/tech/adsb_session.c \
-		$(SRC)/tech/adsb_dsp.c $(SRC)/core/sdr_dsp.c -lm
-	$(Q)./$(BUILD)/adsb_session_test
+check-adsb-session: $(BUILD)/adsb_session_test
+	$(Q)./$<
+$(BUILD)/adsb_session_test: $(call objects,$(TESTS)/adsb_session_test.c \
+		$(SRC)/tech/adsb_session.c $(SRC)/tech/adsb_dsp.c $(SRC)/core/sdr_dsp.c)
 
-check-lte-session: $(TESTS)/lte_session_test.c $(TESTS)/check.h $(TESTS)/lte_blank.h \
-		$(SRC)/tech/lte_session.c $(SRC)/tech/lte_measure.c $(SRC)/tech/lte_hold.c $(SRC)/tech/lte_remove.c $(SRC)/tech/lte_session.h $(SRC)/tech/lte_measure.h $(SRC)/tech/lte_hold.h $(SRC)/tech/lte_dsp.c \
-		$(SRC)/tech/lte_mib.c $(SRC)/tech/lte_stats.h $(SRC)/core/sdr_dsp.c \
-		$(SRC)/core/device_profile.h
-	@mkdir -p $(BUILD)
-	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/lte_session_test \
-		$(TESTS)/lte_session_test.c $(SRC)/tech/lte_session.c $(SRC)/tech/lte_measure.c $(SRC)/tech/lte_hold.c $(SRC)/tech/lte_remove.c $(SRC)/tech/lte_dsp.c \
-		$(SRC)/tech/lte_mib.c $(SRC)/core/sdr_dsp.c -lm
-	$(Q)./$(BUILD)/lte_session_test
+check-lte-session: $(BUILD)/lte_session_test
+	$(Q)./$<
+$(BUILD)/lte_session_test: $(call objects,$(TESTS)/lte_session_test.c \
+		$(SRC)/tech/lte_session.c $(SRC)/tech/lte_measure.c $(SRC)/tech/lte_hold.c \
+		$(SRC)/tech/lte_remove.c $(SRC)/tech/lte_dsp.c $(SRC)/tech/lte_mib.c \
+		$(SRC)/core/sdr_dsp.c)
 
-check-tetra-session: $(TESTS)/tetra_session_test.c $(TESTS)/check.h \
-		$(SRC)/tech/tetra_session.c $(SRC)/tech/tetra_session.h $(SRC)/tech/tetra_dsp.c \
-		$(SRC)/tech/tetra_sync.c $(SRC)/core/sdr_dsp.c $(SRC)/core/signal_probe.c \
-		$(SRC)/core/device_profile.h
-	@mkdir -p $(BUILD)
-	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/tetra_session_test \
-		$(TESTS)/tetra_session_test.c $(SRC)/tech/tetra_session.c \
-		$(SRC)/tech/tetra_dsp.c $(SRC)/tech/tetra_sync.c $(SRC)/core/sdr_dsp.c \
-		$(SRC)/core/signal_probe.c -lm
-	$(Q)./$(BUILD)/tetra_session_test
+check-tetra-session: $(BUILD)/tetra_session_test
+	$(Q)./$<
+$(BUILD)/tetra_session_test: $(call objects,$(TESTS)/tetra_session_test.c \
+		$(SRC)/tech/tetra_session.c $(SRC)/tech/tetra_dsp.c \
+		$(SRC)/tech/tetra_sync.c $(SRC)/core/sdr_dsp.c $(SRC)/core/signal_probe.c)
 
-check-gsm-session: $(TESTS)/gsm_session_test.c $(TESTS)/check.h \
-		$(SRC)/tech/gsm_session.c $(SRC)/tech/gsm_session.h $(SRC)/tech/gsm_dsp.c \
-		$(SRC)/tech/gsm_bcch.c $(SRC)/core/sdr_dsp.c $(SRC)/core/device_profile.h
-	@mkdir -p $(BUILD)
-	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/gsm_session_test \
-		$(TESTS)/gsm_session_test.c $(SRC)/tech/gsm_session.c \
-		$(SRC)/tech/gsm_dsp.c $(SRC)/tech/gsm_bcch.c $(SRC)/core/sdr_dsp.c -lm
-	$(Q)./$(BUILD)/gsm_session_test
+check-gsm-session: $(BUILD)/gsm_session_test
+	$(Q)./$<
+$(BUILD)/gsm_session_test: $(call objects,$(TESTS)/gsm_session_test.c \
+		$(SRC)/tech/gsm_session.c $(SRC)/tech/gsm_dsp.c $(SRC)/tech/gsm_bcch.c \
+		$(SRC)/core/sdr_dsp.c)
 
-check-gsm-continuity: $(TESTS)/gsm_continuity_test.c $(TESTS)/check.h \
-		$(SRC)/tech/gsm_continuity.h $(SRC)/runtime/screen.h
-	@mkdir -p $(BUILD)
-	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/gsm_continuity_test \
-		$(TESTS)/gsm_continuity_test.c -lm
-	$(Q)./$(BUILD)/gsm_continuity_test
+check-gsm-continuity: $(BUILD)/gsm_continuity_test
+	$(Q)./$<
+$(BUILD)/gsm_continuity_test: $(call objects,$(TESTS)/gsm_continuity_test.c)
 
 # What the ADS-B view decides: whether Mode S could be there, which frame the
 # analysis charts describe, the message log, and the funnel counters.
-check-adsb-analysis: $(TESTS)/adsb_analysis_test.c $(TESTS)/check.h \
-		$(SRC)/tech/adsb_analysis.h $(SRC)/tech/gsm_continuity.h $(SRC)/runtime/screen.h $(SRC)/tech/adsb_dsp.h
-	@mkdir -p $(BUILD)
-	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/adsb_analysis_test \
-		$(TESTS)/adsb_analysis_test.c -lm
-	$(Q)./$(BUILD)/adsb_analysis_test
+check-adsb-analysis: $(BUILD)/adsb_analysis_test
+	$(Q)./$<
+$(BUILD)/adsb_analysis_test: $(call objects,$(TESTS)/adsb_analysis_test.c)
 
 # The GSM 900 band scan: how the downlink is covered, and which channel the
 # operator is handed at the end. That single ARFCN is the scan's whole output.
-check-scan: $(TESTS)/scan_plan_test.c $(TESTS)/check.h $(SRC)/tech/scan_plan.h
-	@mkdir -p $(BUILD)
-	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/scan_plan_test \
-		$(TESTS)/scan_plan_test.c -lm
-	$(Q)./$(BUILD)/scan_plan_test
+check-scan: $(BUILD)/scan_plan_test
+	$(Q)./$<
+$(BUILD)/scan_plan_test: $(call objects,$(TESTS)/scan_plan_test.c)
 
 # The handoff between the acquisition thread and the renderer: the
 # overwriteable slot (ADR-0002), the lossless mode scripted playback needs, and
 # the file worker driven against a real capture. Links librtlsdr for the device
 # type only -- it never opens one.
-check-acquisition: $(TESTS)/acquisition_test.c $(TESTS)/check.h \
-		$(SRC)/runtime/acquisition.c $(SRC)/runtime/acquisition.h \
-		$(SRC)/core/iq_ring.c $(SRC)/core/iq_ring.h $(SRC)/core/capture_sidecar.h \
-		$(SRC)/core/device_profile.h
-	@mkdir -p $(BUILD)
-	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -pthread -o $(BUILD)/acquisition_test \
-		$(TESTS)/acquisition_test.c $(SRC)/runtime/acquisition.c $(SRC)/core/iq_ring.c \
-		$(shell pkg-config --libs librtlsdr) -lm -pthread
-	$(Q)./$(BUILD)/acquisition_test
+check-acquisition: $(BUILD)/acquisition_test
+	$(Q)./$<
+$(BUILD)/acquisition_test: $(call objects,$(TESTS)/acquisition_test.c \
+		$(SRC)/runtime/acquisition.c $(SRC)/core/iq_ring.c $(shell pkg-config \
+		--libs librtlsdr))
 
-check-iq-ring: $(TESTS)/iq_ring_test.c $(TESTS)/check.h \
-		$(SRC)/core/iq_ring.c $(SRC)/core/iq_ring.h \
-		$(SRC)/core/capture_sidecar.h $(SRC)/core/device_profile.h
-	@mkdir -p $(BUILD)
-	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -pthread -o $(BUILD)/iq_ring_test \
-		$(TESTS)/iq_ring_test.c $(SRC)/core/iq_ring.c -lm -pthread
-	$(Q)./$(BUILD)/iq_ring_test
+check-iq-ring: $(BUILD)/iq_ring_test
+	$(Q)./$<
+$(BUILD)/iq_ring_test: $(call objects,$(TESTS)/iq_ring_test.c \
+		$(SRC)/core/iq_ring.c)
 
 # Which candidates the survey should warn about: the receiver's own reference
 # comb, and the DC offset at each step centre. The check is built from a real
 # sweep taken with the antenna disconnected.
-check-signal-findings: $(TESTS)/signal_findings_test.c $(TESTS)/check.h \
-		$(SRC)/core/signal_findings.h $(SRC)/core/signal_probe.h
-	@mkdir -p $(BUILD)
-	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/signal_findings_test \
-		$(TESTS)/signal_findings_test.c -lm
-	$(Q)./$(BUILD)/signal_findings_test
+check-signal-findings: $(BUILD)/signal_findings_test
+	$(Q)./$<
+$(BUILD)/signal_findings_test: \
+		$(call objects,$(TESTS)/signal_findings_test.c)
 
-check-signal-analysis: $(TESTS)/signal_analysis_test.c $(TESTS)/check.h \
-		$(SRC)/runtime/signal_analysis.c $(SRC)/runtime/signal_analysis.h \
-		$(SRC)/core/signal_probe.c $(SRC)/core/signal_probe.h \
-		$(SRC)/core/signal_findings.h $(SRC)/tech/srd_dsp.c $(SRC)/tech/srd_dsp.h \
-		$(SRC)/core/sdr_dsp.c $(SRC)/core/sdr_dsp.h $(SRC)/core/device_profile.h \
-		$(SRC)/core/iq_ring.c $(SRC)/core/iq_ring.h $(SRC)/core/capture_sidecar.h
-	@mkdir -p $(BUILD)
-	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -pthread -o $(BUILD)/signal_analysis_test \
-		$(TESTS)/signal_analysis_test.c $(SRC)/runtime/signal_analysis.c \
+check-signal-analysis: $(BUILD)/signal_analysis_test
+	$(Q)./$<
+$(BUILD)/signal_analysis_test: \
+		$(call objects,$(TESTS)/signal_analysis_test.c $(SRC)/runtime/signal_analysis.c \
 		$(SRC)/core/signal_probe.c $(SRC)/tech/srd_dsp.c $(SRC)/core/sdr_dsp.c \
-		$(SRC)/core/iq_ring.c -lm -pthread
-	$(Q)./$(BUILD)/signal_analysis_test
+		$(SRC)/core/iq_ring.c)
 
 # The 16-bit corpus, and the gate every later device-model ticket is measured
 # against. `.scratch/device-model/issues/01-a-format-change-moves-no-answer.md`.
@@ -1231,7 +891,7 @@ $(BUILD)/rescale_capture: scripts/rescale_capture.c \
 	@mkdir -p $(BUILD)
 	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $@ scripts/rescale_capture.c
 
-$(BUILD)/testfiles16/%.bin: testfiles/%.bin testfiles/%.json \
+$(FORMAT16): $(BUILD)/testfiles16/%.bin: testfiles/%.bin testfiles/%.json \
 		$(BUILD)/rescale_capture
 	@mkdir -p $(BUILD)/testfiles16
 	$(Q)./$(BUILD)/rescale_capture $< $@ >/dev/null
@@ -1276,38 +936,25 @@ check-add-argument: scripts/add_argument.py
 check-make-help: scripts/make_help.py Makefile
 	$(Q)CHECK_TALLY=$(CHECK_TALLY) python3 scripts/make_help.py --self-test
 
-check-device-backend: $(TESTS)/device_backend_test.c $(TESTS)/check.h \
-		$(SRC)/runtime/device_backend.h $(SRC)/runtime/stream_gate.h \
-		$(SRC)/core/device_profile.h \
-		$(SRC)/core/capture_sidecar.h $(SRC)/runtime/backend_capture.c $(FORMAT16)
-	@mkdir -p $(BUILD)
-	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/device_backend_test \
-		$(TESTS)/device_backend_test.c $(SRC)/runtime/backend_capture.c -lm
-	$(Q)./$(BUILD)/device_backend_test
+check-device-backend: $(BUILD)/device_backend_test $(FORMAT16)
+	$(Q)./$<
+$(BUILD)/device_backend_test: $(call objects,$(TESTS)/device_backend_test.c \
+		$(SRC)/runtime/backend_capture.c)
 
-check-soapy-backend: $(TESTS)/soapy_backend_test.c $(TESTS)/check.h \
-		$(SRC)/runtime/device_backend.h $(SRC)/runtime/stream_gate.h \
-		$(SRC)/core/device_profile.h $(SRC)/core/nmea.h \
-		$(SRC)/runtime/backend_soapy.c
-	@mkdir -p $(BUILD)
-	$(Q)$(CC) $(CFLAGS) $(SOAPY_CFLAGS) $(SRC_INC) \
-		-o $(BUILD)/soapy_backend_test $(TESTS)/soapy_backend_test.c \
-		$(SRC)/runtime/backend_soapy.c -lm
-	$(Q)./$(BUILD)/soapy_backend_test
+check-soapy-backend: $(BUILD)/soapy_backend_test
+	$(Q)./$<
+$(BUILD)/soapy_backend_test: $(call objects,\
+		$(TESTS)/soapy_backend_test.c $(SRC)/runtime/backend_soapy.c)
 
-check-capture-sidecar: $(TESTS)/capture_sidecar_test.c $(TESTS)/check.h \
-		$(SRC)/core/capture_sidecar.h $(SRC)/core/device_profile.h $(FORMAT16)
-	@mkdir -p $(BUILD)
-	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/capture_sidecar_test \
-		$(TESTS)/capture_sidecar_test.c -lm
-	$(Q)./$(BUILD)/capture_sidecar_test
+check-capture-sidecar: $(BUILD)/capture_sidecar_test $(FORMAT16)
+	$(Q)./$<
+$(BUILD)/capture_sidecar_test: \
+		$(call objects,$(TESTS)/capture_sidecar_test.c)
 
-check-probe-capture: $(TESTS)/probe_capture_test.c $(TESTS)/check.h \
-		$(PROBE_HDR) $(SRC)/core/sdr_dsp.c
-	@mkdir -p $(BUILD)
-	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -Iscripts -o $(BUILD)/probe_capture_test \
-		$(TESTS)/probe_capture_test.c $(SRC)/core/sdr_dsp.c -lm
-	$(Q)./$(BUILD)/probe_capture_test
+check-probe-capture: $(BUILD)/probe_capture_test
+	$(Q)./$<
+$(BUILD)/probe_capture_test: $(call objects,\
+		$(TESTS)/probe_capture_test.c $(SRC)/core/sdr_dsp.c)
 
 # Nothing else in the gate builds a diagnostic, and twice now several had
 # stopped compiling with nobody told. Syntax only: it is the includes and the
@@ -1325,70 +972,45 @@ check-probe-sources: $(PROBE_SOURCES) $(PROBE_HDR) $(wildcard $(SRC)/*/*.h) \
 	$(Q)if [ -n "$$CHECK_TALLY" ]; then \
 		echo "$(words $(PROBE_SOURCES)) 0" >> "$$CHECK_TALLY"; fi
 
-check-device-profile: $(TESTS)/device_profile_test.c $(TESTS)/check.h \
-		$(SRC)/core/device_profile.h $(SRC)/core/survey_bands.h \
-		$(SRC)/core/survey_sweep.h $(SRC)/core/survey_suspect.h $(SRC)/core/reading_origin.h $(SRC)/core/clock_chain.h $(SRC)/core/band_plan.h \
-		$(SRC)/core/sdr_dsp.h
-	@mkdir -p $(BUILD)
-	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/device_profile_test \
-		$(TESTS)/device_profile_test.c -lm
-	$(Q)./$(BUILD)/device_profile_test
+check-device-profile: $(BUILD)/device_profile_test
+	$(Q)./$<
+$(BUILD)/device_profile_test: $(call objects,$(TESTS)/device_profile_test.c)
 
-check-sample-format: $(TESTS)/sample_format_test.c scripts/rescale_capture.c $(TESTS)/check.h \
-		$(SRC)/core/sdr_dsp.c $(SRC)/core/sdr_dsp.h $(FORMAT16) \
-		$(SRC)/core/device_profile.h
-	@mkdir -p $(BUILD)
-	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/sample_format_test \
-		$(TESTS)/sample_format_test.c $(SRC)/core/sdr_dsp.c -lm
-	$(Q)./$(BUILD)/sample_format_test
+check-sample-format: $(BUILD)/sample_format_test scripts/rescale_capture.c \
+		$(FORMAT16)
+	$(Q)./$<
+$(BUILD)/sample_format_test: $(call objects,$(TESTS)/sample_format_test.c \
+		$(SRC)/core/sdr_dsp.c)
 
-check-signal-probe: $(TESTS)/signal_probe_test.c $(TESTS)/check.h \
-		$(SRC)/core/signal_probe.c $(SRC)/core/signal_probe.h
-	@mkdir -p $(BUILD)
-	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/signal_probe_test \
-		$(TESTS)/signal_probe_test.c $(SRC)/core/signal_probe.c -lm
-	$(Q)./$(BUILD)/signal_probe_test
+check-signal-probe: $(BUILD)/signal_probe_test
+	$(Q)./$<
+$(BUILD)/signal_probe_test: $(call objects,$(TESTS)/signal_probe_test.c \
+		$(SRC)/core/signal_probe.c)
 
-check-lte-findings: $(TESTS)/lte_findings_test.c $(TESTS)/check.h \
-		$(SRC)/tech/lte_findings.h $(SRC)/tech/lte_stats.h
-	@mkdir -p $(BUILD)
-	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/lte_findings_test \
-		$(TESTS)/lte_findings_test.c -lm
-	$(Q)./$(BUILD)/lte_findings_test
+check-lte-findings: $(BUILD)/lte_findings_test
+	$(Q)./$<
+$(BUILD)/lte_findings_test: $(call objects,$(TESTS)/lte_findings_test.c)
 
-check-lte-stats: $(TESTS)/lte_stats_test.c $(TESTS)/check.h \
-		$(SRC)/tech/lte_stats.h
-	@mkdir -p $(BUILD)
-	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/lte_stats_test \
-		$(TESTS)/lte_stats_test.c -lm
-	$(Q)./$(BUILD)/lte_stats_test
+check-lte-stats: $(BUILD)/lte_stats_test
+	$(Q)./$<
+$(BUILD)/lte_stats_test: $(call objects,$(TESTS)/lte_stats_test.c)
 
-check-lte-confirm: $(TESTS)/lte_confirm_test.c $(TESTS)/check.h \
-		$(SRC)/tech/lte_confirm.h
-	@mkdir -p $(BUILD)
-	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/lte_confirm_test \
-		$(TESTS)/lte_confirm_test.c -lm
-	$(Q)./$(BUILD)/lte_confirm_test
+check-lte-confirm: $(BUILD)/lte_confirm_test
+	$(Q)./$<
+$(BUILD)/lte_confirm_test: $(call objects,$(TESTS)/lte_confirm_test.c)
 
-check-suspect: $(TESTS)/survey_suspect_test.c $(TESTS)/check.h \
-		$(SRC)/core/survey_suspect.h $(SRC)/core/reading_origin.h $(SRC)/core/clock_chain.h $(SRC)/core/survey_sweep.h $(SRC)/core/sdr_dsp.h \
-		$(SRC)/core/band_plan.c $(SRC)/core/band_plan.h \
-		$(SRC)/core/device_profile.h
-	@mkdir -p $(BUILD)
-	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/survey_suspect_test \
-		$(TESTS)/survey_suspect_test.c $(SRC)/core/band_plan.c -lm
-	$(Q)./$(BUILD)/survey_suspect_test
+check-suspect: $(BUILD)/survey_suspect_test
+	$(Q)./$<
+$(BUILD)/survey_suspect_test: $(call objects,$(TESTS)/survey_suspect_test.c \
+		$(SRC)/core/band_plan.c)
 
 # The sweep itself: the step plan, the fold, and what measuring a candidate
 # adds up to. None of it is visible when it is wrong -- a gap between steps
 # hides whatever transmits in it and the chart looks right -- so the arithmetic
 # is the only place it can be caught.
-check-survey-sweep: $(TESTS)/survey_sweep_test.c $(TESTS)/check.h \
-		$(SRC)/core/survey_sweep.h
-	@mkdir -p $(BUILD)
-	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/survey_sweep_test \
-		$(TESTS)/survey_sweep_test.c -lm
-	$(Q)./$(BUILD)/survey_sweep_test
+check-survey-sweep: $(BUILD)/survey_sweep_test
+	$(Q)./$<
+$(BUILD)/survey_sweep_test: $(call objects,$(TESTS)/survey_sweep_test.c)
 
 # The startup sequence: find a reference, measure the crystal against it, and
 # hold the answer at the gate. GSM first because only an FCCH-backed
@@ -1396,26 +1018,18 @@ check-survey-sweep: $(TESTS)/survey_sweep_test.c $(TESTS)/check.h \
 # where a band of LTE costs minutes. The settle here is timed from the tuning
 # and not from the request, which is the fault no capture can reach -- nothing
 # in testfiles/ retunes (ADR-0012, ADR-0024).
-check-startup-session: $(TESTS)/startup_session_test.c $(TESTS)/check.h \
-		$(SRC)/runtime/startup_session.c $(SRC)/runtime/startup_session.h \
-		$(SRC)/tech/scan_plan.h $(SRC)/runtime/calibration_gate.h \
-		$(DSP_SRC) $(DSP_HDR) $(SRC)/core/ppm.h
-	@mkdir -p $(BUILD)
-	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/startup_session_test \
-		$(TESTS)/startup_session_test.c $(SRC)/runtime/startup_session.c \
-		$(DSP_SRC) -lm
-	$(Q)$(BUILD)/startup_session_test $(TEE)
+check-startup-session: $(BUILD)/startup_session_test
+	$(Q)./$<
+$(BUILD)/startup_session_test: $(call objects,$(TESTS)/startup_session_test.c \
+		$(SRC)/runtime/startup_session.c $(DSP_SRC))
 
 # And its adapter: what a tuning the receiver refuses leads to.
-check-startup-runtime: $(TESTS)/startup_runtime_test.c $(TESTS)/check.h \
-		$(SRC)/runtime/startup_runtime.c $(SRC)/runtime/startup_session.c \
-		$(SRC)/runtime/receiver_borrow.c $(DSP_SRC) $(CORE_HDR) $(DSP_HDR)
-	@mkdir -p $(BUILD)
-	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/startup_runtime_test \
-		$(TESTS)/startup_runtime_test.c $(SRC)/runtime/startup_runtime.c \
+check-startup-runtime: $(BUILD)/startup_runtime_test
+	$(Q)./$<
+$(BUILD)/startup_runtime_test: \
+		$(call objects,$(TESTS)/startup_runtime_test.c $(SRC)/runtime/startup_runtime.c \
 		$(SRC)/runtime/startup_session.c $(SRC)/runtime/receiver_borrow.c \
-		$(DSP_SRC) -lm
-	$(Q)./$(BUILD)/startup_runtime_test
+		$(DSP_SRC))
 
 # And the page's own way into it: Start and Scan GSM, over a made-up band.
 PAGE_CAL_SRC=$(SRC)/runtime/calibration_reference.c \
@@ -1425,30 +1039,20 @@ PAGE_CAL_SRC=$(SRC)/runtime/calibration_reference.c \
 	$(SRC)/runtime/receiver_borrow.c $(SRC)/runtime/installation.c \
 	$(SRC)/runtime/config.c $(SRC)/runtime/site_history.c \
 	$(SRC)/runtime/options.c $(SRC)/runtime/debug_log.c
-check-page-calibration: $(TESTS)/page_calibration_test.c $(TESTS)/check.h \
-		$(PAGE_CAL_SRC) $(DSP_SRC) $(CORE_HDR) $(DSP_HDR)
-	@mkdir -p $(BUILD)
-	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/page_calibration_test \
-		$(TESTS)/page_calibration_test.c $(PAGE_CAL_SRC) $(DSP_SRC) -lm
-	$(Q)./$(BUILD)/page_calibration_test
+check-page-calibration: $(BUILD)/page_calibration_test
+	$(Q)./$<
+$(BUILD)/page_calibration_test: \
+		$(call objects,$(TESTS)/page_calibration_test.c $(PAGE_CAL_SRC) $(DSP_SRC))
 
 # The survey's own state machine: which block is stale, when a step is over,
 # what a confirmation pass asks about and concludes, what a watch reports.
 # Every one of those used to be reachable only by running the program against
 # a dongle and clicking (ADR-0012).
-check-survey-session: $(TESTS)/survey_session_test.c $(TESTS)/check.h \
-		$(SRC)/runtime/survey_session.c $(SRC)/runtime/survey_session.h \
-		$(SRC)/core/survey_sweep.h $(SRC)/core/survey_carrier.h \
-		$(SRC)/core/survey_confirm.h $(SRC)/core/survey_suspect.h $(SRC)/core/reading_origin.h $(SRC)/core/clock_chain.h \
-		$(SRC)/runtime/site_history.c $(SRC)/runtime/site_history.h \
-		$(SRC)/core/band_plan.c $(SRC)/core/band_plan.h \
-		$(SRC)/core/signal_probe.c $(SRC)/core/sdr_dsp.c
-	@mkdir -p $(BUILD)
-	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/survey_session_test \
-		$(TESTS)/survey_session_test.c $(SRC)/runtime/survey_session.c \
-		$(SRC)/runtime/site_history.c $(SRC)/core/band_plan.c $(SRC)/core/signal_probe.c \
-		$(SRC)/core/sdr_dsp.c -lm
-	$(Q)./$(BUILD)/survey_session_test
+check-survey-session: $(BUILD)/survey_session_test
+	$(Q)./$<
+$(BUILD)/survey_session_test: $(call objects,$(TESTS)/survey_session_test.c \
+		$(SRC)/runtime/survey_session.c $(SRC)/runtime/site_history.c \
+		$(SRC)/core/band_plan.c $(SRC)/core/signal_probe.c $(SRC)/core/sdr_dsp.c)
 
 # What the survey's runtime stands on, short of the receiver and the tabs.
 HANDOFF_SRC=$(SRC)/runtime/survey_installation.c $(SRC)/runtime/survey_session.c \
@@ -1459,69 +1063,44 @@ HANDOFF_SRC=$(SRC)/runtime/survey_installation.c $(SRC)/runtime/survey_session.c
 	$(SRC)/core/band_plan.c $(SRC)/core/signal_probe.c $(SRC)/core/sdr_dsp.c \
 	$(SRC)/tech/gsm_dsp.c $(SRC)/tech/lte_dsp.c
 
-check-survey-installation: $(TESTS)/survey_installation_test.c \
-		$(TESTS)/check.h $(SRC)/runtime/survey_runtime.c \
-		$(SRC)/runtime/drift_check.c $(SRC)/runtime/receiver_borrow.c \
-		$(SRC)/runtime/calibration_apply.c \
-		$(HANDOFF_SRC) $(CORE_HDR) $(DSP_HDR)
-	@mkdir -p $(BUILD)
-	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/survey_installation_test \
-		$(TESTS)/survey_installation_test.c \
+check-survey-installation: $(BUILD)/survey_installation_test
+	$(Q)./$<
+$(BUILD)/survey_installation_test: \
+		$(call objects,$(TESTS)/survey_installation_test.c \
 		$(SRC)/runtime/survey_runtime.c $(SRC)/runtime/drift_check.c \
 		$(SRC)/runtime/receiver_borrow.c $(SRC)/runtime/calibration_apply.c \
-		$(HANDOFF_SRC) -lm
-	$(Q)./$(BUILD)/survey_installation_test
+		$(HANDOFF_SRC))
 
 #: [Checks] the decode views' controls as a browser asks for them, and refusals
-check-decode-controls: $(TESTS)/decode_controls_test.c $(TESTS)/check.h \
-		$(SRC)/runtime/decode_controls.c $(SRC)/runtime/receiver_view_model.c $(CORE_HDR) $(DSP_HDR) \
-		$(SRC)/tech/lte_sib1_session.c $(LTE_SI_SRC) \
-		$(LTE_SIB1_SRC)
-	@mkdir -p $(BUILD)
-	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/decode_controls_test \
-		$(TESTS)/decode_controls_test.c $(SRC)/runtime/decode_controls.c $(SRC)/runtime/receiver_view_model.c \
-		$(SRC)/tech/lte_sib1_session.c $(LTE_SI_SRC) \
-		$(LTE_SIB1_SRC) -lm
-	$(Q)./$(BUILD)/decode_controls_test
+check-decode-controls: $(BUILD)/decode_controls_test
+	$(Q)./$<
+$(BUILD)/decode_controls_test: \
+		$(call objects,$(TESTS)/decode_controls_test.c $(SRC)/runtime/decode_controls.c \
+		$(SRC)/runtime/receiver_view_model.c $(SRC)/tech/lte_sib1_session.c \
+		$(LTE_SI_SRC) $(LTE_SIB1_SRC))
 
 #: [Checks] a signal picked off a waterfall, held, saved and reported on
-check-signal-pick: $(TESTS)/signal_pick_test.c $(TESTS)/check.h \
-		$(SRC)/runtime/signal_pick.c $(SRC)/runtime/signal_pick.h \
-		$(SRC)/model/signal_report.h \
-		$(SRC)/runtime/signal_analysis.c $(SRC)/runtime/signal_analysis.h \
-		$(SRC)/core/signal_probe.c $(SRC)/core/signal_probe.h \
-		$(SRC)/tech/srd_dsp.c $(SRC)/tech/srd_dsp.h \
-		$(SRC)/core/sdr_dsp.c $(SRC)/core/sdr_dsp.h \
-		$(SRC)/core/iq_ring.c $(SRC)/core/iq_ring.h
-	@mkdir -p $(BUILD)
-	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -pthread -o $(BUILD)/signal_pick_test \
-		$(TESTS)/signal_pick_test.c $(SRC)/runtime/signal_pick.c \
-		$(SRC)/runtime/signal_analysis.c $(SRC)/core/signal_probe.c \
-		$(SRC)/tech/srd_dsp.c $(SRC)/core/sdr_dsp.c $(SRC)/core/iq_ring.c \
-		-lm -pthread
-	$(Q)./$(BUILD)/signal_pick_test
+check-signal-pick: $(BUILD)/signal_pick_test
+	$(Q)./$<
+$(BUILD)/signal_pick_test: $(call objects,$(TESTS)/signal_pick_test.c \
+		$(SRC)/runtime/signal_pick.c $(SRC)/runtime/signal_analysis.c \
+		$(SRC)/core/signal_probe.c $(SRC)/tech/srd_dsp.c $(SRC)/core/sdr_dsp.c \
+		$(SRC)/core/iq_ring.c)
 
 #: [Checks] choosing what to calibrate against, and what it leaves behind
-check-calibration-reference: $(TESTS)/calibration_reference_test.c \
-		$(TESTS)/check.h $(SRC)/runtime/calibration_reference.c \
-		$(CORE_HDR) $(DSP_HDR)
-	@mkdir -p $(BUILD)
-	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/calibration_reference_test \
-		$(TESTS)/calibration_reference_test.c \
-		$(SRC)/runtime/calibration_reference.c -lm
-	$(Q)./$(BUILD)/calibration_reference_test
+check-calibration-reference: $(BUILD)/calibration_reference_test
+	$(Q)./$<
+$(BUILD)/calibration_reference_test: \
+		$(call objects,$(TESTS)/calibration_reference_test.c \
+		$(SRC)/runtime/calibration_reference.c)
 
 #: [Checks] the survey's controls as a browser asks for them, and where a candidate goes next
-check-survey-handoff: $(TESTS)/survey_handoff_test.c $(TESTS)/check.h \
-		$(SRC)/runtime/survey_controls.c \
-		$(SRC)/runtime/survey_handoff.c $(SRC)/runtime/survey_runtime.c $(SRC)/runtime/receiver_borrow.c \
-		$(HANDOFF_SRC) $(CORE_HDR) $(DSP_HDR)
-	@mkdir -p $(BUILD)
-	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/survey_handoff_test \
-		$(TESTS)/survey_handoff_test.c $(SRC)/runtime/survey_handoff.c \
-		$(SRC)/runtime/survey_controls.c \
-		$(SRC)/runtime/survey_runtime.c $(SRC)/runtime/receiver_borrow.c $(HANDOFF_SRC) -lm
-	$(Q)./$(BUILD)/survey_handoff_test
+check-survey-handoff: $(BUILD)/survey_handoff_test
+	$(Q)./$<
+$(BUILD)/survey_handoff_test: $(call objects,$(TESTS)/survey_handoff_test.c \
+		$(SRC)/runtime/survey_handoff.c $(SRC)/runtime/survey_controls.c \
+		$(SRC)/runtime/survey_runtime.c $(SRC)/runtime/receiver_borrow.c \
+		$(HANDOFF_SRC))
 
 # The arithmetic behind every chart's zoom and pan, out of the page and into
 # node alone: no browser, no server.
@@ -1556,58 +1135,73 @@ check-page-contract: $(TESTS)/page_contract_test.mjs \
 #
 # Each suite prints one line saying what it covers and how much it proved, and
 # appends its counts to CHECK_TALLY so the total below is real rather than a
-# claim. Sub-makes rather than prerequisites, so the sections stay in order.
+# claim.
+
 # Who borrowed the receiver's tuning, and in what order they give it back.
 # Nine views each restored their own frequency and no rule connected them, so
 # an out-of-order return was expressible and silent. Plain integers here, so
 # the ordering is reachable without a receiver (ADR-0012).
-check-receiver-lease: $(TESTS)/receiver_lease_test.c $(TESTS)/check.h \
-		$(SRC)/runtime/receiver_lease.h
-	@mkdir -p $(BUILD)
-	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/receiver_lease_test \
-		$(TESTS)/receiver_lease_test.c -lm
-	$(Q)./$(BUILD)/receiver_lease_test
+check-receiver-lease: $(BUILD)/receiver_lease_test
+	$(Q)./$<
+$(BUILD)/receiver_lease_test: $(call objects,$(TESTS)/receiver_lease_test.c)
 
-# The order is the schedule, and it is measured.
+# Longest first, because `make -j` starts them in this order and a long one
+# started late adds its tail to the run. Where they stand has to be right for
+# the first dozen; the rest fill the gaps. To see the times again:
 #
-# `make -j` starts targets in the order they appear here, so the longest one
-# has to go first or its tail is added to the end of the run instead of
-# overlapping it. Measured serially, the units are 166 s of work of which
-# `check-signal-probe` alone is 54 -- and with it late in the list the units
-# phase took **74 s** against a floor of 54, so twenty of those seconds were
-# the pole starting last. Longest-processing-time-first is the whole of the
-# fix.
-#
-# Re-measure after adding a slow suite:
-#
-#   for r in $(CHECK_UNITS); do /usr/bin/time -f "%e $$r" $(MAKE) $$r; done
-#
-CHECK_UNITS=check-signal-probe check-scripted-runs check-layers check-no-graphics check-signal-frame check-receiver-runtime check-frame-advance check-block-loop check-viewer-session check-loop-watch check-scope-view-model check-receiver-view-model check-gsm-view-model check-adsb-view-model check-tetra-view-model check-srd-view-model check-lte-view-model check-settings-view-model check-settings-apply check-gps-calibration check-gps-view check-calibration-view-model check-survey-view-model check-fm-view-model check-web-layout check-websocket check-viewer-link check-viewer-message check-json-writer check-process-cpu check-viewer-command check-tetra-session check-lte-dsp \
-	check-fm-dsp check-lte-mib check-gsm-session check-fm-session \
-	check-lte-session check-survey-session check-startup-session check-page-calibration check-startup-runtime \
-	check-gsm-dsp check-rds \
-	check-lte-scan check-wifi-dsss check-wifi-ofdm check-wifi-stream check-wifi-frame check-wifi-session check-wifi-scan-session check-wifi-pcap check-wifi-view-model check-wifi-view check-wifi-listen check-nr-dsp check-nr-mib check-nr-control check-nr-shared check-nr-sib1 check-nr-sib1-message check-nr-whose check-nr-scan-session check-nr-scan check-nr-view check-nr-view-model check-tetra-dsp check-srd-dsp check-srd-frame check-srd-record check-srd-session check-adsb-session \
-	check-sdr-dsp check-sample-format check-survey-store check-survey-record \
-	check-lte-transport check-lte-turbo check-lte-control check-lte-remove check-lte-sib1 check-lte-sib1-message check-lte-si-message check-lte-sib1-session check-lte-sib1-borrow check-lte-scan-session check-lte-whose check-options check-tetra-sync \
-	check-gsm-bcch check-adsb-dsp check-suspect check-acquisition check-iq-ring check-config \
-	check-signal-findings check-signal-analysis check-device-backend check-soapy-backend check-site-history \
-	check-installation check-survey-installation check-survey-handoff check-decode-controls check-calibration-reference check-signal-pick check-calibration check-device-profile \
-	check-survey-carrier check-scan check-survey-sweep check-survey-bands \
-	check-lte-confirm check-lte-findings check-capture-sidecar \
-	check-probe-capture check-probe-sources check-touched-picks \
-	check-band-plan check-debug-log check-adsb-analysis \
-	check-fm-scan check-fm-scan-session check-freq-window check-page-data check-page-contract check-survey-confirm \
-	check-gsm-continuity check-receiver-lease check-lte-stats \
-	check-reading-origin check-clock-chain check-lte-chain-analysis \
-	check-add-argument check-make-help TALLY=$(BUILD)/check-tally
+#   for r in $(make -pqs help | grep -oE '^check-[a-z0-9-]+:' | tr -d :); do
+#       ( TIMEFORMAT="%R $r"; time make -s $r >/dev/null ); done 2>&1 | sort -rn
+CHECK_UNITS=check-web-layout check-nr-view check-lte-session check-wifi-dsss \
+	check-lte-remove check-lte-chain-analysis check-lte-mib \
+	check-page-calibration check-lte-dsp check-wifi-view \
+	check-pipelines-cells check-touched-picks check-pipelines-gsm \
+	check-nr-dsp check-pipelines-remote check-startup-session \
+	check-wifi-session check-pipelines-others check-nr-shared \
+	check-pipelines-container check-fm-dsp check-scripted-runs \
+	check-signal-probe check-wifi-ofdm check-wifi-listen check-srd-frame \
+	check-srd-dsp check-gsm-dsp check-nr-whose check-gsm-session \
+	check-nr-control check-wifi-stream check-lte-sib1 check-nr-sib1 \
+	check-signal-analysis check-fm-session check-tetra-dsp \
+	check-probe-sources check-survey-session check-survey-installation \
+	check-viewer-link check-frame-advance check-srd-session \
+	check-signal-pick check-wifi-view-model check-tetra-session check-rds \
+	check-gsm-bcch check-sample-format check-layers check-nr-mib \
+	check-nr-view-model check-acquisition check-sdr-dsp \
+	check-page-contract check-make-help check-no-graphics check-websocket \
+	check-lte-control check-lte-turbo check-json-writer check-gps-view \
+	check-lte-whose check-adsb-session check-freq-window check-page-data \
+	check-fm-scan-session check-iq-ring check-loop-watch \
+	check-viewer-message check-installation check-decode-controls \
+	check-settings-apply check-add-argument check-gps-calibration \
+	check-lte-stats check-process-cpu check-survey-handoff \
+	check-lte-view-model check-viewer-session check-startup-runtime \
+	check-receiver-runtime check-nr-scan-session check-receiver-view-model \
+	check-adsb-dsp check-survey-view-model check-signal-frame \
+	check-device-backend check-calibration-reference check-viewer-command \
+	check-nr-scan check-scan check-options check-calibration check-suspect \
+	check-block-loop check-config check-site-history \
+	check-tetra-view-model check-capture-sidecar check-wifi-pcap \
+	check-survey-store check-debug-log check-reading-origin \
+	check-lte-transport check-lte-sib1-session check-srd-view-model \
+	check-calibration-view-model check-clock-chain check-device-profile \
+	check-band-plan check-survey-bands check-lte-confirm \
+	check-settings-view-model check-lte-sib1-borrow check-gsm-continuity \
+	check-fm-view-model check-fm-scan check-survey-sweep \
+	check-survey-record check-lte-sib1-message check-lte-findings \
+	check-signal-findings check-gsm-view-model check-soapy-backend \
+	check-nr-sib1-message check-scope-view-model check-adsb-view-model \
+	check-receiver-lease check-survey-carrier check-lte-si-message \
+	check-probe-capture check-wifi-frame check-adsb-analysis \
+	check-tetra-sync check-wifi-scan-session check-survey-confirm \
+	check-srd-record check-lte-scan check-lte-scan-session
 
 TALLY=$(BUILD)/check-tally
 
 # How many suites at once.
 #
-# The units share nothing: each compiles its own binary from its own sources
-# and runs it, with no fixture, no port and no temporary path in common. The
-# two things they do share are handled rather than assumed.
+# The units share the objects, which make builds once each, and nothing else:
+# no fixture, no port and no temporary path in common. The two things left are
+# handled rather than assumed.
 #
 # **The terminal** -- `--output-sync=target` buffers each suite's output and
 # emits it whole, so the report still reads as a report. Without it the lines
@@ -1621,20 +1215,14 @@ TALLY=$(BUILD)/check-tally
 # suites as **lines** in that file, so a lost or torn line comes out as a
 # wrong suite count in the last line of the report.
 #
-# Serial, this gate was **242 s** on an eight-core machine -- and 242 s again
-# with nothing changed, because every `check-*` is a phony name, so make
-# rebuilds all 56 binaries every run and `sdr_dsp.c` alone is compiled fifteen
-# times. Parallelism does not fix that; it divides it.
-#
 # **Half the cores, not all of them, and that is measured.** These suites
-# stream large float arrays and saturate memory bandwidth long before they run
-# out of cores, so past a point another job makes every running job slower.
-# The units phase on this eight-core machine, twice each where it mattered:
+# stream large float arrays and saturate memory bandwidth before they run out of
+# cores, so past a point another job makes every running job slower:
 #
-#   -j2  88 s     -j4  66 s, 66 s     -j8  72 s, 72 s     -j16  78 s
-#   -j3  71 s     -j5  68 s           -j12 75 s
+#   -j3  114 s     -j4  105 s     -j6  99 s     -j8  112 s
 #
-# So `nproc` is the wrong default and `nproc/2` is about right. Override it if
+# one gate each on 2027-01-02, on eight cores, everything built. So `nproc` is
+# the wrong default and `nproc/2` is about right. Override it if
 # a machine says otherwise -- `make CHECK_JOBS=8 check` -- and re-measure
 # rather than assuming, because the shape of that curve is a property of the
 # memory subsystem and not of this Makefile.
@@ -1643,18 +1231,6 @@ ifeq ($(CHECK_JOBS),0)
 CHECK_JOBS=1
 endif
 
-# `check-pipelines` is in the pool rather than after it, and first in it.
-#
-# It was a phase of its own, run serially once the units were done, so its
-# 29 s was added to the end of the run: 66 + 29 = 95. As one more job among
-# the units it overlaps them and the pair takes **70 s**. It goes first for
-# the same reason the slowest unit does -- it is the second-longest thing
-# here, and a long job started late is a tail nothing can hide.
-#
-# What that cost is the two section headings. They said which kind of check
-# was which, and with the pool interleaving them they would have been a
-# promise the order does not keep -- which is worse than not having them.
-# Every suite still says what it covers on its own line.
 #: [Gate] every suite below, no receiver
 check: sdrprobe
 	@CHECK_JOBS=$(CHECK_JOBS) scripts/run_check.sh $(CHECK_UNITS)
@@ -1694,158 +1270,93 @@ probe-fm-filter: scripts/fm_filter_probe.c $(PROBE_HDR) $(SRC)/tech/fm_dsp.c $(S
 		$(SRC)/core/sdr_dsp.c -lm
 	$(Q)./$(BUILD)/fm_filter_probe $(FILE_FM_FILTER) $(RATE_FM_FILTER)
 
-check-lte-turbo: $(TESTS)/lte_turbo_test.c $(TESTS)/check.h \
-		$(SRC)/tech/lte_turbo.c $(SRC)/tech/lte_turbo.h
-	@mkdir -p $(BUILD)
-	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/lte_turbo_test \
-		$(TESTS)/lte_turbo_test.c $(SRC)/tech/lte_turbo.c -lm
-	$(Q)./$(BUILD)/lte_turbo_test
+check-lte-turbo: $(BUILD)/lte_turbo_test
+	$(Q)./$<
+$(BUILD)/lte_turbo_test: $(call objects,$(TESTS)/lte_turbo_test.c \
+		$(SRC)/tech/lte_turbo.c)
 
-check-tetra-dsp: $(TESTS)/tetra_dsp_test.c $(TESTS)/check.h \
-		$(SRC)/tech/tetra_dsp.c $(SRC)/tech/tetra_dsp.h \
-		$(SRC)/core/signal_probe.c $(SRC)/core/signal_probe.h
-	@mkdir -p $(BUILD)
-	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/tetra_dsp_test \
-		$(TESTS)/tetra_dsp_test.c $(SRC)/tech/tetra_dsp.c \
-		$(SRC)/core/signal_probe.c -lm
-	$(Q)./$(BUILD)/tetra_dsp_test
+check-tetra-dsp: $(BUILD)/tetra_dsp_test
+	$(Q)./$<
+$(BUILD)/tetra_dsp_test: $(call objects,$(TESTS)/tetra_dsp_test.c \
+		$(SRC)/tech/tetra_dsp.c $(SRC)/core/signal_probe.c)
 
-check-srd-dsp: $(TESTS)/srd_dsp_test.c $(TESTS)/check.h $(SRC)/tech/srd_frame.h \
-		$(SRC)/tech/srd_dsp.c $(SRC)/tech/srd_dsp.h \
-		$(SRC)/core/sdr_dsp.c $(SRC)/core/sdr_dsp.h \
-		$(SRC)/core/signal_probe.c $(SRC)/core/signal_probe.h
-	@mkdir -p $(BUILD)
-	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/srd_dsp_test \
-		$(TESTS)/srd_dsp_test.c $(SRC)/tech/srd_dsp.c \
-		$(SRC)/core/sdr_dsp.c $(SRC)/core/signal_probe.c -lm
-	$(Q)./$(BUILD)/srd_dsp_test
+check-srd-dsp: $(BUILD)/srd_dsp_test
+	$(Q)./$<
+$(BUILD)/srd_dsp_test: $(call objects,$(TESTS)/srd_dsp_test.c \
+		$(SRC)/tech/srd_dsp.c $(SRC)/core/sdr_dsp.c $(SRC)/core/signal_probe.c)
 
-check-srd-frame: $(TESTS)/srd_frame_test.c $(TESTS)/check.h \
-		$(SRC)/tech/srd_frame.c $(SRC)/tech/srd_frame.h \
-		$(SRC)/tech/srd_dsp.c $(SRC)/tech/srd_dsp.h \
-		$(SRC)/core/sdr_dsp.c $(SRC)/core/sdr_dsp.h \
-		$(SRC)/core/signal_probe.c $(SRC)/core/signal_probe.h
-	@mkdir -p $(BUILD)
-	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/srd_frame_test \
-		$(TESTS)/srd_frame_test.c $(SRC)/tech/srd_frame.c \
-		$(SRC)/tech/srd_dsp.c $(SRC)/core/sdr_dsp.c $(SRC)/core/signal_probe.c -lm
-	$(Q)./$(BUILD)/srd_frame_test
+check-srd-frame: $(BUILD)/srd_frame_test
+	$(Q)./$<
+$(BUILD)/srd_frame_test: $(call objects,$(TESTS)/srd_frame_test.c \
+		$(SRC)/tech/srd_frame.c $(SRC)/tech/srd_dsp.c $(SRC)/core/sdr_dsp.c \
+		$(SRC)/core/signal_probe.c)
 
-check-srd-record: $(TESTS)/srd_record_test.c $(TESTS)/check.h \
-		$(SRC)/tech/srd_record.h
-	@mkdir -p $(BUILD)
-	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/srd_record_test \
-		$(TESTS)/srd_record_test.c -lm
-	$(Q)./$(BUILD)/srd_record_test
+check-srd-record: $(BUILD)/srd_record_test
+	$(Q)./$<
+$(BUILD)/srd_record_test: $(call objects,$(TESTS)/srd_record_test.c)
 
-check-srd-session: $(TESTS)/srd_session_test.c $(TESTS)/check.h \
-		$(SRC)/tech/srd_session.c $(SRC)/tech/srd_session.h \
-		$(SRC)/tech/srd_dsp.c $(SRC)/tech/srd_dsp.h \
-		$(SRC)/tech/srd_frame.c $(SRC)/tech/srd_frame.h \
-		$(SRC)/core/sdr_dsp.c $(SRC)/core/sdr_dsp.h \
-		$(SRC)/core/signal_probe.c $(SRC)/core/signal_probe.h
-	@mkdir -p $(BUILD)
-	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/srd_session_test \
-		$(TESTS)/srd_session_test.c $(SRC)/tech/srd_session.c \
-		$(SRC)/tech/srd_dsp.c $(SRC)/tech/srd_frame.c $(SRC)/core/sdr_dsp.c \
-		$(SRC)/core/signal_probe.c -lm
-	$(Q)./$(BUILD)/srd_session_test
+check-srd-session: $(BUILD)/srd_session_test
+	$(Q)./$<
+$(BUILD)/srd_session_test: $(call objects,$(TESTS)/srd_session_test.c \
+		$(SRC)/tech/srd_session.c $(SRC)/tech/srd_dsp.c $(SRC)/tech/srd_frame.c \
+		$(SRC)/core/sdr_dsp.c $(SRC)/core/signal_probe.c)
 
-check-tetra-sync: $(TESTS)/tetra_sync_test.c $(TESTS)/check.h \
-		$(SRC)/tech/tetra_sync.c $(SRC)/tech/tetra_sync.h
-	@mkdir -p $(BUILD)
-	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/tetra_sync_test \
-		$(TESTS)/tetra_sync_test.c $(SRC)/tech/tetra_sync.c -lm
-	$(Q)./$(BUILD)/tetra_sync_test
+check-tetra-sync: $(BUILD)/tetra_sync_test
+	$(Q)./$<
+$(BUILD)/tetra_sync_test: $(call objects,$(TESTS)/tetra_sync_test.c \
+		$(SRC)/tech/tetra_sync.c)
 
-check-lte-transport: $(TESTS)/lte_transport_test.c $(TESTS)/check.h \
-		$(SRC)/tech/lte_transport.c $(SRC)/tech/lte_transport.h \
-		$(SRC)/tech/lte_turbo.c $(SRC)/tech/lte_turbo.h
-	@mkdir -p $(BUILD)
-	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/lte_transport_test \
-		$(TESTS)/lte_transport_test.c $(SRC)/tech/lte_transport.c \
-		$(SRC)/tech/lte_turbo.c -lm
-	$(Q)./$(BUILD)/lte_transport_test
+check-lte-transport: $(BUILD)/lte_transport_test
+	$(Q)./$<
+$(BUILD)/lte_transport_test: $(call objects,$(TESTS)/lte_transport_test.c \
+		$(SRC)/tech/lte_transport.c $(SRC)/tech/lte_turbo.c)
 
-check-lte-control: $(TESTS)/lte_control_test.c $(TESTS)/check.h \
-		$(SRC)/tech/lte_control.c $(SRC)/tech/lte_control.h \
-		$(SRC)/tech/lte_mib.c $(SRC)/tech/lte_mib.h $(SRC)/tech/lte_gold.h $(SRC)/tech/lte_convolutional.h \
-		$(SRC)/tech/lte_turbo.c $(SRC)/tech/lte_turbo.h
-	@mkdir -p $(BUILD)
-	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/lte_control_test \
-		$(TESTS)/lte_control_test.c $(SRC)/tech/lte_control.c \
-		$(SRC)/tech/lte_mib.c $(SRC)/tech/lte_turbo.c -lm
-	$(Q)./$(BUILD)/lte_control_test
+check-lte-control: $(BUILD)/lte_control_test
+	$(Q)./$<
+$(BUILD)/lte_control_test: $(call objects,$(TESTS)/lte_control_test.c \
+		$(SRC)/tech/lte_control.c $(SRC)/tech/lte_mib.c $(SRC)/tech/lte_turbo.c)
 
-check-lte-remove: $(TESTS)/lte_remove_test.c $(TESTS)/check.h \
-		$(SRC)/tech/lte_remove.c $(SRC)/tech/lte_remove.h \
-		$(SRC)/tech/lte_block_code.h $(SRC)/tech/lte_session.c $(SRC)/tech/lte_measure.c \
-		$(SRC)/tech/lte_session.h $(SRC)/tech/lte_measure.h $(SRC)/tech/lte_hold.c \
-		$(SRC)/tech/lte_hold.h $(SRC)/tech/lte_dsp.c $(SRC)/tech/lte_dsp.h \
-		$(SRC)/tech/lte_mib.c $(SRC)/tech/lte_mib.h $(SRC)/core/sdr_dsp.c \
-		$(SRC)/core/device_profile.h
-	@mkdir -p $(BUILD)
-	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/lte_remove_test \
-		$(TESTS)/lte_remove_test.c $(SRC)/tech/lte_remove.c \
-		$(SRC)/tech/lte_session.c $(SRC)/tech/lte_measure.c $(SRC)/tech/lte_hold.c \
-		$(SRC)/tech/lte_dsp.c $(SRC)/tech/lte_mib.c \
-		$(SRC)/core/sdr_dsp.c -lm
-	$(Q)./$(BUILD)/lte_remove_test
+check-lte-remove: $(BUILD)/lte_remove_test
+	$(Q)./$<
+$(BUILD)/lte_remove_test: $(call objects,$(TESTS)/lte_remove_test.c \
+		$(SRC)/tech/lte_remove.c $(SRC)/tech/lte_session.c \
+		$(SRC)/tech/lte_measure.c $(SRC)/tech/lte_hold.c $(SRC)/tech/lte_dsp.c \
+		$(SRC)/tech/lte_mib.c $(SRC)/core/sdr_dsp.c)
 
-check-lte-sib1: $(TESTS)/lte_sib1_test.c $(TESTS)/check.h $(LTE_SIB1_SRC) \
-		$(LTE_SIB1_HDR)
-	@mkdir -p $(BUILD)
-	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/lte_sib1_test \
-		$(TESTS)/lte_sib1_test.c $(LTE_SIB1_SRC) -lm
-	$(Q)./$(BUILD)/lte_sib1_test
+check-lte-sib1: $(BUILD)/lte_sib1_test
+	$(Q)./$<
+$(BUILD)/lte_sib1_test: $(call objects,$(TESTS)/lte_sib1_test.c \
+		$(LTE_SIB1_SRC))
 
-check-lte-sib1-message: $(TESTS)/lte_sib1_message_test.c $(TESTS)/check.h \
-		$(SRC)/tech/lte_sib1_message.c $(SRC)/tech/lte_sib1_message.h \
-		$(SRC)/tech/packed_bits.h $(SRC)/tech/si_schedule.h
-	@mkdir -p $(BUILD)
-	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/lte_sib1_message_test \
-		$(TESTS)/lte_sib1_message_test.c $(SRC)/tech/lte_sib1_message.c
-	$(Q)./$(BUILD)/lte_sib1_message_test
+check-lte-sib1-message: $(BUILD)/lte_sib1_message_test
+	$(Q)./$<
+$(BUILD)/lte_sib1_message_test: \
+		$(call objects,$(TESTS)/lte_sib1_message_test.c $(SRC)/tech/lte_sib1_message.c)
 
-check-lte-si-message: $(TESTS)/lte_si_message_test.c $(TESTS)/check.h \
-		$(LTE_SI_SRC) $(LTE_SI_HDR) $(SRC)/model/si_list.h
-	@mkdir -p $(BUILD)
-	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/lte_si_message_test \
-		$(TESTS)/lte_si_message_test.c $(LTE_SI_SRC)
-	$(Q)./$(BUILD)/lte_si_message_test
+check-lte-si-message: $(BUILD)/lte_si_message_test
+	$(Q)./$<
+$(BUILD)/lte_si_message_test: $(call objects,$(TESTS)/lte_si_message_test.c \
+		$(LTE_SI_SRC))
 
-check-lte-sib1-session: $(TESTS)/lte_sib1_session_test.c $(TESTS)/check.h \
-		$(SRC)/tech/lte_sib1_session.c $(SRC)/tech/lte_sib1_session.h \
-		$(SRC)/tech/lte_sib1_message.h $(SRC)/tech/lte_sib1.h \
-		$(SRC)/tech/lte_si_message.h $(SRC)/tech/si_schedule.c $(SRC)/tech/si_schedule.h \
-		$(SRC)/tech/lte_control.h $(SRC)/tech/lte_session.h $(SRC)/tech/lte_measure.h $(SRC)/tech/lte_hold.h
-	@mkdir -p $(BUILD)
-	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/lte_sib1_session_test \
-		$(TESTS)/lte_sib1_session_test.c $(SRC)/tech/lte_sib1_session.c \
-		$(SRC)/tech/si_schedule.c
-	$(Q)./$(BUILD)/lte_sib1_session_test
+check-lte-sib1-session: $(BUILD)/lte_sib1_session_test
+	$(Q)./$<
+$(BUILD)/lte_sib1_session_test: \
+		$(call objects,$(TESTS)/lte_sib1_session_test.c $(SRC)/tech/lte_sib1_session.c \
+		$(SRC)/tech/si_schedule.c)
 
-check-lte-sib1-borrow: $(TESTS)/lte_sib1_borrow_test.c $(TESTS)/check.h $(TESTS)/lte_si_stub.h \
-		$(SRC)/runtime/lte_sib1_runtime.c $(SRC)/runtime/receiver_borrow.c \
-		$(SRC)/tech/lte_sib1_session.c $(SRC)/tech/si_schedule.c $(CORE_HDR) $(DSP_HDR)
-	@mkdir -p $(BUILD)
-	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/lte_sib1_borrow_test \
-		$(TESTS)/lte_sib1_borrow_test.c $(SRC)/runtime/lte_sib1_runtime.c \
+check-lte-sib1-borrow: $(BUILD)/lte_sib1_borrow_test
+	$(Q)./$<
+$(BUILD)/lte_sib1_borrow_test: \
+		$(call objects,$(TESTS)/lte_sib1_borrow_test.c $(SRC)/runtime/lte_sib1_runtime.c \
 		$(SRC)/runtime/receiver_borrow.c $(SRC)/tech/lte_sib1_session.c \
-		$(SRC)/tech/si_schedule.c -lm
-	$(Q)./$(BUILD)/lte_sib1_borrow_test
+		$(SRC)/tech/si_schedule.c)
 
-check-lte-whose: $(TESTS)/lte_whose_test.c $(TESTS)/check.h $(TESTS)/lte_si_stub.h \
+check-lte-whose: $(BUILD)/lte_whose_test
+	$(Q)./$<
+$(BUILD)/lte_whose_test: $(call objects,$(TESTS)/lte_whose_test.c \
 		$(SRC)/tech/lte_scan_session.c $(SRC)/runtime/lte_runtime.c \
 		$(SRC)/runtime/lte_sib1_runtime.c $(SRC)/runtime/receiver_borrow.c \
-		$(SRC)/tech/lte_sib1_session.c $(SRC)/tech/si_schedule.c $(CORE_HDR) $(DSP_HDR)
-	@mkdir -p $(BUILD)
-	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/lte_whose_test \
-		$(TESTS)/lte_whose_test.c $(SRC)/tech/lte_scan_session.c \
-		$(SRC)/runtime/lte_runtime.c \
-		$(SRC)/runtime/lte_sib1_runtime.c $(SRC)/runtime/receiver_borrow.c \
-		$(SRC)/tech/lte_sib1_session.c $(SRC)/tech/si_schedule.c -lm
-	$(Q)./$(BUILD)/lte_whose_test
+		$(SRC)/tech/lte_sib1_session.c $(SRC)/tech/si_schedule.c)
 
 #: walk the GSM SCH chain, stage by stage (FILE=)
 probe-gsm-chain: scripts/gsm_chain_probe.c $(PROBE_HDR) $(SRC)/tech/gsm_dsp.c $(SRC)/tech/gsm_dsp.h \
@@ -1892,7 +1403,7 @@ probe-lte-chain: scripts/lte_chain_probe.c $(PROBE_HDR) $(SRC)/tech/lte_dsp.c $(
 RATE_SIB1 ?= 15360000
 #: SIB1 in a whole-cell recording, block by block (FILE_SIB1= RATE_SIB1= SHOW_SIB1=identity)
 probe-lte-sib1: scripts/lte_sib1_probe.c $(PROBE_HDR) $(LTE_SIB1_SRC) \
-		$(LTE_SIB1_HDR) $(SRC)/tech/lte_mib.c $(SRC)/tech/lte_mib.h \
+		 $(SRC)/tech/lte_mib.c $(SRC)/tech/lte_mib.h \
 		$(SRC)/tech/lte_sib1_message.c $(SRC)/tech/lte_sib1_message.h \
 		$(SRC)/tech/packed_bits.h $(SRC)/core/sdr_dsp.c
 	@mkdir -p $(BUILD)
@@ -2047,7 +1558,7 @@ probe-artifacts: scripts/artifact_sweep.sh sdrprobe
 		./scripts/artifact_sweep.sh
 
 #: the 5G cells in a recording at its band's rate, look by look (FILE_NR= FREQ_NR= PERIODS_NR=)
-probe-nr: scripts/nr_probe.c $(PROBE_HDR) $(NR_SIB1_HDR) \
+probe-nr: scripts/nr_probe.c $(PROBE_HDR) \
 		$(SRC)/tech/nr_dsp.c $(SRC)/tech/nr_dsp.h $(SRC)/tech/nr_mib.c \
 		$(SRC)/tech/nr_mib.h $(SRC)/tech/nr_polar.c $(SRC)/tech/nr_polar.h \
 		$(SRC)/tech/lte_dsp.c $(SRC)/tech/lte_dsp.h \
@@ -2060,7 +1571,7 @@ probe-nr: scripts/nr_probe.c $(PROBE_HDR) $(NR_SIB1_HDR) \
 	$(Q)./$(BUILD)/nr_probe $(FILE_NR) $(FREQ_NR) $(PERIODS_NR)
 
 #: the WiFi frames in a 20 MS/s recording, and how far each attempt got (FILE_WIFI= SHOW_WIFI=names)
-probe-wifi: scripts/wifi_probe.c $(PROBE_HDR) $(WIFI_SRC) $(WIFI_HDR) \
+probe-wifi: scripts/wifi_probe.c $(PROBE_HDR) $(WIFI_SRC) \
 		$(SRC)/core/sdr_dsp.c
 	@mkdir -p $(BUILD)
 	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/wifi_probe \
@@ -2068,7 +1579,7 @@ probe-wifi: scripts/wifi_probe.c $(PROBE_HDR) $(WIFI_SRC) $(WIFI_HDR) \
 	$(Q)./$(BUILD)/wifi_probe $(FILE_WIFI) $(SHOW_WIFI)
 
 #: whose 5G cell it is, by SIB1, look by look, at 30.72 MS/s (FILE_NR= FREQ_NR= SHOW_SIB1=identity)
-probe-nr-sib1: scripts/nr_sib1_probe.c $(PROBE_HDR) $(NR_SIB1_SRC) $(NR_SIB1_HDR)
+probe-nr-sib1: scripts/nr_sib1_probe.c $(PROBE_HDR) $(NR_SIB1_SRC)
 	@mkdir -p $(BUILD)
 	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/nr_sib1_probe \
 		scripts/nr_sib1_probe.c $(NR_SIB1_SRC) -lm
@@ -2102,7 +1613,7 @@ bench-serve: sdrprobe
 	$(Q)sh scripts/serve_cost.sh
 
 #: [Diagnostics] what the DSP costs against the 65.5 ms a block covers (BENCH_ARCH=-march=native)
-bench-dsp: scripts/dsp_bench.c $(PROBE_HDR) $(DSP_SRC) $(DSP_HDR)
+bench-dsp: scripts/dsp_bench.c $(PROBE_HDR) $(DSP_SRC)
 	@mkdir -p $(BUILD)
 	$(Q)$(CC) $(CFLAGS) $(BENCH_ARCH) $(SRC_INC) -o $(BUILD)/dsp_bench \
 		scripts/dsp_bench.c $(DSP_SRC) -lm
@@ -2121,4 +1632,6 @@ hooks:
 clean:
 	rm -rf sdrprobe $(BUILD)
 
-.PHONY: help all check check-make-help $(CHECK_UNITS) hooks check-dsp probe-gsm-chain probe-adsb-chain probe-lte-chain probe-nbiot probe-two-cell probe-signal probe-ook probe-fcch probe-tone probe-artifacts probe-periodicity probe-nr probe-wifi probe-survey-threshold bench-dsp screens rescale-capture add-argument clean
+.PHONY: help all check check-make-help $(CHECK_UNITS) check-pipelines hooks check-dsp probe-gsm-chain probe-adsb-chain probe-lte-chain probe-nbiot probe-two-cell probe-signal probe-ook probe-fcch probe-tone probe-artifacts probe-periodicity probe-nr probe-wifi probe-survey-threshold bench-dsp screens rescale-capture add-argument clean
+
+-include $(shell find $(OBJ) -name '*.d' 2>/dev/null)

@@ -6,6 +6,9 @@
 // the constraint `web/` itself is under.
 
 import { spawn } from 'node:child_process';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -67,19 +70,23 @@ function connect(url) {
   };
 }
 
-// Both children, killed however this run ends. Killing them at the
+// Every child, killed however this run ends. Killing them at the
 // bottom of a run would miss a throw -- so a failing run leaked its
 // browser, and the leaked browser then held the debug port and failed the
 // *next* run for a different reason. A check that leaks state and then
 // fails on its own leak is worse than no check.
-let serve = null, chrome = null;
+let children = [], profiles = [];
 export function stopChildren() {
-  for (const child of [chrome, serve])
-    if (child && child.exitCode === null) { try { child.kill('SIGKILL'); } catch { /* gone */ } }
-  chrome = serve = null;
+  // Each leads a group of its own, so Chromium's helpers go with it.
+  for (const child of children)
+    try { process.kill(-child.pid, 'SIGKILL'); } catch { /* gone */ }
+  for (const dir of profiles)
+    try { rmSync(dir, { recursive: true, force: true, maxRetries: 10 }); }
+    catch { /* a few files in the temporary folder */ }
+  children = []; profiles = [];
 }
 process.on('exit', stopChildren);
-for (const sig of ['SIGINT', 'SIGTERM'])
+for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP'])
   process.on(sig, () => { stopChildren(); process.exit(1); });
 
 // `serve` is what the server is started with after `web --no-browser`.
@@ -91,9 +98,9 @@ export async function openViewer({ serve: serveArgs, size, servePort,
     throw new Error(`something already answers on debug port ${debugPort} `
                     + `-- a chromium left by an earlier run, most likely. `
                     + `Kill it, or pass --debug-port.`);
-  serve = spawn('./sdrprobe', ['web', '--no-browser', ...serveArgs,
-                               '--serve-port', String(servePort)],
-                { stdio: 'ignore' });
+  children.push(spawn('./sdrprobe', ['web', '--no-browser', ...serveArgs,
+                                     '--serve-port', String(servePort)],
+                      { stdio: 'ignore', detached: true }));
   // A capture is up at once; a receiver may take ten seconds to open.
   const deadline = Date.now() + 20000;
   for (;;) {
@@ -102,11 +109,16 @@ export async function openViewer({ serve: serveArgs, size, servePort,
       throw new Error('the server did not answer within 20 s');
     await sleep(250);
   }
-  chrome = spawn('chromium', [
-    '--headless=new', `--remote-debugging-port=${debugPort}`,
+  // A profile of its own, or a second browser hands its page to the first.
+  const profile = mkdtempSync(join(tmpdir(), 'sdrprobe-browser-'));
+  profiles.push(profile);
+  children.push(spawn('chromium', [
+    '--headless=new', `--user-data-dir=${profile}`, '--no-first-run', `--remote-debugging-port=${debugPort}`,
     `--window-size=${size.w},${size.h}`,
     '--no-sandbox', '--disable-gpu', url,
-  ], { stdio: 'ignore' });
+    // What it leaves in the temporary folder when killed goes with the profile.
+  ], { stdio: 'ignore', detached: true,
+       env: { ...process.env, TMPDIR: profile } }));
 
   const cdp = connect(await pageTarget(debugPort, url));
   await cdp.ready;
@@ -119,6 +131,12 @@ export async function openViewer({ serve: serveArgs, size, servePort,
       throw new Error(JSON.stringify(r.result.exceptionDetails));
     return r.result.result.value;
   };
-  await sleep(2000);
+  // Up once the server's first messages are drawn, its counts the last of them.
+  const up = `typeof sent === 'number' && sent > 0
+              && document.getElementById('health').innerHTML !== ''`;
+  for (let i = 0; !await evaluate(up); i++) {
+    if (i === 300) throw new Error('the page heard nothing in 30 s');
+    await sleep(100);
+  }
   return { cdp, evaluate };
 }

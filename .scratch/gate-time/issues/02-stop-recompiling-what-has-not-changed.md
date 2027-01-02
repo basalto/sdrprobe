@@ -1,6 +1,6 @@
 # 02 - The gate recompiles all 56 binaries every run
 
-Status: **wontfix, 2026-09-11** -- measured at four seconds of a fifty-six second gate. Reopen if the note at the end comes true.
+Status: **resolved, 2027-01-02** -- was wontfix from 2026-09-11; what reopened it is at the end.
 
 `make check` with nothing changed takes exactly as long as with everything
 changed -- 242 s both, measured. Every `check-*` is a phony target, so make
@@ -128,3 +128,22 @@ Compilation becomes the floor the moment the pole stops being one. Either:
 Everything verified while investigating is still in the notes above and still
 true: a single compile-and-link command cannot produce a correct dependency
 file, and no check rule compiles a shared source with different flags.
+
+## Reopened and done, 2027-01-02
+
+What was said above would reopen it had come true. `check-signal-probe` is 3 s,
+and a gate of 136 suites spent 448 s of processor time compiling 252 files 791
+times, against 337 s running what came out.
+
+Done as this ticket said to: one object for each source, its dependencies
+written by the compiler, and its flags in the name of its folder. No suite's rule lists
+a header, so the stale binary this was afraid of has no list to come from, and
+`CORE_HDR` and its audit are gone. `check-touched` asks the compiler too.
+
+Measured with tickets 04 to 07, which were done the same day:
+
+| | |
+| --- | --- |
+| `make check` before | 344 s, each time |
+| after, with nothing built | 143 s |
+| after, again | 105 s |

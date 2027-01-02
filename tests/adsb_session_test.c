@@ -16,16 +16,15 @@
  */
 
 #include "check.h"
+#include "capture.h"
 
 #include "tech/adsb_session.h"
-#include "core/sdr_dsp.h"
 
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
 
-#define BLOCK_BYTES (16 * 16384)
-#define BLOCK_PAIRS (BLOCK_BYTES / 2)
+#define BLOCK_PAIRS (8 * 16384)
 /*
  * A block is 65.5 ms of signal at 2 MS/s, and `now` must be in **seconds**
  * rather than a block index -- unlike the other sessions, ADS-B's timestamp
@@ -37,7 +36,6 @@
  */
 #define BLOCK_SECONDS (BLOCK_PAIRS / 2000000.0)
 
-static uint8_t raw[BLOCK_BYTES];
 static float I[BLOCK_PAIRS], Q[BLOCK_PAIRS], M[BLOCK_PAIRS];
 static struct adsb_session session;
 
@@ -48,26 +46,16 @@ struct replay {
 };
 
 static int replay(const char *path, struct replay *out) {
-    struct device_profile profile =
-        device_profile_capture(path, SAMPLE_FORMAT_U8,
-                               device_default_full_scale(SAMPLE_FORMAT_U8),
-                               0.0, 2000000);
-    FILE *f = fopen(path, "rb");
+    struct capture c;
+    size_t pairs;
 
     memset(out, 0, sizeof(*out));
     adsb_session_reset(&session);
-    if (!f) {
-        check_skip(path);
+    if (!capture_open(&c, path, 2e6))
         return 0;
-    }
-    for (;;) {
-        size_t got = fread(raw, 1, sizeof(raw), f);
-        size_t pairs;
+    while ((pairs = capture_block(&c, I, Q, M, BLOCK_PAIRS))) {
         int count, i;
 
-        if (got < sizeof(raw))
-            break;  /* whole blocks only, so a run is repeatable */
-        pairs = sdr_dsp_convert_iq(&profile, raw, got, I, Q, M, BLOCK_PAIRS);
         out->blocks_fed++;
         count = adsb_session_feed(&session, M, pairs,
                                   out->blocks_fed * BLOCK_SECONDS);
@@ -76,7 +64,6 @@ static int replay(const char *path, struct replay *out) {
             if (session.messages[i].has_position)
                 out->positions++;
     }
-    fclose(f);
     return 1;
 }
 
@@ -128,23 +115,15 @@ static void test_the_pairing_cache_spans_blocks(void) {
        global position needs an even and an odd frame together; if they landed
        in one block this would still find it, and it does not. */
     {
-        struct device_profile profile = device_profile_capture(
-            "x", SAMPLE_FORMAT_U8, device_default_full_scale(SAMPLE_FORMAT_U8),
-            0.0, 2000000);
-        FILE *f = fopen("testfiles/adsb_cpr_pair.bin", "rb");
+        struct capture c;
+        size_t pairs;
         int positions = 0, frames = 0, blocks = 0;
 
-        if (!f)
+        if (!capture_open(&c, "testfiles/adsb_cpr_pair.bin", 2e6))
             return;
-        for (;;) {
-            size_t got = fread(raw, 1, sizeof(raw), f);
-            size_t pairs;
+        while ((pairs = capture_block(&c, I, Q, M, BLOCK_PAIRS))) {
             int count, i;
 
-            if (got < sizeof(raw))
-                break;
-            pairs = sdr_dsp_convert_iq(&profile, raw, got, I, Q, M,
-                                       BLOCK_PAIRS);
             adsb_session_reset(&session);   /* forget between blocks */
             blocks++;
             count = adsb_session_feed(&session, M, pairs,
@@ -154,7 +133,6 @@ static void test_the_pairing_cache_spans_blocks(void) {
                 if (session.messages[i].has_position)
                     positions++;
         }
-        fclose(f);
         check_int("forgetting between blocks still finds the frames", frames,
                   whole.frames);
         check_int("but resolves no position", positions, 0);

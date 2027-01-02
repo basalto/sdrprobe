@@ -20,6 +20,7 @@
  */
 
 #include "check.h"
+#include "capture.h"
 
 #include "runtime/survey_session.h"
 #include "core/sdr_dsp.h"
@@ -33,7 +34,6 @@
 #define BLOCK_PAIRS (8 * 16384)
 #define RATE 2000000.0
 
-static uint8_t raw[BLOCK_PAIRS * 2];
 static float I[BLOCK_PAIRS], Q[BLOCK_PAIRS], M[BLOCK_PAIRS];
 static float scratch[BLOCK_PAIRS];
 static float spectrum[SDR_DSP_FFT_MAX];
@@ -45,20 +45,15 @@ static struct sdr_dsp dsp;
  * the receiver adds, transform. `--remove-dc` defaults on, so this is what a
  * survey of a capture actually sees.
  */
-static int block_from_capture(FILE *f, double centre_hz,
-                              const struct device_profile *profile,
+static int block_from_capture(struct capture *c, double centre_hz,
                               struct survey_block *out) {
-    size_t got = fread(raw, 1, sizeof(raw), f);
-    size_t pairs;
+    size_t pairs = capture_block(c, I, Q, M, BLOCK_PAIRS);
 
-    if (got < sizeof(raw))
-        return 0;               /* whole blocks only, so a run repeats */
-    pairs = sdr_dsp_convert_iq(profile, raw, got, I, Q, M, BLOCK_PAIRS);
     if (pairs == 0)
         return 0;
     sdr_dsp_remove_dc(I, Q, pairs);
     if (sdr_dsp_spectrum(&dsp, I, Q, pairs, SDR_DSP_FFT_SIZE,
-                         profile->full_scale, spectrum, spectrum_max) <= 0)
+                         c->device.full_scale, spectrum, spectrum_max) <= 0)
         return 0;
 
     memset(out, 0, sizeof(*out));
@@ -71,7 +66,7 @@ static int block_from_capture(FILE *f, double centre_hz,
     out->sample_rate = RATE;
     out->reference_clock_hz = 0.0;   /* a capture has no crystal to blame */
     out->remove_dc = 1;
-    out->full_scale = profile->full_scale;
+    out->full_scale = c->device.full_scale;
     return 1;
 }
 
@@ -81,27 +76,20 @@ static int block_from_capture(FILE *f, double centre_hz,
  */
 static int survey_capture(const char *path, double centre_hz,
                           struct survey_session *ss) {
-    struct device_profile profile =
-        device_profile_capture(path, SAMPLE_FORMAT_U8,
-                               device_default_full_scale(SAMPLE_FORMAT_U8),
-                               0.0, 2000000);
     struct survey_session_event event;
     struct survey_block block;
-    FILE *f = fopen(path, "rb");
+    struct capture c;
 
-    if (!f) {
-        check_skip(path);
+    if (!capture_open(&c, path, RATE))
         return 0;
-    }
     survey_session_reset(ss);
     if (survey_session_one_tuning(ss, centre_hz, RATE, &event) !=
         SURVEY_PLAN_OK) {
-        fclose(f);
+        capture_close(&c);
         return 0;
     }
-    while (block_from_capture(f, centre_hz, &profile, &block))
+    while (block_from_capture(&c, centre_hz, &block))
         survey_session_tick(ss, &block, 1, 0.0, &event);
-    fclose(f);
     survey_session_source_ended(ss, NULL, &event);
     return event.sweep_finished;
 }

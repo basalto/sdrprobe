@@ -209,6 +209,8 @@ static void hear(int ms) {
 }
 
 static void begin(void) {
+    /* What the last view held: 26 MB, and there are 300 of them here. */
+    leave_nr(&app);
     iq_ring_free(&app.acq.ring);
     memset(&app, 0, sizeof(app));
     app.device = device_profile_b210("", "");
@@ -868,6 +870,7 @@ int main(void) {
     test_one_frequency_alone();
     test_a_receiver_that_cannot();
     test_a_recording_is_heard_once();
+    leave_nr(&app);
     iq_ring_free(&app.acq.ring);
     return check_report("the 5G scan's steps, and where they leave the "
                         "receiver");

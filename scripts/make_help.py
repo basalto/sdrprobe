@@ -11,7 +11,7 @@ Two sources, and neither is a copy:
     an optional `[Group]` tag saying where it belongs;
 
   * a `check-*` rule with no `#:` line is described by **its own suite**: the
-    rule names a `$(TESTS)/<name>_test.c` and that file ends in
+    rule runs `$(BUILD)/<name>_test`, and `tests/<name>_test.c` ends in
     `check_report("what it covers")`, which is the same sentence the suite
     prints when it runs. A check that changes what it covers changes this
     help with it, and one whose sentence is missing says so here rather than
@@ -29,7 +29,7 @@ import textwrap
 TARGET = re.compile(r"^([A-Za-z0-9][A-Za-z0-9_.-]*)\s*:(?!=)")
 DESCRIBED = re.compile(r"^#:\s?(.*)$")
 GROUPED = re.compile(r"^\[([^\]]+)\]\s*(.*)$")
-TEST_SRC = re.compile(r"\$\(TESTS\)/([A-Za-z0-9_]+\.c)")
+TEST_SRC = re.compile(r"\$\(BUILD\)/([A-Za-z0-9_]+_test)\b")
 REPORTS = re.compile(r'check_report\(\s*"([^"]*)"')
 
 GATE = {"check", "check-touched", "check-dsp", "check-pipelines"}
@@ -71,7 +71,7 @@ def suite_sentence(root, body):
     found = TEST_SRC.search(body)
     if not found:
         return None
-    path = os.path.join(root, "tests", found.group(1))
+    path = os.path.join(root, "tests", found.group(1) + ".c")
     try:
         with open(path, "r", encoding="utf-8", errors="replace") as handle:
             said = REPORTS.findall(handle.read())
@@ -131,7 +131,7 @@ def self_test(makefile):
     added without a `#:` line is still *listed*, so nothing breaks and
     nobody notices -- it just sits there saying nothing, and `make` stops
     being an answer to "what can I run here". The same shape as the
-    NOT GATED and MISSING audits in CLAUDE.md, and gated rather than
+    NOT GATED audit in CLAUDE.md, and gated rather than
     written down.
     """
     total = failures = 0

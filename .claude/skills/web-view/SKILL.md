@@ -128,7 +128,10 @@ files against the three; those others are their own thing.
 - **`hidden()` on a view** is called when the reader leaves its tab. FM stops
   its sound there.
 - **In `web_layout.mjs` a hidden panel measures zero.** Call
-  `selectView(view, true)` and wait about 600 ms before measuring it.
+  `open(tab)`, then `measured(tab)` or `settled(tab)`, which answer once the view
+  has drawn what it subscribes to and nothing is moving. Inside the page they are
+  `__open`, `__settled` and `__until`. Never a sleep: each one there was only as
+  long as the last race seen.
 
 - **A scan the page starts has to be a step, not a loop.** 5G's was written for
   the headless report as one call lasting half a minute, and the page could not
@@ -267,9 +270,9 @@ the clock. Two of those are there specifically to keep the check linking
 `lte_dsp.c`, and so is the EARFCN-to-hertz map, so resolving either inside
 the builder would drag the whole cell search into the check.
 
-Register the new header in `CORE_HDR` and the new rule in `CHECK_UNITS`, and
-re-run both audits in `CLAUDE.md`. A suite that is green and never run is
-the failure these exist for.
+Put the new rule in `CHECK_UNITS` and re-run the audit in `CLAUDE.md`. A header
+is registered nowhere: the compiler says who reads it. A suite that is green and
+never run is the failure these exist for.
 
 ## The wire
 

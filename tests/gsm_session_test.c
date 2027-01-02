@@ -19,16 +19,15 @@
  */
 
 #include "check.h"
+#include "capture.h"
 
 #include "tech/gsm_session.h"
-#include "core/sdr_dsp.h"
 
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
 
-#define BLOCK_BYTES (16 * 16384)
-#define BLOCK_PAIRS (BLOCK_BYTES / 2)
+#define BLOCK_PAIRS (8 * 16384)
 #define RATE 2000000.0
 #define CARRIER_OFFSET_HZ 400000.0
 
@@ -36,7 +35,6 @@
    --gsm-features uses. */
 #define ALL_REFINEMENTS (GSM_OPT_FILTER | GSM_OPT_FINECFO | GSM_OPT_TRELLIS)
 
-static uint8_t raw[BLOCK_BYTES];
 static float I[BLOCK_PAIRS], Q[BLOCK_PAIRS], M[BLOCK_PAIRS];
 
 struct replay {
@@ -55,29 +53,25 @@ struct replay {
  */
 static int replay_capture(const char *path, uint32_t options,
                           struct replay *out) {
-    struct device_profile profile =
-        device_profile_capture(path, SAMPLE_FORMAT_U8,
-                               device_default_full_scale(SAMPLE_FORMAT_U8),
-                               0.0, 2000000);
-    FILE *f = fopen(path, "rb");
+    struct { char path[64]; uint32_t options; } key;
+    struct capture c;
+    size_t pairs;
     int last_frame = 0;
     int have_last = 0;
 
+    memset(&key, 0, sizeof(key));
+    snprintf(key.path, sizeof(key.path), "%s", path);
+    key.options = options;
+    if (capture_recall(&key, sizeof(key), out, sizeof(*out)))
+        return 1;
     memset(out, 0, sizeof(*out));
     out->session.options = options;
-    if (!f) {
-        check_skip(path);
+    if (!capture_open(&c, path, RATE))
         return 0;
-    }
 
-    for (;;) {
+    while ((pairs = capture_block(&c, I, Q, M, BLOCK_PAIRS))) {
         struct gsm_session_event event;
-        size_t got = fread(raw, 1, sizeof(raw), f);
-        size_t pairs;
 
-        if (got < sizeof(raw))
-            break;  /* whole blocks only, so a run is repeatable */
-        pairs = sdr_dsp_convert_iq(&profile, raw, got, I, Q, M, BLOCK_PAIRS);
         out->blocks++;
 
         if (gsm_session_feed(&out->session, I, Q, pairs, RATE,
@@ -95,7 +89,7 @@ static int replay_capture(const char *path, uint32_t options,
         if (event.broadcast_read)
             out->broadcast_read++;
     }
-    fclose(f);
+    capture_keep(&key, sizeof(key), out, sizeof(*out));
     return 1;
 }
 

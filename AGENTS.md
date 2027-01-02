@@ -94,8 +94,9 @@ in a second bounded context (see `CONTEXT-MAP.md`). No CI.
   position, and must decode *the same number twice* -- headless playback was
   dropping blocks, and until it stopped, every count here was a coin toss.
   Recording must produce a capture and a complete sidecar, and the flags that
-  reach those paths must act. Unit checks prove the pieces; this proves they
-  are wired together, which by construction they cannot.
+  reach those paths must act. Five suites, `check-pipelines-<group>`, which the
+  script also takes by name: `tests/pipelines.sh gsm`. Unit checks prove the
+  pieces; this proves they are wired together, which by construction they cannot.
 - `make bench-dsp` — times each DSP stage against the 65.5 ms of signal a
   256 KiB block covers, which is the interval the receiver delivers them at.
   Hardware-free, `-lm` only. `BENCH_ARCH=-march=native` answers "would SIMD

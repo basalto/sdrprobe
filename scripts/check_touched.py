@@ -7,9 +7,8 @@ edit is how a fast loop becomes a slow one, so this picks the suites that read
 a file that changed, and runs them side by side.
 
 The mapping is not maintained here. A suite covers what its rule in the
-Makefile names, and what the compiler says its sources include. The rule alone
-is not enough: an incomplete list breaks nothing visible, since every suite is
-rebuilt every run, and on 2026-12-28 41 of 86 compiled suites had one.
+Makefile names -- the sources its objects are built from -- and what the
+compiler says those include.
 A capture is matched by its name in a suite's own source. Any other file a
 suite opens while it runs is covered only if its rule names it.
 
@@ -20,7 +19,6 @@ and no more, and `make check` on push is what covers the rest.
 
 import os
 import re
-import shlex
 import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
@@ -32,6 +30,9 @@ ROOT = Path(__file__).resolve().parent.parent
 # Stands in a suite's list of files when the rest of the list is not known.
 UNKNOWN = None
 
+# An object is named for its source, under a folder named for its flags.
+OBJECT = re.compile(r"^build/obj/\w+/(.*)\.o$")
+
 JOBS = int(os.environ.get("CHECK_JOBS") or max(1, (os.cpu_count() or 4) // 2))
 
 
@@ -42,8 +43,9 @@ def make_output(*args):
                           capture_output=True, text=True).stdout
 
 
-def declared_files():
-    """{suite: [prerequisite paths]} for every check-* rule that is a suite.
+def declared_files(*options):
+    """{suite: [prerequisite paths]} for every check-* rule that is a suite,
+    and what a generated file is generated from.
 
     Asked of make rather than read out of the Makefile: a rule names its files
     through variables, $(wildcard), $(shell) and $(foreach), and one this
@@ -53,7 +55,7 @@ def declared_files():
     # What follows a "|" has to exist first and is not something it covers.
     every = {match.group(1): match.group(2).split("|")[0].split()
              for match in re.finditer(r"^([\w./-]+):(?![:=])(.*)$",
-                                      make_output("-pq", "help"), re.M)}
+                                      make_output("-pq", *options, "help"), re.M)}
 
     def expand(prereqs):
         # A generated file stands for what it is generated from, as the
@@ -61,76 +63,53 @@ def declared_files():
         out = []
         for q in prereqs:
             out.append(q)
-            if q.startswith("build/"):
+            if OBJECT.match(q):
+                out.append(OBJECT.sub(r"\1.c", q))
+            elif q.startswith("build/"):
                 out += expand(every.get(q, []))
         return out
 
     # A rule naming only other checks is an aggregate, and running one would
     # undo the whole point of picking.
-    return {t: expand(p) for t, p in every.items() if t.startswith("check-")
-            and not all(q.startswith("check-") for q in p)}
+    suites = {t: expand(p) for t, p in every.items() if t.startswith("check-")
+              and not all(q.startswith("check-") for q in p)}
+    return suites, expand
 
 
-def compile_commands(targets, *options):
-    """{target: [compiler argv]}, from what make says it would run.
+def files_read(sources):
+    """{source: [what the compiler reads for it]}, without those it cannot say.
 
-    A target make could not reach is absent. -k is what keeps one rule naming
-    a missing file from hiding every suite after it.
+    Asked of the compiler and not of the dependencies it left in build/, which
+    a fresh clone has none of and a changed include has the old ones of.
     """
-    commands, target = {}, None
-    trace = make_output("-n", "-k", "--trace", *options,
-                        *targets).replace("\\\n", " ")
-    for line in trace.splitlines():
-        header = re.match(r"\S+:\d+: (?:update )?target '([^']+)'", line)
-        if header:
-            target = header.group(1)
-            if target in targets:
-                commands.setdefault(target, [])
-            continue
-        if target not in targets or " -o " not in line.replace("\t", " "):
-            continue
-        try:
-            argv = shlex.split(line)
-        except ValueError:
-            continue
-        if "-o" in argv and any(a.endswith(".c") for a in argv):
-            commands[target].append(argv)
-    return commands
+    flags = make_output("-s", "--eval=say-flags: ; @echo $(CFLAGS) $(SRC_INC)",
+                        "say-flags").split()
+    result = subprocess.run([os.environ.get("CC", "cc"), *flags, "-Itests",
+                             "-Iscripts", "-Ibuild", "-MM", *sources],
+                            cwd=ROOT, capture_output=True, text=True)
+    read = {}
+    for rule in re.findall(r"^\S+: (.*)$",
+                           result.stdout.replace("\\\n", " "), re.M):
+        files = [os.path.normpath(f) for f in rule.split()]
+        read[files[0]] = files
+    return read
 
 
-def files_read(argv):
-    """What the compiler reads for one command, or UNKNOWN if it cannot say."""
-    at = argv.index("-o")
-    result = subprocess.run(argv[:at] + argv[at + 2:] + ["-MM"], cwd=ROOT,
-                            capture_output=True, text=True)
-    if result.returncode:
-        return UNKNOWN
-    text = re.sub(r"^\S+:", "", result.stdout.replace("\\\n", " "), flags=re.M)
-    return [os.path.normpath(f) for f in text.split()]
-
-
-def lacks_command(prereqs, commands):
-    """Whether a suite's compile command should have been seen and was not.
-
-    `commands` is None for a suite make could not reach. A test source is
-    compiled, so a suite naming one has a command.
-    """
-    return commands is None or (not commands and any(
-        q.startswith("tests/") and q.endswith(".c") for q in prereqs))
-
-
-def covered_files():
+def covered_files(*options):
     """{suite: [every file it covers]}, UNKNOWN among them if some are not."""
-    covers = declared_files()
-    commands = compile_commands(list(covers))
-    for suite, prereqs in covers.items():
-        if lacks_command(prereqs, commands.get(suite)):
-            prereqs.append(UNKNOWN)
-    flat = [(t, argv) for t, argvs in commands.items() for argv in argvs]
+    covers, expand = declared_files(*options)
+    sources = sorted({q for p in covers.values() for q in p
+                      if q.endswith(".c")})
+    read = {}
     with ThreadPoolExecutor(JOBS) as pool:
-        for (suite, _), read in zip(flat, pool.map(files_read,
-                                                   [a for _, a in flat])):
-            covers[suite] += [UNKNOWN] if read is UNKNOWN else read
+        for part in pool.map(files_read,
+                             [sources[i::JOBS] for i in range(JOBS)]):
+            read.update(part)
+    for suite, prereqs in covers.items():
+        for source in [q for q in prereqs if q.endswith(".c")]:
+            found = read.get(source, [UNKNOWN])
+            prereqs += found + expand([f for f in found
+                                       if f and f.startswith("build/")])
     return covers
 
 
@@ -163,10 +142,10 @@ def pick(files, rules):
               if any(f in covers for f in files)
               or (source and UNKNOWN in covers)}
     wanted |= capture_readers(files, rules)
-    # check-pipelines runs the built program over the captures, so it is the
-    # one check that any source change can break and no source change names.
-    if any(f.startswith("src/") for f in files) and "check-pipelines" in rules:
-        wanted.add("check-pipelines")
+    # These run the built program over the captures, so any source change can
+    # break them and no source change names them.
+    if any(f.startswith("src/") for f in files):
+        wanted |= {r for r in rules if r.startswith("check-pipelines-")}
     return sorted(wanted)
 
 
@@ -189,7 +168,7 @@ def self_test():
     """One file for each way a rule can name it, and the suite it must pick."""
     cases = [
         ("src/core/sdr_dsp.c", "check-sdr-dsp"),         # by name
-        ("src/core/sdr_dsp.c", "check-pipelines"),       # any source change
+        ("src/core/sdr_dsp.c", "check-pipelines-gsm"),       # any source change
         ("scripts/probe_capture.h", "check-probe-capture"),   # a variable
         ("scripts/srd_report.c", "check-probe-sources"),      # $(wildcard)
         ("web/viewer.js", "check-web-layout"),                # $(shell)
@@ -203,7 +182,7 @@ def self_test():
         ("testfiles/gsm_arfcn_69.bin", "check-gsm-session"),
         ("testfiles/gsm_arfcn_69.json", "check-capture-sidecar"),
         ("testfiles/tetra_cc17.bin", "check-sample-format"),  # no folder
-        ("testfiles/tetra_cc32.bin", "check-pipelines"),
+        ("testfiles/tetra_cc32.bin", "check-pipelines-gsm"),
     ]
     total = failures = 0
 
@@ -235,16 +214,11 @@ def self_test():
     check(not any(UNKNOWN in p for p in rules.values()),
           "the compiler could not say what a suite reads")
     # One rule naming a missing file must not hide the suites after it.
-    reached = compile_commands(["check-broken", "check-sdr-dsp"],
-                               "--eval=check-broken: tests/gone.c")
-    check(reached.get("check-sdr-dsp"), "a broken rule hides the next suite")
-    check("check-broken" not in reached, "a broken rule looks readable")
-    check(lacks_command(["tests/x.c"], None) and lacks_command([], None),
-          "a suite make could not reach is taken as known")
-    check(lacks_command(["tests/x.c"], []),
-          "a test source with no command is taken as known")
-    check(not lacks_command(["scripts/x.py"], []),
-          "a suite that compiles nothing is taken as unknown")
+    gone = covered_files("--eval=check-broken: build/obj/0/tests/gone.o")
+    check(UNKNOWN in gone["check-broken"],
+          "a source that is not there looks readable")
+    check(UNKNOWN not in gone["check-sdr-dsp"],
+          "a broken rule hides the next suite")
     broken = {"check-x": ["tests/x.c", UNKNOWN]}
     check(pick(["src/core/ppm.h"], broken) == ["check-x"],
           "a suite nobody can read the includes of was not picked")

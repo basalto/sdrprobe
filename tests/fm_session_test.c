@@ -16,20 +16,18 @@
  */
 
 #include "check.h"
+#include "capture.h"
 
 #include "tech/fm_session.h"
-#include "core/sdr_dsp.h"
 
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
 
-#define BLOCK_BYTES (16 * 16384)
-#define BLOCK_PAIRS (BLOCK_BYTES / 2)
+#define BLOCK_PAIRS (8 * 16384)
 #define RATE 2048000.0
 #define BLOCK_SECONDS (BLOCK_PAIRS / RATE)
 
-static uint8_t raw[BLOCK_BYTES];
 static float I[BLOCK_PAIRS], Q[BLOCK_PAIRS], M[BLOCK_PAIRS];
 static float multiplex[BLOCK_PAIRS];
 static struct fm_session session;
@@ -46,43 +44,42 @@ struct replay {
  * the same work for the same answer.
  */
 static int replay(const char *path, int flush_last, struct replay *out) {
-    struct device_profile profile =
-        device_profile_capture(path, SAMPLE_FORMAT_U8,
-                               device_default_full_scale(SAMPLE_FORMAT_U8),
-                               0.0, 2048000);
-    FILE *f = fopen(path, "rb");
-    long size, whole;
+    struct { char path[64]; int flush_last; } key;
+    struct { struct replay r; struct fm_session session; } kept;
+    struct capture c;
+    size_t pairs, whole;
 
+    memset(&key, 0, sizeof(key));
+    snprintf(key.path, sizeof(key.path), "%s", path);
+    key.flush_last = flush_last;
+    if (capture_recall(&key, sizeof(key), &kept, sizeof(kept))) {
+        *out = kept.r;
+        session = kept.session;
+        return 1;
+    }
     memset(out, 0, sizeof(*out));
     fm_session_reset(&session);
-    if (!f) {
-        check_skip(path);
+    if (!capture_open(&c, path, RATE))
         return 0;
-    }
-    fseek(f, 0, SEEK_END);
-    size = ftell(f);
-    fseek(f, 0, SEEK_SET);
-    whole = size / BLOCK_BYTES;
+    whole = probe_capture_pairs(c.file, &c.device) / BLOCK_PAIRS;
 
-    for (;;) {
+    while ((pairs = capture_block(&c, I, Q, M, BLOCK_PAIRS))) {
         struct fm_session_event event;
-        size_t got = fread(raw, 1, sizeof(raw), f);
-        size_t pairs, n;
+        size_t n;
 
-        if (got < sizeof(raw))
-            break;  /* whole blocks only, so a run is repeatable */
-        pairs = sdr_dsp_convert_iq(&profile, raw, got, I, Q, M, BLOCK_PAIRS);
         out->blocks_fed++;
         n = fm_discriminate_f(I, Q, pairs, multiplex, BLOCK_PAIRS);
         fm_session_feed(&session, multiplex, n, RATE,
                         out->blocks_fed * BLOCK_SECONDS,
-                        flush_last && out->blocks_fed == whole, &event);
+                        flush_last && (size_t)out->blocks_fed == whole, &event);
         if (event.chunk_decoded)
             out->chunks++;
         if (event.groups_advanced)
             out->group_advances++;
     }
-    fclose(f);
+    kept.r = *out;
+    kept.session = session;
+    capture_keep(&key, sizeof(key), &kept, sizeof(kept));
     return 1;
 }
 

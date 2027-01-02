@@ -12,7 +12,7 @@ need the detail.
 ```sh
 make                  # every target and what it is for; the default goal
 make sdrprobe         # build the program (needs librtlsdr, pkg-config, Python 3)
-make check            # everything below, ~130 s warm, no receiver
+make check            # everything below, under two minutes, no receiver
 make check-touched    # only the suites covering what git says changed
 make check-dsp        # the four DSP checks below
 make check-sdr-dsp    # one check in isolation — generic core
@@ -116,11 +116,11 @@ above it, so `scripts/make_help.py` reads the `#:` line above each rule --
 and for a `check-*` rule with no `#:` line it reads that suite's **own**
 `check_report("what it covers")` sentence, the same line the suite prints
 when it runs. A target added with neither is listed as undocumented and
-`check-make-help` fails, for the same reason the `NOT GATED` and `MISSING`
-audits further down exist: the failure is invisible from a green run.
+`check-make-help` fails, for the same reason the `NOT GATED`
+audit further down exists: the failure is invisible from a green run.
 
 **Run the suite that covers the change, not all of them.** Most suites are
-under a second and the full set is **about two and a half minutes**, so `make check`
+under a second and the full set is **about two minutes**, so `make check`
 after every edit turns a fast loop into a slow one.
 
 **There is one binary, and the browser is where it is looked at.**
@@ -144,113 +144,56 @@ live beside what draws. A decision goes in a session, an area's `*_runtime.c`
 or a view model, and `web/` draws what it was sent. "The window" in `web/`'s
 comments, and in the history below, is that desktop window.
 
-**~130 s warm, measured once 2026-12-27 on 91 suites and 15 199 checks.**
-`check-signal-probe` was the pole at about 35 s and is under 3 now that the
-carrier search's coarse grid is one transform (`signal_coarse_lines()`), so
-what is said below about it as the pole is history. Before that, removing
-the window took seven suites and 12 000 checks of its geometry, and about a
-third off the time.
+**105 s with everything built and 143 s from nothing, measured 2027-01-02** on
+140 suites and 87 217 checks. It was 344 s the same morning. Re-measure with
+`time make check` before quoting it.
 
-**A gate time written down is a caption that stops agreeing with its
-picture.** Re-measure before quoting it, with `time make check` on a warm
-tree; the `#:` line above each rule is generated for exactly this reason and
-this paragraph is not.
+**Each source is compiled once**, into `build/obj/`, and the program and every
+suite link those objects. Until then each suite compiled its own list: 791
+compilations of 252 files in every gate. A rule names the `.c` files a suite
+links, in `$(call objects,...)`, and **no suite's rule lists a header**: what to rebuild
+comes from the dependencies the compiler writes. Another `CC` or `CFLAGS` has
+objects of its own, and links every binary again.
 
-**Two of the four reductions below no longer reproduce, re-measured on the 83-suite gate**,
-and neither is worth acting on:
+**What else made it faster, and is easy to undo:**
 
-- **`CHECK_JOBS` past 4 makes no measurable difference.** Two passes, one in
-  each direction: -j4 read 148.1 and 150.6, -j8 read 136.5 and 145.7. The
-  6% gap between them is smaller than the 15% spread *within* -j6 (136.7 and
-  158.9). Only -j2 is clearly worse. `nproc/2` stays, not because it wins but
-  because nothing beats it by more than the noise.
-- **Ordering `CHECK_UNITS` longest-first no longer helps.** It had decayed --
-  `check-lte-chain-analysis`, the third-longest suite at 13.6 s, had been
-  appended at position 80 of 83 -- so it looked like an easy win. Sorted by
-  measured time the gate read 158, 165 and 207 s against a 148-151 s
-  baseline: no better, and possibly worse. The pole (`check-signal-probe`) is
-  already first, and with 83 jobs in 4 lanes `make -j` fills the tail by
-  itself.
+- **A suite that walks a capture block by block reads it through
+  `tests/capture.h`** and keeps a walk that
+  several tests ask about (`capture_keep()`, `capture_recall()`). A second walk
+  made to show that the answer repeats has to stay one.
+- **`check-viewer-link`'s client waits for what it is owed**, in
+  `client_settle()`, and not for a number of rounds: 47 s before, 0.5 now.
+- **`check-web-layout` asks the page whether it is ready**, `settled(tab)`, and
+  sleeps nowhere. Its sizes run side by side, each with a server and a browser
+  of its own. Do not add a sleep: say what has to have been drawn.
+- **`check-pipelines` is five suites**, one for each group of captures, and
+  `run` there keeps what the program said for each command line. `run_again` is
+  for a run that has to happen.
+- **A test that starts over frees what it held.** `check-nr-view` cleared its
+  state 300 times without doing so and took 8.7 GB, which on a machine of 16
+  killed other programs.
 
-**Where the time went, measured 2026-09-27 against a 220 s gate that still had
-the window:**
-
-| suite | wall | of which running |
-|---|---|---|
-| `check-pipelines` | 66.2 s | the built program over every capture |
-| `check-signal-probe` | 61.3 s | **58.1 s** |
-| `check-web-layout` | 36.4 s | a real browser over the DevTools protocol |
-
-Three poles now, not two: `check-web-layout` was not in this list at all and
-is the third largest. `check-signal-probe` has gone from 39 s of running to
-**58**, which is the one worth understanding before anything is split --
-the suite got slower, and nobody measured why at the time.
-
-**That measurement also settles `.scratch/gate-time/` ticket 02 again, and
-more firmly.** It is **wontfix** because the cost is *execution*, not
-compilation: `check-signal-probe` is 58.1 s of running against 3.2 s of
-compiling, so caching the compilation nothing caches would buy three seconds
-of sixty-one. The earlier wontfix rested on four seconds of fifty-seven and
-the same conclusion survives the gate tripling.
-
-Splitting the pole is still the precondition for anything else, and the
-arithmetic is worth doing first: at `-j4` the floor is the *longest single
-suite*, so splitting `check-signal-probe` into four makes `check-pipelines`
-at 66 s the new floor and buys packing rather than the whole 58 s. Expect
-20-30 s, not 58. 40 of the 88 suites are under a second each.
-
-**What took it from 242 s to 57 on the gate of the day.** Four things, each
-measured, none of them a guess:
-
-1. **The units run in parallel** -- `-j$(CHECK_JOBS)` with
-   `--output-sync=target`, which buffers each suite's output so the report
-   still reads as a report. 242 to 171.
-2. **`signal_find_carrier()` was fixed**, which is where 54 s of one suite
-   went. Its coarse grid was four times the main lobe it probed with and had
-   blind frequencies; correcting it made the scan both right and 3.5 times
-   faster. 171 to 115. See `SIGNAL_COARSE_PAIRS`.
-3. **`CHECK_UNITS` is ordered longest-first.** `make -j` starts targets in
-   list order, so a long suite late in the list adds its tail to the end of
-   the run instead of overlapping it. 115 to 95.
-4. **`check-pipelines` is one more job in the pool**, started first, rather
-   than a serial phase after the units. 95 to 72, and the work since has
-   taken it to 57.
-
-**`CHECK_JOBS` is half the cores, not all of them, and that is measured** --
-these suites stream large float arrays and saturate memory bandwidth before
-they run out of cores, so on this eight-core machine the units phase read
--j2 88 s, -j3 71, **-j4 66**, -j5 68, -j8 72, -j16 78. Past four, another job
-makes every running job slower.
-
-**What is left is a floor, not waste, and that is also measured.** The units
-phase is 49 s and `check-signal-probe` alone is **45** -- so the other 57
-suites and all ~200 translation units fit in four seconds of slack behind it.
-`check-pipelines` is 35 s and entirely overlapped. Which is why
-`.scratch/gate-time/` ticket 02 -- caching the compilation nothing caches --
-is **wontfix**: a 58-rule Makefile rewrite to buy four seconds of
-fifty-seven. It would be worth its day the moment the pole stops being one
-process, and the ticket says what would do that.
+**`CHECK_UNITS` is longest first**, and `CHECK_JOBS` is half the cores, both
+measured: see the Makefile. 21 s is the longest suite, so the gate is work
+shared among four lanes now and no one suite holds it up.
 
 **`src/` is six layers, and which one you change is most of what a check
 costs.** `core -> tech -> model -> runtime -> server -> app`; a layer
 may include only what is beneath it, `check-layers` holds that, and every
-include names its layer (ADR-0028). Measured on this machine 2026-12-28,
-against a gate of 126 to 140 s:
+include names its layer (ADR-0028). Measured on this machine 2027-01-02,
+against a gate of 105 s:
 
 | changed | suites picked | `check-touched` |
 |---|---|---|
-| `runtime/frame_advance.c` | 3 | 24 s |
-| `model/survey_view_model.h` | 11 | 58 s |
-| `tech/gsm_dsp.c` | 9 | 33 s |
-| `core/sdr_dsp.c` | 31 | 74 s |
+| `runtime/frame_advance.c` | 8 | 19 s |
+| `model/survey_view_model.h` | 14 | 23 s |
+| `tech/gsm_dsp.c` | 16 | 29 s |
+| `core/sdr_dsp.c` | 45 | 68 s |
 
-**There is a 24-second floor**, 37 when the first row was measured again on
-2027-01-01: any change under `src/` pulls in
-`check-pipelines`, which runs the built program over every capture.
-Nearly any also pulls in `check-scripted-runs`, which builds the program again
-to give it a receiver that fails: about 14 s, beside the other. The
-picked suites run `CHECK_JOBS` at a time, as the gate's do; until 2026-12-28
-they ran one after another, and a `core/` change cost more than the gate.
+**There is a floor of about 19 seconds**: any change under `src/` pulls in the
+five `check-pipelines-*` suites, which run the built program over every capture,
+and nearly any also pulls in `check-scripted-runs`. The picked suites run
+`CHECK_JOBS` at a time, as the gate's do.
 
 The loop is three sizes:
 `make check-<one>` while iterating, `make check-touched` before committing --
@@ -2294,9 +2237,8 @@ git: a build from a dirty tree would claim to be a tag it is not.
 **And every `check-*` rule belongs in `CHECK_UNITS`.** `check-signal-probe`
 did not, so the suite existed, passed, was picked up by `check-touched` --
 which reads the rules rather than the list -- and was never run by the gate or
-by the pre-push hook. The two failure modes are the same shape and neither is
-visible from a green run: the audit is one line and belongs beside the header
-one.
+by the pre-push hook. That is invisible from a green run, and the audit is
+one line:
 
 ```sh
 for r in $(grep -oE '^check-[a-z0-9-]+:' Makefile | tr -d ':' | sort -u); do \
@@ -2305,32 +2247,8 @@ for r in $(grep -oE '^check-[a-z0-9-]+:' Makefile | tr -d ':' | sort -u); do \
 done
 ```
 
-**Every header the program includes belongs in `CORE_HDR`**, and nine once did
-not. The audit
-is one line and worth re-running after adding a header:
-
-```sh
-for h in $(ls src/*/*.h | xargs -n1 basename); do \
-    grep -qE "SRC\)/[a-z]+/$h" Makefile || echo "MISSING: $h"; done
-```
-
-**That audit broke silently when `src/` grew folders**, and it is the exact
-fault it exists to catch. It grepped `$(SRC)/<file>`; the paths became
-`$(SRC)/<layer>/<file>`, so it matched nothing and reported **104 of 104
-headers missing** -- loudly, as it happens, but a pattern that matched
-*everything* instead would have reported none and been believed.
-`check-layers` is the gated version of the same idea and needs no pattern:
-it reads the folders.
-
-A header listed only by its own `check-*` rule rebuilds the check when it is
-edited and not the binary, and `make check` cannot catch it, because the checks
-have their own dependency lists and are perfectly up to date.
-
-`version.h` is in `CORE_HDR` so that editing it rebuilds. It was not, for a
-while, and the failure is quiet in the worst way: the header says one version,
-`make` reports nothing to do, and the binary keeps claiming the last one it was
-built with. The corner and `--version` still agree with each other -- they
-share the header -- which is exactly what makes it hard to notice.
+The five `check-pipelines-*` are in it as well, and come from one rule that the
+line above does not match.
 
 ## Conventions
 

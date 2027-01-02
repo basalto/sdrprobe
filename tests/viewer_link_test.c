@@ -10,8 +10,10 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <netinet/in.h>
+#include <netinet/tcp.h>
 #include <string.h>
 #include <sys/socket.h>
+#include <time.h>
 #include <unistd.h>
 
 /*
@@ -70,12 +72,22 @@ struct test_client {
                         client_next_frame() -- see its own comment */
 };
 
+/* Seconds after which a test stops waiting. It is only for giving up: nothing
+   here takes longer on a slower machine and then passes. */
+#define CLIENT_PATIENCE 10.0
+
+static double seconds_now(void) {
+    struct timespec t;
+
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return (double)t.tv_sec + (double)t.tv_nsec / 1e9;
+}
+
 /*
  * Non-blocking from the moment it connects. This is one process playing
  * both roles -- client and server -- so nothing drives viewer_link_poll()
  * while a blocking call sits waiting for the other side; every read below
- * interleaves with a poll() instead, the same shape client_pump() already
- * uses for reading a response after a request is sent.
+ * interleaves with a poll() instead.
  */
 /*
  * `rcvbuf`, when nonzero, is set before connect() -- the window a TCP
@@ -97,6 +109,7 @@ static int client_connect_rcvbuf(struct test_client *tc, uint16_t port,
     tc->read_pos = 0;
     if (rcvbuf > 0)
         setsockopt(tc->fd, SOL_SOCKET, SO_RCVBUF, &rcvbuf, sizeof(rcvbuf));
+    setsockopt(tc->fd, IPPROTO_TCP, TCP_NODELAY, &(int){ 1 }, sizeof(int));
     flags = fcntl(tc->fd, F_GETFL, 0);
     fcntl(tc->fd, F_SETFL, flags | O_NONBLOCK);
     memset(&addr, 0, sizeof(addr));
@@ -120,7 +133,7 @@ static int client_handshake_path(struct test_client *tc, const char *path) {
     char resp[4096];
     size_t resp_have = 0;
     int len;
-    int round;
+    double give_up = seconds_now() + CLIENT_PATIENCE;
 
     len = snprintf(req, sizeof(req),
                   "GET %s HTTP/1.1\r\nHost: x\r\nUpgrade: websocket\r\n"
@@ -129,7 +142,7 @@ static int client_handshake_path(struct test_client *tc, const char *path) {
                   "Sec-WebSocket-Version: 13\r\n\r\n",
                   path);
     send(tc->fd, req, (size_t)len, 0);
-    for (round = 0; round < 200; round++) {
+    while (seconds_now() < give_up) {
         ssize_t n;
 
         viewer_link_poll(&vlink, 5);
@@ -180,21 +193,109 @@ static void client_send_text(struct test_client *tc, const char *text) {
                      strlen(text));
 }
 
-/* Reads whatever is available (non-blocking) into the client's own buffer,
-   without decoding -- a few poll() cycles are usually enough for a small
-   message on loopback. */
-static void client_pump(struct test_client *tc, int rounds) {
-    int i;
-    int flags = fcntl(tc->fd, F_GETFL, 0);
+/* The frame at `at` of what the client holds: the offset after it, or 0 when it
+   is not whole yet. */
+static size_t client_frame_at(const struct test_client *tc, size_t at,
+                              int *opcode, size_t *payload, size_t *len) {
+    const uint8_t *p = tc->buf + at;
+    size_t have = tc->have - at, off = 2, k;
 
-    fcntl(tc->fd, F_SETFL, flags | O_NONBLOCK);
-    for (i = 0; i < rounds; i++) {
-        ssize_t n;
+    if (have < 2)
+        return 0;
+    *opcode = p[0] & 0x0F;
+    *len = p[1] & 0x7F;
+    if (*len >= 126) {
+        off = *len == 126 ? 4 : 10;
+        if (have < off)
+            return 0;
+        for (*len = 0, k = 2; k < off; k++)
+            *len = *len << 8 | p[k];
+    }
+    *payload = at + off;
+    return have < off + *len ? 0 : at + off + *len;
+}
 
-        viewer_link_poll(&vlink, 5);
-        n = recv(tc->fd, tc->buf + tc->have, sizeof(tc->buf) - tc->have, 0);
-        if (n > 0)
-            tc->have += (size_t)n;
+/* Takes the pong carrying `mark` out of what the client holds. */
+static int client_take_pong(struct test_client *tc, const char *mark) {
+    size_t at = tc->read_pos, next, payload, len;
+    int opcode;
+
+    for (; (next = client_frame_at(tc, at, &opcode, &payload, &len)); at = next)
+        if (opcode == WEBSOCKET_OP_PONG && len == strlen(mark) &&
+            !memcmp(tc->buf + payload, mark, len)) {
+            memmove(tc->buf + at, tc->buf + next, tc->have - next);
+            tc->have -= next - at;
+            return 1;
+        }
+    return 0;
+}
+
+/* One turn of the server and one read. 0 once the server has hung up. */
+static int client_turn(struct test_client *tc) {
+    ssize_t n;
+
+    viewer_link_poll(&vlink, 5);
+    if (tc->have == sizeof(tc->buf))
+        return 1;
+    n = recv(tc->fd, tc->buf + tc->have, sizeof(tc->buf) - tc->have, 0);
+    if (n > 0)
+        tc->have += (size_t)n;
+    return n > 0 || (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK));
+}
+
+/* Whether the server still has something to send to this client. */
+static int client_is_owed(const struct test_client *tc) {
+    struct sockaddr_in mine, theirs;
+    socklen_t size = sizeof(mine);
+    int i, s;
+
+    if (getsockname(tc->fd, (struct sockaddr *)&mine, &size) < 0)
+        return 0;
+    for (i = 0; i < VIEWER_LINK_MAX_CLIENTS; i++) {
+        const struct viewer_client *c = &vlink.clients[i];
+
+        size = sizeof(theirs);
+        if (c->state != VIEWER_CLIENT_OPEN ||
+            getpeername(c->fd, (struct sockaddr *)&theirs, &size) < 0 ||
+            theirs.sin_port != mine.sin_port)
+            continue;
+        for (s = 0; s < VIEWER_STREAM_COUNT; s++)
+            if (c->slot[s].length > c->slot[s].sent)
+                return 1;
+    }
+    return 0;
+}
+
+/*
+ * Until the server has read all this client sent, and this client holds all the
+ * server had for it. What is not there after this was not sent, which no count
+ * of turns could say.
+ *
+ * A ping is what settles it, since one connection keeps its order: the pong
+ * comes after everything before it. Twice, because the answer to a command is
+ * queued when it is read and goes out after the first pong.
+ */
+static void client_settle(struct test_client *tc) {
+    static int pings;
+    double give_up = seconds_now() + CLIENT_PATIENCE;
+    int pass, up = 1;
+
+    for (pass = 0; pass < 2 && up; pass++) {
+        char mark[32];
+
+        while (up && client_is_owed(tc) && seconds_now() < give_up)
+            up = client_turn(tc);
+        snprintf(mark, sizeof(mark), "settled %d", ++pings);
+        client_send_frame(tc, WEBSOCKET_OP_PING, (const uint8_t *)mark,
+                          strlen(mark));
+        while (up && !client_take_pong(tc, mark)) {
+            if (seconds_now() > give_up) {
+                check_msg(0, "the link did not answer in %.0f s\n",
+                          CLIENT_PATIENCE);
+                return;
+            }
+            up = client_turn(tc);
+        }
     }
 }
 
@@ -217,31 +318,21 @@ static void client_pump(struct test_client *tc, int rounds) {
  */
 static int client_next_frame(struct test_client *tc, int *opcode,
                             const uint8_t **payload, size_t *len) {
-    size_t off;
-    size_t length;
+    size_t at, next;
 
     if (tc->read_pos > 0) {
         memmove(tc->buf, tc->buf + tc->read_pos, tc->have - tc->read_pos);
         tc->have -= tc->read_pos;
         tc->read_pos = 0;
     }
-    if (tc->have < 2)
+    if (tc->have >= 2)
+        check_true("a server frame is never masked",
+                   (tc->buf[1] & 0x80) == 0);
+    next = client_frame_at(tc, 0, opcode, &at, len);
+    if (!next)
         return 0;
-    check_true("a server frame is never masked", (tc->buf[1] & 0x80) == 0);
-    *opcode = tc->buf[0] & 0x0F;
-    length = tc->buf[1] & 0x7F;
-    off = 2;
-    if (length == 126) {
-        if (tc->have < 4)
-            return 0;
-        length = ((size_t)tc->buf[2] << 8) | tc->buf[3];
-        off = 4;
-    }
-    if (tc->have < off + length)
-        return 0;
-    *payload = tc->buf + off;
-    *len = length;
-    tc->read_pos = off + length;
+    *payload = tc->buf + at;
+    tc->read_pos = next;
     return 1;
 }
 
@@ -374,15 +465,14 @@ static void test_survey_spectrum_wire_format(void) {
     float first_power;
 
     client_connect(&tc, port);
-    client_pump(&tc, 10);
     client_handshake(&tc);
     client_send_text(&tc, "subscribe survey_spectrum");
-    client_pump(&tc, 10);
+    client_settle(&tc);
 
     publish(VIEWER_STREAM_SURVEY_SPECTRUM,
             (struct viewer_models){ .survey = &svm, .tuning_generation = 7,
                 .now_ms = 999 });
-    client_pump(&tc, 10);
+    client_settle(&tc);
 
     check_true("a survey_spectrum message arrived",
               client_next_frame(&tc, &opcode, &payload, &len));
@@ -422,15 +512,14 @@ static void test_survey_spectrum_with_no_bins_publishes_nothing(void) {
 
     svm.bins = 0;
     client_connect(&tc, port);
-    client_pump(&tc, 10);
     client_handshake(&tc);
     client_send_text(&tc, "subscribe survey_spectrum");
-    client_pump(&tc, 10);
+    client_settle(&tc);
 
     publish(VIEWER_STREAM_SURVEY_SPECTRUM,
             (struct viewer_models){ .survey = &svm, .tuning_generation = 1,
                 .now_ms = 0 });
-    client_pump(&tc, 10);
+    client_settle(&tc);
 
     check_true("nothing arrived",
               !client_next_frame(&tc, &opcode, &payload, &len));
@@ -449,10 +538,9 @@ static void test_survey_state_wire_format(void) {
     size_t len;
 
     client_connect(&tc, port);
-    client_pump(&tc, 10);
     client_handshake(&tc);
     client_send_text(&tc, "subscribe survey_state");
-    client_pump(&tc, 10);
+    client_settle(&tc);
 
     memset(&detail, 0, sizeof(detail));
     detail.selected = 1;
@@ -476,7 +564,7 @@ static void test_survey_state_wire_format(void) {
     publish(VIEWER_STREAM_SURVEY_STATE,
             (struct viewer_models){ .survey = &svm, .survey_detail = &detail,
                 .now_ms = 500 });
-    client_pump(&tc, 10);
+    client_settle(&tc);
 
     check_true("a survey_state message arrived",
               client_next_frame(&tc, &opcode, &payload, &len));
@@ -555,16 +643,15 @@ static void test_survey_marks_travel_by_name(void) {
     svm.candidates[1].mark = survey_mark_of(svm.candidates[1].flags);
 
     client_connect(&tc, port);
-    client_pump(&tc, 10);
     client_handshake(&tc);
     client_send_text(&tc, "subscribe survey_state");
-    client_pump(&tc, 10);
+    client_settle(&tc);
 
     publish(VIEWER_STREAM_SURVEY_STATE,
             (struct viewer_models){ .survey = &svm,
                 .survey_detail = &(struct survey_detail_view){0},
                 .now_ms = 0 });
-    client_pump(&tc, 10);
+    client_settle(&tc);
 
     check_true("a survey_state message arrived",
               client_next_frame(&tc, &opcode, &payload, &len));
@@ -600,10 +687,9 @@ static void test_survey_streams_are_not_sent_when_unsubscribed(void) {
     size_t len;
 
     client_connect(&tc, port);
-    client_pump(&tc, 10);
     client_handshake(&tc);
     client_send_text(&tc, "subscribe receiver_state");
-    client_pump(&tc, 10);
+    client_settle(&tc);
 
     publish(VIEWER_STREAM_SURVEY_SPECTRUM,
             (struct viewer_models){ .survey = &svm, .tuning_generation = 1,
@@ -612,7 +698,7 @@ static void test_survey_streams_are_not_sent_when_unsubscribed(void) {
             (struct viewer_models){ .survey = &svm,
                 .survey_detail = &(struct survey_detail_view){0},
                 .now_ms = 0 });
-    client_pump(&tc, 10);
+    client_settle(&tc);
 
     check_true("neither new stream reaches a client that did not ask",
               !client_next_frame(&tc, &opcode, &payload, &len));
@@ -637,19 +723,17 @@ static void test_the_position_goes_only_to_who_asks(void) {
 
     client_connect(&asks, port);
     client_connect(&other, port);
-    client_pump(&asks, 10);
-    client_pump(&other, 10);
     client_handshake(&asks);
     client_handshake(&other);
     client_send_text(&asks, "subscribe gps_state gps_position");
     client_send_text(&other, "subscribe gps_state");
     for (i = 0; i < 2; i++) {
-        client_pump(&asks, 10);
-        client_pump(&other, 10);
+        client_settle(&asks);
+        client_settle(&other);
         publish(VIEWER_STREAM_GPS_STATE, models);
         publish(VIEWER_STREAM_GPS_POSITION, models);
-        client_pump(&asks, 10);
-        client_pump(&other, 10);
+        client_settle(&asks);
+        client_settle(&other);
         while (client_next_frame(&asks, &opcode, &payload, &len))
             asked += contains(payload, len, "10.500000");
         while (client_next_frame(&other, &opcode, &payload, &len)) {
@@ -759,15 +843,14 @@ static void test_fm_spectrum_wire_format(void) {
     float first_power;
 
     client_connect(&tc, port);
-    client_pump(&tc, 10);
     client_handshake(&tc);
     client_send_text(&tc, "subscribe fm_spectrum");
-    client_pump(&tc, 10);
+    client_settle(&tc);
 
     publish(VIEWER_STREAM_FM_SPECTRUM,
             (struct viewer_models){ .fm = &fvm, .tuning_generation = 3,
                 .now_ms = 777 });
-    client_pump(&tc, 10);
+    client_settle(&tc);
 
     check_true("an fm_spectrum message arrived",
               client_next_frame(&tc, &opcode, &payload, &len));
@@ -805,15 +888,14 @@ static void test_fm_spectrum_with_no_bins_publishes_nothing(void) {
 
     fvm.spectrum_bins = 0;
     client_connect(&tc, port);
-    client_pump(&tc, 10);
     client_handshake(&tc);
     client_send_text(&tc, "subscribe fm_spectrum");
-    client_pump(&tc, 10);
+    client_settle(&tc);
 
     publish(VIEWER_STREAM_FM_SPECTRUM,
             (struct viewer_models){ .fm = &fvm, .tuning_generation = 1,
                 .now_ms = 0 });
-    client_pump(&tc, 10);
+    client_settle(&tc);
 
     check_true("nothing arrived",
               !client_next_frame(&tc, &opcode, &payload, &len));
@@ -831,14 +913,13 @@ static void test_fm_state_wire_format(void) {
     size_t len;
 
     client_connect(&tc, port);
-    client_pump(&tc, 10);
     client_handshake(&tc);
     client_send_text(&tc, "subscribe fm_state");
-    client_pump(&tc, 10);
+    client_settle(&tc);
 
     publish(VIEWER_STREAM_FM_STATE,
             (struct viewer_models){ .fm = &fvm, .now_ms = 500 });
-    client_pump(&tc, 10);
+    client_settle(&tc);
 
     check_true("an fm_state message arrived",
               client_next_frame(&tc, &opcode, &payload, &len));
@@ -913,14 +994,13 @@ static void test_settings_state_says_what_apply_will_save(void) {
              "+32 PPM saved for this receiver and site");
 
     client_connect(&tc, port);
-    client_pump(&tc, 10);
     client_handshake(&tc);
     client_send_text(&tc, "subscribe settings_state");
-    client_pump(&tc, 10);
+    client_settle(&tc);
 
     publish(VIEWER_STREAM_SETTINGS_STATE,
             (struct viewer_models){ .settings = &svm, .now_ms = 500 });
-    client_pump(&tc, 10);
+    client_settle(&tc);
 
     check_true("a settings_state message arrived",
                client_next_frame(&tc, &opcode, &payload, &len));
@@ -963,13 +1043,12 @@ static void test_cal_state_says_what_is_staged(void) {
     memset(cvm.drift_notice, '"', sizeof(cvm.drift_notice) - 1);
 
     client_connect(&tc, port);
-    client_pump(&tc, 10);
     client_handshake(&tc);
     client_send_text(&tc, "subscribe cal_state");
-    client_pump(&tc, 10);
+    client_settle(&tc);
     publish(VIEWER_STREAM_CAL_STATE,
             (struct viewer_models){ .calibration = &cvm, .now_ms = 500 });
-    client_pump(&tc, 10);
+    client_settle(&tc);
 
     check_true("a cal_state message arrived",
                client_next_frame(&tc, &opcode, &payload, &len));
@@ -1003,15 +1082,14 @@ static void test_fm_audio_wire_format(void) {
     uint32_t bins;
 
     client_connect(&tc, port);
-    client_pump(&tc, 10);
     client_handshake(&tc);
     client_send_text(&tc, "subscribe fm_audio");
-    client_pump(&tc, 10);
+    client_settle(&tc);
 
     publish(VIEWER_STREAM_FM_AUDIO,
             (struct viewer_models){ .fm = &fvm, .tuning_generation = 2,
                 .now_ms = 99 });
-    client_pump(&tc, 10);
+    client_settle(&tc);
 
     check_true("an fm_audio message arrived",
               client_next_frame(&tc, &opcode, &payload, &len));
@@ -1036,15 +1114,14 @@ static void test_fm_audio_spectrum_wire_format(void) {
     uint64_t lower_hz, upper_hz;
 
     client_connect(&tc, port);
-    client_pump(&tc, 10);
     client_handshake(&tc);
     client_send_text(&tc, "subscribe fm_audio_spectrum");
-    client_pump(&tc, 10);
+    client_settle(&tc);
 
     publish(VIEWER_STREAM_FM_AUDIO_SPECTRUM,
             (struct viewer_models){ .fm = &fvm, .tuning_generation = 2,
                 .now_ms = 99 });
-    client_pump(&tc, 10);
+    client_settle(&tc);
 
     check_true("an fm_audio_spectrum message arrived",
               client_next_frame(&tc, &opcode, &payload, &len));
@@ -1069,15 +1146,14 @@ static void test_fm_scatter_wire_format(void) {
     uint32_t bins;
 
     client_connect(&tc, port);
-    client_pump(&tc, 10);
     client_handshake(&tc);
     client_send_text(&tc, "subscribe fm_scatter");
-    client_pump(&tc, 10);
+    client_settle(&tc);
 
     publish(VIEWER_STREAM_FM_SCATTER,
             (struct viewer_models){ .fm = &fvm, .tuning_generation = 2,
                 .now_ms = 99 });
-    client_pump(&tc, 10);
+    client_settle(&tc);
 
     check_true("an fm_scatter message arrived",
               client_next_frame(&tc, &opcode, &payload, &len));
@@ -1114,10 +1190,9 @@ static void test_scope_chart_wire_format(void) {
     charts.scatter_q[0] = -0.25f;
 
     client_connect(&tc, port);
-    client_pump(&tc, 10);
     client_handshake(&tc);
     client_send_text(&tc, "subscribe magnitude");
-    client_pump(&tc, 10);
+    client_settle(&tc);
     check_int("a subscribed stream is wanted",
               viewer_link_wanted(&vlink, VIEWER_STREAM_MAGNITUDE), 1);
     check_int("and one nobody shows is not",
@@ -1129,7 +1204,7 @@ static void test_scope_chart_wire_format(void) {
     publish(VIEWER_STREAM_MAGNITUDE,
             (struct viewer_models){ .charts = &charts, .tuning_generation = 2,
                 .now_ms = 99 });
-    client_pump(&tc, 10);
+    client_settle(&tc);
     check_true("a magnitude message arrived",
               client_next_frame(&tc, &opcode, &payload, &len));
     check_int("and it is the only type sent", payload[1], 25);
@@ -1144,11 +1219,11 @@ static void test_scope_chart_wire_format(void) {
     check_close("and the peaks follow", value, 7.0, 1e-6);
 
     client_send_text(&tc, "subscribe scatter");
-    client_pump(&tc, 10);
+    client_settle(&tc);
     publish(VIEWER_STREAM_SCATTER,
             (struct viewer_models){ .charts = &charts, .tuning_generation = 2,
                 .now_ms = 99 });
-    client_pump(&tc, 10);
+    client_settle(&tc);
     check_true("a scatter message arrived",
               client_next_frame(&tc, &opcode, &payload, &len));
     check_int("of its own type", payload[1], 26);
@@ -1185,10 +1260,9 @@ static void test_tetra_chart_wire_format(void) {
         tvm.profile[i] = (i % 2) ? 1.0f : 0.0f;
 
     client_connect(&tc, port);
-    client_pump(&tc, 10);
     client_handshake(&tc);
     client_send_text(&tc, "subscribe tetra_scatter tetra_profile");
-    client_pump(&tc, 10);
+    client_settle(&tc);
 
     publish(VIEWER_STREAM_TETRA_SCATTER,
             (struct viewer_models){ .tetra = &tvm, .tuning_generation = 4,
@@ -1196,7 +1270,7 @@ static void test_tetra_chart_wire_format(void) {
     publish(VIEWER_STREAM_TETRA_PROFILE,
             (struct viewer_models){ .tetra = &tvm, .tuning_generation = 4,
                 .now_ms = 55 });
-    client_pump(&tc, 10);
+    client_settle(&tc);
 
     check_true("a tetra_scatter message arrived",
               client_next_frame(&tc, &opcode, &payload, &len));
@@ -1236,10 +1310,9 @@ static void test_srd_chart_wire_format(void) {
         svm.chips[i] = (i % 2) ? 1.0f : 0.0f;
 
     client_connect(&tc, port);
-    client_pump(&tc, 10);
     client_handshake(&tc);
     client_send_text(&tc, "subscribe srd_envelope srd_chips");
-    client_pump(&tc, 10);
+    client_settle(&tc);
 
     publish(VIEWER_STREAM_SRD_ENVELOPE,
             (struct viewer_models){ .srd = &svm, .tuning_generation = 3,
@@ -1247,7 +1320,7 @@ static void test_srd_chart_wire_format(void) {
     publish(VIEWER_STREAM_SRD_CHIPS,
             (struct viewer_models){ .srd = &svm, .tuning_generation = 3,
                 .now_ms = 44 });
-    client_pump(&tc, 10);
+    client_settle(&tc);
 
     check_true("an srd_envelope message arrived",
               client_next_frame(&tc, &opcode, &payload, &len));
@@ -1290,11 +1363,10 @@ static void test_adsb_chart_wire_format(void) {
     }
 
     client_connect(&tc, port);
-    client_pump(&tc, 10);
     client_handshake(&tc);
     client_send_text(&tc, "subscribe adsb_landscape adsb_confidence "
                           "adsb_envelope adsb_scatter");
-    client_pump(&tc, 10);
+    client_settle(&tc);
 
     publish(VIEWER_STREAM_ADSB_LANDSCAPE,
             (struct viewer_models){ .adsb = &avm, .tuning_generation = 7,
@@ -1308,7 +1380,7 @@ static void test_adsb_chart_wire_format(void) {
     publish(VIEWER_STREAM_ADSB_SCATTER,
             (struct viewer_models){ .adsb = &avm, .tuning_generation = 7,
                 .now_ms = 11 });
-    client_pump(&tc, 10);
+    client_settle(&tc);
 
     check_true("an adsb_landscape message arrived",
               client_next_frame(&tc, &opcode, &payload, &len));
@@ -1362,10 +1434,9 @@ static void test_gsm_chart_wire_format(void) {
     }
 
     client_connect(&tc, port);
-    client_pump(&tc, 10);
     client_handshake(&tc);
     client_send_text(&tc, "subscribe gsm_corr gsm_soft gsm_phase gsm_scatter");
-    client_pump(&tc, 10);
+    client_settle(&tc);
 
     publish(VIEWER_STREAM_GSM_CORR,
             (struct viewer_models){ .gsm = &gvm, .tuning_generation = 2,
@@ -1379,7 +1450,7 @@ static void test_gsm_chart_wire_format(void) {
     publish(VIEWER_STREAM_GSM_SCATTER,
             (struct viewer_models){ .gsm = &gvm, .tuning_generation = 2,
                 .now_ms = 9 });
-    client_pump(&tc, 10);
+    client_settle(&tc);
 
     check_true("a gsm_corr message arrived",
               client_next_frame(&tc, &opcode, &payload, &len));
@@ -1423,24 +1494,23 @@ static void test_the_decode_switches_travel(void) {
     avm.hold = 1;
     snprintf(avm.trace_text, sizeof(avm.trace_text), "Last frame   DF17");
     client_connect(&tc, port);
-    client_pump(&tc, 10);
     client_handshake(&tc);
     client_send_text(&tc, "subscribe gsm_state");
-    client_pump(&tc, 10);
+    client_settle(&tc);
     publish(VIEWER_STREAM_GSM_STATE,
             (struct viewer_models){ .gsm = &gvm, .now_ms = 9 });
-    client_pump(&tc, 10);
+    client_settle(&tc);
     check_true("a gsm_state arrived",
               client_next_frame(&tc, &opcode, &payload, &len));
     check_true("naming each refinement",
               contains(payload, len,
                        "\"filter\":false,\"fncfo\":true,\"trellis\":false"));
     client_send_text(&tc, "subscribe adsb_state");
-    client_pump(&tc, 10);
+    client_settle(&tc);
     publish(VIEWER_STREAM_ADSB_STATE,
             (struct viewer_models){ .adsb = &avm, .now_seconds = 1.0,
                 .now_ms = 9 });
-    client_pump(&tc, 10);
+    client_settle(&tc);
     check_true("an adsb_state arrived",
               client_next_frame(&tc, &opcode, &payload, &len));
     check_true("with the hold and the frame it shows",
@@ -1473,13 +1543,12 @@ static void test_a_full_list_of_5g_cells_travels(void) {
             memset(c->fact[k], 'f', sizeof(c->fact[k]) - 1);
     }
     client_connect(&tc, port);
-    client_pump(&tc, 10);
     client_handshake(&tc);
     client_send_text(&tc, "subscribe nr_state");
-    client_pump(&tc, 10);
+    client_settle(&tc);
     publish(VIEWER_STREAM_NR_STATE,
             (struct viewer_models){ .nr = &nvm, .now_ms = 9 });
-    client_pump(&tc, 20);
+    client_settle(&tc);
     check_true("an nr_state arrived",
                client_next_frame(&tc, &opcode, &payload, &len));
     for (at = 0; at + 6 <= len; at++)
@@ -1523,13 +1592,12 @@ static void test_a_full_list_of_lte_cells_travels(void) {
     for (i = 0; i < LTE_FINDING_LINES; i++)
         memset(lvm.findings.line[i], 'f', sizeof(lvm.findings.line[i]) - 1);
     client_connect(&tc, port);
-    client_pump(&tc, 10);
     client_handshake(&tc);
     client_send_text(&tc, "subscribe lte_state");
-    client_pump(&tc, 10);
+    client_settle(&tc);
     publish(VIEWER_STREAM_LTE_STATE,
             (struct viewer_models){ .lte = &lvm, .now_ms = 9 });
-    client_pump(&tc, 20);
+    client_settle(&tc);
     check_true("an lte_state arrived",
                client_next_frame(&tc, &opcode, &payload, &len));
     for (at = 0; at + 9 <= len; at++)
@@ -1574,11 +1642,10 @@ static void test_lte_chart_wire_format(void) {
     lvm.port_count = LTE_PORT_COUNT;
 
     client_connect(&tc, port);
-    client_pump(&tc, 10);
     client_handshake(&tc);
     client_send_text(&tc, "subscribe lte_pss lte_sss lte_channel "
                           "lte_ports lte_scatter");
-    client_pump(&tc, 10);
+    client_settle(&tc);
 
     publish(VIEWER_STREAM_LTE_PSS,
             (struct viewer_models){ .lte = &lvm, .tuning_generation = 5,
@@ -1595,7 +1662,7 @@ static void test_lte_chart_wire_format(void) {
     publish(VIEWER_STREAM_LTE_SCATTER,
             (struct viewer_models){ .lte = &lvm, .tuning_generation = 5,
                 .now_ms = 22 });
-    client_pump(&tc, 10);
+    client_settle(&tc);
 
     check_true("an lte_pss message arrived",
               client_next_frame(&tc, &opcode, &payload, &len));
@@ -1640,17 +1707,16 @@ static void test_fm_streams_are_not_sent_when_unsubscribed(void) {
     size_t len;
 
     client_connect(&tc, port);
-    client_pump(&tc, 10);
     client_handshake(&tc);
     client_send_text(&tc, "subscribe receiver_state");
-    client_pump(&tc, 10);
+    client_settle(&tc);
 
     publish(VIEWER_STREAM_FM_SPECTRUM,
             (struct viewer_models){ .fm = &fvm, .tuning_generation = 1,
                 .now_ms = 0 });
     publish(VIEWER_STREAM_FM_STATE,
             (struct viewer_models){ .fm = &fvm, .now_ms = 0 });
-    client_pump(&tc, 10);
+    client_settle(&tc);
 
     check_true("neither FM stream reaches a client that did not ask",
               !client_next_frame(&tc, &opcode, &payload, &len));
@@ -1707,21 +1773,20 @@ static void test_every_stream_name_can_be_subscribed_to(void) {
        replaces the whole set, so this also confirms each name reaches its
        own slot rather than a neighbour's. */
     client_connect(&tc, port);
-    client_pump(&tc, 10);
     client_handshake(&tc);
     for (i = 0; i < n; i++) {
         int arrived;
 
         snprintf(line, sizeof(line), "subscribe %s", names[i]);
         client_send_text(&tc, line);
-        client_pump(&tc, 10);
+        client_settle(&tc);
         publish(VIEWER_STREAM_FM_STATE,
                 (struct viewer_models){ .fm = &fvm, .now_ms = 0 });
         publish(VIEWER_STREAM_SURVEY_STATE,
                 (struct viewer_models){ .survey = &svm,
                     .survey_detail = &(struct survey_detail_view){0},
                     .now_ms = 0 });
-        client_pump(&tc, 10);
+        client_settle(&tc);
         arrived = client_next_frame(&tc, &opcode, &payload, &len);
         /* Only the two names published above should deliver anything; the
            point is that the *named* stream is the one that does. */
@@ -1737,6 +1802,22 @@ static void test_every_stream_name_can_be_subscribed_to(void) {
 
     client_close_conn(&tc);
     viewer_link_close(&vlink);
+}
+
+/* Until the server hangs up, which is how a page ends, or `cap` is full. */
+static size_t read_to_the_end(struct test_client *tc, char *resp, size_t cap) {
+    double give_up = seconds_now() + CLIENT_PATIENCE;
+    size_t have = 0;
+    ssize_t n = 1;
+
+    while (n != 0 && have < cap - 1 && seconds_now() < give_up) {
+        viewer_link_poll(&vlink, 5);
+        n = recv(tc->fd, resp + have, cap - 1 - have, 0);
+        if (n > 0)
+            have += (size_t)n;
+    }
+    resp[have] = '\0';
+    return have;
 }
 
 /* The page is larger than a kernel send buffer, so a browser slow to read it
@@ -1778,22 +1859,11 @@ static void test_plain_get_serves_the_page(void) {
     struct test_client tc;
     char req[] = "GET / HTTP/1.1\r\nHost: x\r\n\r\n";
     char resp[8192];
-    size_t have = 0;
-    int i;
+    size_t have;
 
     client_connect(&tc, port);
-    for (i = 0; i < 10; i++)
-        viewer_link_poll(&vlink, 5);
     send(tc.fd, req, strlen(req), 0);
-    for (i = 0; i < 60 && have < sizeof(resp) - 1; i++) {
-        ssize_t n;
-
-        viewer_link_poll(&vlink, 5);
-        n = recv(tc.fd, resp + have, sizeof(resp) - 1 - have, 0);
-        if (n > 0)
-            have += (size_t)n;
-    }
-    resp[have] = '\0';
+    have = read_to_the_end(&tc, resp, sizeof(resp));
     check_true("a plain GET gets a response", have > 0);
     check_true("the response is 200 OK", strstr(resp, "200 OK") != NULL);
     check_true("the page mentions the Viewer", strstr(resp, "Viewer") != NULL);
@@ -1810,15 +1880,14 @@ static void test_upgrade_and_receiver_state(void) {
     size_t len;
 
     client_connect(&tc, port);
-    client_pump(&tc, 10);
     check_int("the handshake succeeds", client_handshake(&tc), 0);
     client_send_text(&tc, "subscribe receiver_state");
-    client_pump(&tc, 10);
+    client_settle(&tc);
 
     publish(VIEWER_STREAM_RECEIVER_STATE,
             (struct viewer_models){ .receiver = &svm.receiver,
                 .now_ms = 12345 });
-    client_pump(&tc, 10);
+    client_settle(&tc);
 
     check_true("a receiver_state message arrived",
               client_next_frame(&tc, &opcode, &payload, &len));
@@ -1874,10 +1943,9 @@ static void test_link_health_reports_this_clients_own_counters(void) {
     size_t len;
 
     client_connect(&tc, port);
-    client_pump(&tc, 10);
     client_handshake(&tc);
     client_send_text(&tc, "subscribe spectrum link_health");
-    client_pump(&tc, 10);
+    client_settle(&tc);
 
     /* One spectrum message sent, one dropped -- queued twice with no
        poll() in between, so the first is replaced-unsent rather than
@@ -1888,7 +1956,7 @@ static void test_link_health_reports_this_clients_own_counters(void) {
     publish(VIEWER_STREAM_SPECTRUM,
             (struct viewer_models){ .scope = &svm, .tuning_generation = 1,
                 .now_ms = 0 });
-    client_pump(&tc, 10);
+    client_settle(&tc);
     check_true("the first spectrum frame arrived",
               client_next_frame(&tc, &opcode, &payload, &len));
 
@@ -1896,7 +1964,7 @@ static void test_link_health_reports_this_clients_own_counters(void) {
     publish(VIEWER_STREAM_LINK_HEALTH,
             (struct viewer_models){ .server_cpu_percent = 42.5,
                 .now_ms = 999 });
-    client_pump(&tc, 10);
+    client_settle(&tc);
 
     check_true("a link_health message arrived",
               client_next_frame(&tc, &opcode, &payload, &len));
@@ -1958,15 +2026,14 @@ static void test_link_health_is_not_sent_when_unsubscribed(void) {
     struct test_client tc;
 
     client_connect(&tc, port);
-    client_pump(&tc, 10);
     client_handshake(&tc);
     client_send_text(&tc, "subscribe spectrum"); /* not link_health */
-    client_pump(&tc, 10);
+    client_settle(&tc);
 
     publish(VIEWER_STREAM_LINK_HEALTH,
             (struct viewer_models){ .server_cpu_percent = 10.0,
                 .now_ms = 0 });
-    client_pump(&tc, 10);
+    client_settle(&tc);
 
     check_size("nothing arrives for a stream never subscribed to", tc.have, 0);
 
@@ -1986,15 +2053,14 @@ static void test_spectrum_wire_format(void) {
     float first_average, first_peak;
 
     client_connect(&tc, port);
-    client_pump(&tc, 10);
     client_handshake(&tc);
     client_send_text(&tc, "subscribe spectrum");
-    client_pump(&tc, 10);
+    client_settle(&tc);
 
     publish(VIEWER_STREAM_SPECTRUM,
             (struct viewer_models){ .scope = &svm, .tuning_generation = 1,
                 .now_ms = 999 });
-    client_pump(&tc, 10);
+    client_settle(&tc);
 
     check_true("a spectrum message arrived",
               client_next_frame(&tc, &opcode, &payload, &len));
@@ -2030,15 +2096,14 @@ static void test_waterfall_wire_format(void) {
     float first_row;
 
     client_connect(&tc, port);
-    client_pump(&tc, 10);
     client_handshake(&tc);
     client_send_text(&tc, "subscribe waterfall");
-    client_pump(&tc, 10);
+    client_settle(&tc);
 
     publish(VIEWER_STREAM_WATERFALL,
             (struct viewer_models){ .scope = &svm, .tuning_generation = 1,
                 .now_ms = 0 });
-    client_pump(&tc, 10);
+    client_settle(&tc);
 
     check_true("a waterfall message arrived",
               client_next_frame(&tc, &opcode, &payload, &len));
@@ -2059,15 +2124,14 @@ static void test_unsubscribed_stream_receives_nothing(void) {
     struct scope_view_model svm = a_view_model();
 
     client_connect(&tc, port);
-    client_pump(&tc, 10);
     client_handshake(&tc);
     client_send_text(&tc, "subscribe spectrum"); /* not waterfall */
-    client_pump(&tc, 10);
+    client_settle(&tc);
 
     publish(VIEWER_STREAM_WATERFALL,
             (struct viewer_models){ .scope = &svm, .tuning_generation = 1,
                 .now_ms = 0 });
-    client_pump(&tc, 10);
+    client_settle(&tc);
 
     check_size("nothing arrives for a stream never subscribed to", tc.have, 0);
 
@@ -2084,12 +2148,11 @@ static void test_resubscribe_replaces_the_whole_set(void) {
     size_t len;
 
     client_connect(&tc, port);
-    client_pump(&tc, 10);
     client_handshake(&tc);
     client_send_text(&tc, "subscribe spectrum waterfall");
-    client_pump(&tc, 10);
+    client_settle(&tc);
     client_send_text(&tc, "subscribe waterfall"); /* drops spectrum */
-    client_pump(&tc, 10);
+    client_settle(&tc);
 
     publish(VIEWER_STREAM_SPECTRUM,
             (struct viewer_models){ .scope = &svm, .tuning_generation = 1,
@@ -2097,7 +2160,7 @@ static void test_resubscribe_replaces_the_whole_set(void) {
     publish(VIEWER_STREAM_WATERFALL,
             (struct viewer_models){ .scope = &svm, .tuning_generation = 1,
                 .now_ms = 0 });
-    client_pump(&tc, 10);
+    client_settle(&tc);
 
     check_true("the surviving subscription's message arrived",
               client_next_frame(&tc, &opcode, &payload, &len));
@@ -2120,10 +2183,9 @@ static void test_a_client_that_never_reads_drops_not_queues(void) {
     int i;
 
     client_connect(&tc, port);
-    client_pump(&tc, 10);
     client_handshake(&tc);
     client_send_text(&tc, "subscribe spectrum");
-    client_pump(&tc, 10);
+    client_settle(&tc);
 
     /* Publish far more than one client-side buffer's worth without this
        test ever reading -- 2048 bins is ~16 KB per message; a couple of
@@ -2179,10 +2241,9 @@ static void test_no_cross_stream_interleaving_under_backpressure(void) {
     size_t wf_stalled_at;
 
     client_connect(&tc, port);
-    client_pump(&tc, 10);
     client_handshake(&tc);
     client_send_text(&tc, "subscribe spectrum waterfall");
-    client_pump(&tc, 10);
+    client_settle(&tc);
 
     c = &vlink.clients[0];
     wf = &c->slot[VIEWER_STREAM_WATERFALL];
@@ -2225,7 +2286,7 @@ static void test_no_cross_stream_interleaving_under_backpressure(void) {
     /* Let it fully drain, then confirm spectrum only goes out once
        waterfall's stall is behind it, and both arrive as one clean
        binary frame each -- no third, spliced frame in between. */
-    client_pump(&tc, 50);
+    client_settle(&tc);
     {
         int opcode;
         const uint8_t *payload;
@@ -2253,10 +2314,9 @@ static void test_ping_answered_by_pong(void) {
     size_t len;
 
     client_connect(&tc, port);
-    client_pump(&tc, 10);
     client_handshake(&tc);
     client_send_frame(&tc, WEBSOCKET_OP_PING, (const uint8_t *)"hello", 5);
-    client_pump(&tc, 10);
+    client_settle(&tc);
 
     check_true("a pong arrived", client_next_frame(&tc, &opcode, &payload, &len));
     check_int("opcode is PONG", opcode, WEBSOCKET_OP_PONG);
@@ -2277,10 +2337,9 @@ static void test_close_handshake(void) {
     size_t len;
 
     client_connect(&tc, port);
-    client_pump(&tc, 10);
     client_handshake(&tc);
     client_send_frame(&tc, WEBSOCKET_OP_CLOSE, code, sizeof(code));
-    client_pump(&tc, 10);
+    client_settle(&tc);
 
     check_true("a close reply arrived",
               client_next_frame(&tc, &opcode, &payload, &len));
@@ -2302,21 +2361,20 @@ static void test_two_clients_are_independent(void) {
 
     client_connect(&spectrum_client, port);
     client_connect(&state_client, port);
-    client_pump(&spectrum_client, 10);
     client_handshake(&spectrum_client);
     client_handshake(&state_client);
     client_send_text(&spectrum_client, "subscribe spectrum");
     client_send_text(&state_client, "subscribe receiver_state");
-    client_pump(&spectrum_client, 10);
-    client_pump(&state_client, 10);
+    client_settle(&spectrum_client);
+    client_settle(&state_client);
 
     publish(VIEWER_STREAM_SPECTRUM,
             (struct viewer_models){ .scope = &svm, .tuning_generation = 1,
                 .now_ms = 0 });
     publish(VIEWER_STREAM_RECEIVER_STATE,
             (struct viewer_models){ .receiver = &svm.receiver, .now_ms = 0 });
-    client_pump(&spectrum_client, 10);
-    client_pump(&state_client, 10);
+    client_settle(&spectrum_client);
+    client_settle(&state_client);
 
     check_true("the spectrum client got its message",
               client_next_frame(&spectrum_client, &opcode, &payload, &len));
@@ -2374,10 +2432,9 @@ static void test_a_valid_tune_command_is_executed_and_reported_ok(void) {
 
     viewer_link_set_command_handler(&vlink, fake_tune_handler, &last_hz);
     client_connect(&tc, port);
-    client_pump(&tc, 10);
     client_handshake(&tc);
     client_send_text(&tc, "tune 948400000");
-    client_pump(&tc, 30);
+    client_settle(&tc);
 
     check_true("a command_result arrived",
               client_next_frame(&tc, &opcode, &payload, &len));
@@ -2402,10 +2459,9 @@ static void test_a_malformed_command_is_refused_without_calling_the_handler(void
 
     viewer_link_set_command_handler(&vlink, never_called_handler, &called);
     client_connect(&tc, port);
-    client_pump(&tc, 10);
     client_handshake(&tc);
     client_send_text(&tc, "tune abc");
-    client_pump(&tc, 30);
+    client_settle(&tc);
 
     check_true("a command_result arrived",
               client_next_frame(&tc, &opcode, &payload, &len));
@@ -2443,7 +2499,7 @@ static void test_the_longest_result_is_whole(void) {
     client_connect(&tc, port);
     client_handshake(&tc);
     client_send_text(&tc, line);
-    client_pump(&tc, 30);
+    client_settle(&tc);
     check_true("it arrives", client_next_frame(&tc, &opcode, &payload, &len));
     check_true("with something in it", len > 0);
     check_true("the reason is the handler's", contains(payload, len, "rrrr"));
@@ -2461,10 +2517,9 @@ static void test_a_command_with_no_handler_set_reports_why(void) {
     size_t len;
 
     client_connect(&tc, port); /* no viewer_link_set_command_handler() call */
-    client_pump(&tc, 10);
     client_handshake(&tc);
     client_send_text(&tc, "tune 948400000");
-    client_pump(&tc, 30);
+    client_settle(&tc);
 
     check_true("a command_result arrived",
               client_next_frame(&tc, &opcode, &payload, &len));
@@ -2496,10 +2551,9 @@ static void test_commands_are_never_dropped_while_state_updates_are(void) {
 
     viewer_link_set_command_handler(&vlink, fake_tune_handler, &last_hz);
     client_connect(&tc, port);
-    client_pump(&tc, 10);
     client_handshake(&tc);
     client_send_text(&tc, "subscribe spectrum");
-    client_pump(&tc, 10);
+    client_settle(&tc);
 
     for (i = 0; i < 5; i++) {
         char line[32];
@@ -2523,7 +2577,7 @@ static void test_commands_are_never_dropped_while_state_updates_are(void) {
     check_true("spectrum genuinely dropped under the same load",
               vlink.clients[0].slot[VIEWER_STREAM_SPECTRUM].dropped_count > 0);
 
-    client_pump(&tc, 100);
+    client_settle(&tc);
     {
         int opcode;
         const uint8_t *payload;
@@ -2556,22 +2610,11 @@ static void raw_get(uint16_t port, const char *path, char *resp,
                     size_t resp_cap) {
     struct test_client tc;
     char req[128];
-    size_t have = 0;
-    int i;
 
     snprintf(req, sizeof(req), "GET %s HTTP/1.1\r\nHost: x\r\n\r\n", path);
     client_connect(&tc, port);
-    client_pump(&tc, 10);
     send(tc.fd, req, strlen(req), 0);
-    for (i = 0; i < 60 && have < resp_cap - 1; i++) {
-        ssize_t n;
-
-        viewer_link_poll(&vlink, 5);
-        n = recv(tc.fd, resp + have, resp_cap - 1 - have, 0);
-        if (n > 0)
-            have += (size_t)n;
-    }
-    resp[have] = '\0';
+    read_to_the_end(&tc, resp, resp_cap);
     client_close_conn(&tc);
 }
 
@@ -2615,19 +2658,16 @@ static void test_a_required_token_gates_the_upgrade(void) {
     struct test_client tc;
 
     client_connect(&tc, port);
-    client_pump(&tc, 10);
     check_int("an upgrade with no token at all is refused",
              client_handshake(&tc), -1);
     client_close_conn(&tc);
 
     client_connect(&tc, port);
-    client_pump(&tc, 10);
     check_int("an upgrade with the wrong token is refused",
              client_handshake_path(&tc, "/viewer?token=wrong"), -1);
     client_close_conn(&tc);
 
     client_connect(&tc, port);
-    client_pump(&tc, 10);
     check_int("an upgrade with the correct token succeeds",
              client_handshake_path(&tc, "/viewer?token=secrettoken123"), 0);
     client_close_conn(&tc);
@@ -2709,10 +2749,10 @@ static void test_a_message_too_long_is_not_lost_in_silence(void) {
     check_int("with nobody listening it is not even made",
               (int)vlink.too_long[VIEWER_STREAM_SURVEY_STATE], 0);
     client_send_text(&tc, "subscribe survey_state");
-    client_pump(&tc, 10);
+    client_settle(&tc);
     publish(VIEWER_STREAM_SURVEY_STATE, models);
     publish(VIEWER_STREAM_SURVEY_STATE, models);
-    client_pump(&tc, 10);
+    client_settle(&tc);
     check_int("each is counted",
               (int)vlink.too_long[VIEWER_STREAM_SURVEY_STATE], 2);
     check_true("and none of it is sent",
@@ -2720,7 +2760,7 @@ static void test_a_message_too_long_is_not_lost_in_silence(void) {
 
     survey.allocation_count = 1;
     publish(VIEWER_STREAM_SURVEY_STATE, models);
-    client_pump(&tc, 10);
+    client_settle(&tc);
     check_true("the next that fits arrives",
                client_next_frame(&tc, &opcode, &payload, &len) &&
                    payload[len - 1] == '}');
@@ -2735,7 +2775,7 @@ static int32_t read_sound(struct test_client *tc, int32_t next, int *messages,
     const uint8_t *p;
     size_t len;
 
-    client_pump(tc, 200);
+    client_settle(tc);
     while (client_next_frame(tc, &opcode, &p, &len)) {
         uint32_t frames, k;
         float rate;
@@ -2785,12 +2825,11 @@ static void test_sound_is_ordered_and_only_for_listeners(void) {
 
     client_connect(&tc, port);
     client_connect(&other, port);
-    client_pump(&tc, 10);
     client_handshake(&tc);
     client_handshake(&other);
     client_send_text(&tc, "subscribe fm_sound");
     client_send_text(&other, "subscribe fm_state");
-    client_pump(&tc, 10);
+    client_settle(&tc);
 
     /* Ten blocks with nobody reading in between. */
     for (k = 0; k < 10; k++)
@@ -2798,7 +2837,7 @@ static void test_sound_is_ordered_and_only_for_listeners(void) {
     next = read_sound(&tc, next, &messages, &generation);
     check_int("every frame of ten blocks arrives, in order", next, 32770);
     check_int("stamped with its tuning", (int)generation, 4);
-    client_pump(&other, 20);
+    client_settle(&other);
     check_int("nothing is sent to a page that did not ask",
               (int)other.have, 0);
     check_int("and none was counted lost",
@@ -2820,7 +2859,7 @@ static void test_sound_is_ordered_and_only_for_listeners(void) {
     publish_sound(0, 3277, 5);
     publish_sound(0, 3277, 5);
     client_send_text(&tc, "subscribe receiver_state");
-    client_pump(&tc, 30);
+    client_settle(&tc);
     messages = 0;
     publish_sound(0, 3277, 5);
     read_sound(&tc, 0, &messages, &generation);
@@ -2841,15 +2880,13 @@ static void test_a_slow_listener_loses_only_its_own_sound(void) {
     int k, states = 0;
 
     client_connect_rcvbuf(&slow, port, 4096);
-    client_pump(&slow, 10);
     client_handshake(&slow);
     client_send_text(&slow, "subscribe fm_sound");
-    client_pump(&slow, 10);
+    client_settle(&slow);
     client_connect(&reader, port);
-    client_pump(&reader, 10);
     client_handshake(&reader);
     client_send_text(&reader, "subscribe receiver_state");
-    client_pump(&reader, 10);
+    client_settle(&reader);
     for (k = 0; k < VIEWER_LINK_MAX_CLIENTS; k++)
         if (vlink.clients[k].subscribed[VIEWER_STREAM_FM_SOUND])
             c = &vlink.clients[k];
@@ -2864,7 +2901,7 @@ static void test_a_slow_listener_loses_only_its_own_sound(void) {
         publish_sound(0, 3277, 1);
         publish(VIEWER_STREAM_RECEIVER_STATE,
                 (struct viewer_models){ .receiver = &rvm, .now_ms = 1 });
-        client_pump(&reader, 3);
+        client_settle(&reader);
         while (client_next_frame(&reader, &opcode, &p, &len))
             states++;
     }

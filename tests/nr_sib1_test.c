@@ -8,8 +8,7 @@
 #include <string.h>
 
 #include "check.h"
-#include "core/capture_sidecar.h"
-#include "core/sdr_dsp.h"
+#include "capture.h"
 #include "tech/lte_dsp.h"
 #include "tech/nr_scan.h"
 #include "tech/nr_sib1.h"
@@ -548,39 +547,28 @@ static void recording(const char *path, int band_number, hertz centre_hz,
     size_t narrow = nr_scan_look_pairs(band->spacing_khz);
     double references[NR_SCAN_PER_TUNING];
     struct nr_cell cells[8];
-    struct capture_sidecar about;
-    struct device_profile device;
+    struct capture c;
     float *ni, *nq, *magnitude;
-    uint8_t *raw;
-    FILE *file = fopen(path, "rb");
-    size_t bytes = PAIRS * 4, got;
-    int count, found, c, other = 0;
+    int count, found, s, other = 0;
 
-    if (!file) {
-        check_skip(path);
+    if (!capture_open(&c, path, NR_WIDE_RATE_HZ))
         return;
-    }
-    raw = malloc(bytes);
     ni = malloc(narrow * sizeof(*ni));
     nq = malloc(narrow * sizeof(*nq));
     magnitude = malloc(PAIRS * sizeof(*magnitude));
-    check_int("its sidecar", capture_sidecar_read(path, &about), 0);
-    device = device_profile_capture(path, about.format, about.full_scale,
-                                    NR_WIDE_RATE_HZ, centre_hz);
-    got = fread(raw, 1, bytes, file);
-    fclose(file);
-    check_size("80 ms", got, bytes);
-    sdr_dsp_convert_iq(&device, raw, got, air_i, air_q, magnitude, PAIRS);
+    check_size("80 ms", capture_block(&c, air_i, air_q, magnitude, PAIRS),
+               PAIRS);
+    capture_close(&c);
     lte_decimate(air_i, air_q, PAIRS, (int)(PAIRS / narrow), ni, nq, narrow);
     count = nr_scan_references(band, centre_hz, references);
     found = nr_cell_search(ni, nq, narrow, band->spacing_khz, references,
                            count, cells, 8, NULL);
-    for (c = 0; c < said_count; c++) {
+    for (s = 0; s < said_count; s++) {
         int n, k, read = 0, taken = 0;
 
-        for (n = 0; n < found && cells[n].pci != said[c].pci; n++)
+        for (n = 0; n < found && cells[n].pci != said[s].pci; n++)
             ;
-        check_msg(n < found, "cell %d is not there\n", said[c].pci);
+        check_msg(n < found, "cell %d is not there\n", said[s].pci);
         if (n == found)
             continue;
         nr_broadcast_read(ni, nq, narrow, &cells[n]);
@@ -597,23 +585,22 @@ static void recording(const char *path, int band_number, hertz centre_hz,
                 other++;
                 continue;
             }
-            check_int("how many blocks", g->blocks, said[c].blocks);
-            check_int("when", g->time_allocation, said[c].time);
-            if (looks[k].slot == said[c].slot &&
-                looks[k].symbol == said[c].symbol) {
+            check_int("how many blocks", g->blocks, said[s].blocks);
+            check_int("when", g->time_allocation, said[s].time);
+            if (looks[k].slot == said[s].slot &&
+                looks[k].symbol == said[s].symbol) {
                 read++;
                 check_int("in its frame", looks[k].frame_number,
-                          said[c].frame);
-                check_int("first block", g->first_block, said[c].first_block);
+                          said[s].frame);
+                check_int("first block", g->first_block, said[s].first_block);
                 check_whose(&cells[n], &looks[k], centre_hz,
-                            said[c].network, said[c].band);
+                            said[s].network, said[s].band);
             }
-            check_int("how coded", g->modulation_coding, said[c].coding);
+            check_int("how coded", g->modulation_coding, said[s].coding);
         }
         check_int("the strongest is read", read, 1);
     }
     check_int("messages that are not SIB1", other, others);
-    free(raw);
     free(ni);
     free(nq);
     free(magnitude);

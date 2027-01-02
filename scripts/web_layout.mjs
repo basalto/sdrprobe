@@ -36,7 +36,7 @@
 import { PLANT_GPS } from './gps_planted.mjs';
 import { PLANT_WIFI } from './wifi_planted.mjs';
 import { appendFileSync } from 'node:fs';
-import { openViewer, sleep, stopChildren } from './viewer_browser.mjs';
+import { openViewer, stopChildren } from './viewer_browser.mjs';
 
 const args = process.argv.slice(2);
 const opt = (name, fallback) => {
@@ -106,81 +106,145 @@ const MEASURE = `(() => {
   };
 })()`;
 
+/*
+ * Whether the page is ready to be measured, asked of the page, frame by frame.
+ *
+ * `__settled(tab)` is: that tab's panel is the one up, the server is on it too,
+ * the view has drawn each state it subscribes to since it was opened, and a row
+ * and a spectrum if it takes those, every canvas is the size of its box, and
+ * nothing has changed shape for three frames. Without a tab, only the last two,
+ * for a state that was planted.
+ *
+ * A canvas has two seconds to fit once the rest is right.
+ *
+ * It answers with '' or with what is still wrong after `patience` ms, and the
+ * measurement is taken in that same frame, so that no message can move the
+ * layout in between. A canvas that never fits is a fault and not a race: it
+ * runs out the patience, and the assertion after it says by how much.
+ *
+ * It was a sleep before each measurement until 2027-01-02, each as long as the
+ * last race seen: a tab the server had not confirmed, one run in four; FM's
+ * Station panel gaining a row, two in five; the footer's second line, one in
+ * five.
+ */
+const ASK = `(() => {
+  let drawn = new Set();
+  for (const v of VIEWS) {
+    const render = v.render;
+    v.render = function (m) {
+      const r = render.call(this, m);
+      drawn.add(v.id + ' ' + (m.kind === 'state' ? m.state.type : m.kind));
+      return r;
+    };
+  }
+  // However a view is opened, by its tab, a key or the check.
+  const select = selectView;
+  selectView = (view, announce) => {
+    drawn = new Set();
+    select(view, announce);
+  };
+  window.__open = (id) => {
+    document.getElementById('tab-' + id).click();
+    return true;
+  };
+  // Until the question has an answer: the answer, or the last one got.
+  window.__until = (question, patience = 5000) => new Promise((done) => {
+    const end = performance.now() + patience;
+    const look = () => {
+      const answer = question();
+      if (answer || performance.now() > end) done(answer);
+      else requestAnimationFrame(look);
+    };
+    look();
+  });
+  const boxes = () => [...document.querySelectorAll(
+    '#panels > div:not([hidden]) canvas')]
+    .filter((c) => c.getBoundingClientRect().width > 0)
+    .map((c) => { const r = c.getBoundingClientRect();
+                  return { c, w: Math.round(r.width), h: Math.round(r.height),
+                           top: r.top, left: r.left }; });
+  window.__settled = async (tab, patience = 8000) => {
+    let why, shape = '', same = 0, unfit = 0;
+    await __until(() => {
+      const up = document.querySelector('#panels > div:not([hidden])');
+      const canvases = boxes();
+      const now = JSON.stringify([up && up.id, up && up.offsetHeight,
+        document.documentElement.scrollHeight,
+        canvases.map(({ w, h, top, left }) => [w, h, top, left])]);
+      same = now === shape ? same + 1 : 0;
+      shape = now;
+      why = '';
+      if (tab && (!up || up.id !== 'panel-' + tab))
+        why = (up && up.id) + ' is up';
+      else if (tab && pendingScreen !== null)
+        why = 'the server is not on it';
+      else if (tab) {
+        const view = VIEWS.find((v) => v.id === tab);
+        const wanted = ['receiver_state', ...view.streams.filter((s) =>
+          /_state$|^spectrum$|^waterfall$/.test(s))]
+          .map((s) => s === 'waterfall' ? 'waterfall_row' : s);
+        why = wanted.filter((s) => !drawn.has(tab + ' ' + s))
+          .map((s) => 'no ' + s).join();
+      }
+      if (!why) {
+        why = canvases.filter(({ c, w, h }) => c.width !== w || c.height !== h)
+          .map(({ c }) => c.id + ' does not fit').join();
+        if (!why) unfit = 0;
+        else if (!unfit) unfit = performance.now();
+        else if (performance.now() - unfit > 2000) return true;
+      }
+      if (!why && same < 3) why = 'it is still moving';
+      return !why;
+    }, patience);
+    return why;
+  };
+  return true;
+})()`;
+
 /* ------------------------------------------------------------------ */
 
-async function run() {
+async function run(size, n) {
   const { cdp, evaluate } = await openViewer({
     // Long enough for the worst case, which is not the obvious one: the FM
-    // tab polls up to 30 s for the station's name, and the server must not
+    // tab polls up to 90 s for the station's name, and the server must not
     // exit before the last tab is reached -- the page would then show a
     // correct layout with every field "awaiting".
     serve: ['--file', 'testfiles/fm_rds_tsf.bin', '--sample-rate', '2048000',
             '--frequency', '89.5M',
-            '--duration', String(60 + SIZES.length * 35)],
-    size: SIZES[0], servePort: SERVE_PORT, debugPort: DEBUG_PORT,
+            '--duration', '240'],
+    size, servePort: SERVE_PORT + n, debugPort: DEBUG_PORT + n,
   });
 
-  const settled = async () => {
-    const deadline = Date.now() + 5000;
-    for (;;) {
-      if (await evaluate('pendingScreen === null')) return true;
-      if (Date.now() > deadline) return false;
-      await sleep(100);
-    }
-  };
+  await evaluate(ASK);
+  const open = (tab) => evaluate(`__open('${tab}')`);
+  const settled = (tab) => evaluate(`__settled(${tab ? `'${tab}'` : ''})`);
+  // What a refusal says, once it says this.
+  const refusal = (what) => evaluate(`__until(() => ${what}.test(
+    document.getElementById('refusal').textContent)).then(() =>
+    document.getElementById('refusal').textContent)`);
+  const measured = (tab) => evaluate(
+    `__settled(${tab ? `'${tab}'` : ''}).then(() => ${MEASURE})`);
 
-  for (const size of SIZES) {
-    // Resizing through CDP rather than relaunching: the page's own resize
-    // handling is part of what is under test.
+  {
+    // The window's size is the browser's, tab strip and all; this is the page.
     await cdp.send('Emulation.setDeviceMetricsOverride',
                    { width: size.w, height: size.h, deviceScaleFactor: 1, mobile: false });
-    await sleep(600);
 
     // GSM is visited over an FM capture, so its readouts say "idle" and
     // "none" -- which is the point: a view has to lay out correctly before
     // it has anything to show, and that is the state a reader meets first.
     for (const tab of ['scope', 'survey', 'fm', 'gsm', 'adsb', 'tetra', 'srd',
                      'lte', 'nr', 'settings', 'calibration']) {
-      await evaluate(`document.getElementById('tab-${tab}').click(); true`);
+      await open(tab);
       /*
-       * Wait for the panel to actually be the one showing, rather than
-       * sleeping and hoping -- the same fix, for the same reason, as the
-       * TSF wait below.
-       *
-       * A click shows the panel at once and sends `view <name>`; a
-       * `receiver_state` already in flight still names the *old* screen,
-       * and `handleState()` switches back to it before the next state
-       * corrects it. A flat 1200 ms wait rode through that about one run
-       * in four, and the assertions then measured the Scope's canvases
-       * while every message said "survey" -- including
-       * `exactly one view panel is laid out`, which was true of the wrong
-       * panel. A check that measures the wrong screen and passes is worse
-       * than one that fails.
+       * The panel and the server both: a click shows the panel at once
+       * whatever comes back. The overlays never closed, so after Calibration
+       * every tab looked right in the page while the server stayed on the
+       * overlay and ran no decoder (web-visualization/18).
        */
-      {
-        const deadline = Date.now() + 8000;
-        for (;;) {
-          const shown = await evaluate(
-            `(document.querySelector('#panels > div:not([hidden])')||{}).id || ''`);
-          if (shown === `panel-${tab}` || Date.now() > deadline) break;
-          await sleep(100);
-        }
-      }
-      await sleep(900);
-      ok(`${size.w}x${size.h} ${tab}: the panel that is up is the one asked for`,
-         (await evaluate(
-            `(document.querySelector('#panels > div:not([hidden])')||{}).id || ''`))
-             === `panel-${tab}`);
-      /*
-       * And the *server* agrees, which the panel alone cannot say: a click
-       * shows the panel at once whatever comes back. The overlays never
-       * closed, so after Calibration every tab looked right in the page
-       * while the server stayed on the overlay and ran no decoder
-       * (web-visualization/18). `pendingScreen` clears only when
-       * `receiver_state` names the screen asked for.
-       */
-      ok(`${size.w}x${size.h} ${tab}: and the server is on it too`,
-         await settled());
+      const why = await settled(tab);
+      ok(`${size.w}x${size.h} ${tab}: it is up, and the server is on it too`,
+         why === '', why);
       /*
        * On FM, wait for the decode to actually name the station rather than
        * sleeping a fixed span and hoping. A programme service name is four
@@ -190,44 +254,10 @@ async function run() {
        * the fault it was looking for.
        */
       if (tab === 'fm') {
-        const deadline = Date.now() + 30000;
-        for (;;) {
-          const named = await evaluate(
-            `/TSF/.test((document.getElementById('fm-station-rows')||{}).innerHTML || '')`);
-          if (named || Date.now() > deadline) break;
-          await sleep(500);
-        }
-        /*
-         * And let the page settle before measuring it.
-         *
-         * The poll breaks the instant the name appears, which is the same
-         * instant the Station panel gains rows -- so the panels row grows,
-         * the waterfall above it loses four pixels, and a measurement taken
-         * in that tick catches the canvas before its `ResizeObserver` has
-         * re-fitted. That read as `store 177 vs box 181` about two runs in
-         * five and looked exactly like a layout bug. A frame of stretched
-         * canvas after a DOM change is what every page does; demanding it be
-         * correct within the same tick is measuring the harness.
-         */
+        await evaluate(`__until(() => /TSF/.test(document
+          .getElementById('fm-station-rows').innerHTML), 90000)`);
       }
-      /*
-       * Settle, immediately before measuring and for every tab.
-       *
-       * A view's readouts change *shape* as state arrives -- GSM's BCCH
-       * line is an empty div until a broadcast block is read, FM's Station
-       * panel gains rows when the name appears -- so the panel resizes and
-       * the canvases above it are re-fitted a frame later. Measured in that
-       * tick, two of GSM's came out 68 and 22 pixels short of their boxes.
-       *
-       * It belongs *here* rather than after the name poll below, which is
-       * where it first went: the poll is only one of the things that moves
-       * the layout, and the measurement is the thing that must not race.
-       * A frame of stretched canvas after a DOM change is what every page
-       * does; demanding it be correct within the same tick is measuring the
-       * harness.
-       */
-      await sleep(400);
-      const m = await evaluate(MEASURE);
+      const m = await measured(tab);
       const at = `${size.w}x${size.h} ${tab}`;
 
       ok(`${at}: does not scroll`, m.scrollHeight <= m.clientHeight,
@@ -335,28 +365,7 @@ async function run() {
         ok(`${at}: and its main content dominates the panel`,
            substance >= m.panelH * 0.4,
            `biggest chart or list ${substance} of panel ${m.panelH}`);
-      /*
-       * A mismatch is re-measured before it is believed.
-       *
-       * FM's Station panel grows as RDS groups arrive -- a traffic line, a
-       * radio-text row -- at arbitrary moments, so the panel above it
-       * resizes and its canvas is re-fitted a frame later. A single reading
-       * can always land in that gap, which showed up as a 12-pixel
-       * disagreement about one run in four, in *both* directions.
-       *
-       * Loosening the comparison to a tolerance was the obvious fix and the
-       * wrong one: the real faults this assertion has caught were 22 and 68
-       * pixels, and a tolerance wide enough to swallow the race would
-       * swallow those too. Asking again is the honest discriminator -- a
-       * frame of lag settles, a stretched canvas does not -- and it costs
-       * nothing on the runs that pass.
-       */
-      let canvases = m.canvases;
-      if (canvases.some((c) => c.storeW !== c.boxW || c.storeH !== c.boxH)) {
-        await sleep(600);
-        canvases = (await evaluate(MEASURE)).canvases;
-      }
-      for (const c of canvases)
+      for (const c of m.canvases)
         ok(`${at}: ${c.id} store matches its box`,
            c.storeW === c.boxW && c.storeH === c.boxH,
            `${c.storeW}x${c.storeH} vs ${c.boxW}x${c.boxH}`);
@@ -444,17 +453,8 @@ async function run() {
        */
       await evaluate(
         `document.getElementById('health').style.paddingBottom = '40px'; true`);
-      await sleep(300);
       {
-        let grown = await evaluate(MEASURE);
-        /* Ask again on a mismatch, exactly as the first reading does --
-           growing the footer is one more thing that moves the layout, and
-           a canvas is re-fitted a frame after it. */
-        if (grown.canvases.some((c) => c.storeW !== c.boxW
-                                       || c.storeH !== c.boxH)) {
-          await sleep(600);
-          grown = await evaluate(MEASURE);
-        }
+        const grown = await measured();
         for (const c of grown.canvases)
           ok(`${at}: ${c.id} store follows a taller footer`,
              c.storeW === c.boxW && c.storeH === c.boxH,
@@ -465,7 +465,6 @@ async function run() {
       }
       await evaluate(
         `document.getElementById('health').style.paddingBottom = ''; true`);
-      await sleep(200);
     }
     /*
      * The two halves of saving a calibration. A capture can never lock, so
@@ -571,9 +570,9 @@ async function run() {
      * render, and what the page would have sent is written down instead. The
      * server's own states are held off meanwhile: they say there is no sweep.
      */
-    await evaluate(`document.getElementById('tab-survey').click(); true`);
-    await settled();
-    // The size before this one left the chart zoomed.
+    await open('survey');
+    await settled('survey');
+    // From the whole range, whatever came before.
     await evaluate(`window.dispatchEvent(
       new KeyboardEvent('keydown',{key:'0'})); true`);
     const survey = await evaluate(`(function(){
@@ -696,8 +695,8 @@ async function run() {
     // Zoomed in, so there is somewhere to pan to.
     await cdp.send('Input.dispatchMouseEvent', { type: 'mouseWheel',
       x: survey.x, y: survey.y, deltaX: 0, deltaY: -240 });
-    await sleep(200);
-    const before = await evaluate(`SurveyView.chartLowerHz()`);
+    const before = await evaluate(`__until(() =>
+      SurveyView.chartLowerHz() > 88e6).then(() => SurveyView.chartLowerHz())`);
     const zoomed = await evaluate(`(function(){
       const q=(id)=>document.getElementById(id), b=q('survey-sweep');
       window.__sent=[];
@@ -760,9 +759,7 @@ async function run() {
       SurveyView.render=window.__render; true`);
     // And over the real link: nothing is selected, and the server says so.
     await evaluate(`sendCommand('survey inspect'); true`);
-    await sleep(500);
-    const nothing = await evaluate(
-      `document.getElementById('refusal').textContent`);
+    const nothing = await refusal(/Select a candidate first/);
     ok(`${at}: with nothing selected the server refuses`,
        /Select a candidate first/.test(nothing), nothing);
     /*
@@ -803,8 +800,8 @@ async function run() {
      * scanned, so the stations go through the view's own render, with the
      * server's held off as above.
      */
-    await evaluate(`document.getElementById('tab-fm').click(); true`);
-    await settled();
+    await open('fm');
+    await settled('fm');
     const fm = await evaluate(`(function(){
       const render=FmView.render; FmView.render=()=>{};
       const q=(id)=>document.getElementById(id);
@@ -879,7 +876,6 @@ async function run() {
     const views = await evaluate(`(async function(){
       const q=(id)=>document.getElementById(id), was=activeView;
       const lines=[], send=ws.send.bind(ws);
-      const wait=(ms)=>new Promise((r)=>setTimeout(r,ms));
       ws.send=(line)=>{ lines.push(line); send(line); };
       const last=()=>lines.filter((l)=>l.startsWith('subscribe'))
         .pop().replace('subscribe receiver_state link_health ','');
@@ -887,12 +883,15 @@ async function run() {
         .getImageData(0,0,c.width,c.height).data; let n=0;
         for (let k=0;k<d.length;k+=4) if (d[k+1]>120&&d[k+2]<220) n++;
         return n; };
-      const go=async(v)=>{ selectView(v,true); await wait(600); };
+      const go=async(v)=>{ __open(v.id); await __settled(v.id); };
       await go(ScopeView);
       const out={};
       for (const v of ['magnitude','scatter']) {
-        q('scope-view-'+v).click(); await wait(700);
-        out[v]=last(); out[v+'Lit']=lit('scope-'+v);
+        q('scope-view-'+v).click();
+        out[v]=last(); await __until(()=>lit('scope-'+v)>50);
+        out[v+'Lit']=lit('scope-'+v);
+        if (v==='magnitude')
+          await __until(()=>/maximum/.test(q('scope-figures').textContent));
       }
       out.figures=q('scope-figures').textContent;
       await go(FmView); out.away=last();
@@ -913,20 +912,19 @@ async function run() {
     // Reset zoom, on the spectrum and the waterfall it shares a scale with.
     const scope = await evaluate(`(async function(){
       const q=(id)=>document.getElementById(id), was=activeView, out={};
-      const wait=(ms)=>new Promise((r)=>setTimeout(r,ms));
       const range=()=>/color (\\S+) dBFS/
         .exec(q('scope-waterfall-caption').textContent)[1];
       // The axis labels, which nothing but the scale moves.
       const axis=()=>{ const c=q('spectrum'), p=chartArea(c.width,c.height);
         return c.getContext('2d').getImageData(0,0,p.x-6,p.height).data
           .join(); };
-      selectView(ScopeView,true); await wait(800);
+      __open('scope'); await __settled('scope');
       const start=axis(); out.start=range();
       q('scope-scale-up').click(); q('scope-scale-up').click();
       out.raised=range(); out.moved=axis()!==start;
       q('scope-reset').click();
       out.reset=range(); out.same=axis()===start;
-      selectView(was,true); await wait(600);
+      __open(was.id); await __settled(was.id);
       return out; })()`);
     ok(`${size.w}x${size.h}: Reset zoom puts both of the Scope's scales back`,
        scope.start === '-120..6' && scope.raised === '-108..6' && scope.moved
@@ -1035,8 +1033,7 @@ async function run() {
     {
       const at = `${size.w}x${size.h} wifi`;
       await evaluate(PLANT_WIFI);
-      await sleep(600);
-      const m = await evaluate(MEASURE);
+      const m = await measured();
       ok(`${at}: one panel, and the page does not scroll`,
          m.shownPanels === 1 && m.scrollHeight <= m.clientHeight,
          JSON.stringify(m));
@@ -1132,23 +1129,21 @@ async function run() {
       ok(`${at}: the charts are asked for, and the log no longer`,
          /wifi_scatter wifi_channel$/.test(seen.streams)
            && !/wifi_log/.test(seen.streams), seen.streams);
-      await sleep(600);
-      const charts = (await evaluate(MEASURE)).canvases;
+      const charts = (await measured()).canvases;
       ok(`${at}: two charts, each of its box's size`, charts.length === 2
            && charts.every((c) => c.storeW === c.boxW && c.storeH === c.boxH
                                    && c.boxH > 50), JSON.stringify(charts));
       await evaluate(`document.getElementById('wifi-charts').click();
         window.__wifi.done(); true`);
-      await sleep(600);
-      await evaluate(`document.getElementById('tab-wifi').click(); true`);
-      ok(`${at}: the server opens it`, await settled());
-      await sleep(600);
+      await open('wifi');
+      const opened = await settled('wifi');
+      ok(`${at}: the server opens it`, opened === '', opened);
       const why = await evaluate(
         `document.getElementById('wifi-note').textContent`);
       ok(`${at}: over a capture of something else it says why not`,
          /^WiFi takes 20 MS\/s, and this capture/.test(why), why);
-      await evaluate(`document.getElementById('tab-scope').click(); true`);
-      await settled();
+      await open('scope');
+      await settled('scope');
     }
     /* The GPS tab, which a capture has none of: it is not offered, and its
        readings are put through the view. */
@@ -1157,8 +1152,7 @@ async function run() {
       ok(`${at}: no GPS, no tab`,
          await evaluate(`document.getElementById('tab-gps').hidden`));
       await evaluate(PLANT_GPS);
-      await sleep(600);
-      const m = await evaluate(MEASURE);
+      const m = await measured();
       ok(`${at}: one panel, and the page does not scroll`,
          m.shownPanels === 1 && m.scrollHeight <= m.clientHeight,
          JSON.stringify(m));
@@ -1225,7 +1219,7 @@ async function run() {
          asks.join() === 'false,true,false,true,false,false',
          JSON.stringify(where.sent));
       await evaluate(`window.__gps.done(); true`);
-      await sleep(600);
+      await settled();
     }
     const help = await evaluate(`(function(){
       const sent=[], send=sendCommand, bad=[];
@@ -1703,16 +1697,14 @@ async function run() {
     }
     // Over the real link: a capture has no lock, so this is refused.
     await evaluate(`sendCommand('calibrate stage'); true`);
-    await sleep(500);
-    const refused = await evaluate(
-      `document.getElementById('refusal').textContent`);
+    const refused = await refusal(/no stable lock/);
     ok(`${size.w}x${size.h}: a refused command says why`,
        /no stable lock/.test(refused), refused);
     // Calibration is last above, so this is the way out of it.
-    await evaluate(`document.getElementById('tab-scope').click(); true`);
+    await open('scope');
+    const way = await settled('scope');
     ok(`${size.w}x${size.h}: leaving Calibration leaves it on the server`,
-       await settled());
-    await sleep(1000);
+       way === '', way);
     // The Scope's gestures: a range picked with shift, the two edges typed,
     // and the keys. The rows of a retune are check-page-data's.
     const zoom = await evaluate(`(function(){
@@ -1797,9 +1789,9 @@ async function run() {
          + 'select candidate 1,survey ask' && keys.lit === 'false,false,true'
          && keys.count === '3, 1 like the receiver itself, 1 empty',
        JSON.stringify(keys));
-    ok(`${size.w}x${size.h}: and the server follows them back`,
-       await settled());
-    await sleep(1000);
+    const back = await settled('scope');
+    ok(`${size.w}x${size.h}: and the server follows them back`, back === '',
+       back);
     // The signal menu: opened off a row, kept to the page that asked, and the
     // report drawn from what the server says.
     const pick = await evaluate(`(function(){
@@ -1849,17 +1841,36 @@ async function run() {
        JSON.stringify(pick));
   }
 
+  /*
+   * And a page that has been used, made another size: each size above has a
+   * page of its own, so nothing else here asks what a resize does to one.
+   */
+  for (const [tab, to] of [['scope', { w: 1024, h: 600 }],
+                           ['survey', { w: 1400, h: 900 }],
+                           ['gsm', { w: 1024, h: 600 }],
+                           ['lte', { w: 1400, h: 900 }]]) {
+    await open(tab);
+    await settled(tab);
+    await cdp.send('Emulation.setDeviceMetricsOverride',
+                   { width: to.w, height: to.h, deviceScaleFactor: 1, mobile: false });
+    await evaluate(`__until(() => innerWidth === ${to.w})`);
+    const m = await measured(tab);
+    ok(`${size.w}x${size.h} made ${to.w}x${to.h} ${tab}: its canvases follow`,
+       m.canvases.length > 0 && m.scrollHeight <= m.clientHeight
+         && m.canvases.every((c) => c.storeW === c.boxW && c.storeH === c.boxH),
+       JSON.stringify(m.canvases));
+  }
+
   cdp.ws.close();
 }
 
-try {
-  await run();
-} catch (e) {
-  console.log(`    FAIL  ${e.message}`);
-  fail++;
-} finally {
-  stopChildren();
-}
+// Side by side, each size with a server and a browser of its own.
+for (const r of await Promise.allSettled(SIZES.map(run)))
+  if (r.status === 'rejected') {
+    console.log(`    FAIL  ${r.reason.message}`);
+    fail++;
+  }
+stopChildren();
 
 // The same one-line tally every C suite appends through `check_report()`
 // (tests/check.h): one open/write/close so it reaches the kernel as a

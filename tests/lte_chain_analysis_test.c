@@ -22,6 +22,7 @@
  */
 
 #include "check.h"
+#include "capture.h"
 #include "lte_blank.h"
 
 #include "tech/lte_chain_analysis.h"
@@ -33,12 +34,10 @@
 #include <string.h>
 
 /* 131072 pairs at 1.92 MS/s is 68.3 ms, not the house 65.5. */
-#define BLOCK_BYTES (16 * 16384)
-#define BLOCK_PAIRS (BLOCK_BYTES / 2)
+#define BLOCK_PAIRS (8 * 16384)
 #define RATE 1920000.0
 #define FULL_SCALE 127.5f
 
-static uint8_t raw[BLOCK_BYTES];
 static float I[BLOCK_PAIRS], Q[BLOCK_PAIRS], M[BLOCK_PAIRS];
 
 struct walk {
@@ -73,31 +72,30 @@ static int placed;
 static int blanking;
 
 static int walk_capture(const char *path, struct walk *out) {
-    struct device_profile profile =
-        device_profile_capture(path, SAMPLE_FORMAT_U8, FULL_SCALE, 0.0,
-                               1920000);
-    FILE *f = fopen(path, "rb");
+    struct { char path[64]; int placed, blanking; } key;
+    struct capture c;
+    size_t pairs;
 
+    memset(&key, 0, sizeof(key));
+    snprintf(key.path, sizeof(key.path), "%s", path);
+    key.placed = placed;
+    key.blanking = blanking;
+    if (capture_recall(&key, sizeof(key), out, sizeof(*out)))
+        return 1;
     memset(out, 0, sizeof(*out));
     lte_chain_run_reset(&out->run);
     out->primary_pci = -1;
-    if (!f) {
-        check_skip(path);
+    if (!capture_open(&c, path, RATE))
         return 0;
-    }
-    for (;;) {
+    while ((pairs = capture_block(&c, I, Q, M, BLOCK_PAIRS))) {
         struct lte_chain_result r;
         struct lte_chain_block block = { 0 };
         struct lte_cell single;
-        size_t got = fread(raw, 1, sizeof(raw), f);
         int verdict;
 
-        if (got < sizeof(raw))
-            break;  /* whole blocks only, so a run is repeatable */
         block.i_samples = I;
         block.q_samples = Q;
-        block.pair_count = sdr_dsp_convert_iq(&profile, raw, got, I, Q, M,
-                                              BLOCK_PAIRS);
+        block.pair_count = pairs;
         block.sample_rate_hz = RATE;
         block.full_scale = FULL_SCALE;
         block.place.known = placed;
@@ -161,7 +159,7 @@ static int walk_capture(const char *path, struct walk *out) {
                 out->single_missing_from_all++;
         }
     }
-    fclose(f);
+    capture_keep(&key, sizeof(key), out, sizeof(*out));
     return 1;
 }
 
@@ -313,27 +311,21 @@ static void test_it_measures_as_the_view_does(void) {
     static struct lte_session session;
     static struct lte_chain_run run;
     const char *path = "testfiles/lte_b7_two_cells.bin";
-    struct device_profile profile =
-        device_profile_capture(path, SAMPLE_FORMAT_U8, FULL_SCALE, 0.0,
-                               1920000);
-    FILE *f = fopen(path, "rb");
+    struct capture c;
+    size_t pairs;
     float worst = 0.0f, allowed = 0.0f;
     int compared = 0, block_at = 0;
 
-    if (!f) {
-        check_skip(path);
+    if (!capture_open(&c, path, RATE))
         return;
-    }
     lte_session_reset(&session);
     lte_chain_run_reset(&run);
-    for (; fread(raw, 1, sizeof(raw), f) == sizeof(raw); block_at++) {
+    for (; (pairs = capture_block(&c, I, Q, M, BLOCK_PAIRS)); block_at++) {
         struct lte_chain_result r;
-        struct lte_chain_block block = { I, Q, 0, RATE, FULL_SCALE,
+        struct lte_chain_block block = { I, Q, pairs, RATE, FULL_SCALE,
                                          { 1, 0, 2640000000u } };
         struct lte_reference_power both;
 
-        block.pair_count = sdr_dsp_convert_iq(&profile, raw, sizeof(raw), I, Q,
-                                              M, BLOCK_PAIRS);
         block.place.first_pair = (uint64_t)block_at * BLOCK_PAIRS;
         lte_session_feed(&session, I, Q, block.pair_count, RATE, FULL_SCALE,
                          &block.place, block_at * BLOCK_PAIRS / RATE, &room,
@@ -350,7 +342,6 @@ static void test_it_measures_as_the_view_does(void) {
                             &r.primary, &both);
         allowed = fmaxf(allowed, both.rsrp_dbfs - r.measured.power.rsrp_dbfs);
     }
-    fclose(f);
     check_msg(compared >= 10, "both know both cells in %d blocks", compared);
     check_msg(worst < 0.1f, "the two levels are at most %.2f dB apart",
               (double)worst);

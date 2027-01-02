@@ -66,8 +66,29 @@ report() {
 
 # Run the probe with a time limit and hand back its output. A pipeline that
 # hangs is a failure, not a wait.
-run() {
+run_again() {
     timeout -k 5 90 $probe "$@" 2>&1
+}
+
+# The same, once for each command line: whoever asks the same again is given
+# the first run's output and its exit status. A capture is decoded once, then,
+# however many groups have something to ask of it.
+#
+# `run_again` is for a run that has to happen: one that shows an answer
+# repeats, one that leaves a file behind, and one over a file whose contents
+# changed under the same name.
+reports=$(mktemp -d)
+trap 'rm -rf "$reports"' EXIT
+trap 'exit 130' INT TERM
+
+run() {
+    run_key=$reports/$(printf '%s\n' "$@" | cksum | tr ' ' '-')
+    if [ ! -f "$run_key.status" ]; then
+        run_again "$@" >"$run_key"
+        echo $? >"$run_key.status"
+    fi
+    cat "$run_key"
+    return "$(cat "$run_key.status")"
 }
 
 if [ ! -x "$probe" ]; then
@@ -75,6 +96,16 @@ if [ ! -x "$probe" ]; then
     exit 2
 fi
 
+# --- The groups ------------------------------------------------------------
+#
+# A `"$1"` that starts a command in them is `run` or `run_again`.
+#
+# Each is a suite to make, `check-pipelines-<name>`, so they can run beside one
+# another. What asks about one capture is in one group, because a report is kept
+# for the group that made it. Named on the command line; all of them if none is.
+
+# GSM: bursts, what a cell says, the survey of one and the refinements.
+group_gsm() {
 # --- GSM: a capture must still decode its own BSIC ------------------------
 #
 # The two GSM captures are the only checks a wrong SCH field layout cannot
@@ -115,59 +146,141 @@ printf '  GSM decode\n'
 check_gsm testfiles/gsm_arfcn_73.bin 73 56
 check_gsm testfiles/gsm_arfcn_69.bin 69 59
 
+# --- Past the SCH: what the cell is saying --------------------------------
+#
+# The SCH gives a cell's identity code and its clock. One layer further, the
+# BCCH says which network it belongs to. Nothing here needs ground truth: the
+# Fire code is 40 parity bits over 184, so a block that passes is right or is a
+# one-in-a-million-million accident -- and MCC 268 is Portugal, where the
+# capture was recorded.
+printf '  Broadcast\n'
+broadcast() {
+    "$1" headless --file testfiles/gsm_arfcn_69.bin --arfcn 69 --decode --once
+}
+if have testfiles/gsm_arfcn_69.bin; then
+checked
+bcch=$(broadcast run | grep "^BCCH ")
+blocks=$(printf '%s\n' "$bcch" | grep -c "^BCCH ")
+if [ "$blocks" -lt 3 ]; then
+    fail "ARFCN 69 gave $blocks broadcast blocks, expected several"
+elif ! printf '%s\n' "$bcch" | grep -q "MCC 268 MNC 03"; then
+    fail "the network came back as something other than MCC 268 MNC 03; the
+          capture was recorded in Portugal and 40 parity bits stand behind it"
+elif ! printf '%s\n' "$bcch" | grep -q "System Information 3 .*LAC 4010  CI 5131"; then
+    fail "System Information 3 did not report LAC 4010 and Cell Identity 5131"
+else
+    report "gsm_arfcn_69.bin" "$blocks blocks, MCC 268 MNC 03, CI 5131"
+fi
+
+# The cell's own neighbour list names ARFCN 73 -- which is the other capture in
+# testfiles/, recorded from that neighbour. Two independent recordings agreeing
+# about the shape of the network is worth more than either alone.
+checked
+if ! printf '%s\n' "$bcch" | grep "System Information 2 " | grep -qw 73; then
+    fail "System Information 2 did not list ARFCN 73 among the neighbours"
+else
+    report "neighbour list" "names ARFCN 73, the other capture"
+fi
+
+# The same capture, the same messages. A decode that varies is a decode that
+# cannot be diffed against yesterday.
+checked
+if [ "$(broadcast run_again | grep '^BCCH ')" != "$bcch" ]; then
+    fail "the same capture broadcast differently the second time"
+else
+    report "run twice" "identical messages"
+fi
+fi
+
+# A second cell, recorded a year after the first two and from a different
+# operator. Its BCC is 6 where ARFCN 69's is 3, so the bursts are found by a
+# different training sequence -- which is what says the demodulator generalises
+# rather than fitting the one cell it was written against.
+if have testfiles/gsm_arfcn_113.bin; then
+checked
+other=$(run headless --file testfiles/gsm_arfcn_113.bin --arfcn 113 --decode \
+            --once | grep "^BCCH ")
+if ! printf '%s\n' "$other" | grep -q "MCC 268 MNC 06 .*LAC 8420  CI 16134"; then
+    fail "ARFCN 113 did not report MCC 268 MNC 06, LAC 8420, Cell 16134"
+else
+    report "gsm_arfcn_113.bin" \
+        "$(printf '%s\n' "$other" | grep -c "^BCCH ") blocks, MNC 06, CI 16134"
+fi
+fi
+
+# --- The survey, read by a program rather than clicked at -----------------
+#
+# The survey was the one view with no way in from a script: an agent could
+# check its arithmetic but not the thing that matters -- given this signal,
+# does it report the right candidates? A capture holds one tuning, so the
+# survey of it is one step, and the answer is the same every run.
+printf '  Survey\n'
+survey_gsm() {
+    "$1" headless --file testfiles/gsm_arfcn_69.bin --frequency 948.4M \
+        --survey --once
+}
+if have testfiles/gsm_arfcn_69.bin; then
+checked
+survey=$(survey_gsm run)
+candidates=$(printf '%s\n' "$survey" | grep -c "^candidate ")
+carriers=$(printf '%s\n' "$survey" | sed -n 's/^survey carriers \([0-9]*\)$/\1/p')
+centre=$(printf '%s\n' "$survey" | grep "^candidate " | head -1 | cut -d' ' -f5)
+
+# ARFCN 69's own carrier, and ARFCN 63 beside it. 63 is really there -- the
+# cell's System Information 2, decoded from this same capture by an entirely
+# different chain, lists it among its neighbours -- and until the extent walk
+# was bounded the survey could not report it: a maximum with no -20 dB point of
+# its own ran to the ends of the array and was left with no measurable floor.
+# Two subsystems agreeing on a channel is corroboration a survey cannot give
+# itself, which is why it is asserted here (.scratch/survey-extent/).
+if [ "$candidates" -lt 1 ]; then
+    fail "the GSM capture surveyed to no candidates at all"
+elif [ "${carriers:-0}" -lt 1 ]; then
+    fail "ARFCN 69's carrier came back as ${carriers:-no} carriers"
+elif [ "$centre" -lt 948700000 ] || [ "$centre" -gt 948900000 ]; then
+    fail "the measured centre $centre Hz is not ARFCN 69's 948.8 MHz"
+elif ! printf '%s\n' "$survey" | grep -q "GSM 900 / LTE B8 downlink"; then
+    fail "the survey did not look the carrier up in the band plan"
+elif ! printf '%s\n' "$survey" | grep -qE "^candidate 9476[0-9]{5} "; then
+    fail "ARFCN 63 at 947.63 MHz is not reported; the extent walk lost it"
+else
+    report "gsm_arfcn_69.bin" \
+        "$candidates candidates incl. ARFCN 63, centre $centre Hz"
+fi
+
+# Byte for byte the same, twice. A survey an agent cannot diff against
+# yesterday's is a survey it cannot use to notice anything.
+checked
+if [ "$(survey_gsm run_again)" != "$survey" ]; then
+    fail "the same capture surveyed differently the second time"
+else
+    report "run twice" "identical output"
+fi
+fi
+
+printf '  Flags\n'
+if have testfiles/gsm_arfcn_73.bin; then
+checked
+quiet=$(run headless --file testfiles/gsm_arfcn_73.bin --arfcn 73 --decode \
+            --once --gsm-features none | grep -c "^SCH ")
+loud=$(run headless --file testfiles/gsm_arfcn_73.bin --arfcn 73 --decode \
+           --once --gsm-features filter,finecfo,trellis | grep -c "^SCH ")
+if [ "$loud" -le "$quiet" ]; then
+    fail "the SCH refinements decoded $loud bursts against $quiet without them"
+else
+    report "--gsm-features" "$loud bursts against $quiet without them"
+fi
+fi
+}
+
+# LTE and 5G.
+group_cells() {
 # --- LTE: the whole path, cell and message --------------------------------
 # --earfcn picks the carrier and with it LTE's 1.92 MS/s grid; the search
 # reads the identity off the two synchronisation signals and the broadcast
 # channel off the frame they locate. The identity and the frame number are
 # both asserted, and both are numbers this code has had wrong while every
 # synthetic check passed.
-# FM broadcast and RDS. The whole chain in one command: discriminator, pilot,
-# subcarrier, block code, group parser. Two facts are asserted rather than one,
-# because a name alone could come from a decoder with its differential the
-# wrong way round -- the programme type lives in a different block of every
-# group and has nothing to do with the name, and TSF is a news station.
-printf '  FM RDS decode\n'
-check_fm() {
-have testfiles/fm_rds_tsf.bin || return 0
-checked
-fm=$(run headless --file testfiles/fm_rds_tsf.bin --sample-rate 2048000 \
-         --frequency 89.5M --technology fm --decode --once)
-if ! printf '%s\n' "$fm" | grep -q "^FM   station 0x8343"; then
-    fail "fm_rds_tsf did not identify TSF; got: $(printf '%s\n' "$fm" |
-         grep '^FM ' | head -1)"
-fi
-checked
-if ! printf '%s\n' "$fm" | grep -q '^RDS  " TSF    "'; then
-    fail "fm_rds_tsf did not name the station; got: $(printf '%s\n' "$fm" |
-         grep '^RDS ' | head -1)"
-fi
-checked
-if ! printf '%s\n' "$fm" | grep -q "news, carries traffic announcements"; then
-    fail "fm_rds_tsf did not read the programme type; got: $(
-         printf '%s\n' "$fm" | grep '^RDS ' | head -1)"
-fi
-# And it says which frequency it read the station at, which is how a capture
-# tuned somewhere other than its sidecar claims would show up. The last one
-# was tuned 100 kHz off the station for three days without anything noticing.
-checked
-if ! printf '%s\n' "$fm" | grep -q "^FM   station 0x8343  89.500 MHz"; then
-    fail "fm_rds_tsf is not tuned to the station; got: $(printf '%s\n' "$fm" |
-         grep '^FM ' | head -1)"
-fi
-report "fm_rds_tsf.bin" "station 0x8343 at 89.500, TSF, news"
-
-# And the same capture twice gives the same answer, which a chain carrying
-# state across blocks is the natural place to lose.
-checked
-fm2=$(run headless --file testfiles/fm_rds_tsf.bin --sample-rate 2048000 \
-          --frequency 89.5M --technology fm --decode --once)
-if [ "$fm" != "$fm2" ]; then
-    fail "fm_rds_tsf decoded differently the second time"
-fi
-report "run twice" "identical output"
-}
-check_fm
-
 printf '  LTE decode\n'
 check_lte() {
 have testfiles/lte_b20_pci28.bin || return 0
@@ -402,7 +515,8 @@ check_nr() {
     cut=$(mktemp -d)
     head -c 5242880 "$weak" >"$cut/cut.bin"
     cp "${weak%.bin}.json" "$cut/cut.json"
-    out=$(run headless --nr-scan 78 --file "$cut/cut.bin" --frequency 3729M)
+    out=$(run_again headless --nr-scan 78 --file "$cut/cut.bin" \
+              --frequency 3729M)
     if printf '%s\n' "$out" | grep -q '^cell 8004 3727200000 652 .* unasked$'; then
         report "nr_n78_weak_cell.bin" "and is unasked, not dropped, cut short"
     else
@@ -410,7 +524,8 @@ check_nr() {
     fi
     checked
     head -c 1048576 "$weak" >"$cut/cut.bin"
-    if run headless --nr-scan 78 --file "$cut/cut.bin" --frequency 3729M >/dev/null 2>&1; then
+    if run_again headless --nr-scan 78 --file "$cut/cut.bin" \
+           --frequency 3729M >/dev/null 2>&1; then
         fail "a capture too short for a look was reported as searched"
     else
         report "nr_n78_weak_cell.bin" "refused when shorter than a look"
@@ -502,6 +617,56 @@ else
 fi
 rm -rf "$cut"
 fi
+}
+
+# Everything else with a capture of its own, and the recording.
+group_others() {
+# FM broadcast and RDS. The whole chain in one command: discriminator, pilot,
+# subcarrier, block code, group parser. Two facts are asserted rather than one,
+# because a name alone could come from a decoder with its differential the
+# wrong way round -- the programme type lives in a different block of every
+# group and has nothing to do with the name, and TSF is a news station.
+printf '  FM RDS decode\n'
+check_fm() {
+have testfiles/fm_rds_tsf.bin || return 0
+checked
+fm=$(run headless --file testfiles/fm_rds_tsf.bin --sample-rate 2048000 \
+         --frequency 89.5M --technology fm --decode --once)
+if ! printf '%s\n' "$fm" | grep -q "^FM   station 0x8343"; then
+    fail "fm_rds_tsf did not identify TSF; got: $(printf '%s\n' "$fm" |
+         grep '^FM ' | head -1)"
+fi
+checked
+if ! printf '%s\n' "$fm" | grep -q '^RDS  " TSF    "'; then
+    fail "fm_rds_tsf did not name the station; got: $(printf '%s\n' "$fm" |
+         grep '^RDS ' | head -1)"
+fi
+checked
+if ! printf '%s\n' "$fm" | grep -q "news, carries traffic announcements"; then
+    fail "fm_rds_tsf did not read the programme type; got: $(
+         printf '%s\n' "$fm" | grep '^RDS ' | head -1)"
+fi
+# And it says which frequency it read the station at, which is how a capture
+# tuned somewhere other than its sidecar claims would show up. The last one
+# was tuned 100 kHz off the station for three days without anything noticing.
+checked
+if ! printf '%s\n' "$fm" | grep -q "^FM   station 0x8343  89.500 MHz"; then
+    fail "fm_rds_tsf is not tuned to the station; got: $(printf '%s\n' "$fm" |
+         grep '^FM ' | head -1)"
+fi
+report "fm_rds_tsf.bin" "station 0x8343 at 89.500, TSF, news"
+
+# And the same capture twice gives the same answer, which a chain carrying
+# state across blocks is the natural place to lose.
+checked
+fm2=$(run_again headless --file testfiles/fm_rds_tsf.bin \
+          --sample-rate 2048000 --frequency 89.5M --technology fm --decode --once)
+if [ "$fm" != "$fm2" ]; then
+    fail "fm_rds_tsf decoded differently the second time"
+fi
+report "run twice" "identical output"
+}
+check_fm
 
 # --- WiFi: the networks on a channel ---------------------------------------
 # What the networks are called is in the sidecar. It is compared and never
@@ -551,7 +716,7 @@ fi
 # --- TETRA: whose network is this -----------------------------------------
 printf '  TETRA decode\n'
 decode_tetra() {
-    run headless --file "$1" --technology tetra --sample-rate 2000000 \
+    "$1" headless --file "$2" --technology tetra --sample-rate 2000000 \
         --decode --once
 }
 
@@ -567,7 +732,7 @@ for pair in "tetra_cc17.bin:17:4375" "tetra_cc32.bin:32:4658"; do
     la=${rest#*:}
     have "testfiles/$file" || continue
     checked
-    tetra=$(decode_tetra "testfiles/$file")
+    tetra=$(decode_tetra run "testfiles/$file")
     line=$(printf '%s\n' "$tetra" | grep "^TETRA  MCC" | head -1)
     if [ -z "$line" ]; then
         fail "$file decoded no TETRA identity at all"
@@ -584,8 +749,8 @@ done
 # that varies between runs is a bug rather than the air.
 if have testfiles/tetra_cc17.bin; then
 checked
-if [ "$(decode_tetra testfiles/tetra_cc17.bin)" != \
-     "$(decode_tetra testfiles/tetra_cc17.bin)" ]; then
+if [ "$(decode_tetra run testfiles/tetra_cc17.bin)" != \
+     "$(decode_tetra run_again testfiles/tetra_cc17.bin)" ]; then
     fail "the same TETRA capture decoded differently the second time"
 else
     report "run twice" "identical output"
@@ -595,12 +760,12 @@ fi
 # --- ADS-B: frames, and a position that needed two of them ----------------
 printf '  Mode S decode\n'
 decode_adsb() {
-    run headless --file testfiles/adsb_cpr_pair.bin --technology adsb \
+    "$1" headless --file testfiles/adsb_cpr_pair.bin --technology adsb \
         --decode --once
 }
 if have testfiles/adsb_cpr_pair.bin; then
 checked
-adsb=$(decode_adsb)
+adsb=$(decode_adsb run)
 frames=$(printf '%s\n' "$adsb" | grep -cE "^[0-9][0-9]:[0-9][0-9]:[0-9][0-9] ")
 positions=$(printf '%s\n' "$adsb" | grep -c "lat ")
 if [ "$frames" -lt 5 ]; then
@@ -618,7 +783,7 @@ fi
 # count fell from 6 to 1 on a busy machine. Every assertion above is worthless
 # if this one fails -- they would pass or fail with the machine's load.
 checked
-again=$(decode_adsb | grep -cE "^[0-9][0-9]:[0-9][0-9]:[0-9][0-9] ")
+again=$(decode_adsb run_again | grep -cE "^[0-9][0-9]:[0-9][0-9]:[0-9][0-9] ")
 if [ "$again" -ne "$frames" ]; then
     fail "the same capture decoded $frames frames and then $again: headless
           playback is dropping blocks, so no count here means anything"
@@ -627,118 +792,7 @@ else
 fi
 fi
 
-# --- Past the SCH: what the cell is saying --------------------------------
-#
-# The SCH gives a cell's identity code and its clock. One layer further, the
-# BCCH says which network it belongs to. Nothing here needs ground truth: the
-# Fire code is 40 parity bits over 184, so a block that passes is right or is a
-# one-in-a-million-million accident -- and MCC 268 is Portugal, where the
-# capture was recorded.
-printf '  Broadcast\n'
-broadcast() {
-    run headless --file testfiles/gsm_arfcn_69.bin --arfcn 69 --decode --once
-}
-if have testfiles/gsm_arfcn_69.bin; then
-checked
-bcch=$(broadcast | grep "^BCCH ")
-blocks=$(printf '%s\n' "$bcch" | grep -c "^BCCH ")
-if [ "$blocks" -lt 3 ]; then
-    fail "ARFCN 69 gave $blocks broadcast blocks, expected several"
-elif ! printf '%s\n' "$bcch" | grep -q "MCC 268 MNC 03"; then
-    fail "the network came back as something other than MCC 268 MNC 03; the
-          capture was recorded in Portugal and 40 parity bits stand behind it"
-elif ! printf '%s\n' "$bcch" | grep -q "System Information 3 .*LAC 4010  CI 5131"; then
-    fail "System Information 3 did not report LAC 4010 and Cell Identity 5131"
-else
-    report "gsm_arfcn_69.bin" "$blocks blocks, MCC 268 MNC 03, CI 5131"
-fi
-
-# The cell's own neighbour list names ARFCN 73 -- which is the other capture in
-# testfiles/, recorded from that neighbour. Two independent recordings agreeing
-# about the shape of the network is worth more than either alone.
-checked
-if ! printf '%s\n' "$bcch" | grep "System Information 2 " | grep -qw 73; then
-    fail "System Information 2 did not list ARFCN 73 among the neighbours"
-else
-    report "neighbour list" "names ARFCN 73, the other capture"
-fi
-
-# The same capture, the same messages. A decode that varies is a decode that
-# cannot be diffed against yesterday.
-checked
-if [ "$(broadcast | grep '^BCCH ')" != "$bcch" ]; then
-    fail "the same capture broadcast differently the second time"
-else
-    report "run twice" "identical messages"
-fi
-fi
-
-# A second cell, recorded a year after the first two and from a different
-# operator. Its BCC is 6 where ARFCN 69's is 3, so the bursts are found by a
-# different training sequence -- which is what says the demodulator generalises
-# rather than fitting the one cell it was written against.
-if have testfiles/gsm_arfcn_113.bin; then
-checked
-other=$(run headless --file testfiles/gsm_arfcn_113.bin --arfcn 113 --decode \
-            --once | grep "^BCCH ")
-if ! printf '%s\n' "$other" | grep -q "MCC 268 MNC 06 .*LAC 8420  CI 16134"; then
-    fail "ARFCN 113 did not report MCC 268 MNC 06, LAC 8420, Cell 16134"
-else
-    report "gsm_arfcn_113.bin" \
-        "$(printf '%s\n' "$other" | grep -c "^BCCH ") blocks, MNC 06, CI 16134"
-fi
-fi
-
-# --- The survey, read by a program rather than clicked at -----------------
-#
-# The survey was the one view with no way in from a script: an agent could
-# check its arithmetic but not the thing that matters -- given this signal,
-# does it report the right candidates? A capture holds one tuning, so the
-# survey of it is one step, and the answer is the same every run.
 printf '  Survey\n'
-survey_gsm() {
-    run headless --file testfiles/gsm_arfcn_69.bin --frequency 948.4M \
-        --survey --once
-}
-if have testfiles/gsm_arfcn_69.bin; then
-checked
-survey=$(survey_gsm)
-candidates=$(printf '%s\n' "$survey" | grep -c "^candidate ")
-carriers=$(printf '%s\n' "$survey" | sed -n 's/^survey carriers \([0-9]*\)$/\1/p')
-centre=$(printf '%s\n' "$survey" | grep "^candidate " | head -1 | cut -d' ' -f5)
-
-# ARFCN 69's own carrier, and ARFCN 63 beside it. 63 is really there -- the
-# cell's System Information 2, decoded from this same capture by an entirely
-# different chain, lists it among its neighbours -- and until the extent walk
-# was bounded the survey could not report it: a maximum with no -20 dB point of
-# its own ran to the ends of the array and was left with no measurable floor.
-# Two subsystems agreeing on a channel is corroboration a survey cannot give
-# itself, which is why it is asserted here (.scratch/survey-extent/).
-if [ "$candidates" -lt 1 ]; then
-    fail "the GSM capture surveyed to no candidates at all"
-elif [ "${carriers:-0}" -lt 1 ]; then
-    fail "ARFCN 69's carrier came back as ${carriers:-no} carriers"
-elif [ "$centre" -lt 948700000 ] || [ "$centre" -gt 948900000 ]; then
-    fail "the measured centre $centre Hz is not ARFCN 69's 948.8 MHz"
-elif ! printf '%s\n' "$survey" | grep -q "GSM 900 / LTE B8 downlink"; then
-    fail "the survey did not look the carrier up in the band plan"
-elif ! printf '%s\n' "$survey" | grep -qE "^candidate 9476[0-9]{5} "; then
-    fail "ARFCN 63 at 947.63 MHz is not reported; the extent walk lost it"
-else
-    report "gsm_arfcn_69.bin" \
-        "$candidates candidates incl. ARFCN 63, centre $centre Hz"
-fi
-
-# Byte for byte the same, twice. A survey an agent cannot diff against
-# yesterday's is a survey it cannot use to notice anything.
-checked
-if [ "$(survey_gsm)" != "$survey" ]; then
-    fail "the same capture surveyed differently the second time"
-else
-    report "run twice" "identical output"
-fi
-fi
-
 # A Mode S capture surveys to its carrier, and the reason it did not is worth
 # keeping. "Mode S is pulses: there is no carrier standing above anything" was
 # false -- a train of pulses is amplitude modulation on a carrier -- but the
@@ -767,7 +821,7 @@ printf '  Recording\n'
 if have testfiles/adsb_cpr_pair.bin; then
 checked
 before=$(ls captures/ 2>/dev/null | wc -l)
-run headless --file testfiles/adsb_cpr_pair.bin --record-seconds 1 \
+run_again headless --file testfiles/adsb_cpr_pair.bin --record-seconds 1 \
     --technology adsb >/dev/null
 recorded=$(ls -t captures/*.bin 2>/dev/null | head -1)
 sidecar=${recorded%.bin}.json
@@ -792,9 +846,20 @@ else
 fi
 fi
 
-# --- The flags that reach those paths -------------------------------------
-#
 # check-options proves the parser; this proves the program acts on it.
+printf '  Flags\n'
+if have testfiles/adsb_cpr_pair.bin; then
+checked
+if ! decode_adsb run | grep -q "End of capture."; then
+    fail "--once did not stop at the end of the capture"
+else
+    report "--once" "stops at the end"
+fi
+fi
+}
+
+# The captures again, in 16 bits.
+group_container() {
 # --- A wider container: the same answers, and the same cost ---------------
 #
 # `.scratch/device-model/issues/01-a-format-change-moves-no-answer.md` asked
@@ -900,7 +965,10 @@ has halved again"
 
 printf '  A wider container\n'
 check_wide_container
+}
 
+# The SRD remote control, which is the longest single run, and the commands.
+group_remote() {
 # --- Who is looking ---------------------------------------------------------
 #
 # A bare run serves the Viewer (ADR-0029), and what went with the desktop
@@ -973,30 +1041,16 @@ check_srd_remote_control() {
 }
 
 check_srd_remote_control
+}
 
-printf '  Flags\n'
-if have testfiles/adsb_cpr_pair.bin; then
-checked
-if ! run headless --file testfiles/adsb_cpr_pair.bin --technology adsb \
-        --decode --once | grep -q "End of capture."; then
-    fail "--once did not stop at the end of the capture"
-else
-    report "--once" "stops at the end"
-fi
-fi
-
-if have testfiles/gsm_arfcn_73.bin; then
-checked
-quiet=$(run headless --file testfiles/gsm_arfcn_73.bin --arfcn 73 --decode \
-            --once --gsm-features none | grep -c "^SCH ")
-loud=$(run headless --file testfiles/gsm_arfcn_73.bin --arfcn 73 --decode \
-           --once --gsm-features filter,finecfo,trellis | grep -c "^SCH ")
-if [ "$loud" -le "$quiet" ]; then
-    fail "the SCH refinements decoded $loud bursts against $quiet without them"
-else
-    report "--gsm-features" "$loud bursts against $quiet without them"
-fi
-fi
+[ $# -ne 0 ] || set -- gsm cells others container remote
+what="assembled program: $*"
+for group in "$@"; do
+    case $group in
+    gsm|cells|others|container|remote) "group_$group" ;;
+    *) fail "no group called $group" ;;
+    esac
+done
 
 if [ -n "${CHECK_TALLY:-}" ]; then
     printf '%d %d\n' "$checks" "$failures" >> "$CHECK_TALLY"
@@ -1011,8 +1065,8 @@ else
     tail=""
 fi
 if [ "$failures" -ne 0 ]; then
-    printf '  %-34s %4d checks   %d FAILED%s\n' "assembled program" "$checks" \
+    printf '  %-34s %4d checks   %d FAILED%s\n' "$what" "$checks" \
         "$failures" "$tail" >&2
     exit 1
 fi
-printf '  %-56s %4d checks   ok%s\n' "assembled program" "$checks" "$tail"
+printf '  %-56s %4d checks   ok%s\n' "$what" "$checks" "$tail"
