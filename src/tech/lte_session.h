@@ -6,6 +6,7 @@
 
 #include "tech/lte_dsp.h"
 #include "tech/lte_hold.h"
+#include "tech/lte_measure.h"
 #include "tech/lte_mib.h"
 #include "tech/lte_remove.h"
 #include "tech/lte_stats.h"
@@ -94,17 +95,9 @@ struct lte_session {
     int cell_valid;
     double cell_time;
 
-    /* 36.214's reference-signal measurements for the cell above, filled in the
-       same block it was found, so the level always belongs to the identity
-       beside it. Where another cell of the carrier sends its references on
-       the same elements it is lte_own_reference_power's. dBFS rather than dBm
-       -- see struct lte_reference_power. */
-    struct lte_reference_power power;
-    int power_valid;
-    float port_coherence[LTE_PORT_COUNT];
-    int port_coherence_valid;
-    struct lte_channel_shape shape;
-    int shape_valid;
+    /* Of the cell above, from the block it was found in, so the level always
+       belongs to the identity beside it. */
+    struct lte_measured measured;
 
     /* What each measurement has done since this cell was found. Cleared when
        the identity changes -- see lte_stats.h, where the reset is load-bearing

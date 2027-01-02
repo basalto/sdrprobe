@@ -337,10 +337,10 @@ void lte_view_model_build(const struct lte_view *lte,
         memcpy(out->element_i, t->element_i, sizeof(out->element_i));
         memcpy(out->element_q, t->element_q, sizeof(out->element_q));
     }
-    out->port_coherence_valid = lte->session.port_coherence_valid;
-    if (lte->session.port_coherence_valid) {
+    out->port_coherence_valid = lte->session.measured.ports_valid;
+    if (lte->session.measured.ports_valid) {
         out->port_count = LTE_PORT_COUNT;
-        memcpy(out->port_coherence, lte->session.port_coherence,
+        memcpy(out->port_coherence, lte->session.measured.coherence,
                sizeof(out->port_coherence));
     }
 }

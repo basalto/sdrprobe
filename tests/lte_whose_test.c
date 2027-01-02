@@ -419,14 +419,14 @@ static void test_a_scan_takes_the_charts_with_the_cell(void) {
     for (way = 0; way < 2; way++) {
         begin(band, 1);
         s->cell_valid = s->mib_valid = 1;
-        s->port_coherence_valid = app.lte.trace.valid = 1;
+        s->measured.ports_valid = app.lte.trace.valid = 1;
         if (way == 0)
             lte_scan_begin(&app, 20, LTE_SCAN_FOR_OPERATORS, clock_now);
         else
             lte_choose_band(&app, 0);
         check_int("the cell is gone", s->cell_valid || s->mib_valid, 0);
         check_int("its search with it", app.lte.trace.valid, 0);
-        check_int("and its antennas", s->port_coherence_valid, 0);
+        check_int("and its antennas", s->measured.ports_valid, 0);
         scan_stop(&app);
     }
 }

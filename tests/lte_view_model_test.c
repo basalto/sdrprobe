@@ -432,8 +432,8 @@ static void test_the_analysis_charts_are_carried(void) {
         lte.trace.element_i[i] = 1.0f;
         lte.trace.element_q[i] = -1.0f;
     }
-    lte.session.port_coherence_valid = 1;
-    for (i = 0; i < LTE_PORT_COUNT; i++) lte.session.port_coherence[i] = 0.5f;
+    lte.session.measured.ports_valid = 1;
+    for (i = 0; i < LTE_PORT_COUNT; i++) lte.session.measured.coherence[i] = 0.5f;
 
     m = build(796000000u);
 

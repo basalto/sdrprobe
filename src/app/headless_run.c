@@ -502,17 +502,17 @@ static void print_chain_block(const struct lte_chain_run *run,
                n->mib_decoded ? "yes" : "no",
                n->held ? "hold" : "search");
     }
-    if (r->have_shape)
+    if (r->measured.shape_valid)
         printf("chain %lu channel delay_ns %.0f spread_ns %.0f "
-               "drift_hz %.0f\n", run->blocks, (double)r->shape.delay_ns,
-               (double)r->shape.delay_spread_ns,
-               (double)r->shape.drift_hz);
-    if (r->have_power)
+               "drift_hz %.0f\n", run->blocks, (double)r->measured.shape.delay_ns,
+               (double)r->measured.shape.delay_spread_ns,
+               (double)r->measured.shape.drift_hz);
+    if (r->measured.power_valid)
         printf("chain %lu power rsrp_dbfs %.1f rssi_dbfs %.1f "
                "rsrq_db %.1f sinr_db %.1f blocks %d\n", run->blocks,
-               (double)r->power.rsrp_dbfs, (double)r->power.rssi_dbfs,
-               (double)r->power.rsrq_db, (double)r->power.sinr_db,
-               r->power.resource_blocks);
+               (double)r->measured.power.rsrp_dbfs, (double)r->measured.power.rssi_dbfs,
+               (double)r->measured.power.rsrq_db, (double)r->measured.power.sinr_db,
+               r->measured.power.resource_blocks);
     if (r->have_mib) {
         /* The resource as the standard names it -- 1/6, 1/2, 1, 2 --
            not the raw count of sixths, which reads as a different

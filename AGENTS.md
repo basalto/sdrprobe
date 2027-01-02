@@ -442,6 +442,9 @@ C sources and headers live in `src/`; hardware-free DSP test sources live in
   broadcast has been read, found again in later blocks at the place they
   have to be; and the rule for believing a message, one per identity.
   `--lte-chain` says `from hold` or `from search` on each cell's line.
+- `src/tech/lte_measure.{c,h}` — what one LTE cell measures to in one block, for
+  the LTE view and for `--lte-chain`: its level, allowing for another cell on the
+  same reference positions, its antennas, its channel, and the run's statistics.
 - `src/tech/lte_remove.h` / `src/tech/lte_remove.c` — a cell that has been read,
   taken out of the samples, and the cells under it. For the band scan's second
   looks and its last pass, and once a second in `lte_session`. On the wide

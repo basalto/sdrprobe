@@ -184,7 +184,7 @@ void scan_stop(struct app *app) {
 static void drop_cell(struct app *app) {
     app->lte.session.cell_valid = 0;
     app->lte.session.mib_valid = 0;
-    app->lte.session.port_coherence_valid = 0;
+    app->lte.session.measured.ports_valid = 0;
     memset(&app->lte.trace, 0, sizeof(app->lte.trace));
 }
 

@@ -1543,7 +1543,11 @@ Tabs are presentation only, not the boundary (ADR-0010, ADR-0021).
   the ticket says why — it latches one cell for a view at 68.3 ms a block,
   where this pays for a multi-cell search and up to three broadcast attempts
   per identity, so sharing would need a mode flag and would put the
-  multi-cell cost in the interactive path.
+  multi-cell cost in the interactive path. **What one cell measures to is
+  shared**, in `src/tech/lte_measure.{c,h}`: the level, antennas, channel and
+  run statistics. Until 0.95.8 this walk took the plain reference power where
+  another cell sends its references on the same elements, and read up to 3.2 dB
+  from the view. It allows for that only once it has read the other cell itself.
 - `src/lte_mib.{c,h}` — one layer further, Decoder side: 480 soft bits →
   descramble (four offsets, since one transmission does not say which quarter
   of the 40 ms period it is) → rate dematch → tail-biting rate-1/3 Viterbi →

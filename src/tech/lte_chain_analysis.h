@@ -5,6 +5,7 @@
 
 #include "tech/lte_confirm.h"
 #include "tech/lte_dsp.h"
+#include "tech/lte_measure.h"
 #include "tech/lte_mib.h"
 #include "tech/lte_session.h"
 #include "tech/lte_sib1_session.h"
@@ -27,9 +28,8 @@
  * files, stdout or any private `lte_dsp.c` symbol; it takes centred I/Q and
  * returns measured facts, and each adapter formats them. It composes the
  * existing public modules and changes none of their arithmetic:
- * `lte_cell_search_all`, `lte_cell_search`, `lte_reference_power`,
- * `lte_channel_shape`, `lte_port_coherence`, `lte_pbch_soft_bits`,
- * `lte_mib_decode`, `lte_hold`, `lte_confirm` and `lte_stats`.
+ * `lte_cell_search_all`, `lte_measure`, `lte_broadcast_read`, `lte_hold`,
+ * `lte_confirm` and `lte_stats`.
  *
  * **It is not a chain interface for GSM, TETRA, FM or ADS-B.** ADR-0023 asks
  * technology modules to share dependency and testability constraints, not one
@@ -113,13 +113,7 @@ struct lte_chain_result {
     struct lte_chain_neighbour neighbour[LTE_CHAIN_CELLS];
     int neighbour_count;
 
-    int have_shape;
-    struct lte_channel_shape shape;
-    int have_power;
-    struct lte_reference_power power;
-    int have_ports;
-    int port_count;
-    float coherence[LTE_PORT_COUNT];
+    struct lte_measured measured;       /* of the primary */
 
     int have_mib;
     /* Which combining hypothesis read it: one of `lte_session_port_hypotheses`
