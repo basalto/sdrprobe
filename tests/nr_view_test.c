@@ -52,7 +52,7 @@ void ring_follow_tuning(struct app *a) {
                       "", "");
 }
 
-int retune_receiver_at_rate(struct app *a, uint32_t frequency, uint32_t rate,
+int retune_receiver_at_rate(struct app *a, hertz frequency, uint32_t rate,
                             double ppm) {
     (void)ppm;
     retunes++;
@@ -67,7 +67,7 @@ int retune_receiver_at_rate(struct app *a, uint32_t frequency, uint32_t rate,
     return 0;
 }
 
-int retune_receiver(struct app *a, uint32_t frequency, double ppm) {
+int retune_receiver(struct app *a, hertz frequency, double ppm) {
     return retune_receiver_at_rate(a, frequency, a->applied.sample_rate_hz,
                                    ppm);
 }

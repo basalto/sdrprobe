@@ -20,7 +20,7 @@
 
 /* What is on the air at one frequency. */
 struct carrier {
-    uint32_t hz;
+    hertz hz;
     int pci;
     int appears_at;         /* the first look that finds it */
     int broadcast;          /* its broadcast reads */
@@ -47,7 +47,7 @@ void debug_log_write(const char *keyword, const char *fmt, ...) {
 /* How long the tuner takes to move. */
 static double a_move_takes;
 
-int retune_receiver_at_rate(struct app *a, uint32_t frequency, uint32_t rate,
+int retune_receiver_at_rate(struct app *a, hertz frequency, uint32_t rate,
                             double ppm) {
     (void)ppm;
     if (frequency == refuse_at)
@@ -65,7 +65,7 @@ int retune_receiver_at_rate(struct app *a, uint32_t frequency, uint32_t rate,
     return 0;
 }
 
-int retune_receiver(struct app *a, uint32_t frequency, double ppm) {
+int retune_receiver(struct app *a, hertz frequency, double ppm) {
     return retune_receiver_at_rate(a, frequency, a->applied.sample_rate_hz,
                                    ppm);
 }
@@ -171,7 +171,7 @@ const struct lte_band *lte_band_for_number(int number) {
     return number == 20 ? &BAND : NULL;
 }
 
-int lte_earfcn_downlink_hz(unsigned int earfcn, uint32_t *frequency_hz) {
+int lte_earfcn_downlink_hz(unsigned int earfcn, hertz *frequency_hz) {
     *frequency_hz = 796000000u + (earfcn - 6200) * 100000u;
     return 1;
 }
@@ -187,7 +187,7 @@ size_t lte_narrow_add(struct lte_narrow_run *run,
     (void)run; (void)in;
     return 0;
 }
-void lte_session_pick(struct lte_session *s, uint32_t carrier_hz, int pci) {
+void lte_session_pick(struct lte_session *s, hertz carrier_hz, int pci) {
     (void)s; (void)carrier_hz;
     picked_pci = pci;
 }

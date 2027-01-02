@@ -273,7 +273,7 @@ def decode_binary(payload):
 
     Types 3, 4 and 6 (survey_spectrum, ticket 07; fm_spectrum, ticket 14's
     Phase 4; fm_audio_spectrum, the FM analysis charts) share a wider header
-    than the base types -- `lower_hz`/`upper_hz` at offsets 20/24 before the
+    than the base types -- `lower_hz`/`upper_hz` at offsets 20/28 before the
     one float32 array, rather than starting the array at 20 -- because neither
     array sits on the receiver's own frequency grid, so a bin index means
     nothing without the range beside it (viewer_message.h's own comment on
@@ -295,11 +295,11 @@ def decode_binary(payload):
                 "tuning_generation": generation, "timestamp_ms": timestamp_ms,
                 "bins": bins, "rate_hz": rate}
     if mtype in RANGE_HEADER_TYPES:
-        header_len = 28
+        header_len = 36
         array_count = 1
         if len(payload) < header_len:
             raise ValueError(f"binary message too short: {len(payload)} bytes")
-        lower_hz, upper_hz = struct.unpack_from("<II", payload, 20)
+        lower_hz, upper_hz = struct.unpack_from("<QQ", payload, 20)
     else:
         header_len = 20
         # Two arrays for the spectrum (average then peak) and for the

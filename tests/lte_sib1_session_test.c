@@ -103,7 +103,7 @@ static void set_answer(int result, enum lte_sib1_status status, int parse) {
 }
 
 /* One block of the narrow chain: a cell, and its broadcast when prb is not 0. */
-static void observe_at(struct lte_sib1_session *s, uint32_t hz, int pci,
+static void observe_at(struct lte_sib1_session *s, hertz hz, int pci,
                        double offset, int prb) {
     struct lte_cell cell;
     struct lte_mib mib;

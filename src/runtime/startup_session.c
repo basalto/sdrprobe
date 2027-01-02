@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "core/hertz.h"
 #include "core/sdr_dsp.h"
 #include "tech/lte_mib.h"
 #include "tech/lte_session.h"
@@ -73,7 +74,7 @@ static void event_clear(struct startup_session_event *out) {
 /* Ask the adapter for a tuning, and stop believing blocks until it reports
    back. Every step in this file goes through here, so there is one place the
    settle rule can be got wrong. */
-static void want_tuning(struct startup_session *s, uint32_t hz, uint32_t rate,
+static void want_tuning(struct startup_session *s, hertz hz, uint32_t rate,
                         struct startup_session_event *out) {
     s->want_hz = hz;
     s->want_rate_hz = rate;
@@ -123,7 +124,7 @@ static void keep_first_reference(struct startup_session *s) {
 
 static void measure_gsm_begin(struct startup_session *s,
                               struct startup_session_event *out, double now) {
-    uint32_t channel_hz = 0;
+    hertz channel_hz = 0;
 
     if (s->arfcn < 1 || s->arfcn > SCAN_ARFCN_LAST ||
         !gsm_downlink_hz((unsigned int)s->arfcn, &channel_hz)) {
@@ -168,7 +169,7 @@ static void measure_gsm_begin(struct startup_session *s,
  */
 static void verify_gsm_begin(struct startup_session *s,
                              struct startup_session_event *out, double now) {
-    uint32_t channel_hz = 0;
+    hertz channel_hz = 0;
 
     s->arfcn = scan_select_bcch(s->gsm.power, s->gsm.bcch_conf);
     if (s->arfcn <= 0 ||
@@ -416,7 +417,7 @@ static void confirm_tone_tick(struct startup_session *s,
         /* Move the receiver. The channel stays inside the span: the carrier
            sits 400 kHz off centre to begin with, so 200 kHz either way keeps
            it clear of both DC and the edge. */
-        want_tuning(s, (uint32_t)(block->centre_hz + STARTUP_TONE_SHIFT_HZ), 0,
+        want_tuning(s, hertz_of(block->centre_hz + STARTUP_TONE_SHIFT_HZ), 0,
                     out);
         return;
     }
@@ -449,7 +450,7 @@ static void confirm_tone_tick(struct startup_session *s,
 
 static void measure_lte_begin(struct startup_session *s,
                               struct startup_session_event *out, double now) {
-    uint32_t carrier = 0;
+    hertz carrier = 0;
 
     if (!lte_earfcn_downlink_hz(s->earfcn, &carrier)) {
         finish(s, STARTUP_FAILED, STARTUP_REASON_NO_CELL, out);
@@ -966,7 +967,7 @@ void startup_session_retuned(struct startup_session *s, double now) {
         s->measure_started_at = now;
 }
 
-void startup_session_retune_failed(struct startup_session *s, uint32_t hz,
+void startup_session_retune_failed(struct startup_session *s, hertz hz,
                                    const char *why,
                                    struct startup_session_event *out) {
     event_clear(out);

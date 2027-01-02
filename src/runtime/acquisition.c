@@ -2,6 +2,7 @@
 
 #include "runtime/acquisition.h"
 #include "core/capture_sidecar.h"
+#include "core/hertz.h"
 
 #include <errno.h>
 #include <math.h>
@@ -39,7 +40,8 @@ static void record_write_sidecar(struct acquisition *acq, double seconds) {
             device_format_bytes_per_pair(acq->record_format));
     if (acq->record_technology[0])
         fprintf(f, "  \"technology\": \"%s\",\n", acq->record_technology);
-    fprintf(f, "  \"center_frequency_hz\": %u,\n", acq->record_frequency_hz);
+    fprintf(f, "  \"center_frequency_hz\": %" PRIhertz ",\n",
+            acq->record_frequency_hz);
     fprintf(f, "  \"sample_rate_hz\": %u,\n", acq->record_sample_rate);
     /* The gain is written in the device's own unit: an RTL tuner's tenths of a
        dB, or an AD9361's gain-table index -- calling an index "gain_db" was a

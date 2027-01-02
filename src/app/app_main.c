@@ -12,6 +12,7 @@
 #include <sys/stat.h>
 #include <time.h>
 
+#include "core/hertz.h"
 #include "runtime/app.h"
 #include "runtime/config.h"
 #include "runtime/debug_log.h"
@@ -123,7 +124,7 @@ int main(int argc, char **argv) {
        carrier sits inside the span rather than on its DC spike, which is what
        the GSM view does when a channel is clicked. */
     if (options.arfcn) {
-        uint32_t channel_hz;
+        hertz channel_hz;
         if (!gsm_downlink_hz((unsigned int)options.arfcn, &channel_hz)) {
             fprintf(stderr, "ARFCN %d is not a GSM 900 downlink channel.\n",
                     options.arfcn);
@@ -139,7 +140,7 @@ int main(int argc, char **argv) {
      * either side of it.
      */
     if (options.earfcn) {
-        uint32_t carrier_hz;
+        hertz carrier_hz;
         if (!lte_earfcn_downlink_hz((unsigned int)options.earfcn,
                                     &carrier_hz)) {
             fprintf(stderr, "EARFCN %d is not an LTE downlink channel this "

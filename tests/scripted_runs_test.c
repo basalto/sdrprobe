@@ -483,7 +483,7 @@ static void test_every_decode_view_gives_the_receiver_back(void) {
                       other);
             check_msg(app.applied.frequency_hz == 100000000 &&
                           app.applied.sample_rate_hz == 2000000,
-                      "%d then %d: leaves it at %u, %u\n", kind, other,
+                      "%d then %d: leaves it at %" PRIhertz ", %u\n", kind, other,
                       app.applied.frequency_hz, app.applied.sample_rate_hz);
             unplug();
         }

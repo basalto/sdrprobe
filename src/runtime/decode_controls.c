@@ -9,6 +9,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "core/hertz.h"
 #include "model/receiver_view_model.h"
 #include "runtime/app.h"
 #include "runtime/runtime.h"
@@ -46,7 +47,7 @@ static int refused(const struct app *app, char *error, size_t cap) {
     return -1;
 }
 
-int command_tune(struct app *app, uint32_t hz, char *error, size_t cap) {
+int command_tune(struct app *app, hertz hz, char *error, size_t cap) {
     /* A cell being read has the wide rate, and nobody can be told to stop it. */
     if (!lte_scan_session_running(&app->lte.scan))
         lte_sib1_give_back(app);
@@ -60,7 +61,7 @@ int command_tune(struct app *app, uint32_t hz, char *error, size_t cap) {
                ? refused(app, error, cap) : 0;
 }
 
-int decode_fm_tune(struct app *app, uint32_t hz, char *error, size_t cap) {
+int decode_fm_tune(struct app *app, hertz hz, char *error, size_t cap) {
     if (!view_has_receiver(app, DECODE_FM, "FM", error, cap))
         return -1;
     if (!fm_typed_in_range((double)hz)) {
@@ -84,7 +85,7 @@ int decode_fm_scan(struct app *app, char *error, size_t cap) {
     return 0;
 }
 
-int decode_srd_tune(struct app *app, uint32_t hz, char *error, size_t cap) {
+int decode_srd_tune(struct app *app, hertz hz, char *error, size_t cap) {
     if (!view_has_receiver(app, DECODE_SRD, "SRD", error, cap))
         return -1;
     if ((double)hz < app->device.tune_lower_hz ||
@@ -288,7 +289,7 @@ int decode_nr_cell(struct app *app, int entry, char *error, size_t cap) {
     return -1;
 }
 
-int decode_nr_at(struct app *app, uint32_t hz, double now, char *error,
+int decode_nr_at(struct app *app, hertz hz, double now, char *error,
                  size_t cap) {
     int bands[NR_BANDS_MAX], gscn = 0, count;
     const struct nr_band *band = nr_band_holding((double)hz, &gscn);

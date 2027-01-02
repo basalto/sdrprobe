@@ -105,7 +105,7 @@ struct fake_receiver {
     double centre_hz;
     double retune_lag;
     double retune_at;       /* when the pending retune reports, or 0 */
-    uint32_t pending_hz;
+    hertz pending_hz;
     int retunes;
     int refuse;             /* refuse every tuning */
     void (*fill)(struct startup_block *, double, int);
@@ -290,7 +290,7 @@ static void test_the_measured_correction_is_the_error_that_was_there(void) {
     memset(&rx, 0, sizeof(rx));
     s.phase = STARTUP_MEASURE_GSM;
     s.arfcn = arfcn;
-    s.expected_hz = (uint32_t)channel;
+    s.expected_hz = hertz_of(channel);
     s.applied_ppm = 0;
     s.tuned = 1;
     s.measure_budget = STARTUP_MEASURE_SECONDS;
@@ -493,7 +493,7 @@ static void test_a_measurement_does_not_believe_blocks_before_the_retune(void) {
     startup_session_reset(&s);
     s.phase = STARTUP_MEASURE_GSM;
     s.arfcn = arfcn;
-    s.expected_hz = (uint32_t)channel;
+    s.expected_hz = hertz_of(channel);
     s.tuned = 0;
     s.measure_budget = STARTUP_MEASURE_SECONDS;
     calibration_tracker_init(&s.track);
@@ -521,7 +521,7 @@ static void test_the_budget_names_the_clause_that_was_not_met(void) {
     startup_session_reset(&s);
     s.phase = STARTUP_MEASURE_GSM;
     s.arfcn = arfcn;
-    s.expected_hz = (uint32_t)channel;
+    s.expected_hz = hertz_of(channel);
     s.tuned = 1;
     s.measure_started_at = 0.0;
     s.measure_budget = 5.0;
@@ -688,7 +688,7 @@ static void test_a_block_is_measured_once(void) {
     startup_session_reset(&s);
     s.phase = STARTUP_MEASURE_GSM;
     s.arfcn = arfcn;
-    s.expected_hz = (uint32_t)channel;
+    s.expected_hz = hertz_of(channel);
     s.tuned = 1;
     s.measure_budget = STARTUP_MEASURE_SECONDS;
     calibration_tracker_init(&s.track);
@@ -1153,7 +1153,7 @@ static void run_tone_check(struct startup_session *s, int arfcn, int moving) {
 
     s->phase = STARTUP_CONFIRM_TONE;
     s->arfcn = arfcn;
-    s->expected_hz = (uint32_t)channel;
+    s->expected_hz = hertz_of(channel);
     s->tuned = 1;
 
     /* The first look, where the verification left the receiver. */
@@ -1244,7 +1244,7 @@ static void run_flawed_looks(struct startup_session *s, int stray_at,
     startup_session_reset(s);
     s->phase = STARTUP_CONFIRM_TONE;
     s->arfcn = 40;
-    s->expected_hz = (uint32_t)channel;
+    s->expected_hz = hertz_of(channel);
     s->tuned = 1;
     tone_look_with(s, centre, 40, -1, -1, 0.0);
     startup_session_retuned(s, 2.0);
@@ -1278,7 +1278,7 @@ static void test_a_tone_that_stops_is_given_up_on(void) {
     startup_session_reset(&s);
     s.phase = STARTUP_CONFIRM_TONE;
     s.arfcn = 40;
-    s.expected_hz = (uint32_t)(centre + 400000.0);
+    s.expected_hz = hertz_of(centre + 400000.0);
     s.tuned = 1;
     for (i = 0; i < STARTUP_TONE_LOOK_BLOCKS; i++) {
         check_int("still asking", s.phase, STARTUP_CONFIRM_TONE);

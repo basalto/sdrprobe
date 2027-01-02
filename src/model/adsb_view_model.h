@@ -3,6 +3,7 @@
 
 #include <stdint.h>
 
+#include "core/hertz.h"
 #include "tech/adsb_analysis.h"
 #include "tech/adsb_dsp.h"
 
@@ -64,7 +65,7 @@ struct adsb_view_model {
     int ready;
     enum adsb_readiness readiness;
     /* Where a frame is on a waterfall: the channel, whatever the tuning. */
-    uint32_t channel_hz;
+    hertz channel_hz;
 
     /* The run's totals, as the header prints them. */
     unsigned long long frames_total;
@@ -130,7 +131,7 @@ struct adsb_view;
  * S is belongs to the receiver, and this view only reports it.
  */
 void adsb_view_model_build(const struct adsb_view *adsb,
-                           uint32_t frequency_hz, uint32_t sample_rate_hz,
+                           hertz frequency_hz, uint32_t sample_rate_hz,
                            int receiver_mode, int have_samples,
                            struct adsb_view_model *out);
 

@@ -333,8 +333,14 @@ static void test_any_claim_can_be_busy(void) {
  * connect to a stack.
  */
 static void test_ppm_is_not_leased(void) {
+    struct a_frequency_and_a_rate {
+        hertz frequency;
+        uint32_t rate;
+    };
+
     check_size("a snapshot is a frequency and a rate, and nothing else",
-               sizeof(struct receiver_tuning), 2 * sizeof(uint32_t));
+               sizeof(struct receiver_tuning),
+               sizeof(struct a_frequency_and_a_rate));
 }
 
 int main(void) {

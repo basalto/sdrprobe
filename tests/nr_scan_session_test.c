@@ -94,7 +94,7 @@ static uint32_t look(struct nr_scan_heard *heard) {
     memset(&taken, 0, sizeof(taken));
     taken.i = taken.q = samples;
     taken.spacing_khz = 30;
-    taken.tuned_hz = (uint32_t)lround(centre_hz);
+    taken.tuned_hz = hertz_of(centre_hz);
     if (rate_hz == NR_WIDE_RATE_HZ)
         taken.wide_i = taken.wide_q = samples;
     nr_scan_session_look(&scan, &taken, heard);

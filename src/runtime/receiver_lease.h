@@ -34,6 +34,8 @@
 
 #include <stdint.h>
 
+#include "core/hertz.h"
+
 /* Two owners is the deepest any current path goes -- LTE then calibration,
    GSM then band scan, survey then confirmation. Four leaves room for the
    third level the checks exercise and for a fourth nobody has built, and
@@ -45,7 +47,7 @@
    records the rate it did not change, so returning restores a pair rather
    than half of one. */
 struct receiver_tuning {
-    uint32_t center_hz;
+    hertz center_hz;
     uint32_t sample_rate_hz;
 };
 

@@ -5,6 +5,7 @@
 #include <string.h>
 #include <time.h>
 
+#include "core/hertz.h"
 #include "runtime/app.h"
 #include "runtime/block_loop.h"
 #include "runtime/debug_log.h"
@@ -331,7 +332,7 @@ static void report_candidates(struct app *app) {
 static int survey_confirm_sweep(struct app *app) {
     struct survey_session *ss = &app->survey.session;
     struct survey_session_event event;
-    uint32_t home = app->applied.frequency_hz;
+    hertz home = app->applied.frequency_hz;
     int asked, result = 0;
 
     asked = survey_session_confirm_all(ss, monotonic_seconds(), &event);

@@ -78,7 +78,7 @@ static void test_defaults(void) {
 }
 
 static void test_frequency_spellings(void) {
-    uint32_t hz;
+    hertz hz;
 
     expect(parse_frequency("1090000000", &hz) >= 0 && hz == 1090000000U,
            "plain Hz did not parse");
@@ -90,6 +90,12 @@ static void test_frequency_spellings(void) {
            "a decimal megahertz did not parse");
     expect(parse_frequency("200k", &hz) >= 0 && hz == 200000U,
            "a lower-case suffix did not parse");
+    expect(parse_frequency("5240M", &hz) >= 0 && hz == 5240000000U,
+           "a frequency past 32 bits did not parse whole");
+    expect(parse_frequency("5240000001", &hz) >= 0 && hz == 5240000001U,
+           "nor to the hertz");
+    expect(parse_frequency("2000G", &hz) != 0,
+           "a frequency no receiver is near parsed");
     /* The rejections matter more: a mistyped frequency that parses tunes the
        receiver somewhere unintended and says nothing. */
     expect(parse_frequency("", &hz) != 0, "an empty frequency parsed");

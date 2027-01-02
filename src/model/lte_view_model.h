@@ -3,6 +3,7 @@
 
 #include <stdint.h>
 
+#include "core/hertz.h"
 #include "model/si_list.h"
 #include "tech/lte_dsp.h"       /* the trace arrays and LTE_PORT_COUNT */
 #include "tech/lte_findings.h"
@@ -52,7 +53,7 @@
  * bring the whole cell search with it.
  */
 struct lte_view_context {
-    uint32_t centre_hz;
+    hertz centre_hz;
     int band_number;            /* the picker's, 0 when none */
     /*
      * And the band the **tuning** is in, which is a different fact. The
@@ -63,7 +64,7 @@ struct lte_view_context {
      */
     int tuned_band;
     const char *tuned_band_name;
-    uint32_t scan_candidate_hz; /* where the sweep is now, 0 when idle */
+    hertz scan_candidate_hz; /* where the sweep is now, 0 when idle */
     /* What a scan of the picker's band would cost, already worked out:
        how many channels, the first pass, and all of it. */
     int scan_channels;
@@ -105,7 +106,7 @@ struct lte_view_nr {
    are "--". */
 struct lte_view_found {
     unsigned int earfcn;
-    uint32_t frequency_hz;
+    hertz frequency_hz;
     int pci;
     float pss;
     float sss_margin;

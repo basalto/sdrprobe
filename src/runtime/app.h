@@ -7,6 +7,7 @@
 #include <stdio.h>
 #include <time.h>
 
+#include "core/hertz.h"
 #include "runtime/acquisition.h"
 #include "runtime/signal_pick.h"
 #include "core/band_plan.h"
@@ -252,7 +253,7 @@ struct calibration {
     int band;
     char channel[16];
     int channel_length;
-    uint32_t tune_hz;
+    hertz tune_hz;
     double measured_hz;
     double offset_hz;
     float peak_dbfs;
@@ -274,7 +275,7 @@ struct calibration {
 
     int open;                      /* the Calibration tab is up */
     int technology;                /* enum calibration_technology */
-    uint32_t expected_hz;          /* the carrier being measured against */
+    hertz expected_hz;          /* the carrier being measured against */
     /*
      * What the overlay's status line says.
      *
@@ -294,8 +295,8 @@ struct calibration {
     int gsm_valid;                 /* an FCCH-backed GSM calibration exists */
     double gsm_ppm;                   /* PPM applied at calibration */
     int gsm_arfcn;                 /* channel, for the notice text */
-    uint32_t gsm_expected_hz;      /* calibrated carrier */
-    uint32_t gsm_tune_hz;          /* receiver center used for the re-check */
+    hertz gsm_expected_hz;      /* calibrated carrier */
+    hertz gsm_tune_hz;          /* receiver center used for the re-check */
     int lte_valid;
     int lte_earfcn;
     double lte_ppm;                   /* what the LTE reference suggested */
@@ -346,8 +347,8 @@ struct calibration_lock {
     double ppm;
     int source;                    /* enum calibration_source */
     int channel;                   /* ARFCN or EARFCN, by `source` */
-    uint32_t expected_hz;
-    uint32_t tune_hz;
+    hertz expected_hz;
+    hertz tune_hz;
     int measurements;
     double sem_ppm;
     /* The site in force when it was staged. A correction belongs to a receiver

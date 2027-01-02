@@ -2,6 +2,7 @@
 
 #include "check.h"
 
+#include "core/survey_bands.h"
 #include "runtime/app.h"
 #include "runtime/runtime.h"
 
@@ -30,7 +31,7 @@ static void note(const char *what, double value) {
 double monotonic_seconds(void) { return 0.0; }
 
 /* The receiver, as far as this needs one. */
-int retune_receiver(struct app *a, uint32_t frequency, double ppm) {
+int retune_receiver(struct app *a, hertz frequency, double ppm) {
     (void)ppm;
     note("tune", (double)frequency);
     if (refuse)
@@ -39,7 +40,7 @@ int retune_receiver(struct app *a, uint32_t frequency, double ppm) {
     return 0;
 }
 
-int retune_receiver_at_rate(struct app *a, uint32_t frequency, uint32_t rate,
+int retune_receiver_at_rate(struct app *a, hertz frequency, uint32_t rate,
                             double ppm) {
     a->applied.sample_rate_hz = rate;
     return retune_receiver(a, frequency, ppm);
@@ -398,7 +399,49 @@ static void test_what_waits_for_a_pass(void) {
               0);
 }
 
+/* Whatever the picker offers can be typed, and is swept: the two fields read
+   back to the allocation's own ends, on a receiver that goes past 32 bits. */
+static void test_every_band_the_picker_offers(void) {
+    int i, count, past = 0;
+
+    begin();
+    app.device.tune_lower_hz = 70e6;
+    app.device.tune_upper_hz = 6e9;
+    count = survey_band_count(app.device.tune_lower_hz,
+                              app.device.tune_upper_hz);
+    for (i = 0; i < count; i++) {
+        const struct band_plan_entry *e = survey_band_at(
+            i, app.device.tune_lower_hz, app.device.tune_upper_hz);
+        struct survey_view *s = &app.survey;
+        char text[32];
+        double from, to;
+        hertz back = 0;
+
+        if (!e || survey_band_range(e, app.device.tune_lower_hz,
+                                     app.device.tune_upper_hz, &from, &to) < 0) {
+            check_true("it is there", 0);
+            continue;
+        }
+        survey_format_hz(text, sizeof(text), hertz_of(from));
+        check_msg(parse_frequency(text, &back) == 0 &&
+                      fabs((double)back - from) <= 0.5,
+                  "%s comes back as %.0f\n", text, (double)back);
+        /* As the page writes them, and as a sweep takes them. */
+        snprintf(s->from, sizeof(s->from), "%.6fM", from / 1e6);
+        snprintf(s->to, sizeof(s->to), "%.6fM", to / 1e6);
+        check_msg(survey_start(&app, 1.0) == 0 &&
+                      fabs(s->session.plan.lower_hz - from) < 1.0 &&
+                      fabs(s->session.plan.upper_hz - to) < 1.0,
+                  "%.1f - %.1f MHz: %s\n", from / 1e6, to / 1e6,
+                  s->session.status);
+        survey_session_stop(&s->session, NULL);
+        past += to > 4294967295.0;
+    }
+    check_true("some of them past 32 bits", past > 0);
+}
+
 int main(void) {
+    test_every_band_the_picker_offers();
     test_only_the_survey_moves_the_receiver();
     test_a_sweep_that_will_not_start_says_why();
     test_what_waits_for_a_pass();

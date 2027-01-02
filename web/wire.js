@@ -274,8 +274,9 @@ function decodeMessage(ev, latestGeneration) {
     return {
       kind: kind,
       bytes: bytes,
-      lowerHz: view.getUint32(20, true), upperHz: view.getUint32(24, true),
-      power: new Float32Array(ev.data, 28, bins),
+      lowerHz: Number(view.getBigUint64(20, true)),
+      upperHz: Number(view.getBigUint64(28, true)),
+      power: new Float32Array(ev.data, 36, bins),
     };
   }
   return { kind: 'unknown', bytes: bytes };

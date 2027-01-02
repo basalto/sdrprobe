@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "core/hertz.h"
 #include "core/sdr_dsp.h"
 #include "tech/gsm_dsp.h"
 
@@ -17,7 +18,7 @@ void gsm_scan_session_clear(struct gsm_scan_session *s) {
 
 static void want_step(struct gsm_scan_session *s, struct gsm_scan_event *out) {
     s->tuned = 0;
-    out->retune_hz = (uint32_t)llround(scan_plan_step_centre(&s->plan,
+    out->retune_hz = hertz_of(scan_plan_step_centre(&s->plan,
                                                              s->step));
 }
 

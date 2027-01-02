@@ -3,6 +3,8 @@
 
 #include <stdint.h>
 
+#include "core/hertz.h"
+
 /*
  * Command-line options, and the text parsers behind them.
  *
@@ -113,7 +115,7 @@ enum scripted_run {
 struct options {
     int wifi_scan;            /* walk the WiFi channels */
     int wifi_names;           /* and say whose they are: names, addresses */
-    uint32_t frequency;
+    hertz frequency;
     uint32_t sample_rate;
     enum gain_request_kind gain_kind;
     int gain_tenths;
@@ -205,7 +207,7 @@ struct options {
        the tuning generation without a Viewer command -- retuning from the
        wire is ticket 06's, not this one's. 0 seconds means disabled. */
     double serve_retune_after_seconds;
-    uint32_t serve_retune_to_hz;
+    hertz serve_retune_to_hz;
     /* Run the confirmation pass as soon as a survey started from the command
        line finishes. The pass is otherwise a button, and a decision reachable
        only by clicking is one no check can reach (ADR-0012). */
@@ -268,8 +270,8 @@ struct options {
     int remove_dc;            /* the DC-spike filter, on unless told otherwise */
     /* Band survey: the range to load into the view, and whether to start
        sweeping it without waiting to be asked. */
-    uint32_t survey_from_hz;
-    uint32_t survey_to_hz;
+    hertz survey_from_hz;
+    hertz survey_to_hz;
     int survey_seen;
     /* Pick the nth strongest candidate once a scripted sweep finishes, so the
        detail panel can be photographed without a click. 0 for none. */
@@ -291,7 +293,7 @@ void usage(const char *program);
 int parse_int(const char *text, int *value);
 int parse_u32(const char *text, uint32_t *value);
 /* Accepts a bare figure in Hz or a K/M/G suffix. */
-int parse_frequency(const char *text, uint32_t *value);
+int parse_frequency(const char *text, hertz *value);
 /* Tenths of a dB, as librtlsdr wants them. */
 int parse_numeric_gain(const char *text, int *tenths);
 /* A positive count of seconds, at most MAX_RUN_SECONDS. */

@@ -5,6 +5,7 @@
 #include <stdint.h>
 
 #include "core/device_profile.h"
+#include "core/hertz.h"
 #include "core/nmea.h"
 
 /*
@@ -80,8 +81,8 @@ struct device_backend {
 
     /* Tuning. A source that cannot move returns negative and changes nothing;
        `profile.can_retune` says so in advance. */
-    int (*set_frequency_hz)(struct device_session *s, uint32_t hz);
-    int (*frequency_hz)(struct device_session *s, uint32_t *out);
+    int (*set_frequency_hz)(struct device_session *s, hertz hz);
+    int (*frequency_hz)(struct device_session *s, hertz *out);
     int (*set_sample_rate_hz)(struct device_session *s, uint32_t hz);
     int (*sample_rate_hz)(struct device_session *s, uint32_t *out);
     int (*set_ppm)(struct device_session *s, double ppm);
@@ -153,11 +154,11 @@ static inline void device_close(struct device_session *s) {
 }
 
 static inline int device_set_frequency_hz(struct device_session *s,
-                                          uint32_t hz) {
+                                          hertz hz) {
     return DEVICE_CALL(s, set_frequency_hz, hz);
 }
 static inline int device_frequency_hz(struct device_session *s,
-                                      uint32_t *out) {
+                                      hertz *out) {
     return DEVICE_CALL(s, frequency_hz, out);
 }
 static inline int device_set_sample_rate_hz(struct device_session *s,
@@ -220,7 +221,7 @@ const struct device_backend *device_backend_capture(void);
  * and rounds the file's length down to whole pairs *of that container*.
  */
 int device_backend_capture_open(struct device_session *s, const char *path,
-                                uint32_t frequency_hz, uint32_t sample_rate_hz,
+                                hertz frequency_hz, uint32_t sample_rate_hz,
                                 double ppm, int loop, struct device_profile *out);
 uint64_t device_backend_capture_bytes(const struct device_session *s);
 

@@ -1,6 +1,7 @@
 #define _POSIX_C_SOURCE 200809L
 
 #include "server/viewer_command.h"
+#include "core/hertz.h"
 #include "core/ppm.h"
 #include "tech/srd_record.h"
 
@@ -131,28 +132,28 @@ static const struct {
 #define VIEWER_ACTION_ROWS \
     (sizeof(viewer_actions) / sizeof(viewer_actions[0]))
 
-/* A frequency in whole hertz and nothing after it. strtoul() rather than
+/* A frequency in whole hertz and nothing after it. strtoull() rather than
    sscanf's %lu, whose overflow is undefined behaviour (C11 7.21.6.2p10), and
    these bytes come from outside the process. */
-static int parse_hz(const char *text, uint32_t *out, char *error, size_t cap) {
+static int parse_hz(const char *text, hertz *out, char *error, size_t cap) {
     char *end;
-    unsigned long value;
+    unsigned long long value;
 
     if (!isdigit((unsigned char)*text)) {
         set_error(error, cap, "frequency must be a positive integer");
         return -1;
     }
     errno = 0;
-    value = strtoul(text, &end, 10);
+    value = strtoull(text, &end, 10);
     if (*end != '\0') {
         set_error(error, cap, "unexpected trailing field");
         return -1;
     }
-    if (errno == ERANGE || value > UINT32_MAX) {
+    if (errno == ERANGE || value > HERTZ_MAX) {
         set_error(error, cap, "frequency out of range");
         return -1;
     }
-    *out = (uint32_t)value;
+    *out = value;
     return 0;
 }
 

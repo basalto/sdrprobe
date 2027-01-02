@@ -27,6 +27,7 @@
  * is still provisional.
  */
 
+#include "core/hertz.h"
 #include "runtime/device_backend.h"
 #include "runtime/stream_gate.h"
 
@@ -55,7 +56,7 @@ struct soapy_handle {
     SoapySDRStream *rx;
     double ppm;            /* last requested; SoapyUHD has no reliable readback */
     int own_ppm;        /* the driver corrects for itself */
-    uint32_t tuned_hz;  /* the frequency wanted, 0 before the first tuning */
+    hertz tuned_hz;  /* the frequency wanted, 0 before the first tuning */
     int has_gps;        /* a GPS the driver can read */
     int gps_pulse;      /* and its pulse is the one being timed */
     struct stream_gate gate;
@@ -236,7 +237,7 @@ static double tuning_ppm(const struct soapy_handle *h) {
  * OFFSET, and the frequency read back is the one received, not the
  * oscillator's. A driver that does not know the argument ignores it.
  */
-static int soapy_set_frequency(struct device_session *s, uint32_t hz) {
+static int soapy_set_frequency(struct device_session *s, hertz hz) {
     struct soapy_handle *h = s ? s->handle : NULL;
     SoapySDRKwargs args = { 0 };
     char offset[32];
@@ -261,7 +262,7 @@ static int soapy_set_frequency(struct device_session *s, uint32_t hz) {
     return 0;
 }
 
-static int soapy_frequency(struct device_session *s, uint32_t *out) {
+static int soapy_frequency(struct device_session *s, hertz *out) {
     struct soapy_handle *h = s ? s->handle : NULL;
     double hz;
     if (!h || !out)
@@ -269,7 +270,7 @@ static int soapy_frequency(struct device_session *s, uint32_t *out) {
     hz = SoapySDRDevice_getFrequency(h->dev, SOAPY_SDR_RX, SOAPY_RX_CHANNEL);
     if (!(hz > 0.0))
         return -1;
-    *out = (uint32_t)(device_tuning_landed_on(hz, tuning_ppm(h)) + 0.5);
+    *out = hertz_of(device_tuning_landed_on(hz, tuning_ppm(h)));
     return 0;
 }
 

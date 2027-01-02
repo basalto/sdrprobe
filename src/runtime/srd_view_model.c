@@ -4,6 +4,7 @@
 #include <string.h>
 
 #include "model/srd_view_model.h"
+#include "core/hertz.h"
 #include "runtime/app.h"
 
 /* The model's chart lengths match the session's own last-burst arrays, checked
@@ -104,7 +105,7 @@ static void srd_row_marker_label(const struct srd_log_entry *e, char *out,
     snprintf(out, cap, "%s", srd_frame_kind_name(e->kind));
 }
 
-void srd_view_model_build(const struct srd_view *srd, uint32_t centre_hz,
+void srd_view_model_build(const struct srd_view *srd, hertz centre_hz,
                           uint32_t sample_rate_hz, int receiver_mode,
                           struct srd_view_model *out) {
     int take, i;

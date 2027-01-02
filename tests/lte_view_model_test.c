@@ -19,7 +19,7 @@
 static struct lte_view lte;
 static struct lte_view_context ctx;
 
-static struct lte_view_model build(uint32_t hz) {
+static struct lte_view_model build(hertz hz) {
     struct lte_view_model out;
 
     ctx.centre_hz = hz;

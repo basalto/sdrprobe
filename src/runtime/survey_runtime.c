@@ -19,6 +19,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "core/hertz.h"
 #include "runtime/app.h"
 #include "runtime/debug_log.h"
 #include "runtime/installation.h"
@@ -438,8 +439,8 @@ int survey_start(struct app *app, double now) {
     struct survey_view *s = &app->survey;
     struct survey_session *ss = &s->session;
     struct survey_session_event event;
-    uint32_t from_hz;
-    uint32_t to_hz;
+    hertz from_hz;
+    hertz to_hz;
     double dwell;
 
     if (!app->receiver_mode) {
@@ -523,13 +524,13 @@ void view_survey_leave(struct app *app) {
 
 /* Back into the spelling the field takes, so a range given on the command
    line reads the way someone would have typed it. */
-void survey_format_hz(char *text, size_t size, uint32_t hz) {
+void survey_format_hz(char *text, size_t size, hertz hz) {
     if (hz % 1000000U == 0)
-        snprintf(text, size, "%uM", hz / 1000000U);
+        snprintf(text, size, "%" PRIhertz "M", hz / 1000000U);
     else if (hz % 1000U == 0)
-        snprintf(text, size, "%uK", hz / 1000U);
+        snprintf(text, size, "%" PRIhertz "K", hz / 1000U);
     else
-        snprintf(text, size, "%u", hz);
+        snprintf(text, size, "%" PRIhertz, hz);
 }
 
 /* The survey's starting numbers, set by `main()` before any window

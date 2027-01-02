@@ -4,6 +4,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "core/hertz.h"
 #include "tech/lte_dsp.h"
 #include "tech/lte_mib.h"
 
@@ -34,7 +35,7 @@
 struct lte_place {
     int known;
     uint64_t first_pair;
-    uint32_t carrier_hz;
+    hertz carrier_hz;
 };
 
 /* A block and its place. */
@@ -108,7 +109,7 @@ struct lte_held {
 };
 
 struct lte_hold {
-    uint32_t carrier_hz;
+    hertz carrier_hz;
     int count;
     struct lte_held cells[LTE_HOLD_CELLS];      /* oldest first */
 };
@@ -118,7 +119,7 @@ void lte_hold_reset(struct lte_hold *h);
 /* Whether two tunings are one carrier. A receiver reads one request back a
    hertz or two apart at two sample rates. Half LTE's 100 kHz raster is another
    carrier. */
-static inline int lte_same_carrier(uint32_t a_hz, uint32_t b_hz) {
+static inline int lte_same_carrier(hertz a_hz, hertz b_hz) {
     long long apart = (long long)a_hz - (long long)b_hz;
 
     return apart > -50000 && apart < 50000;

@@ -8,6 +8,7 @@
 #include <time.h>
 
 #include "core/capture_sidecar.h"
+#include "core/hertz.h"
 #include "core/iq_ring.h"
 
 int iq_ring_init(struct iq_ring *ring, double duration_seconds) {
@@ -44,7 +45,7 @@ void iq_ring_free(struct iq_ring *ring) {
 
 int iq_ring_configure(struct iq_ring *ring, uint32_t sample_rate,
                       enum sample_format format, float full_scale,
-                      uint32_t frequency_hz, int gain_tenths,
+                      hertz frequency_hz, int gain_tenths,
                       enum gain_unit gain_unit, int manual_gain, double ppm,
                       const char *source, const char *tuner) {
     if (!ring || !ring->mutex_ready || sample_rate == 0)
@@ -184,7 +185,7 @@ double iq_ring_available_seconds(struct iq_ring *ring) {
 int iq_ring_extract_slice(struct iq_ring *ring, double age_seconds,
                           double duration_seconds, unsigned char *out_buf,
                           size_t max_bytes, size_t *actual_bytes_out,
-                          uint32_t *sample_rate_out, uint32_t *freq_out,
+                          uint32_t *sample_rate_out, hertz *freq_out,
                           enum sample_format *format_out, float *full_scale_out) {
     if (!ring || !ring->mutex_ready || !out_buf || max_bytes == 0 ||
         duration_seconds <= 0.0)
@@ -384,7 +385,8 @@ int iq_snapshot_save(const struct iq_snapshot *snap, const char *path,
     fprintf(json, "  \"full_scale\": %.1f,\n", snap->full_scale);
     fprintf(json, "  \"bytes_per_pair\": %u,\n", snap->bytes_per_pair);
     fprintf(json, "  \"technology\": \"%s\",\n", technology ? technology : "raw");
-    fprintf(json, "  \"center_frequency_hz\": %u,\n", snap->frequency_hz);
+    fprintf(json, "  \"center_frequency_hz\": %" PRIhertz ",\n",
+            snap->frequency_hz);
     fprintf(json, "  \"sample_rate_hz\": %u,\n", snap->sample_rate);
     /* In the device's own unit: an RTL tuner's tenths of a dB, or an AD9361's
        gain-table index. Calling an index "gain_db" misreads it (index 40 as

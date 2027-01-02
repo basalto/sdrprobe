@@ -1,5 +1,6 @@
 #include <stdio.h>
 
+#include "core/hertz.h"
 #include "runtime/app.h"
 #include "runtime/debug_log.h"
 #include "runtime/runtime.h"
@@ -28,7 +29,7 @@ static struct receiver_tuning where_it_is(const struct app *app) {
 }
 
 /* The rate is only worth the more expensive path when it differs. */
-static int go_to(struct app *app, uint32_t frequency, uint32_t sample_rate) {
+static int go_to(struct app *app, hertz frequency, uint32_t sample_rate) {
     if (sample_rate != app->applied.sample_rate_hz)
         return retune_receiver_at_rate(app, frequency, sample_rate,
                                        app->applied.ppm);
@@ -49,7 +50,7 @@ int receiver_borrow(struct app *app, struct receiver_lease_token *token,
 }
 
 int receiver_borrow_at(struct app *app, struct receiver_lease_token *token,
-                       receiver_busy_fn busy, uint32_t frequency,
+                       receiver_busy_fn busy, hertz frequency,
                        uint32_t sample_rate) {
     if (!app->receiver_mode)
         return retune_receiver(app, frequency, app->applied.ppm);
@@ -68,7 +69,7 @@ int receiver_borrow_at(struct app *app, struct receiver_lease_token *token,
 
 int receiver_tune_held(struct app *app,
                        const struct receiver_lease_token *token,
-                       uint32_t frequency, uint32_t sample_rate) {
+                       hertz frequency, uint32_t sample_rate) {
     struct receiver_tuning before = where_it_is(app);
     uint32_t got;
 
@@ -88,7 +89,7 @@ int receiver_tune_held(struct app *app,
 }
 
 int receiver_walk(struct app *app, const struct receiver_lease_token *token,
-                  uint32_t frequency, uint32_t sample_rate, double *arrived) {
+                  hertz frequency, uint32_t sample_rate, double *arrived) {
     if (go_to(app, frequency,
               sample_rate ? sample_rate : app->applied.sample_rate_hz) < 0)
         return -1;

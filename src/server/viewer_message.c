@@ -1,5 +1,6 @@
 #include "server/viewer_message.h"
 
+#include "core/hertz.h"
 #include "server/json_writer.h"
 #include "server/wire_bytes.h"
 
@@ -230,8 +231,8 @@ static long binary_message(enum viewer_stream stream,
     p = put_u64le(p, m->now_ms);
     p = put_u32le(p, (uint32_t)c.count);
     if (c.ranged) {
-        p = put_u32le(p, (uint32_t)c.lower_hz);
-        p = put_u32le(p, (uint32_t)c.upper_hz);
+        p = put_u64le(p, hertz_of(c.lower_hz));
+        p = put_u64le(p, hertz_of(c.upper_hz));
     }
     p = put_floats_le(p, c.a, c.count);
     if (c.b)
@@ -306,7 +307,7 @@ static void receiver_state(struct json_writer *w,
     }
     json_string(w, "signal_notice", s->notice);
 
-    json_value(w, "center_hz", "%u", r->center_hz);
+    json_value(w, "center_hz", "%" PRIhertz, r->center_hz);
     json_value(w, "sample_rate_hz", "%u", r->sample_rate_hz);
     json_value(w, "ppm", "%g", r->ppm);
     json_value(w, "tuning_generation", "%u", r->tuning_generation);
@@ -585,7 +586,7 @@ static void adsb_state(struct json_writer *w, const struct viewer_models *m) {
     count(w, "block_shaped", a->block.attempts);
     count(w, "block_crc_failed", a->block.crc_failed);
     count(w, "block_decoded", a->block.decoded);
-    json_value(w, "channel_hz", "%u", (unsigned)a->channel_hz);
+    json_value(w, "channel_hz", "%" PRIhertz, a->channel_hz);
     json_open(w, "log", '[');
     for (i = 0; i < a->log_count; i++) {
         const struct adsb_log_entry *e = &a->log[i];
@@ -1122,7 +1123,7 @@ static void cal_state(struct json_writer *w, const struct viewer_models *m) {
     json_value(w, "technology", "%d", c->technology);
     json_string(w, "channel", c->channel);
     json_value(w, "band", "%d", c->band);
-    json_value(w, "expected_hz", "%u", c->expected_hz);
+    json_value(w, "expected_hz", "%" PRIhertz, c->expected_hz);
     json_bool(w, "searching", c->searching);
     json_value(w, "measured_hz", "%.1f", c->measured_hz);
     json_value(w, "offset_hz", "%.1f", c->offset_hz);

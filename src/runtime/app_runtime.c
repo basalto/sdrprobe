@@ -13,6 +13,7 @@
 #include <sys/stat.h>
 #include <time.h>
 
+#include "core/hertz.h"
 #include "runtime/app.h"
 #include "core/capture_sidecar.h"
 #include "runtime/decode_view.h"
@@ -54,8 +55,8 @@ static void on_signal(int signal_number) {
  * status and writes through a pointer, so these keep the call sites reading
  * the way they did.
  */
-static uint32_t source_frequency(struct app *app) {
-    uint32_t hz = 0;
+static hertz source_frequency(struct app *app) {
+    hertz hz = 0;
     return device_frequency_hz(&app->source, &hz) == 0 ? hz : 0;
 }
 
@@ -104,7 +105,7 @@ int configure_receiver(struct app *app) {
     int option_count;
     int selected_gain = 0;
     int result = -1;
-    uint32_t reported_frequency;
+    hertz reported_frequency;
     uint32_t reported_rate;
 
     /*
@@ -248,7 +249,8 @@ int configure_receiver(struct app *app) {
         goto done;
     }
     if (device_set_frequency_hz(&app->source, app->options.frequency) < 0) {
-        fprintf(stderr, "Failed to set %s center frequency to %u Hz.\n",
+        fprintf(stderr, "Failed to set %s center frequency to %" PRIhertz
+                " Hz.\n",
                 driver_name, app->options.frequency);
         goto done;
     }
@@ -280,11 +282,12 @@ int configure_receiver(struct app *app) {
                 app->options.sample_rate, reported_rate);
         goto done;
     }
-    uint32_t frequency_difference = reported_frequency > app->options.frequency
+    hertz frequency_difference = reported_frequency > app->options.frequency
                                         ? reported_frequency - app->options.frequency
                                         : app->options.frequency - reported_frequency;
     if (frequency_difference > 1000U) {
-        fprintf(stderr, "Frequency mismatch: requested %u Hz, reported %u Hz.\n",
+        fprintf(stderr, "Frequency mismatch: requested %" PRIhertz
+                " Hz, reported %" PRIhertz " Hz.\n",
                 app->options.frequency, reported_frequency);
         goto done;
     }
@@ -680,7 +683,7 @@ static void tune_result_logged(const struct app *app, int result) {
                                                : "no reason given");
 }
 
-int retune_receiver_at_rate(struct app *app, uint32_t frequency,
+int retune_receiver_at_rate(struct app *app, hertz frequency,
                             uint32_t sample_rate, double ppm) {
     struct receiver_runtime rt = runtime_over(app);
     int result;
@@ -698,7 +701,7 @@ int retune_receiver_at_rate(struct app *app, uint32_t frequency,
     return result;
 }
 
-int retune_receiver(struct app *app, uint32_t frequency, double ppm) {
+int retune_receiver(struct app *app, hertz frequency, double ppm) {
     struct receiver_runtime rt = runtime_over(app);
     int result;
 

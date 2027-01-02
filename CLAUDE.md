@@ -2328,6 +2328,10 @@ share the header -- which is exactly what makes it hard to notice.
 
 - C, `-Wall -W` clean, 4-space indent, 80-ish column wrap, `/* ... */` comments.
   Prefixes are namespaces: `sdr_dsp_`, `gsm_`, `adsb_`, `signal_`.
+- **A frequency is a `hertz`** (`src/core/hertz.h`), 64 bits, printed with
+  `PRIhertz` and made from a double with `hertz_of()`. In 32 it ends at 4295 MHz,
+  and past that it wraps and tunes somewhere else with no error. A sample rate
+  is a `uint32_t`. librtlsdr takes 32 bits, and its backend refuses more.
 - Functions return `0`/negative for success/failure and print to `stderr`;
   `struct app` is threaded through explicitly, no globals beyond the signal flag.
 - Signal conventions match dump1090 and are not free parameters: unsigned 8-bit

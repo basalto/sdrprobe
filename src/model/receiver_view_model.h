@@ -4,6 +4,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "core/hertz.h"
 #include "model/signal_report.h"
 
 struct receiver_applied;
@@ -50,7 +51,7 @@ struct receiver_view_model {
     char screen[12];
 
     /* The receiver's applied tuning, rate and ppm -- Probe language. */
-    uint32_t center_hz;
+    hertz center_hz;
     uint32_t sample_rate_hz;
     double ppm;
 

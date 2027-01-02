@@ -18,7 +18,7 @@
  */
 
 struct fake_device {
-    uint32_t frequency_hz;
+    hertz frequency_hz;
     uint32_t sample_rate_hz;
     double ppm;
     int manual_gain;

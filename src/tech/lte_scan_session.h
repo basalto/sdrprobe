@@ -4,6 +4,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "core/hertz.h"
 #include "tech/lte_remove.h"
 #include "tech/lte_scan.h"
 #include "tech/lte_sib1_session.h"
@@ -69,13 +70,13 @@ struct lte_scan_block {
     size_t pair_count;
     double sample_rate;
     float full_scale;
-    uint32_t centre_hz;
+    hertz centre_hz;
     struct lte_remainder *room;     /* to take a cell out of the block in */
 };
 
 /* What the adapter is to do now. At most one of the first three. */
 struct lte_scan_event {
-    uint32_t retune_hz;     /* 0 for none; answer with _tuned() or _refused() */
+    hertz retune_hz;     /* 0 for none; answer with _tuned() or _refused() */
     int give_back;          /* the whole-cell rate goes back; asked again until
                                it has */
     int read_sib1;          /* this block, or its absence, is the SIB1 read's */

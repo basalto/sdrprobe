@@ -64,7 +64,7 @@ static void test_the_likely_ones_come_first(void) {
        lands. */
     for (index = 0; index < coarse; index++) {
         unsigned int earfcn = lte_scan_candidate(band, index);
-        uint32_t hz = 0;
+        hertz hz = 0;
         lte_earfcn_downlink_hz(earfcn, &hz);
         if (hz % 1000000U != 0)
             off_raster++;
@@ -75,7 +75,7 @@ static void test_the_likely_ones_come_first(void) {
     {
         int found_796 = 0, found_806 = 0, found_816 = 0;
         for (index = 0; index < coarse; index++) {
-            uint32_t hz = 0;
+            hertz hz = 0;
             lte_earfcn_downlink_hz(lte_scan_candidate(band, index), &hz);
             if (hz == 796000000U) found_796 = 1;
             if (hz == 806000000U) found_806 = 1;
@@ -89,7 +89,7 @@ static void test_the_likely_ones_come_first(void) {
     /* The second pass is the half-megahertz points, and nothing in the first
        two passes repeats. */
     for (index = coarse; index < coarse + 30 && index < count; index++) {
-        uint32_t hz = 0;
+        hertz hz = 0;
         lte_earfcn_downlink_hz(lte_scan_candidate(band, index), &hz);
         check_msg(hz % 500000U == 0,
                   "second-pass candidate %d is %u Hz, not a half megahertz\n",

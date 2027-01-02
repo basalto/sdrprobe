@@ -4,6 +4,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "core/hertz.h"
 #include "tech/scan_plan.h"
 
 /*
@@ -43,7 +44,7 @@ struct gsm_scan_block {
 };
 
 struct gsm_scan_event {
-    uint32_t retune_hz;         /* 0 for none; answer _tuned() or _refused() */
+    hertz retune_hz;         /* 0 for none; answer _tuned() or _refused() */
     int finished;               /* the last step is over */
 };
 

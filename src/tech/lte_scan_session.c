@@ -6,6 +6,7 @@
 #include <string.h>
 
 #include "tech/lte_scan_session.h"
+#include "core/hertz.h"
 
 void lte_scan_session_clear(struct lte_scan_session *s) {
     memset(s, 0, sizeof(*s));
@@ -16,8 +17,8 @@ void lte_scan_session_stop(struct lte_scan_session *s) {
     s->phase = LTE_SCAN_IDLE;
 }
 
-static uint32_t step_hz(const struct lte_scan_session *s) {
-    uint32_t hz = 0;
+static hertz step_hz(const struct lte_scan_session *s) {
+    hertz hz = 0;
 
     if (s->phase != LTE_SCAN_SWEEP)
         return s->found[s->entry].frequency_hz;
@@ -87,7 +88,7 @@ void lte_scan_session_refused(struct lte_scan_session *s, const char *why,
 
 /* A sighting as the list holds it. */
 static struct lte_found_cell found_cell(unsigned int earfcn,
-                                        uint32_t frequency_hz,
+                                        hertz frequency_hz,
                                         const struct lte_cell *cell,
                                         int read) {
     struct lte_found_cell entry;

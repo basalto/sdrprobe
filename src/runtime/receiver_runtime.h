@@ -4,6 +4,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "core/hertz.h"
 #include "runtime/device_backend.h"
 
 /*
@@ -48,7 +49,7 @@
  * move together or neither moves.
  */
 struct receiver_applied {
-    uint32_t frequency_hz;
+    hertz frequency_hz;
     uint32_t sample_rate_hz;
     double ppm;
     uint32_t generation;
@@ -151,7 +152,7 @@ struct receiver_gain {
  * A success advances `applied->generation`; every failure leaves it, along
  * with the frequency and the correction it belongs to.
  */
-int receiver_runtime_tune(struct receiver_runtime *rt, uint32_t frequency_hz,
+int receiver_runtime_tune(struct receiver_runtime *rt, hertz frequency_hz,
                           double ppm);
 
 /*
@@ -171,7 +172,7 @@ int receiver_runtime_tune(struct receiver_runtime *rt, uint32_t frequency_hz,
  * that restated the current gain would switch a manual receiver to automatic
  * every time anything tuned it.
  */
-int receiver_runtime_apply(struct receiver_runtime *rt, uint32_t frequency_hz,
+int receiver_runtime_apply(struct receiver_runtime *rt, hertz frequency_hz,
                            double ppm, struct receiver_gain want,
                            struct receiver_gain had);
 
@@ -191,7 +192,7 @@ int receiver_runtime_apply(struct receiver_runtime *rt, uint32_t frequency_hz,
  * stopping the worker to set the rate it already has.
  */
 int receiver_runtime_tune_at_rate(struct receiver_runtime *rt,
-                                  uint32_t frequency_hz,
+                                  hertz frequency_hz,
                                   uint32_t sample_rate_hz, double ppm);
 
 /* Set the correction only if it differs, so an unchanged ppm costs nothing and

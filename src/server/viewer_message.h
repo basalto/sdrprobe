@@ -41,17 +41,17 @@
  *   offset 20  ...  one array, or two of the same length one after the other
  *
  * An array that is not on the receiver's own frequency grid says which range
- * it spans, in eight bytes more before the array:
+ * it spans, in sixteen bytes more before the array:
  *
- *   offset 20  u32  lower_hz
- *   offset 24  u32  upper_hz
+ *   offset 20  u64  lower_hz
+ *   offset 28  u64  upper_hz
  *
  * The sound (`fm_sound`) has the same first 20 bytes, with frames for bins,
  * then its rate as a float32 and left and right by turns as signed 16-bit.
  */
 #define VIEWER_LINK_PROTOCOL_VERSION 1
 #define VIEWER_LINK_HEADER_BYTES 20
-#define VIEWER_RANGE_HEADER_BYTES (VIEWER_LINK_HEADER_BYTES + 8)
+#define VIEWER_RANGE_HEADER_BYTES (VIEWER_LINK_HEADER_BYTES + 16)
 
 /* `magnitude` is one array that starts with the block's minimum, mean and
    maximum, the receiver's largest magnitude and the block's length in ms. */

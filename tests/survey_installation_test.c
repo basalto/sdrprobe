@@ -35,7 +35,7 @@ int nr_scan_running(const struct app *a) {
 /* How long the tuner takes to move. */
 static double a_move_takes;
 
-int retune_receiver(struct app *a, uint32_t frequency, double ppm) {
+int retune_receiver(struct app *a, hertz frequency, double ppm) {
     retunes++;
     clock_now += a_move_takes;
     if (refuse) {
@@ -48,7 +48,7 @@ int retune_receiver(struct app *a, uint32_t frequency, double ppm) {
     return 0;
 }
 
-int retune_receiver_at_rate(struct app *a, uint32_t frequency, uint32_t rate,
+int retune_receiver_at_rate(struct app *a, hertz frequency, uint32_t rate,
                             double ppm) {
     a->applied.sample_rate_hz = rate;
     return retune_receiver(a, frequency, ppm);
@@ -364,8 +364,8 @@ static void starts_again(const char *after) {
               "after %s it keeps %d blocks heard before\n", after,
               ss->blocks_folded);
     check_msg(app.applied.frequency_hz ==
-                  (uint32_t)survey_plan_step_centre(&ss->plan, 0),
-              "after %s the receiver is on %u\n", after,
+                  hertz_of(survey_plan_step_centre(&ss->plan, 0)),
+              "after %s the receiver is on %" PRIhertz "\n", after,
               app.applied.frequency_hz);
 }
 
@@ -612,7 +612,7 @@ static void test_a_recheck_between_two_sweeps_of_a_watch(void) {
     a_recheck_is_due();
     it_waits_for("a watch's sweep");
     finish_the_sweep();
-    first = (uint32_t)survey_plan_step_centre(&ss->plan, 0);
+    first = hertz_of(survey_plan_step_centre(&ss->plan, 0));
     update_drift_check(&app, 0);
     check_int("it runs between two", (int)app.applied.frequency_hz,
               957200000);

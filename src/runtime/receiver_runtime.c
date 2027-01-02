@@ -1,4 +1,5 @@
 #include "runtime/receiver_runtime.h"
+#include "core/hertz.h"
 
 #include <stdarg.h>
 #include <stdio.h>
@@ -25,8 +26,8 @@ int receiver_runtime_set_correction(struct device_session *source,
     return device_set_ppm(source, ppm);
 }
 
-static uint32_t read_frequency(struct device_session *source) {
-    uint32_t hz = 0;
+static hertz read_frequency(struct device_session *source) {
+    hertz hz = 0;
     return device_frequency_hz(source, &hz) == 0 ? hz : 0;
 }
 
@@ -69,7 +70,7 @@ static int life_start(struct receiver_runtime *rt) {
  * and a device that has just refused a frequency is not one to take the word
  * of about anything else.
  */
-static void put_receiver_back(struct receiver_runtime *rt, uint32_t frequency,
+static void put_receiver_back(struct receiver_runtime *rt, hertz frequency,
                               double ppm, const struct receiver_gain *had) {
     if (had)
         device_set_gain(rt->source, had->manual, had->tenths);
@@ -93,10 +94,10 @@ static void put_receiver_back(struct receiver_runtime *rt, uint32_t frequency,
  * a change that was not asked for, and no asking for one with nowhere to put
  * it back to.
  */
-static int apply_locked(struct receiver_runtime *rt, uint32_t frequency_hz,
+static int apply_locked(struct receiver_runtime *rt, hertz frequency_hz,
                         double ppm, const struct receiver_gain *want,
                         const struct receiver_gain *had) {
-    uint32_t old_frequency, reported;
+    hertz old_frequency, reported;
     double old_ppm;
 
     if (!rt || !rt->source || !rt->applied)
@@ -206,19 +207,19 @@ static int apply_locked(struct receiver_runtime *rt, uint32_t frequency_hz,
     return 0;
 }
 
-int receiver_runtime_tune(struct receiver_runtime *rt, uint32_t frequency_hz,
+int receiver_runtime_tune(struct receiver_runtime *rt, hertz frequency_hz,
                           double ppm) {
     return apply_locked(rt, frequency_hz, ppm, NULL, NULL);
 }
 
-int receiver_runtime_apply(struct receiver_runtime *rt, uint32_t frequency_hz,
+int receiver_runtime_apply(struct receiver_runtime *rt, hertz frequency_hz,
                            double ppm, struct receiver_gain want,
                            struct receiver_gain had) {
     return apply_locked(rt, frequency_hz, ppm, &want, &had);
 }
 
 int receiver_runtime_tune_at_rate(struct receiver_runtime *rt,
-                                  uint32_t frequency_hz,
+                                  hertz frequency_hz,
                                   uint32_t sample_rate_hz, double ppm) {
     uint32_t old_rate;
     int result;

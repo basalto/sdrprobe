@@ -1,4 +1,5 @@
 #include "tech/lte_session.h"
+#include "core/hertz.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -74,7 +75,7 @@ static void forget_cell(struct lte_session *s) {
     memset(&s->measured, 0, sizeof(s->measured));
 }
 
-static void forget_carrier(struct lte_session *s, uint32_t carrier_hz) {
+static void forget_carrier(struct lte_session *s, hertz carrier_hz) {
     forget_cell(s);
     s->carrier_hz = carrier_hz;
     s->carrier_count = 0;
@@ -82,7 +83,7 @@ static void forget_carrier(struct lte_session *s, uint32_t carrier_hz) {
     s->looked = 0;
 }
 
-void lte_session_pick(struct lte_session *s, uint32_t carrier_hz, int pci) {
+void lte_session_pick(struct lte_session *s, hertz carrier_hz, int pci) {
     if (!s)
         return;
     if (!lte_same_carrier(s->carrier_hz, carrier_hz))

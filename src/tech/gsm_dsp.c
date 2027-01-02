@@ -1,4 +1,5 @@
 #include "tech/gsm_dsp.h"
+#include "core/hertz.h"
 
 #include <math.h>
 #include <stdlib.h>
@@ -9,7 +10,7 @@
 #define GSM_FCCH_MIN_COHERENCE 0.9
 #define FCCH_FILTER_HOPS 6
 
-int gsm_downlink_hz(unsigned int arfcn, uint32_t *frequency_hz) {
+int gsm_downlink_hz(unsigned int arfcn, hertz *frequency_hz) {
     if (!frequency_hz || arfcn < 1 || arfcn > 124)
         return 0;
     *frequency_hz = 935000000U + arfcn * 200000U;
@@ -21,7 +22,7 @@ int gsm_arfcn_for_hz(double hz) {
     double nearest_away = 0.0;
 
     for (unsigned int arfcn = 1; arfcn <= 124; arfcn++) {
-        uint32_t carrier;
+        hertz carrier;
         if (!gsm_downlink_hz(arfcn, &carrier))
             continue;
         double away = fabs(hz - (double)carrier);

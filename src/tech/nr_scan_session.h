@@ -4,6 +4,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "core/hertz.h"
 #include "tech/nr_scan.h"
 #include "tech/nr_whose.h"
 
@@ -42,7 +43,7 @@ struct nr_scan_session {
 struct nr_scan_look {
     const float *i, *q;
     int spacing_khz;
-    uint32_t tuned_hz;
+    hertz tuned_hz;
     double ended_at;
     /* The same look at NR_WIDE_RATE_HZ, or NULL. SIB1 is taken out of these as
        it is read, and `i` and `q` may be the same samples. */

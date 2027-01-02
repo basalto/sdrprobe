@@ -3,6 +3,7 @@
 
 #include <stdint.h>
 
+#include "core/hertz.h"
 #include "runtime/app.h"
 
 /*
@@ -21,7 +22,7 @@ struct decode_report {
     char fm_text[65];
     int lte_pci;                        /* -1 for none: 0 is a real cell */
     uint8_t lte_here[LTE_PCI_COUNT];    /* and the carrier's others */
-    uint32_t lte_here_hz;
+    hertz lte_here_hz;
 };
 
 void decode_report_begin(struct decode_report *r);

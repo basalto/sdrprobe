@@ -29,7 +29,7 @@ void debug_log_write(const char *keyword, const char *fmt, ...) {
     (void)fmt;
 }
 
-int retune_receiver_at_rate(struct app *a, uint32_t frequency, uint32_t rate,
+int retune_receiver_at_rate(struct app *a, hertz frequency, uint32_t rate,
                             double ppm) {
     (void)ppm;
     retunes++;
@@ -40,7 +40,7 @@ int retune_receiver_at_rate(struct app *a, uint32_t frequency, uint32_t rate,
     return 0;
 }
 
-int retune_receiver(struct app *a, uint32_t frequency, double ppm) {
+int retune_receiver(struct app *a, hertz frequency, double ppm) {
     return retune_receiver_at_rate(a, frequency, a->applied.sample_rate_hz,
                                    ppm);
 }
@@ -101,7 +101,7 @@ static int step_after(double seconds) {
     return lte_sib1_step(&app);
 }
 
-static void narrow_on(const char *what, uint32_t frequency) {
+static void narrow_on(const char *what, hertz frequency) {
     check_int(what, (long)app.applied.sample_rate_hz, NARROW);
     check_int("on the carrier", (long)app.applied.frequency_hz,
               (long)frequency);

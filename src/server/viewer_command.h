@@ -4,6 +4,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "core/hertz.h"
+
 /*
  * The one thing read from a Viewer besides a subscription (ticket 06):
  * a whitespace-delimited command line, parsed with sscanf on the same
@@ -255,7 +257,7 @@ enum viewer_screen {
 struct viewer_command {
     enum viewer_command_type type;
     enum viewer_action action; /* VIEWER_COMMAND_ACTION */
-    uint32_t hz;               /* VIEWER_COMMAND_TUNE, and an action's */
+    hertz hz;               /* VIEWER_COMMAND_TUNE, and an action's */
     enum viewer_screen screen; /* VIEWER_COMMAND_VIEW */
     enum viewer_setting setting; /* VIEWER_COMMAND_SET */
     enum viewer_calibrate reference; /* VIEWER_COMMAND_CALIBRATE */

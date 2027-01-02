@@ -541,7 +541,7 @@ struct said {
    directions, only to being the same kind of message in a frame it is due.
    `due` is the frame of the slot's first symbol and of a later one, and
    `others` how many messages are not SIB1. */
-static void recording(const char *path, int band_number, uint32_t centre_hz,
+static void recording(const char *path, int band_number, hertz centre_hz,
                       const struct said *said, int said_count,
                       const int due[2], int others) {
     const struct nr_band *band = nr_band_for_number(band_number);

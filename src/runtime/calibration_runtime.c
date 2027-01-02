@@ -7,6 +7,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "core/hertz.h"
 #include "runtime/app.h"
 #include "runtime/debug_log.h"
 #include "runtime/runtime.h"
@@ -115,7 +116,7 @@ int start_calibration(struct app *app) {
     }
     app->cal.running = 1;
     calibration_follow(app, s);
-    debug_log_write("cal", "begin %s %d expected_hz %u applied_ppm %g",
+    debug_log_write("cal", "begin %s %d expected_hz %" PRIhertz " applied_ppm %g",
                     app->cal.technology == CALIBRATE_ON_LTE ? "lte earfcn"
                                                             : "gsm arfcn",
                     channel, app->cal.expected_hz, app->applied.ppm);

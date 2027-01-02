@@ -4,6 +4,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "core/hertz.h"
 #include "tech/lte_dsp.h"
 #include "tech/lte_mib.h"
 #include "tech/lte_sib1.h"
@@ -68,7 +69,7 @@ struct lte_sib1_cell {
 };
 
 struct lte_sib1_session {
-    uint32_t frequency_hz;              /* the carrier all of this is about */
+    hertz frequency_hz;              /* the carrier all of this is about */
     int count;
     struct lte_sib1_cell cells[LTE_SIB1_CELLS];     /* oldest first */
     int have_current;                   /* the cell last seen is cells[current] */
@@ -86,17 +87,17 @@ void lte_sib1_session_reset(struct lte_sib1_session *s);
 /* Whether a tuning is still on that carrier. A receiver reads the same request
    back a hertz or two apart at two sample rates. */
 int lte_sib1_session_on_carrier(const struct lte_sib1_session *s,
-                                uint32_t frequency_hz);
+                                hertz frequency_hz);
 
 /* The narrow chain found a cell at this tuning. `mib` is its broadcast when
    this block confirmed one, NULL otherwise. Another tuning forgets every cell. */
-void lte_sib1_session_observe(struct lte_sib1_session *s, uint32_t frequency_hz,
+void lte_sib1_session_observe(struct lte_sib1_session *s, hertz frequency_hz,
                               const struct lte_cell *cell,
                               const struct lte_mib *mib);
 
 /* Another cell of that carrier, whose broadcast has been believed. It does not
    become the current one: it is what the current one may be under. */
-void lte_sib1_session_know(struct lte_sib1_session *s, uint32_t frequency_hz,
+void lte_sib1_session_know(struct lte_sib1_session *s, hertz frequency_hz,
                            const struct lte_cell *cell,
                            const struct lte_mib *mib);
 
@@ -123,7 +124,7 @@ struct lte_sib1_sighting {
  * strongest cell would keep the others from ever being asked.
  */
 void lte_sib1_session_observe_all(struct lte_sib1_session *s,
-                                  uint32_t frequency_hz,
+                                  hertz frequency_hz,
                                   const struct lte_sib1_sighting *seen,
                                   int count);
 

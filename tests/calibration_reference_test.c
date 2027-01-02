@@ -70,7 +70,7 @@ int receiver_return(struct app *a, struct receiver_lease_token *token) {
     return 0;
 }
 
-int retune_receiver_at_rate(struct app *a, uint32_t hz, uint32_t rate,
+int retune_receiver_at_rate(struct app *a, hertz hz, uint32_t rate,
                             double ppm) {
     (void)hz;
     (void)ppm;

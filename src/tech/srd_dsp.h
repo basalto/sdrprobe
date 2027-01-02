@@ -4,6 +4,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "core/hertz.h"
+
 /*
  * Short Range Device (SRD) technology DSP module.
  *
@@ -100,8 +102,8 @@
  * edge it is being pushed towards, which is what lets a caller tell a step
  * that moved from one that did not.
  */
-static inline uint32_t srd_tune_step(uint32_t frequency_hz,
-                                     uint32_t sample_rate, int direction) {
+static inline hertz srd_tune_step(hertz frequency_hz,
+                                  uint32_t sample_rate, int direction) {
     double step = (double)sample_rate * SRD_TUNE_STEP_FRACTION;
     double target = (double)frequency_hz + (double)direction * step;
 
@@ -111,7 +113,7 @@ static inline uint32_t srd_tune_step(uint32_t frequency_hz,
         target = (double)SRD_BAND_LOWER_HZ;
     if (target > (double)SRD_BAND_UPPER_HZ)
         target = (double)SRD_BAND_UPPER_HZ;
-    return (uint32_t)(target + 0.5);
+    return hertz_of(target);
 }
 
 /*
@@ -155,7 +157,7 @@ static inline const char *srd_modulation_name(enum srd_modulation m) {
  * instead of decoding silence and reporting "no frames decoded yet" with
  * nothing to say why.
  */
-static inline int srd_receiver_ready(uint32_t frequency_hz,
+static inline int srd_receiver_ready(hertz frequency_hz,
                                      uint32_t sample_rate) {
     return frequency_hz >= SRD_BAND_LOWER_HZ &&
            frequency_hz <= SRD_BAND_UPPER_HZ &&

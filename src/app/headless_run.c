@@ -15,6 +15,7 @@
 
 #include "app/decode_report.h"
 #include "app/wifi_report.h"
+#include "core/hertz.h"
 #include "tech/adsb_dsp.h"
 #include "runtime/app.h"
 #include "runtime/block_loop.h"
@@ -441,7 +442,7 @@ static int lte_scan_report(struct app *app) {
     failed = run_lte_scan(app) != STARTUP_REASON_NONE;
     for (i = 0; i < app->lte.scan.found_count; i++) {
         const struct lte_found_cell *found = &app->lte.scan.found[i];
-        printf("cell %u %u %d %d %d %.3f %.3f %s\n", found->earfcn,
+        printf("cell %u %" PRIhertz " %d %d %d %.3f %.3f %s\n", found->earfcn,
                found->frequency_hz, found->pci, found->pci / 3,
                found->pci % 3, (double)found->pss,
                (double)found->sss_margin,
@@ -724,7 +725,7 @@ static int lte_chain_report(struct app *app) {
     struct chain_report chain;
     enum block_loop_end end;
     enum startup_reason why;
-    uint32_t carrier = 0;
+    hertz carrier = 0;
     int earfcn = app->options.earfcn;
 
     memset(&chain, 0, sizeof(chain));
@@ -748,7 +749,8 @@ static int lte_chain_report(struct app *app) {
         fprintf(stderr, "%s\n", app->receiver_error);
         return chain_without_a_walk(app, STARTUP_REASON_NO_TUNE);
     }
-    printf("lte-chain earfcn %d carrier_hz %u rate %u ppm %g\n", earfcn,
+    printf("lte-chain earfcn %d carrier_hz %" PRIhertz
+           " rate %u ppm %g\n", earfcn,
            carrier, app->applied.sample_rate_hz, app->applied.ppm);
     printf("# chain <block> pss <corr> <runner_up> n_id_2 <n> timing <sample> "
            "offset_hz <hz> integer <subcarriers>\n");
@@ -792,7 +794,8 @@ static void print_calibrate_news(struct calibrate_run *c,
         printf("calibrate chose earfcn %u cell %d pss %.2f\n",
                session->earfcn, session->pci, (double)session->pss);
     if (ev->measure_began) {
-        printf("calibrate measuring expected_hz %u\n", session->expected_hz);
+        printf("calibrate measuring expected_hz %" PRIhertz "\n",
+               session->expected_hz);
         /* The budget is the measurement's, not the search's: a scan
            runs for minutes and would eat the whole of it before a
            single residual was measured. */
@@ -939,7 +942,7 @@ static int calibrate_report(struct app *app) {
         fprintf(stderr, "%s\n", session->status);
         return finish_run(app, 1);
     }
-    printf("calibrate technology %s channel %s expected_hz %u "
+    printf("calibrate technology %s channel %s expected_hz %" PRIhertz " "
            "applied_ppm %g\n",
            app->options.calibrate == CALIBRATE_GSM ? "gsm"
                : app->options.calibrate == CALIBRATE_LTE ? "lte" : "auto",

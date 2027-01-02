@@ -7,13 +7,14 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "core/hertz.h"
 #include "runtime/app.h"
 #include "runtime/debug_log.h"
 #include "tech/gsm_continuity.h"
 #include "runtime/runtime.h"
 
 void gsm_tune_selected(struct app *app, int arfcn) {
-    uint32_t expected;
+    hertz expected;
     if (arfcn < 1 || arfcn > 124 ||
         !gsm_downlink_hz((unsigned int)arfcn, &expected))
         return;

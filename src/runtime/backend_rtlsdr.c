@@ -14,6 +14,7 @@
  * offer in a panel and worth nothing as an absolute reference.
  */
 
+#include "core/hertz.h"
 #include "runtime/device_backend.h"
 
 #include <math.h>
@@ -62,7 +63,7 @@ static enum device_tuner tuner_kind(rtlsdr_dev_t *dev) {
 struct rtl_handle {
     rtlsdr_dev_t *dev;
     double ppm;
-    uint32_t tuned_hz;            /* 0 before the first tuning */
+    hertz tuned_hz;            /* 0 before the first tuning */
 };
 
 static rtlsdr_dev_t *dev_of(const struct device_session *s) {
@@ -127,26 +128,28 @@ static void rtl_close(struct device_session *s) {
     }
 }
 
-static int rtl_set_frequency(struct device_session *s, uint32_t hz) {
+static int rtl_set_frequency(struct device_session *s, hertz hz) {
     struct rtl_handle *h = s->handle;
     double ask = device_tuning_to_ask_for((double)hz, device_ppm_rest(h->ppm));
 
-    if (rtlsdr_set_center_freq(h->dev, (uint32_t)lround(ask)) < 0)
+    /* librtlsdr takes 32 bits, and would be given what is left over. */
+    if (ask > (double)UINT32_MAX ||
+        rtlsdr_set_center_freq(h->dev, (uint32_t)lround(ask)) < 0)
         return -1;
     h->tuned_hz = hz;
     return 0;
 }
 
-static int rtl_frequency(struct device_session *s, uint32_t *out) {
+static int rtl_frequency(struct device_session *s, hertz *out) {
     struct rtl_handle *h = s->handle;
-    uint32_t hz;
+    hertz hz;
     if (!out)
         return -1;
     hz = rtlsdr_get_center_freq(h->dev);
     if (hz == 0)
         return -1;
-    *out = (uint32_t)lround(device_tuning_landed_on((double)hz,
-                                                    device_ppm_rest(h->ppm)));
+    *out = hertz_of(device_tuning_landed_on((double)hz,
+                                            device_ppm_rest(h->ppm)));
     return 0;
 }
 

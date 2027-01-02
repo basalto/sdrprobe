@@ -1,6 +1,6 @@
 # 07 - Frequencies above 4295 MHz
 
-Status: ready-for-agent
+Status: resolved
 
 Independent of the WiFi tickets before it.
 
@@ -29,3 +29,17 @@ that `parse_frequency()` then refuses**. That is a fault today, WiFi or not.
 - The fake backend is asked for exactly the frequency that was typed.
 - Every allocation the picker offers can be typed back.
 - Live: a sweep of 5150 to 5350 MHz. What no check sees is a retune that wraps.
+
+## Comments
+
+**2027-01-02.** `hertz`, in `src/core/hertz.h`, 64 bits.
+
+- `-Wconversion` named every place that still narrowed: after the change none is
+  left in `src/`. An explicit cast is silent, so those were read one by one.
+- The two frequencies in a ranged message's header are 64 bits each, so its
+  arrays start at 36.
+- Every allocation a 70 MHz to 6 GHz receiver is offered can be typed back and
+  swept, in `check-survey-handoff`.
+- Live, 5150 to 5350 MHz in 13 steps: each was read back where it was asked for,
+  and there are signals up to 24 dB over their surroundings between 5216 and
+  5248 MHz, which is where the network of ticket 08 is.

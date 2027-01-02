@@ -4,6 +4,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "core/hertz.h"
 #include "tech/lte_dsp.h"
 #include "tech/lte_hold.h"
 #include "tech/lte_measure.h"
@@ -115,7 +116,7 @@ struct lte_session {
     struct lte_hold hold;
 
     /* Every cell here whose broadcast has been believed, by identity. */
-    uint32_t carrier_hz;
+    hertz carrier_hz;
     int carrier_count;
     struct lte_carrier_cell carrier[LTE_SESSION_CARRIER_CELLS];
     uint64_t pairs_since_look;
@@ -163,7 +164,7 @@ void lte_session_reset(struct lte_session *s);
 
 /* Report this cell of the carrier and no other, or with a negative `pci`
    whichever the search names. What was measured of the last one is dropped. */
-void lte_session_pick(struct lte_session *s, uint32_t carrier_hz, int pci);
+void lte_session_pick(struct lte_session *s, hertz carrier_hz, int pci);
 
 /*
  * Feed one block of centred I/Q at `sample_rate`, which must be

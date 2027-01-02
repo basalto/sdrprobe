@@ -4,6 +4,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "core/hertz.h"
+
 /*
  * LTE (E-UTRA) technology DSP module.
  *
@@ -120,7 +122,7 @@ const struct lte_band *lte_band_for_number(int number);
 const struct lte_band *lte_band_for_earfcn(unsigned int earfcn);
 
 /* Downlink centre frequency of an EARFCN. Returns 0 for one no band claims. */
-int lte_earfcn_downlink_hz(unsigned int earfcn, uint32_t *frequency_hz);
+int lte_earfcn_downlink_hz(unsigned int earfcn, hertz *frequency_hz);
 /* The EARFCN whose carrier is nearest `hz`, or 0 when no band covers it. The
    raster is 100 kHz, so "nearest" is never more than 50 kHz away. */
 int lte_earfcn_for_hz(double hz);

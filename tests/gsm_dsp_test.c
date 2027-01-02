@@ -18,7 +18,7 @@
 static struct device_profile g_probe_device;
 
 static void test_cellular_calibration(void) {
-    uint32_t frequency = 0;
+    hertz frequency = 0;
     check_size("GSM 900 ARFCN 113",
                (size_t)gsm_downlink_hz(113, &frequency), 1);
     check_size("GSM 900 ARFCN 113 frequency", frequency, 957600000U);
@@ -611,7 +611,7 @@ static void check_real_capture(const char *path, int bsic, int ncc, int bcc,
    and a frequency outside the band names none. */
 static void test_arfcn_for_hz(void) {
     for (unsigned int arfcn = 1; arfcn <= 124; arfcn += 17) {
-        uint32_t carrier = 0;
+        hertz carrier = 0;
         char name[48];
         gsm_downlink_hz(arfcn, &carrier);
         snprintf(name, sizeof(name), "arfcn %u round trip", arfcn);

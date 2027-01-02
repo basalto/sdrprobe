@@ -348,8 +348,8 @@ static struct survey_view_model a_survey_view_model(void) {
     svm.sweeping = 1;
     snprintf(svm.status, sizeof(svm.status),
             "Sweeping 88.000 - 108.000 MHz in 13 steps");
-    svm.lower_hz = 88000000.0;
-    svm.upper_hz = 108000000.0;
+    svm.lower_hz = 5150000000.0;
+    svm.upper_hz = 5350000000.0;
     svm.bins = 8;
     memcpy(svm.power, power, sizeof(power));
     svm.candidate_count = 1;
@@ -369,8 +369,8 @@ static void test_survey_spectrum_wire_format(void) {
     int opcode;
     const uint8_t *payload;
     size_t len;
-    uint32_t generation, bins, lower_hz, upper_hz;
-    uint64_t timestamp_ms;
+    uint32_t generation, bins;
+    uint64_t timestamp_ms, lower_hz, upper_hz;
     float first_power;
 
     client_connect(&tc, port);
@@ -388,7 +388,7 @@ static void test_survey_spectrum_wire_format(void) {
               client_next_frame(&tc, &opcode, &payload, &len));
     check_int("it is a binary frame", opcode, WEBSOCKET_OP_BINARY);
     check_size("its length matches the wider survey header plus 8 bins",
-              len, 28 + 8 * 4);
+              len, 36 + 8 * 4);
     check_int("the protocol version is 1", payload[0], 1);
     check_int("the message type is survey_spectrum (3)", payload[1], 3);
     memcpy(&generation, payload + 4, 4);
@@ -397,11 +397,12 @@ static void test_survey_spectrum_wire_format(void) {
     check_int("the timestamp round-trips", (int)timestamp_ms, 999);
     memcpy(&bins, payload + 16, 4);
     check_int("bins round-trips", (int)bins, 8);
-    memcpy(&lower_hz, payload + 20, 4);
-    memcpy(&upper_hz, payload + 24, 4);
-    check_int("lower_hz round-trips", (int)lower_hz, 88000000);
-    check_int("upper_hz round-trips", (int)upper_hz, 108000000);
-    memcpy(&first_power, payload + 28, 4);
+    memcpy(&lower_hz, payload + 20, 8);
+    memcpy(&upper_hz, payload + 28, 8);
+    /* Both past 4295 MHz, where 32 bits end. */
+    check_true("lower_hz round-trips", lower_hz == 5150000000u);
+    check_true("upper_hz round-trips", upper_hz == 5350000000u);
+    memcpy(&first_power, payload + 36, 4);
     check_close("the first power bin matches what was published",
                first_power, -60.0, 1e-6);
 
@@ -753,7 +754,8 @@ static void test_fm_spectrum_wire_format(void) {
     int opcode;
     const uint8_t *payload;
     size_t len;
-    uint32_t generation, bins, lower_hz, upper_hz;
+    uint32_t generation, bins;
+    uint64_t lower_hz, upper_hz;
     float first_power;
 
     client_connect(&tc, port);
@@ -771,18 +773,18 @@ static void test_fm_spectrum_wire_format(void) {
               client_next_frame(&tc, &opcode, &payload, &len));
     check_int("it is a binary frame", opcode, WEBSOCKET_OP_BINARY);
     check_size("its length matches the range header plus 8 bins", len,
-              28 + 8 * 4);
+              36 + 8 * 4);
     check_int("the protocol version is 1", payload[0], 1);
     check_int("the message type is fm_spectrum (4)", payload[1], 4);
     memcpy(&generation, payload + 4, 4);
     check_int("the tuning generation round-trips", (int)generation, 3);
     memcpy(&bins, payload + 16, 4);
     check_int("bins round-trips", (int)bins, 8);
-    memcpy(&lower_hz, payload + 20, 4);
-    memcpy(&upper_hz, payload + 24, 4);
+    memcpy(&lower_hz, payload + 20, 8);
+    memcpy(&upper_hz, payload + 28, 8);
     check_int("the multiplex starts at baseband", (int)lower_hz, 0);
     check_int("and runs to bins times the bin width", (int)upper_hz, 1000);
-    memcpy(&first_power, payload + 28, 4);
+    memcpy(&first_power, payload + 36, 4);
     check_close("the first bin matches what was published", first_power,
                -40.0, 1e-6);
 
@@ -1031,7 +1033,7 @@ static void test_fm_audio_spectrum_wire_format(void) {
     int opcode;
     const uint8_t *payload;
     size_t len;
-    uint32_t lower_hz, upper_hz;
+    uint64_t lower_hz, upper_hz;
 
     client_connect(&tc, port);
     client_pump(&tc, 10);
@@ -1048,8 +1050,8 @@ static void test_fm_audio_spectrum_wire_format(void) {
               client_next_frame(&tc, &opcode, &payload, &len));
     check_int("it is a binary frame", opcode, WEBSOCKET_OP_BINARY);
     check_int("the message type is fm_audio_spectrum (6)", payload[1], 6);
-    memcpy(&lower_hz, payload + 20, 4);
-    memcpy(&upper_hz, payload + 24, 4);
+    memcpy(&lower_hz, payload + 20, 8);
+    memcpy(&upper_hz, payload + 28, 8);
     check_int("it starts at baseband", (int)lower_hz, 0);
     check_int("and runs to bins times the bin width", (int)upper_hz, 96);
 
@@ -2340,7 +2342,7 @@ static void test_two_clients_are_independent(void) {
  */
 static int fake_tune_handler(void *ctx, const struct viewer_command *cmd,
                              char *error, size_t error_cap) {
-    uint32_t *last_hz = ctx;
+    hertz *last_hz = ctx;
 
     check_int("the handler only ever sees TUNE", cmd->type, VIEWER_COMMAND_TUNE);
     if (cmd->hz == 0) {
@@ -2365,7 +2367,7 @@ static int never_called_handler(void *ctx, const struct viewer_command *cmd,
 static void test_a_valid_tune_command_is_executed_and_reported_ok(void) {
     uint16_t port = open_test_link();
     struct test_client tc;
-    uint32_t last_hz = 0;
+    hertz last_hz = 0;
     int opcode;
     const uint8_t *payload;
     size_t len;
@@ -2487,7 +2489,7 @@ static void test_commands_are_never_dropped_while_state_updates_are(void) {
     uint16_t port = open_test_link();
     struct test_client tc;
     struct scope_view_model svm = a_view_model();
-    uint32_t last_hz = 0;
+    hertz last_hz = 0;
     int i;
     int command_results = 0;
     int ok_count = 0;

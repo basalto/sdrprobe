@@ -5,6 +5,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include "core/device_profile.h"
+#include "core/hertz.h"
 
 /*
  * Transversal rolling ring buffer of raw I/Q samples.
@@ -33,7 +34,7 @@ struct iq_ring {
     enum sample_format format;
     float full_scale;
     unsigned bytes_per_pair;
-    uint32_t frequency_hz;
+    hertz frequency_hz;
     int gain_tenths;        /* value in gain_unit, not always tenths */
     enum gain_unit gain_unit;
     int manual_gain;
@@ -57,7 +58,7 @@ struct iq_snapshot {
 
     /* Metadata active when these samples were captured */
     uint32_t sample_rate;
-    uint32_t frequency_hz;
+    hertz frequency_hz;
     enum sample_format format;
     float full_scale;
     unsigned bytes_per_pair;
@@ -78,7 +79,7 @@ void iq_ring_free(struct iq_ring *ring);
 /* Reconfigure buffer size for new sample rate / format. */
 int iq_ring_configure(struct iq_ring *ring, uint32_t sample_rate,
                       enum sample_format format, float full_scale,
-                      uint32_t frequency_hz, int gain_tenths,
+                      hertz frequency_hz, int gain_tenths,
                       enum gain_unit gain_unit, int manual_gain, double ppm,
                       const char *source, const char *tuner);
 
@@ -132,7 +133,7 @@ int iq_snapshot_save(const struct iq_snapshot *snap, const char *path,
 int iq_ring_extract_slice(struct iq_ring *ring, double age_seconds,
                           double duration_seconds, unsigned char *out_buf,
                           size_t max_bytes, size_t *actual_bytes_out,
-                          uint32_t *sample_rate_out, uint32_t *freq_out,
+                          uint32_t *sample_rate_out, hertz *freq_out,
                           enum sample_format *format_out, float *full_scale_out);
 
 /*

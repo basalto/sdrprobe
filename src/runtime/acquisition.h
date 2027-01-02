@@ -5,6 +5,7 @@
 #include <stdint.h>
 #include <stdio.h>
 
+#include "core/hertz.h"
 #include "runtime/device_backend.h"
 #include "core/device_profile.h"
 #include "core/iq_ring.h"
@@ -159,7 +160,7 @@ struct acquisition {
     char record_path[256];
     /* What was wrong with the last recording, or empty. */
     char record_error[96];
-    uint32_t record_frequency_hz;
+    hertz record_frequency_hz;
     uint32_t record_sample_rate;
     int record_gain_tenths;      /* value in record_gain_unit, not always tenths */
     enum gain_unit record_gain_unit;
@@ -193,7 +194,7 @@ struct acquisition {
    caller supplies it because acquisition does not know how the receiver is
    tuned; it only knows what arrived. */
 struct acquisition_record_request {
-    uint32_t frequency_hz;
+    hertz frequency_hz;
     uint32_t sample_rate;
     int gain_tenths;        /* value in gain_unit; the field name is historical */
     enum gain_unit gain_unit;

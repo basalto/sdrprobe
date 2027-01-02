@@ -4,6 +4,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "core/hertz.h"
+
 /*
  * GSM 900 technology DSP module.
  *
@@ -73,7 +75,7 @@ struct gsm_fcch_result {
 
 /* GSM 900 downlink ARFCN (1-124) -> frequency in Hz. Returns 0 for an
    out-of-range ARFCN. */
-int gsm_downlink_hz(unsigned int arfcn, uint32_t *frequency_hz);
+int gsm_downlink_hz(unsigned int arfcn, hertz *frequency_hz);
 
 /* The downlink channel whose carrier is nearest `hz`, or 0 when nothing is
    within half a channel of it. The inverse of the map above, for a caller

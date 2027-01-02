@@ -11,6 +11,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "core/hertz.h"
 #include "runtime/app.h"
 #include "runtime/debug_log.h"
 #include "tech/srd_log.h"
@@ -172,12 +173,12 @@ void update_srd(struct app *app, double now, struct srd_session_event *out) {
     }
 }
 
-int srd_tune(struct app *app, uint32_t hz) {
+int srd_tune(struct app *app, hertz hz) {
     return retune_receiver(app, hz, app->applied.ppm);
 }
 
 int srd_tune_arrow(struct app *app, int direction) {
-    uint32_t target;
+    hertz target;
 
     if (!app->receiver_mode)
         return -1;

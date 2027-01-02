@@ -1,3 +1,4 @@
+#include "core/hertz.h"
 #include "core/ppm.h"
 #include "runtime/options.h"
 #include "core/sdr_dsp.h"
@@ -177,7 +178,7 @@ int parse_u32(const char *text, uint32_t *value) {
     return 0;
 }
 
-int parse_frequency(const char *text, uint32_t *value) {
+int parse_frequency(const char *text, hertz *value) {
     char *end = NULL;
     double parsed;
     double multiplier = 1.0;
@@ -210,10 +211,10 @@ int parse_frequency(const char *text, uint32_t *value) {
         }
     }
     hz = parsed * multiplier;
-    if (!isfinite(hz) || hz < 1.0 || hz > UINT32_MAX ||
+    if (!isfinite(hz) || hz < 1.0 || hz > HERTZ_MAX ||
         fabs(hz - round(hz)) > 1e-6)
         return -1;
-    *value = (uint32_t)llround(hz);
+    *value = hertz_of(hz);
     return 0;
 }
 

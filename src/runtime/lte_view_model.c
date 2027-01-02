@@ -4,6 +4,7 @@
 #include <string.h>
 
 #include "model/lte_view_model.h"
+#include "core/hertz.h"
 #include "runtime/app.h"
 #include "runtime/runtime.h"
 
@@ -75,7 +76,7 @@ static void say_found(const struct lte_found_cell *cell,
     snprintf(out->operators, sizeof(out->operators), "%s", why);
 }
 
-static void say_here(const struct lte_view *lte, uint32_t centre_hz,
+static void say_here(const struct lte_view *lte, hertz centre_hz,
                      struct lte_view_model *out) {
     const struct lte_session *s = &lte->session;
     int i;
@@ -108,7 +109,7 @@ void lte_view_model_build(const struct lte_view *lte,
     const struct lte_session *s = &lte->session;
     const struct lte_scan_session *scan = &lte->scan;
     int scanning = lte_scan_session_running(scan);
-    uint32_t centre_hz = ctx->centre_hz;
+    hertz centre_hz = ctx->centre_hz;
     int i;
 
     memset(out, 0, sizeof(*out));

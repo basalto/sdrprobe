@@ -415,7 +415,7 @@ static void build_buffer(int pci, int ports, double offset_hz, double sigma,
 /* ------------------------------------------------------------------ */
 
 static void test_bands(void) {
-    uint32_t hz = 0;
+    hertz hz = 0;
     int i;
 
     check_int("band 20 lowest EARFCN", lte_earfcn_downlink_hz(6150, &hz), 1);
@@ -440,9 +440,9 @@ static void test_bands(void) {
         const struct lte_band *band = lte_band_at(i);
         unsigned int earfcn;
         int round_trips = 1, spacing_holds = 1;
-        uint32_t previous = 0;
+        hertz previous = 0;
         for (earfcn = band->earfcn_low; earfcn <= band->earfcn_high; earfcn++) {
-            uint32_t f = 0;
+            hertz f = 0;
             if (!lte_earfcn_downlink_hz(earfcn, &f))
                 round_trips = 0;
             if (lte_earfcn_for_hz((double)f) != (int)earfcn)

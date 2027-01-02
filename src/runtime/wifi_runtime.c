@@ -18,6 +18,7 @@
 #include <unistd.h>
 
 #include "core/capture_sidecar.h"
+#include "core/hertz.h"
 #include "runtime/app.h"
 #include "runtime/debug_log.h"
 #include "runtime/runtime.h"
@@ -108,7 +109,7 @@ static int tune(struct app *app, int channel) {
     double now;
 
     if (receiver_tune_held(app, &w->lease_token,
-                           (uint32_t)lround(wifi_channel_hz(channel)),
+                           hertz_of(wifi_channel_hz(channel)),
                            WIFI_RATE_HZ) < 0) {
         snprintf(w->problem, sizeof(w->problem),
                  "Could not tune channel %d at 20 MS/s: %.120s", channel,

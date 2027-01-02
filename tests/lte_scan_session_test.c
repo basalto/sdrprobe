@@ -15,7 +15,7 @@
 
 /* What is on the air at one frequency. */
 struct carrier {
-    uint32_t hz;
+    hertz hz;
     int pci;
     int appears_at;         /* the first look that finds it */
     int broadcast;          /* its broadcast reads */
@@ -32,7 +32,7 @@ static struct lte_sib1_session sib1;
 static struct lte_remainder room;
 static const struct carrier *air;
 static int air_count, looks_here;
-static uint32_t tuned_hz, rate_hz;
+static hertz tuned_hz, rate_hz;
 static double clock_now;
 static int refuse_wide, asked_back, finished, confirmed, tunings;
 static uint32_t refuse_at;
@@ -49,7 +49,7 @@ static const struct carrier *here(void) {
     return NULL;
 }
 
-int lte_earfcn_downlink_hz(unsigned int earfcn, uint32_t *frequency_hz) {
+int lte_earfcn_downlink_hz(unsigned int earfcn, hertz *frequency_hz) {
     *frequency_hz = 796000000u + (earfcn - 6200) * 100000u;
     return 1;
 }
@@ -125,7 +125,7 @@ static void obey(struct lte_scan_event *event, int have_block) {
     check_true("one thing at a time", asked <= 1);
     confirmed += event->confirmed;
     while (event->retune_hz) {
-        uint32_t hz = event->retune_hz;
+        hertz hz = event->retune_hz;
 
         check_int("never while the rate is borrowed", (long)rate_hz, NARROW);
         tunings++;
@@ -238,7 +238,7 @@ static double ask_whose(const struct carrier *then, int count) {
     return clock_now - began;
 }
 
-static const struct lte_found_cell *cell_at(uint32_t hz) {
+static const struct lte_found_cell *cell_at(hertz hz) {
     static const struct lte_found_cell none = { .whose = (enum lte_whose)99 };
     int i;
 

@@ -110,12 +110,29 @@ static void test_trailing_field_is_refused(void) {
     check_true("it says why", strstr(error, "trailing") != NULL);
 }
 
+static void test_frequencies_past_32_bits(void) {
+    static const char *const lines[] = { "tune 5240000000",
+                                         "fm tune 5240000000",
+                                         "srd tune 5240000000",
+                                         "nr at 5240000000" };
+    struct viewer_command cmd;
+    char error[64];
+    size_t i;
+
+    for (i = 0; i < sizeof(lines) / sizeof(lines[0]); i++) {
+        check_int(lines[i], viewer_command_parse(lines[i], strlen(lines[i]),
+                                                 &cmd, error, sizeof(error)),
+                  0);
+        check_true("is that one and not another", cmd.hz == 5240000000u);
+    }
+}
+
 static void test_out_of_range_value_is_refused(void) {
     struct viewer_command cmd;
     char error[64];
-    const char *line = "tune 99999999999999999999"; /* far past UINT32_MAX */
+    const char *line = "tune 99999999999999999999"; /* past any receiver */
 
-    check_int("a value that overflows uint32_t is refused",
+    check_int("a value that overflows is refused",
              viewer_command_parse(line, strlen(line), &cmd, error,
                                   sizeof(error)),
              -1);
@@ -852,6 +869,7 @@ int main(void) {
     test_negative_value_is_refused();
     test_unrecognized_command_is_refused();
     test_trailing_field_is_refused();
+    test_frequencies_past_32_bits();
     test_out_of_range_value_is_refused();
     test_a_line_at_the_bound_is_refused();
     test_error_is_truncated_to_fit_rather_than_overflowing();

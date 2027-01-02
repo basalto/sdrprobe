@@ -4,6 +4,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "core/hertz.h"
 #include "runtime/calibration_gate.h"
 #include "tech/gsm_dsp.h"
 #include "tech/gsm_scan_session.h"
@@ -272,7 +273,7 @@ struct startup_session {
      * this step's answer. The session cannot know when the tuner moved, so
      * the adapter says so and the clock starts there.
      */
-    uint32_t want_hz;
+    hertz want_hz;
     uint32_t want_rate_hz;
     int tuned;
     double step_started_at;
@@ -325,7 +326,7 @@ struct startup_session {
        another would describe neither. */
     struct {
         struct calibration_tracker track;
-        uint32_t expected_hz;
+        hertz expected_hz;
         double measured_hz;
         double offset_hz;
         double started_at;
@@ -353,7 +354,7 @@ struct startup_session {
 
     /* The measurement, and the gate over it. */
     struct calibration_tracker track;
-    uint32_t expected_hz;       /* the carrier being measured against */
+    hertz expected_hz;       /* the carrier being measured against */
     double applied_ppm;            /* the correction in force while measuring */
     double suggested_ppm;
     double measured_hz;
@@ -408,7 +409,7 @@ struct startup_session_event {
        rate -- 0 meaning "whatever it is now". The rate is here because LTE
        borrows 1.92 MS/s (ADR-0014) and GSM does not, and a machine that said
        only a frequency would leave that decision in the overlay. */
-    uint32_t retune_hz;
+    hertz retune_hz;
     uint32_t retune_rate_hz;
     int scan_finished;      /* a search ended; `arfcn` or `earfcn` says what it found */
     /* A candidate was turned down -- `rejected_arfcn` says which, and
@@ -498,7 +499,7 @@ static inline void startup_session_corrected(struct startup_session *s,
 /* The adapter could not tune where the machine asked. The GSM scan moves on,
    which is **another tuning wanted in `out`**; the LTE scan and a measurement
    cannot, and end. */
-void startup_session_retune_failed(struct startup_session *s, uint32_t hz,
+void startup_session_retune_failed(struct startup_session *s, hertz hz,
                                    const char *why,
                                    struct startup_session_event *out);
 

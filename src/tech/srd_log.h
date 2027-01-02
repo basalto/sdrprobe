@@ -3,6 +3,8 @@
 
 #include <stdint.h>
 
+#include "core/hertz.h"
+
 /*
  * What an SRD log row means, and what clicking one asks for.
  *
@@ -28,7 +30,7 @@
  * as long as the tuning it is handed is the one that heard the samples, and
  * nothing about a function taking `struct app` said which tuning that was.
  */
-static inline double srd_log_absolute_hz(uint32_t heard_at_hz,
+static inline double srd_log_absolute_hz(hertz heard_at_hz,
                                          double carrier_hz) {
     return (double)heard_at_hz + carrier_hz;
 }
@@ -43,7 +45,7 @@ enum srd_row_action {
 struct srd_row_intent {
     enum srd_row_action action;
     int row;
-    uint32_t tune_hz;       /* meaningful only for SELECT_AND_TUNE */
+    hertz tune_hz;       /* meaningful only for SELECT_AND_TUNE */
 };
 
 #endif /* SRD_LOG_H */

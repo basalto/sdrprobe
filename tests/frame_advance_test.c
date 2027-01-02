@@ -209,13 +209,13 @@ int receiver_return(struct app *app, struct receiver_lease_token *token) {
     return 0;
 }
 
-int retune_receiver(struct app *app, uint32_t frequency, double ppm) {
+int retune_receiver(struct app *app, hertz frequency, double ppm) {
     (void)app; (void)frequency; (void)ppm;
     return 0;
 }
 
 int receiver_walk(struct app *app, const struct receiver_lease_token *token,
-                  uint32_t frequency, uint32_t sample_rate, double *arrived) {
+                  hertz frequency, uint32_t sample_rate, double *arrived) {
     (void)token;
     (void)sample_rate;
     *arrived = 0.0;

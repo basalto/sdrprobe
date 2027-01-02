@@ -3,6 +3,7 @@
 
 #include <stdint.h>
 
+#include "core/hertz.h"
 #include "runtime/app.h"
 #include "tech/lte_scan_session.h"
 #include "tech/nr_scan.h"
@@ -34,9 +35,9 @@ struct app;
  * holds one tuning and nothing can move it -- so a caller does not have to
  * guard each one with `app->receiver_mode`.
  */
-int retune_receiver(struct app *app, uint32_t frequency, double ppm);
+int retune_receiver(struct app *app, hertz frequency, double ppm);
 /* The same, changing the sample rate with the tuning. Only LTE needs it. */
-int retune_receiver_at_rate(struct app *app, uint32_t frequency,
+int retune_receiver_at_rate(struct app *app, hertz frequency,
                             uint32_t sample_rate, double ppm);
 /* Take the receiver where it stands, without moving it. For an owner that
    tunes later, or several times, or not at all. `busy` says when moving it
@@ -48,21 +49,21 @@ int receiver_borrow(struct app *app, struct receiver_lease_token *token,
    retune_receiver*() has already put the hardware back. `sample_rate` of 0
    means "leave the rate alone". */
 int receiver_borrow_at(struct app *app, struct receiver_lease_token *token,
-                       receiver_busy_fn busy, uint32_t frequency,
+                       receiver_busy_fn busy, hertz frequency,
                        uint32_t sample_rate);
 /* Move it under a claim already held, which then knows where it left it. A
    rate the receiver would not take exactly is a refusal like any other, and it
    goes back to where it was. With no claim it only moves. */
 int receiver_tune_held(struct app *app,
                        const struct receiver_lease_token *token,
-                       uint32_t frequency, uint32_t sample_rate);
+                       hertz frequency, uint32_t sample_rate);
 /* One step of a walk: move the receiver under a claim already held, or under
    none, and say in `arrived` when it got there. Moving takes about as long as a
    settle lasts, so a settle timed from before the move is over on arrival. A
    `sample_rate` of 0 leaves the rate alone. Not done on a refusal: `arrived` is
    then left as it was, and the reason is in `app->receiver_error`. */
 int receiver_walk(struct app *app, const struct receiver_lease_token *token,
-                  uint32_t frequency, uint32_t sample_rate, double *arrived);
+                  hertz frequency, uint32_t sample_rate, double *arrived);
 /* Whether it is no longer where this claim left it: where it was found, or put
    by one of the calls here. An owner that calls retune_receiver() itself has
    not told its claim. */
@@ -143,7 +144,7 @@ int srd_tuned(const struct app *app);
 void enter_srd(struct app *app, double now);
 void leave_srd(struct app *app);
 /* Both return -1 when the receiver would not move. */
-int srd_tune(struct app *app, uint32_t hz);
+int srd_tune(struct app *app, hertz hz);
 int srd_tune_arrow(struct app *app, int direction);
 
 /*
@@ -168,7 +169,7 @@ static inline int view_lte_bands(const struct app *app, int *out) {
 
 /* A bare frequency, whichever view is up: refused while something is
    walking the receiver about. */
-int command_tune(struct app *app, uint32_t hz, char *error, size_t cap);
+int command_tune(struct app *app, hertz hz, char *error, size_t cap);
 
 /*
  * The decode views' own controls, as a browser asks for them
@@ -176,14 +177,14 @@ int command_tune(struct app *app, uint32_t hz, char *error, size_t cap);
  * of them but the scan's stop acts unless its view is the screen that is up,
  * because they move a receiver that view has borrowed.
  */
-int decode_fm_tune(struct app *app, uint32_t hz, char *error, size_t cap);
+int decode_fm_tune(struct app *app, hertz hz, char *error, size_t cap);
 int decode_fm_scan(struct app *app, char *error, size_t cap);
 int decode_lte_scan(struct app *app, double now, char *error, size_t cap);
 /* The signal at `hz` on the row drawn `age_seconds` ago, off whichever
    waterfall is up. */
 int decode_signal_open(struct app *app, double hz, double age_seconds,
                        char *error, size_t cap);
-int decode_srd_tune(struct app *app, uint32_t hz, char *error, size_t cap);
+int decode_srd_tune(struct app *app, hertz hz, char *error, size_t cap);
 int decode_srd_step(struct app *app, int direction, char *error, size_t cap);
 /* The "Retune to 434 MHz" and "Retune to 1090 MHz" buttons. */
 int decode_srd_home(struct app *app, char *error, size_t cap);
@@ -192,7 +193,7 @@ int decode_nr_scan(struct app *app, char *error, size_t cap);
 int decode_nr_band(struct app *app, int number, char *error, size_t cap);
 int decode_nr_cell(struct app *app, int entry, char *error, size_t cap);
 /* Leave the LTE view for the 5G one and look at one frequency there. */
-int decode_nr_at(struct app *app, uint32_t hz, double now, char *error,
+int decode_nr_at(struct app *app, hertz hz, double now, char *error,
                  size_t cap);
 int decode_wifi_scan(struct app *app, char *error, size_t cap);
 int decode_wifi_channel(struct app *app, int channel, char *error,
@@ -553,7 +554,7 @@ void survey_print_confirm_target(const struct survey_confirm_target *target);
 void survey_print_confirm_summary(const struct survey_session *ss);
 /* The range fields' own spelling of a frequency, and two predicates the view
    and the step share. */
-void survey_format_hz(char *text, size_t size, uint32_t hz);
+void survey_format_hz(char *text, size_t size, hertz hz);
 void survey_history_refresh(struct app *app);
 double survey_bin_hz(const struct survey_view *s, int bin);
 /* The receiver's own lifecycle, called by `main()`: open and configure the

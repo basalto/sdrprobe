@@ -10,6 +10,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "core/hertz.h"
 #include "runtime/app.h"
 #include "runtime/debug_log.h"
 #include "runtime/runtime.h"
@@ -46,7 +47,7 @@ void startup_obey(struct app *app, struct startup_session *s,
     while (ev->retune_hz) {
         struct startup_session_event next;
         double arrived;
-        uint32_t hz = ev->retune_hz;
+        hertz hz = ev->retune_hz;
         uint32_t rate = ev->retune_rate_hz
                             ? ev->retune_rate_hz
                             : gsm_measuring_rate(app->applied.sample_rate_hz);

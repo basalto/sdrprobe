@@ -68,7 +68,8 @@ static void test_push_and_extract(void) {
     /* Extract 0.5s slice centered at age 0.25s ago */
     unsigned char extracted[1024];
     size_t actual = 0;
-    uint32_t rate = 0, freq = 0;
+    uint32_t rate = 0;
+    hertz freq = 0;
     enum sample_format fmt;
     float fs = 0;
 
@@ -86,7 +87,7 @@ static void test_save_slice(void) {
     struct iq_ring ring;
     iq_ring_init(&ring, 2.0);
     iq_ring_configure(&ring, 10000, SAMPLE_FORMAT_U8, 127.5f,
-                      433800000, 496, GAIN_UNIT_TENTHS_DB, 1, 44,
+                      5240000000u, 496, GAIN_UNIT_TENTHS_DB, 1, 44,
                       "RTL2832U", "R820T");
 
     /* Push 20,000 bytes (1.0s) of test samples */
@@ -129,7 +130,7 @@ static void test_save_slice(void) {
         fread(content, 1, sizeof(content) - 1, fj);
         fclose(fj);
         check_true("sidecar has technology test_srd", strstr(content, "\"technology\": \"test_srd\"") != NULL);
-        check_true("sidecar has center frequency", strstr(content, "\"center_frequency_hz\": 433800000") != NULL);
+        check_true("sidecar has center frequency", strstr(content, "\"center_frequency_hz\": 5240000000,") != NULL);
         unlink(tmp_json);
     }
     unlink(tmp_bin);

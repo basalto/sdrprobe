@@ -1,4 +1,5 @@
 #include "tech/lte_sib1_session.h"
+#include "core/hertz.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -10,7 +11,7 @@ void lte_sib1_session_reset(struct lte_sib1_session *s) {
 }
 
 int lte_sib1_session_on_carrier(const struct lte_sib1_session *s,
-                                uint32_t frequency_hz) {
+                                hertz frequency_hz) {
     /* Half LTE's 100 kHz raster. */
     return s && llabs((long long)frequency_hz - (long long)s->frequency_hz) <
                     50000;
@@ -64,7 +65,7 @@ static void describe(struct lte_sib1_cell *out, const struct lte_cell *cell,
         (uint32_t)(lte_rate_factor(out->cell.prb) * LTE_SAMPLE_RATE_HZ);
 }
 
-void lte_sib1_session_know(struct lte_sib1_session *s, uint32_t frequency_hz,
+void lte_sib1_session_know(struct lte_sib1_session *s, hertz frequency_hz,
                            const struct lte_cell *cell,
                            const struct lte_mib *mib) {
     if (!s || !cell || !mib || cell->extended_cp || s->borrowed ||
@@ -74,7 +75,7 @@ void lte_sib1_session_know(struct lte_sib1_session *s, uint32_t frequency_hz,
     describe(&s->cells[s->count++], cell, mib);
 }
 
-void lte_sib1_session_observe(struct lte_sib1_session *s, uint32_t frequency_hz,
+void lte_sib1_session_observe(struct lte_sib1_session *s, hertz frequency_hz,
                               const struct lte_cell *cell,
                               const struct lte_mib *mib) {
     struct lte_sib1_cell found;
@@ -121,7 +122,7 @@ static int being_read(const struct lte_sib1_session *s) {
 }
 
 void lte_sib1_session_observe_all(struct lte_sib1_session *s,
-                                  uint32_t frequency_hz,
+                                  hertz frequency_hz,
                                   const struct lte_sib1_sighting *seen,
                                   int count) {
     int i;

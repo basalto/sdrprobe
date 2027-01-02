@@ -8,6 +8,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "core/hertz.h"
 #include "runtime/app.h"
 #include "runtime/debug_log.h"
 #include "runtime/runtime.h"
@@ -62,7 +63,7 @@ const struct lte_band *selected_band(const struct app *app) {
 
 void park_in_band(struct app *app) {
     const struct lte_band *band = selected_band(app);
-    uint32_t low = 0, high = 0, first = 0;
+    hertz low = 0, high = 0, first = 0;
 
     if (!app->receiver_mode || !band)
         return;

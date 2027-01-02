@@ -23,7 +23,7 @@ static double off_ppm;
 
 double monotonic_seconds(void) { return clock_now; }
 
-int retune_receiver_at_rate(struct app *a, uint32_t hz, uint32_t rate,
+int retune_receiver_at_rate(struct app *a, hertz hz, uint32_t rate,
                             double ppm) {
     (void)ppm;
     tunings++;
@@ -36,7 +36,7 @@ int retune_receiver_at_rate(struct app *a, uint32_t hz, uint32_t rate,
     return 0;
 }
 
-int retune_receiver(struct app *a, uint32_t hz, double ppm) {
+int retune_receiver(struct app *a, hertz hz, double ppm) {
     return retune_receiver_at_rate(a, hz, a->applied.sample_rate_hz, ppm);
 }
 

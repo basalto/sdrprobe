@@ -10,6 +10,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "core/hertz.h"
 #include "runtime/app.h"
 #include "runtime/debug_log.h"
 #include "tech/fm_scan_session.h"
@@ -236,7 +237,7 @@ static void new_station(struct app *app) {
  * for as long as the window took to empty.
  */
 int fm_tune(struct app *app, double hz) {
-    if (retune_receiver(app, (uint32_t)llround(hz), app->applied.ppm) < 0)
+    if (retune_receiver(app, hertz_of(hz), app->applied.ppm) < 0)
         return -1;
     new_station(app);
     return 0;
@@ -257,7 +258,7 @@ static void scan_obey(struct app *app, const struct fm_scan_event *ev) {
 
     if (ev->retune_hz > 0.0) {
         if (receiver_walk(app, &app->fm.scan_token,
-                          (uint32_t)llround(ev->retune_hz), 0,
+                          hertz_of(ev->retune_hz), 0,
                           &arrived) < 0) {
             fm_scan_session_refused(scan, app->receiver_error);
             receiver_return(app, &app->fm.scan_token);

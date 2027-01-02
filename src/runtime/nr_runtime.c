@@ -14,6 +14,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "core/hertz.h"
 #include "core/iq_ring.h"
 #include "core/sdr_dsp.h"
 #include "core/capture_sidecar.h"
@@ -42,7 +43,7 @@ struct nr_look {
     double limit;
     double due;                  /* when it should end, or 0 */
     double ended_at;             /* and when it did */
-    uint32_t tuned_hz;           /* where its samples were received */
+    hertz tuned_hz;           /* where its samples were received */
     double tuned_ppm;            /* the watch's: a scan is over sooner */
     /* As received, less any SIB1 taken out, and as searched, which is the same
        samples or a copy at the search's rate. */
@@ -244,7 +245,7 @@ static struct nr_scan_look look_of(const struct nr_look *look) {
 static int tune(struct app *app, double hz, uint32_t rate_hz) {
     struct nr_scan_session *scan = &app->nr.scan;
 
-    if (receiver_tune_held(app, &app->nr.lease_token, (uint32_t)lround(hz),
+    if (receiver_tune_held(app, &app->nr.lease_token, hertz_of(hz),
                            rate_hz) == 0)
         return 0;
     if (!scan->problem[0])

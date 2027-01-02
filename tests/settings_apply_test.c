@@ -51,13 +51,13 @@ struct receiver_runtime runtime_over(struct app *a) {
     return rt;
 }
 
-int retune_receiver(struct app *a, uint32_t frequency, double ppm) {
+int retune_receiver(struct app *a, hertz frequency, double ppm) {
     struct receiver_runtime rt = runtime_over(a);
 
     return receiver_runtime_tune(&rt, frequency, ppm);
 }
 
-int retune_receiver_at_rate(struct app *a, uint32_t frequency, uint32_t rate,
+int retune_receiver_at_rate(struct app *a, hertz frequency, uint32_t rate,
                             double ppm) {
     struct receiver_runtime rt = runtime_over(a);
 
@@ -464,7 +464,8 @@ static void begin_mid_recheck(void) {
    can give it back in its turn. */
 static void the_view_has_it_back(const char *after) {
     check_msg(app.applied.frequency_hz == 1090000000,
-              "after %s the receiver is on %u, not the view's 1090 MHz\n", after,
+              "after %s the receiver is on %" PRIhertz
+              ", not the view's 1090 MHz\n", after,
               app.applied.frequency_hz);
     check_msg(app.cal.drift_phase == DRIFT_IDLE &&
                   app.cal.drift_health != CAL_HEALTH_CHECKING,
