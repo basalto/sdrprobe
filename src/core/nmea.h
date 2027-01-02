@@ -25,6 +25,7 @@ struct nmea_fix {
 struct nmea_position {
     int known;
     double latitude, longitude;    /* degrees, north and east positive */
+    int has_altitude;
     double altitude_m;             /* above mean sea level */
 };
 
@@ -75,21 +76,43 @@ static inline int nmea_digits(const char *p, int count) {
     return value;
 }
 
+/* A whole field that is a plain number: no exponent, no "inf", no more than
+   nine digits before the point. -1 with `out` untouched when it is not. */
+static inline int nmea_number(const char *field, double *out) {
+    const char *p = field;
+    double value = 0.0, place = 1.0;
+    int digits = 0, negative = p && *p == '-';
+
+    if (negative)
+        p++;
+    for (; nmea_digit(p); p++, digits++)
+        value = value * 10.0 + (*p - '0');
+    if (!digits || digits > 9)
+        return -1;
+    if (*p == '.')
+        for (p++; nmea_digit(p); p++)
+            value += (*p - '0') * (place /= 10.0);
+    if (*p != ',' && *p != '*')
+        return -1;
+    *out = negative ? -value : value;
+    return 0;
+}
+
 /* 0 when `text` is a GGA sentence that says both, else -1 with `out`
    untouched. */
 static inline int nmea_gga_fix(const char *text, struct nmea_fix *out) {
-    const char *quality, *satellites, *hdop;
+    const char *quality, *satellites;
 
     if (!out || !nmea_is(text, "GGA"))
         return -1;
     quality = nmea_field(text, 6);
     satellites = nmea_field(text, 7);
-    hdop = nmea_field(text, 8);
     if (!nmea_digit(quality) || !nmea_digit(satellites))
         return -1;
     out->quality = atoi(quality);
     out->satellites = atoi(satellites);
-    out->hdop = nmea_digit(hdop) ? atof(hdop) : 0.0;
+    if (nmea_number(nmea_field(text, 8), &out->hdop) < 0 || out->hdop < 0.0)
+        out->hdop = 0.0;
     return 0;
 }
 
@@ -133,12 +156,15 @@ static inline int nmea_degrees(const char *field, int digits, char positive,
                                char negative, double *out) {
     const char *letter = nmea_field(field, 1);
     int whole = nmea_digits(field, digits);
-    double value;
+    double value, minutes;
 
     if (whole < 0 || !nmea_digit(field + digits) || !letter ||
-        (*letter != positive && *letter != negative))
+        (*letter != positive && *letter != negative) ||
+        nmea_number(field + digits, &minutes) < 0 || minutes >= 60.0)
         return -1;
-    value = whole + atof(field + digits) / 60.0;
+    value = whole + minutes / 60.0;
+    if (value > (digits == 2 ? 90.0 : 180.0))
+        return -1;
     *out = *letter == negative ? -value : value;
     return 0;
 }
@@ -148,7 +174,6 @@ static inline int nmea_degrees(const char *field, int digits, char positive,
 static inline void nmea_gga_position(const char *text,
                                      struct nmea_position *out) {
     struct nmea_fix fix;
-    const char *altitude;
 
     memset(out, 0, sizeof(*out));
     if (nmea_gga_fix(text, &fix) < 0 || fix.quality == 0 ||
@@ -157,8 +182,8 @@ static inline void nmea_gga_position(const char *text,
         out->latitude = out->longitude = 0.0;
         return;
     }
-    altitude = nmea_field(text, 9);
-    out->altitude_m = altitude ? atof(altitude) : 0.0;
+    out->has_altitude = nmea_number(nmea_field(text, 9),
+                                    &out->altitude_m) == 0;
     out->known = 1;
 }
 

@@ -59,3 +59,5 @@ frames of 120 octets at each level:
   security of all 18.
 - The recording is `testfiles/wifi_ch11.bin`, 0.4 s, and not in git.
   `check-pipelines` reads it from ticket 05 on, when a report can.
+
+2027-01-02. The duration in a frame's header is no longer kept: nothing used it.

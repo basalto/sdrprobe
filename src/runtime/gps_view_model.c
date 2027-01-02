@@ -256,5 +256,6 @@ void gps_position_view_build(const struct receiver_clock *clock,
     out->known = 1;
     out->latitude = p->latitude;
     out->longitude = p->longitude;
+    out->has_altitude = p->has_altitude;
     out->altitude_m = p->altitude_m;
 }

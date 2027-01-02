@@ -17,6 +17,14 @@ static int by_channel(const void *a, const void *b) {
     return (x->level_dbfs < y->level_dbfs) - (x->level_dbfs > y->level_dbfs);
 }
 
+/* One that was only spoken to has no level. */
+static const char *level_text(float dbfs, int heard, char *out, size_t cap) {
+    if (!heard)
+        return "--";
+    snprintf(out, cap, "%.1f", (double)dbfs);
+    return out;
+}
+
 /* A name is last, since it may hold anything that prints. */
 static void print_networks(const struct wifi_session *s, int names) {
     const struct wifi_known_network *list[WIFI_NETWORKS_MAX];
@@ -30,14 +38,12 @@ static void print_networks(const struct wifi_session *s, int names) {
     qsort(list, (size_t)count, sizeof(list[0]), by_channel);
     for (n = 0; n < count; n++) {
         const struct wifi_known_network *k = list[n];
-        char address[18], name[WIFI_NAME_TEXT_MAX], level[16] = "--";
+        char address[18], name[WIFI_NAME_TEXT_MAX], level[16];
 
-        /* One that was only spoken to has none. */
-        if (k->frames)
-            snprintf(level, sizeof(level), "%.1f", (double)k->level_dbfs);
         printf("network %d %d \"%s\" %s frames %u %s",
                wifi_network_channel(k), k->described ? k->says.width_mhz : 0,
-               wifi_security_name(k->says.security), level,
+               wifi_security_name(k->says.security),
+               level_text(k->level_dbfs, k->frames > 0, level, sizeof(level)),
                k->frames,
                !k->described ? "undescribed"
                              : k->says.name_length ? "named" : "hidden");
@@ -60,16 +66,17 @@ static void print_devices(const struct wifi_session *s, int names) {
     for (n = 0; n < count; n++) {
         const struct wifi_known_device *d = wifi_session_device(s, n);
         int random = wifi_address_random(d->address);
-        char address[18], name[WIFI_NAME_TEXT_MAX];
+        char address[18], name[WIFI_NAME_TEXT_MAX], level[16];
 
         made_up += random;
         asking += d->asked_count > 0;
         if (!names)
             continue;
         wifi_address_text(d->address, address);
-        printf("device %s %s %.1f sent %u received %u\n", address,
-               random ? "random" : "fixed", (double)d->level_dbfs, d->frames,
-               d->sent_to);
+        printf("device %s %s %s sent %u received %u\n", address,
+               random ? "random" : "fixed",
+               level_text(d->level_dbfs, d->frames > 0, level, sizeof(level)),
+               d->frames, d->sent_to);
         for (k = 0; k < d->asked_count; k++) {
             wifi_name_text(d->asked[k], d->asked_length[k], name,
                            sizeof(name));
@@ -147,8 +154,8 @@ int wifi_scan_report(struct app *app) {
     int result;
 
     /* The scan is of the band of the channel it would go back to. */
-    app->wifi.channel = app->options.wifi_scan == WIFI_BAND_5
-                            ? 36 : WIFI_VIEW_CHANNEL;
+    app->wifi.channel =
+        wifi_band_opens_on((enum wifi_band)app->options.wifi_scan);
     if (wifi_scan_begin(app) < 0) {
         result = finish(app, BLOCK_LOOP_DONE, app->wifi.problem);
         wifi_free(app);
@@ -182,7 +189,7 @@ int wifi_decode_report(struct app *app) {
     enum block_loop_end end;
     int channel = wifi_channel_of(app->options.frequency), result;
 
-    if (wifi_listen_to(app, channel ? channel : WIFI_VIEW_CHANNEL) < 0) {
+    if (wifi_listen_to(app, channel ? channel : wifi_band_opens_on(WIFI_BAND_24)) < 0) {
         result = finish(app, BLOCK_LOOP_DONE, app->wifi.problem);
         wifi_free(app);
         return result;

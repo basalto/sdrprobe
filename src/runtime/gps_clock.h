@@ -15,7 +15,9 @@
  * second wrong. A sentence is sent some time after the moment it names, and
  * was read some time after that, so its age at the pulse has to come out
  * between nothing and a second. Near either end it could be the next one's,
- * and the reading is refused.
+ * and the reading is refused. **An age past a second cannot be seen from here**:
+ * it reads as a clock one second ahead. Sentences were 0.03 to 0.53 s old when
+ * read, twice a second.
  */
 #define GPS_CLOCK_AGE_MIN_NS 10000000LL
 #define GPS_CLOCK_AGE_MAX_NS 900000000LL

@@ -1227,7 +1227,10 @@ static void gps_position(struct json_writer *w, const struct viewer_models *m) {
     json_bool(w, "known", p->known);
     json_value(w, "latitude", "%.6f", p->latitude);
     json_value(w, "longitude", "%.6f", p->longitude);
-    json_value(w, "altitude_m", "%.0f", p->altitude_m);
+    if (p->has_altitude)
+        json_value(w, "altitude_m", "%.0f", p->altitude_m);
+    else
+        json_value(w, "altitude_m", "null");
     json_string(w, "note", p->note);
 }
 

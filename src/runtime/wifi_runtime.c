@@ -177,17 +177,11 @@ static int channels_or_why(struct app *app, enum wifi_band band, int *out) {
 
 int wifi_listen_to_band(struct app *app, enum wifi_band band) {
     struct wifi_view *w = &app->wifi;
-    int channels[WIFI_CHANNELS_MAX], channel;
+    int last = band == WIFI_BAND_5 ? w->channel_5 : w->channel_24;
 
-    if (!channels_or_why(app, band, channels))
+    if (!channels_or_why(app, band, NULL))
         return -1;
-    if (w->channel && wifi_channel_band(w->channel) == band)
-        channel = w->channel;
-    else if (band == WIFI_BAND_5)
-        channel = w->channel_5 ? w->channel_5 : channels[0];
-    else
-        channel = w->channel_24 ? w->channel_24 : WIFI_VIEW_CHANNEL;
-    return wifi_listen_to(app, channel);
+    return wifi_listen_to(app, last ? last : wifi_band_opens_on(band));
 }
 
 static void log_totals(const struct app *app) {
@@ -403,8 +397,9 @@ void enter_wifi(struct app *app, double now) {
     w->notice[0] = '\0';
     if (!w->channel)
         w->channel = here ? here
-                     : wifi_band_channels(app, WIFI_BAND_24, NULL)
-                         ? WIFI_VIEW_CHANNEL : 36;
+                     : wifi_band_opens_on(
+                           wifi_band_channels(app, WIFI_BAND_24, NULL)
+                               ? WIFI_BAND_24 : WIFI_BAND_5);
     if (wifi_refusal(app, w->problem, sizeof(w->problem))[0])
         return;
     if (receiver_borrow(app, &w->lease_token, wifi_scan_running) < 0) {

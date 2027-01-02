@@ -41,6 +41,12 @@ static inline const char *wifi_band_name(enum wifi_band band) {
     return band == WIFI_BAND_5 ? "5 GHz" : "2.4 GHz";
 }
 
+/* The channel that is listened to before any is chosen: at 2.4 GHz one of the
+   three that do not overlap. */
+static inline int wifi_band_opens_on(enum wifi_band band) {
+    return band == WIFI_BAND_5 ? 36 : 6;
+}
+
 /* The middle of a channel, or 0 when it is not one of these. */
 static inline double wifi_channel_hz(int channel) {
     if (!wifi_channel_known(channel))

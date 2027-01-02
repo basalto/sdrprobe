@@ -62,6 +62,7 @@ static void test_where_a_sentence_is_of(void) {
     check_close("minutes are sixtieths", p.latitude, 10.5, 1e-9);
     check_close("and longitude has three digits of degrees", p.longitude,
                 20.25, 1e-9);
+    check_true("with a height", p.has_altitude);
     check_close("above the sea", p.altitude_m, 12.5, 1e-9);
     nmea_gga_position(sentence("GPGGA,120000.00,1030.0000,S,02015.0000,W,1,08,"
                                "1.1,-3.0,M,50.0,M,,"), &p);
@@ -76,6 +77,36 @@ static void test_where_a_sentence_is_of(void) {
                       &p);
     check_int("half a position is none", p.known, 0);
     check_close("and its half is not kept", p.latitude, 0.0, 0.0);
+}
+
+/* Each has the checksum of what it says, so only its numbers are wrong. */
+static void test_numbers_that_are_not(void) {
+    static const char *const nowhere[] = {
+        "GPGGA,120000.00,1060.0000,N,02015.0000,E,1,08,1.1,1.0,M,,M,,",
+        "GPGGA,120000.00,9100.0000,N,02015.0000,E,1,08,1.1,1.0,M,,M,,",
+        "GPGGA,120000.00,1030.0000,N,18100.0000,E,1,08,1.1,1.0,M,,M,,",
+        "GPGGA,120000.00,1030e99,N,02015.0000,E,1,08,1.1,1.0,M,,M,,",
+    };
+    static const char *const heights[] = { "", "inf", "nan", "1e999", "-" };
+    struct nmea_position p;
+    struct nmea_fix fix = { 0, 0, 1.0 };
+    char text[128];
+    size_t n;
+
+    for (n = 0; n < sizeof(nowhere) / sizeof(nowhere[0]); n++) {
+        nmea_gga_position(sentence(nowhere[n]), &p);
+        check_msg(!p.known, "known from %s\n", nowhere[n]);
+    }
+    for (n = 0; n < sizeof(heights) / sizeof(heights[0]); n++) {
+        snprintf(text, sizeof(text), "GPGGA,120000.00,1030.0000,N,"
+                 "02015.0000,E,1,08,9e999,%s,M,,M,,", heights[n]);
+        nmea_gga_position(sentence(text), &p);
+        check_msg(p.known && !p.has_altitude && p.altitude_m == 0.0,
+                  "a height out of \"%s\"\n", heights[n]);
+        check_int("the fix is still one", nmea_gga_fix(sentence(text), &fix),
+                  0);
+        check_close("without a dilution", fix.hdop, 0.0, 0.0);
+    }
 }
 
 /* A computer `ahead_ns` ahead, a pulse `since` ago, and a sentence naming the
@@ -117,6 +148,14 @@ static void test_the_computers_clock(void) {
     c = at_once(0, 400000000, 980000000);
     check_int("one that could be the next one's is refused",
               gps_clock_offset(&c, &offset), -1);
+    /* The limit of it: nothing here tells this from a clock that is ahead. */
+    c = at_once(0, 400000000, SECOND_NS + 300000000);
+    gps_clock_offset(&c, &offset);
+    check_close("one over a second old is a second out", offset, 1.0, 1e-6);
+    /* The next pulse came after the clock was read, or was missed. */
+    c = at_once(0, 1200000000, 300000000);
+    check_int("a pulse over a second ago", gps_clock_offset(&c, &offset), 0);
+    check_close("is told all the same", offset, 0.0, 1e-6);
     c = at_once(0, 400000000, 300000000);
     c.pulse_at -= 2 * SECOND_NS;
     check_int("a pulse that stopped", gps_clock_offset(&c, &offset), -1);
@@ -354,6 +393,7 @@ static void test_who_has_the_tab(void) {
 int main(void) {
     test_when_a_sentence_is_of();
     test_where_a_sentence_is_of();
+    test_numbers_that_are_not();
     test_the_computers_clock();
     test_a_fix();
     test_no_fix();

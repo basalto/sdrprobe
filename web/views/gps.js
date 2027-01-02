@@ -36,8 +36,9 @@ const GpsView = (function () {
     const side = (v, plus, minus) => Math.abs(v).toFixed(6) + '° '
       + (v < 0 ? minus : plus);
     elements().where.textContent = p.known
-      ? side(p.latitude, 'N', 'S') + '\n' + side(p.longitude, 'E', 'W') + '\n'
-        + p.altitude_m + ' m above sea level'
+      ? side(p.latitude, 'N', 'S') + '\n' + side(p.longitude, 'E', 'W')
+        + (p.altitude_m === null ? ''
+          : '\n' + p.altitude_m + ' m above sea level')
       : p.note;
   }
 

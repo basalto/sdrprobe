@@ -6,6 +6,7 @@
 #include "fake_backend.h"
 
 #include "runtime/app.h"
+#include "runtime/debug_log.h"
 #include "runtime/frame_advance.h"
 #include "runtime/runtime.h"
 #include "server/viewer_session.h"
@@ -244,6 +245,38 @@ static void test_a_receiver_that_fails(void) {
     }
 }
 
+/* Where the receiver is goes to neither a report nor the debug log. */
+static void test_a_gps_run_says_no_position(void) {
+    char path[] = "/tmp/sdrprobe-log-XXXXXX", said[8192];
+    int fd = mkstemp(path);
+    size_t got;
+    FILE *f;
+
+    check_true("somewhere to log", fd >= 0);
+    if (fd < 0)
+        return;
+    close(fd);
+    plug_in(20);
+    as_calibrate_gps();
+    fake_backend_state()->clock.position.known = 1;
+    fake_backend_state()->clock.position.latitude = 12.345678;
+    fake_backend_state()->clock.position.longitude = 87.654321;
+    debug_log_open(path);
+    check_run("--calibrate gps", -1, "reason no-samples");
+    debug_log_close();
+    f = fopen(path, "r");
+    got = f ? fread(said, 1, sizeof(said) - 1, f) : 0;
+    said[got] = '\0';
+    if (f)
+        fclose(f);
+    remove(path);
+    check_true("it logs", got > 0);
+    check_true("but not where it is",
+               !strstr(said, "12.34") && !strstr(said, "87.65"));
+    check_true("nor does it print it",
+               !strstr(printed, "12.34") && !strstr(printed, "87.65"));
+}
+
 /* Somebody's name and address are in it only when asked for. */
 static void test_a_wifi_report_names_nobody(void) {
     struct wifi_air air;
@@ -256,9 +289,12 @@ static void test_a_wifi_report_names_nobody(void) {
         air = wifi_air_make(6);
         wifi_air_send(&air, wifi_beacon(1, "Planted", 6, 1));
         wifi_air_send(&air, wifi_asking(3, "Elsewhere", 1));
+        wifi_air_send(&air, wifi_ack(7));
         wifi_air_quiet(&air, 200000);
         app.wifi.session = air.session;
         check_run("--technology wifi", -1, "network 6 ");
+        check_true("no level that is not a number",
+                   !strstr(printed, "inf"));
         check_int("a network's name", strstr(printed, "Planted") != NULL,
                   names);
         check_int("one that was asked for",
@@ -384,6 +420,7 @@ static void test_a_scan_says_it_is_busy(void) {
 /* On the FM tab, with its scan under way. */
 static void fm_is_scanning(void) {
     plug_in(1 << 20);
+    gps_with_a_fix();
     app.applied.frequency_hz = 1090000000;
     app.tab = TAB_DECODE;
     app.decode = DECODE_SRD;
@@ -404,6 +441,14 @@ static void test_an_fm_scan_ends_with_its_screen(void) {
     check_true("FM: coming back looks again", receiver_busy(&app));
     set_decode(&app, DECODE_TETRA, 0.3);
     check_true("FM: another decode ends it", !receiver_busy(&app));
+    unplug();
+
+    fm_is_scanning();
+    receiver_clock_poll(&app.clock, &app.source, 1.0);
+    check_int("FM: the GPS tab opens over it", open_gps(&app), 0);
+    check_true("and the scan goes on", receiver_busy(&app));
+    close_overlays(&app);
+    fm_scan_stop(&app);
     unplug();
 
     fm_is_scanning();
@@ -526,6 +571,7 @@ int main(void) {
     test_a_scan_says_it_is_busy();
     test_a_receiver_that_fails();
     test_a_wifi_report_names_nobody();
+    test_a_gps_run_says_no_position();
     test_a_receiver_that_will_not_tune();
     test_a_receiver_that_goes_on();
     return check_report("what a scripted run says and exits with, and which scans are busy");

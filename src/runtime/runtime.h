@@ -299,8 +299,6 @@ void update_nr(struct app *app, int ended);
  * saying why not. update_wifi() hears what the ring has, about 50 ms at most,
  * and returns how many pairs that was: 0 is that there are no more yet.
  */
-/* One of the three that do not overlap, and where a reader starts. */
-#define WIFI_VIEW_CHANNEL 6
 int wifi_listen_to(struct app *app, int channel);
 int wifi_listening(const struct app *app);
 /* Why this receiver or this capture is no good for WiFi, or empty. */

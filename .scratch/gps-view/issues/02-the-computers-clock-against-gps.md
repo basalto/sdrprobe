@@ -44,3 +44,7 @@ Measured without a fix: the moment of the last pulse, put on the computer's
 clock, repeated to about 50 us. Sentences come twice a second and were 0.03 to
 0.53 s old when read. NTP said +0.57 ms with 2.7 ms of jitter. There is no
 new pulse without a fix.
+
+2027-01-02, after review. An age over a second cannot be told from a clock that is
+a second ahead, and `gps_clock.h` and a check say so. What the age comes to with a
+fix is still to be measured.

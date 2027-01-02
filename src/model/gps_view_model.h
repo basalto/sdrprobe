@@ -53,6 +53,7 @@ struct gps_view_model {
 struct gps_position_view {
     int known;
     double latitude, longitude, altitude_m;
+    int has_altitude;
     char note[96];                 /* why not, when it is not */
 };
 

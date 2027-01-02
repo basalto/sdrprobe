@@ -330,6 +330,19 @@ static void test_wifi_names_are_text(void) {
 }
 
 /* Every table full of the longest names there are. */
+static void test_a_position_without_a_height(void) {
+    struct viewer_models m = every_model();
+    long length;
+
+    memset(&gps_position, 0, sizeof(gps_position));
+    gps_position.known = 1;
+    length = viewer_message_build(VIEWER_STREAM_GPS_POSITION, &m, out,
+                                  sizeof(out) - 1);
+    out[length > 0 ? length : 0] = 0;
+    check_true("says none",
+               strstr((const char *)out, "\"altitude_m\":null") != NULL);
+}
+
 /* Known only from what was sent to it. */
 static void test_a_network_not_heard_has_no_level(void) {
     struct viewer_models m = every_model();
@@ -412,6 +425,7 @@ int main(void) {
     test_the_position_is_in_one_stream();
     test_a_day_of_gps_fits();
     test_wifi_names_are_text();
+    test_a_position_without_a_height();
     test_a_network_not_heard_has_no_level();
     test_full_wifi_tables_fit();
     return check_report("what each Viewer stream says, and when it is silent");

@@ -34,3 +34,9 @@ real one, for want of a fix.
 The log is checked by reading and not by a suite: the position is used in
 `nmea.h`, `gps_view_model.c` and `viewer_message.c`, and none of them writes to it.
 `scripts/viewer_client.py` leaves the stream out unless it is named.
+
+2027-01-02, after review, 0.99.0. An altitude that was not sent is left out, where
+it read 0 m. Numbers that are not plain decimals, minutes of 60 and a latitude over
+90 are refused: an "inf" would have been sent on as it is, which is not JSON. The
+debug log and the report of `--calibrate gps` are now looked through for an invented
+position.

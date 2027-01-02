@@ -28,10 +28,10 @@ struct wifi_session {
 
     /* By kind, of the stretch being filled and the one after it: a frame near
        its end is heard before it is closed. */
+    float filling[2][WIFI_SHARE_COUNT];
     /* Which stretch each of the two is of. One that was partly missed is never
        closed, and what was counted for it is not the next one's. */
     uint64_t filling_of[2];
-    float filling[2][WIFI_SHARE_COUNT];
     float used[USES][WIFI_SHARE_COUNT];
     int used_count, used_next;
 
