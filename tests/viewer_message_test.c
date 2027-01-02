@@ -20,6 +20,8 @@ static struct lte_view_model lte;
 static struct nr_view_model nr;
 static struct settings_view_model settings;
 static struct calibration_view_model calibration;
+static struct gps_view_model gps;
+static struct gps_position_view gps_position;
 static struct receiver_view_model receiver;
 static uint8_t out[VIEWER_STREAM_MESSAGE_MAX];
 
@@ -41,6 +43,8 @@ static struct viewer_models every_model(void) {
     m.nr = &nr;
     m.settings = &settings;
     m.calibration = &calibration;
+    m.gps = &gps;
+    m.gps_position = &gps_position;
     m.tuning_generation = 7;
     m.now_ms = 99;
     return m;
@@ -230,11 +234,59 @@ static void test_a_log_counts_from_the_start_of_the_session(void) {
     check_int("and its clock", count_of("\"now_seconds\":12.500", length), 1);
 }
 
+/* Everybody on a tab is sent its streams, and where the receiver is goes only
+   to a page that asks: it has a stream of its own and is in no other. */
+static void test_the_position_is_in_one_stream(void) {
+    struct viewer_models m = every_model();
+    int s, held = 0;
+
+    memset(&gps_position, 0, sizeof(gps_position));
+    gps_position.known = 1;
+    gps_position.latitude = -12.345678;
+    gps_position.longitude = 123.456789;
+    for (s = 0; s < VIEWER_STREAM_COUNT; s++) {
+        long length = viewer_message_build(s, &m, out, sizeof(out) - 1);
+
+        if (length <= 0 || viewer_stream_info(s)->message_type)
+            continue;
+        out[length] = '\0';
+        if (!strstr((const char *)out, "12.3456") &&
+            !strstr((const char *)out, "123.4567"))
+            continue;
+        held++;
+        check_str("only the one named for it holds it",
+                  viewer_stream_info(s)->name, "gps_position");
+    }
+    check_int("and that one does", held, 1);
+}
+
+/* A day of it, every figure at its longest. */
+static void test_a_day_of_gps_fits(void) {
+    struct viewer_models m = every_model();
+    int i;
+
+    gps.point_count = GPS_VIEW_POINTS;
+    for (i = 0; i < GPS_VIEW_POINTS; i++) {
+        struct gps_view_point *p = &gps.points[i];
+
+        p->have_hdop = p->have_crystal = p->have_clock = 1;
+        p->age = 86400;
+        p->hdop = 99.9;
+        p->crystal_low = p->crystal_high = p->correction = -499.99;
+        p->clock_low = p->clock_high = -1e11;
+    }
+    check_true("a day of GPS fits a message",
+               viewer_message_build(VIEWER_STREAM_GPS_STATE, &m, out,
+                                    sizeof(out)) > 0);
+}
+
 int main(void) {
     test_every_stream_has_something_behind_it();
     test_a_chart_of_nothing_is_not_sent();
     test_a_count_past_its_array_is_refused();
     test_a_long_list_stops_at_a_whole_row();
     test_a_log_counts_from_the_start_of_the_session();
+    test_the_position_is_in_one_stream();
+    test_a_day_of_gps_fits();
     return check_report("what each Viewer stream says, and when it is silent");
 }

@@ -42,6 +42,7 @@
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 /*
  * The backend's own handle. The device is SoapySDR's; the RX stream and the
@@ -474,6 +475,15 @@ static int soapy_stop(struct device_session *s) {
     return h ? stream_gate_stop(&h->gate) : -1;
 }
 
+/* The one place that asks what the time is by this computer, and not how long
+   something took: GPS says what it should be. */
+static long long wall_ns(void) {
+    struct timespec t;
+
+    clock_gettime(CLOCK_REALTIME, &t);
+    return t.tv_sec * 1000000000LL + t.tv_nsec;
+}
+
 /*
  * The clock source and the GPS. `gps_time` is not asked: it waits for the
  * next second to begin, which is up to half a second of the serve loop.
@@ -481,6 +491,7 @@ static int soapy_stop(struct device_session *s) {
 static int soapy_clock_status(struct device_session *s,
                               struct device_clock *out) {
     struct soapy_handle *h = s ? s->handle : NULL;
+    long long before;
     char *text;
 
     if (!h || !out)
@@ -507,12 +518,24 @@ static int soapy_clock_status(struct device_session *s,
             out->gps_answered = 1;
             out->gps_fix = fix.quality > 0;
             out->gps_satellites = fix.satellites;
+            out->gps_hdop = fix.hdop;
+            nmea_gga_position(text, &out->position);
         }
+        free(text);
+        text = SoapySDRDevice_readSensor(h->dev, "gps_gprmc");
+        out->gps_utc = nmea_rmc_utc(text);
+        out->gps_utc_wall = wall_ns();
+        if (out->gps_utc < 0)
+            out->gps_utc = 0;
         free(text);
     }
     if (h->gps_pulse) {
         out->pulse_at = SoapySDRDevice_getHardwareTime(h->dev, "PPS");
         out->has_pulse = SoapySDRDevice_lastStatus() == 0;
+        before = wall_ns();
+        out->now_at = SoapySDRDevice_getHardwareTime(h->dev, "");
+        out->has_now = SoapySDRDevice_lastStatus() == 0;
+        out->now_wall = before + (wall_ns() - before) / 2;
     }
     return 0;
 }

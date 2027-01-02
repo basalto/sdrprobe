@@ -782,7 +782,8 @@ static void test_which_commands_take_the_receiver(void) {
         int moves;
     } lines[] = {
         { "tune 948400000", 1 },   { "view gsm", 1 },
-        { "view settings", 1 },    { "calibrate auto", 1 },
+        { "view settings", 1 },    { "view gps", 0 },
+        { "calibrate auto", 1 },
         { "calibrate stop", 1 },   { "scan lte", 1 },
         { "scan nr", 1 },
         { "nr cell 0", 1 },

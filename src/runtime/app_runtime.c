@@ -730,6 +730,7 @@ void set_tab(struct app *app, int new_tab, double now) {
     if (app->tab == TAB_SURVEY)
         view_survey_leave(app);
     app->set.open = 0;
+    app->gps.open = 0;
     app->tab = new_tab;
     if (new_tab == TAB_SURVEY)
         view_survey_enter(app, now);

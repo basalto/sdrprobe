@@ -34,6 +34,7 @@
 #include "tech/fm_session.h"
 #include "runtime/installation.h"
 #include "runtime/device_backend.h"
+#include "runtime/gps_history.h"
 #include "runtime/gps_reference.h"
 #include "runtime/receiver_clock.h"
 #include "core/sdr_dsp.h"
@@ -325,6 +326,7 @@ struct calibration {
     struct gps_reference pulse;
     double pulse_crystal_ppm[PULSE_DRIFT_RECENT];
     int pulse_count;               /* ever; the ring holds the last of them */
+    int pulse_fresh;               /* the last look at the clock gave one */
 };
 
 /*
@@ -690,6 +692,11 @@ struct app {
        included by a header every view reads. */
     struct device_session source;
     struct receiver_clock clock;
+    /* The GPS tab, an overlay as Settings is, and what it charts. */
+    struct gps_view {
+        int open;
+        struct gps_history history;
+    } gps;
     FILE *capture;
     int signals_ready;
     int receiver_mode;

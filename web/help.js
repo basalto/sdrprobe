@@ -364,13 +364,38 @@ const HELP = {
         + 'it was measured with this receiver: it is used at once, and kept.',
         'cal-claim'],
     ]]],
+
+  gps: [
+    ['GPS: what the receiver\'s own GPS says', [
+      ['GPS', 'this tab is here only for a receiver with a GPS. Opening it '
+        + 'moves and stops nothing: a scan, a decoder or a calibration goes on '
+        + 'behind it.'],
+      ['Fix', 'whether the GPS has worked out where it is and what time it is, '
+        + 'and for how long that has been so. Without one, nothing else it '
+        + 'says is to be believed.'],
+      ['Satellites in use, HDOP', 'how many satellites the fix is made from, '
+        + 'and how well they are spread over the sky: under 2 is good, over 5 '
+        + 'is poor.'],
+      ['Crystal', 'how far the receiver\'s own crystal is from true, timed '
+        + 'against the GPS\'s pulse over the last minute. The correction in '
+        + 'force should be the same number.'],
+      ['This computer', 'how far this computer\'s clock is from GPS time. It '
+        + 'should be good to about a millisecond, which has not been measured.'],
+      ['Show position', 'where the receiver is. Only this page is sent it, and '
+        + 'only until you hide it, leave the tab or load the page again. A '
+        + 'picture of the page with it shown says where you are.',
+        'gps-position-show'],
+      ['The charts', 'this run, up to a day, one reading every five seconds, '
+        + 'kept whether or not this tab is open. A band of amber is a time '
+        + 'without a fix. Point at a chart to read it.'],
+    ]]],
 };
 
 const HELP_PAGE = ['Every tab', [
   ['Tabs', 'the receiver has one screen, so changing tab changes it for '
     + 'everybody connected. Help does not: it only covers this page.'],
   ['Keys', '1 to 9 open the tabs in the order they are in, s Settings, c '
-    + 'Calibration, and h this. Not while you are typing in a field.'],
+    + 'Calibration, g GPS where there is one, and h this. Not while you are typing in a field.'],
   ['The line under the tabs', 'where the receiver is tuned, how fast it '
     + 'samples and its correction. A refusal is written below it in red.'],
   ['clock', 'on the same line, for a receiver that can say: what its frequency '

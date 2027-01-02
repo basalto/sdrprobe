@@ -130,6 +130,7 @@ void close_calibration(struct app *app) {
 
 int close_overlays(struct app *app) {
     app->set.open = 0;
+    app->gps.open = 0;
     if (app->cal.open)
         close_calibration(app);
     return app->cal.open ? -1 : 0;

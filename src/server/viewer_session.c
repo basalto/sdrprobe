@@ -196,6 +196,7 @@ static int viewer_session_handle_command(void *ctx, const struct viewer_command 
              * receiver is given back before the next view takes it.
              */
             if (cmd->screen != VIEWER_SCREEN_SETTINGS &&
+                cmd->screen != VIEWER_SCREEN_GPS &&
                 cmd->screen != VIEWER_SCREEN_CALIBRATION &&
                 close_overlays(app) < 0) {
                 snprintf(error, error_cap, "%s",
@@ -225,8 +226,15 @@ static int viewer_session_handle_command(void *ctx, const struct viewer_command 
                 /* Settings opens over calibration, so coming back is closing
                    it: opening again would throw away the run underneath. */
                 app->set.open = 0;
+                app->gps.open = 0;
                 if (!app->cal.open)
                     open_calibration(app);
+                break;
+            case VIEWER_SCREEN_GPS:
+                if (open_gps(app) < 0) {
+                    snprintf(error, error_cap, "this receiver has no GPS");
+                    return -1;
+                }
                 break;
             case VIEWER_SCREEN_SCOPE:
             default:
@@ -238,7 +246,8 @@ static int viewer_session_handle_command(void *ctx, const struct viewer_command 
             char screen[16];
 
             receiver_screen_name(screen, sizeof(screen), app->tab, app->decode,
-                                 app->set.open, app->cal.open);
+                                 app->set.open, app->cal.open,
+                                 app->gps.open);
             debug_log_write("view", "%s", screen);
         }
         return 0;
@@ -441,6 +450,7 @@ static enum viewer_screen screen_of_view(enum start_view view) {
     case START_VIEW_NR:          return VIEWER_SCREEN_NR;
     case START_VIEW_SETTINGS:    return VIEWER_SCREEN_SETTINGS;
     case START_VIEW_CALIBRATION: return VIEWER_SCREEN_CALIBRATION;
+    case START_VIEW_GPS:         return VIEWER_SCREEN_GPS;
     case START_VIEW_SCOPE:
     case START_VIEW_DEFAULT:     break;
     }
@@ -453,7 +463,7 @@ static void watch_the_loop(struct loop_watch *watch, const struct app *app,
     char screen[16], line[200];
 
     receiver_screen_name(screen, sizeof(screen), app->tab, app->decode,
-                         app->set.open, app->cal.open);
+                         app->set.open, app->cal.open, app->gps.open);
     if (strcmp(screen, watch->screen) != 0) {
         if (loop_watch_summary(watch, line, sizeof(line)))
             debug_log_write("loop", "%s", line);
@@ -493,6 +503,8 @@ int viewer_session_run(struct app *app) {
     static struct nr_view_model nr_svm;
     static struct settings_view_model settings_svm;
     static struct calibration_view_model cal_svm;
+    static struct gps_view_model gps_svm;
+    static struct gps_position_view gps_position;
     struct viewer_models models;
 
     memset(&models, 0, sizeof(models));
@@ -508,6 +520,8 @@ int viewer_session_run(struct app *app) {
     models.nr = &nr_svm;
     models.settings = &settings_svm;
     models.calibration = &cal_svm;
+    models.gps = &gps_svm;
+    models.gps_position = &gps_position;
     viewer_schedule_init(&schedule);
     process_cpu_sample_now(&cpu_previous);
     loop_watch_begin(&watch, "");
@@ -649,6 +663,8 @@ int viewer_session_run(struct app *app) {
         memset(&open, 0, sizeof(open));
         open.type = VIEWER_COMMAND_VIEW;
         open.screen = screen_of_view(app->options.view);
+        /* Whether there is a GPS is not known until it was asked. */
+        update_gps(app, monotonic_seconds());
         if (viewer_session_handle_command(app, &open, error,
                                           sizeof(error)) < 0)
             fprintf(stderr, "Cannot open that view: %s\n", error);
@@ -694,6 +710,7 @@ int viewer_session_run(struct app *app) {
             in.decode = (int)app->decode;
             in.settings_open = app->set.open;
             in.calibration_open = app->cal.open;
+            in.gps_open = app->gps.open;
             in.live = app->receiver_mode;
             in.waterfall_floor_dbfs = app->waterfall_lower_dbfs;
             acquisition_recording_report(&app->acq, &recording);
@@ -702,8 +719,7 @@ int viewer_session_run(struct app *app) {
                                     &signal);
             in.signal = &signal;
             scope_view_model_build(&in, &svm);
-            if (receiver_clock_poll(&app->clock, &app->source, now))
-                update_pulse_drift(app, now);
+            update_gps(app, now);
             receiver_correction_build(&app->cal, monotonic_seconds(),
                                       &svm.receiver);
             receiver_clock_build(&app->clock, &svm.receiver);
@@ -824,7 +840,7 @@ int viewer_session_run(struct app *app) {
                                     &nr_svm);
             }
         }
-        /* The three that are made from the clock rather than from a block. */
+        /* Those that are made from the clock rather than from a block. */
         if (viewer_schedule_due(&schedule, VIEWER_STREAM_SETTINGS_STATE,
                                 spectrum_updated, now, tuning_generation))
             settings_view_model_build(&app->set, &app->device,
@@ -845,6 +861,13 @@ int viewer_session_run(struct app *app) {
             calibration_gps_build(&app->clock, &cal_svm);
             calibration_passed_build(&app->startup.session, &cal_svm);
         }
+        if (viewer_link_wanted(&link, VIEWER_STREAM_GPS_STATE) &&
+            viewer_schedule_due(&schedule, VIEWER_STREAM_GPS_STATE,
+                                spectrum_updated, now, tuning_generation))
+            gps_view_model_build(&app->clock, &app->gps.history,
+                                 app->applied.ppm, now, &gps_svm);
+        if (viewer_link_wanted(&link, VIEWER_STREAM_GPS_POSITION))
+            gps_position_view_build(&app->clock, &gps_position);
         if (viewer_schedule_due(&schedule, VIEWER_STREAM_LINK_HEALTH,
                                 spectrum_updated, now, tuning_generation)) {
             struct process_cpu_sample cpu_now;

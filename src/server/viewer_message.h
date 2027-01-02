@@ -7,6 +7,7 @@
 #include "model/adsb_view_model.h"
 #include "model/calibration_view_model.h"
 #include "model/fm_view_model.h"
+#include "model/gps_view_model.h"
 #include "model/gsm_view_model.h"
 #include "model/lte_view_model.h"
 #include "model/nr_view_model.h"
@@ -79,6 +80,10 @@ struct viewer_models {
     const struct nr_view_model *nr;
     const struct settings_view_model *settings;
     const struct calibration_view_model *calibration;
+    const struct gps_view_model *gps;
+    /* Read by `gps_position` and by no other stream: a page is sent it only
+       while it asks (ADR-0033). */
+    const struct gps_position_view *gps_position;
     double server_cpu_percent;
 
     uint32_t tuning_generation;

@@ -36,8 +36,8 @@ struct receiver_view_model {
      * marks swapped for months (`web-visualization/15`). The vocabulary is
      * the one `view <name>` already uses: "survey", "scope", and on the
      * Decode tab the technology -- "fm", "adsb", "gsm", "lte", "nr", "tetra",
-     * "srd" -- and, when one is up, the overlay: "settings" or
-     * "calibration". The overlays outrank the tab because that is what the
+     * "srd" -- and, when one is up, the overlay: "settings",
+     * "calibration" or "gps". The overlays outrank the tab because that is what the
      * window shows: they are full-screen modals over whatever tab is
      * underneath (ADR-0008), so a Viewer that reported the tab would name
      * the screen a reader is *not* looking at. It matches each browser
@@ -100,6 +100,8 @@ struct receiver_view_model {
     /* What the receiver's clock runs from and what its GPS says, as one
        sentence. Empty for a receiver that cannot tell. */
     char clock[128];
+    /* Whether it has a GPS, with a fix or without: the tab is there for one. */
+    int gps;
     /* What the newest block measured to, and whether the converter is being
        driven too hard. Empty until one was measured. */
     char levels[160];
@@ -139,7 +141,8 @@ int decode_kind_named(const char *name);
  * name they collapse to is what does.
  */
 void receiver_screen_name(char *out, size_t size, int tab, int decode,
-                          int settings_open, int calibration_open);
+                          int settings_open, int calibration_open,
+                          int gps_open);
 
 /*
  * Fills `out` from the receiver's applied state and the device profile. Reads
@@ -148,7 +151,8 @@ void receiver_screen_name(char *out, size_t size, int tab, int decode,
 void receiver_view_model_build(const struct receiver_applied *applied,
                                const struct device_profile *device,
                                int tab, int decode, int settings_open,
-                               int calibration_open, int fft_size,
+                               int calibration_open, int gps_open,
+                               int fft_size,
                                float waterfall_floor_dbfs,
                                struct receiver_view_model *out);
 

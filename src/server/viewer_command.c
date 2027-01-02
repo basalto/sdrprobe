@@ -40,7 +40,8 @@ static const struct {
     { "lte",    VIEWER_SCREEN_LTE },
     { "nr",     VIEWER_SCREEN_NR },
     { "settings", VIEWER_SCREEN_SETTINGS },
-    { "calibration", VIEWER_SCREEN_CALIBRATION }
+    { "calibration", VIEWER_SCREEN_CALIBRATION },
+    { "gps", VIEWER_SCREEN_GPS }
 };
 
 const char *viewer_screen_name(enum viewer_screen screen) {
@@ -783,8 +784,9 @@ int viewer_command_parse(const char *line, size_t len, struct viewer_command *ou
    compiler warning rather than a silent no. */
 int viewer_command_moves_receiver(const struct viewer_command *cmd) {
     switch (cmd->type) {
-    case VIEWER_COMMAND_TUNE:
     case VIEWER_COMMAND_VIEW:
+        return cmd->screen != VIEWER_SCREEN_GPS;
+    case VIEWER_COMMAND_TUNE:
     case VIEWER_COMMAND_SELECT:
     case VIEWER_COMMAND_SWEEP:
     case VIEWER_COMMAND_SCAN:

@@ -311,6 +311,7 @@ static void receiver_state(struct json_writer *w,
     json_string(w, "text", r->correction);
     json_close(w, '}');
     json_string(w, "clock", r->clock);
+    json_bool(w, "gps", r->gps);
     json_string(w, "source", r->source);
     json_string(w, "failure", r->failure);
     json_open(w, "levels", '{');
@@ -1013,6 +1014,56 @@ static void cal_state(struct json_writer *w, const struct viewer_models *m) {
     json_string(w, "notice", c->drift_notice);
 }
 
+/* One column of the charts' points, null where there is nothing. */
+#define GPS_COLUMN(w, key, fmt, have, value)                                   \
+    do {                                                                       \
+        json_open(w, key, '[');                                                \
+        for (i = 0; i < g->point_count; i++) {                                 \
+            const struct gps_view_point *p = &g->points[i];                    \
+                                                                               \
+            if (have)                                                          \
+                json_value(w, NULL, fmt, value);                               \
+            else                                                               \
+                json_value(w, NULL, "null");                                   \
+        }                                                                      \
+        json_close(w, ']');                                                    \
+    } while (0)
+
+static void gps_state(struct json_writer *w, const struct viewer_models *m) {
+    const struct gps_view_model *g = m->gps;
+    int i;
+
+    json_open(w, "rows", '[');
+    for (i = 0; i < g->row_count; i++) {
+        json_open(w, NULL, '{');
+        json_string(w, "label", g->rows[i].label);
+        json_string(w, "text", g->rows[i].text);
+        json_string(w, "tone", gps_tone_name(g->rows[i].tone));
+        json_close(w, '}');
+    }
+    json_close(w, ']');
+    json_string(w, "advice", g->advice);
+    GPS_COLUMN(w, "age", "%.0f", 1, p->age);
+    GPS_COLUMN(w, "fix", "%d", 1, p->fix);
+    GPS_COLUMN(w, "satellites", "%d", 1, p->satellites);
+    GPS_COLUMN(w, "hdop", "%.1f", p->have_hdop, p->hdop);
+    GPS_COLUMN(w, "crystal_low", "%.3f", p->have_crystal, p->crystal_low);
+    GPS_COLUMN(w, "crystal_high", "%.3f", p->have_crystal, p->crystal_high);
+    GPS_COLUMN(w, "correction", "%g", 1, p->correction);
+    GPS_COLUMN(w, "clock_low", "%.2f", p->have_clock, p->clock_low);
+    GPS_COLUMN(w, "clock_high", "%.2f", p->have_clock, p->clock_high);
+}
+
+static void gps_position(struct json_writer *w, const struct viewer_models *m) {
+    const struct gps_position_view *p = m->gps_position;
+
+    json_bool(w, "known", p->known);
+    json_value(w, "latitude", "%.6f", p->latitude);
+    json_value(w, "longitude", "%.6f", p->longitude);
+    json_value(w, "altitude_m", "%.0f", p->altitude_m);
+    json_string(w, "note", p->note);
+}
+
 long viewer_message_build(enum viewer_stream stream,
                           const struct viewer_models *models, uint8_t *out,
                           size_t cap) {
@@ -1037,6 +1088,8 @@ long viewer_message_build(enum viewer_stream stream,
     case VIEWER_STREAM_NR_STATE:       say = nr_state; break;
     case VIEWER_STREAM_SETTINGS_STATE: say = settings_state; break;
     case VIEWER_STREAM_CAL_STATE:      say = cal_state; break;
+    case VIEWER_STREAM_GPS_STATE:      say = gps_state; break;
+    case VIEWER_STREAM_GPS_POSITION:   say = gps_position; break;
     default:
         return 0;
     }

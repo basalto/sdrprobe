@@ -21,7 +21,7 @@ const versionEl = document.getElementById('version');
 // was two of this program's enums re-declared in JavaScript.
 const VIEWS = [ScopeView, SurveyView, FmView, GsmView, AdsbView, TetraView,
                SrdView, LteView, NrView, SettingsView,
-               CalibrationView];
+               CalibrationView, GpsView];
 
 let activeView = null;
 // The view this page has asked the server for and not yet been told it has.
@@ -205,7 +205,7 @@ function subscribeToActiveView() {
 // Letters and digits, which the charts leave free (lib/freqchart.js has the
 // arrows, + - and 0). Nothing while something is taking what is typed, a menu
 // is open for a letter, or a modifier makes it the browser's key.
-const PAGE_KEYS = { s: 'settings', c: 'calibration' };
+const PAGE_KEYS = { s: 'settings', c: 'calibration', g: 'gps' };
 const viewKeys = {};
 function onPageKey(viewId, keys) { viewKeys[viewId] = keys; }
 window.addEventListener('keydown', (ev) => {
@@ -220,7 +220,9 @@ window.addEventListener('keydown', (ev) => {
 
   if (own) own();
   else if (key === 'h') openHelp(activeView);
-  else if (view && view !== activeView && !ev.repeat) selectView(view, true);
+  else if (view && view !== activeView && !ev.repeat &&
+           !document.getElementById('tab-' + view.id).hidden)
+    selectView(view, true);
   else return;
   ev.preventDefault();
 });
@@ -314,6 +316,8 @@ function handleState(state) {
     if (state.version && versionEl.textContent !== state.version)
       versionEl.textContent = state.version;
     renderCorrection(state.correction);
+    // Last in the row, so that it moves no other tab's digit.
+    document.getElementById('tab-gps').hidden = !state.gps;
     if (screenIsSettled(state))
       selectView(viewForState(state), false); // reflects another Viewer's own
                                               // switch, and the window's

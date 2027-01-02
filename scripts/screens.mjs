@@ -12,6 +12,7 @@
 
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { openViewer, sleep, stopChildren } from './viewer_browser.mjs';
+import { PLANT_GPS } from './gps_planted.mjs';
 
 const args = process.argv.slice(2);
 const opt = (name, fallback) => {
@@ -43,6 +44,8 @@ const RECIPES = TAB ? [[opt('--serve', GSM), [
     ['settings', 'settings', [], 1],
     ['calibration', 'calibration', [], 5],
     ['help', 'gsm', ['help-open'], 1],
+    // Last of these: what it shows is put there, and the server held off.
+    ['gps', 'scope', [], 1, PLANT_GPS],
   ]],
   ['--file testfiles/adsb_cpr_pair.bin --frequency 1090M', [
     ['adsb', 'adsb', [], 6],
@@ -89,11 +92,12 @@ for (const [serve, shots] of RECIPES) {
     // The window's size is the browser's, tab strip and all; this is the page.
     await cdp.send('Emulation.setDeviceMetricsOverride',
                    { width: w, height: h, deviceScaleFactor: 1, mobile: false });
-    for (const [name, tab, clicks, seconds] of wanted) {
+    for (const [name, tab, clicks, seconds, plant] of wanted) {
       await evaluate(`document.getElementById('tab-${tab}').click(); true`);
       await sleep(500);
       for (const id of clicks)
         await evaluate(`document.getElementById('${id}').click(); true`);
+      if (plant) await evaluate(plant);
       await sleep(seconds * 1000);
       const shot = await cdp.send('Page.captureScreenshot', { format: 'png' });
       const path = `${OUT}/${name}.png`;

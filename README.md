@@ -66,6 +66,9 @@ each thing there is to look at: **Scope**, where it opens, **Survey**, one for e
   receiver with a GPS, its pulse, with a median/MAD stability gate. A correction belongs to one receiver at one site:
   it compensates that receiver's crystal and records where the reference was
   measured.
+- **GPS tab** — on a receiver with a GPS: its fix, the crystal's error and this
+  computer's clock against it, over the last day. Where the receiver is stays
+  hidden until a page asks for it.
 - **Retrospective signal inspection** — acquisition keeps recent raw I/Q in a
   ring. Right-click a waterfall to save the past two seconds or run a signal
   report without interrupting reception.

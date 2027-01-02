@@ -170,6 +170,7 @@ void update_pulse_drift(struct app *app, double now) {
     enum gps_reading reading;
     int held, was = cal->drift_health;
 
+    cal->pulse_fresh = 0;
     reading = gps_reference_observe(&cal->pulse, &app->clock.last, now,
                                     &crystal_ppm);
     if (!gps_reading_usable(reading))
@@ -178,6 +179,7 @@ void update_pulse_drift(struct app *app, double now) {
         return;
     cal->pulse_crystal_ppm[cal->pulse_count++ % PULSE_DRIFT_RECENT] =
         crystal_ppm;
+    cal->pulse_fresh = 1;
     if (cal->pulse_count < PULSE_DRIFT_MIN_READINGS ||
         cal->drift_phase != DRIFT_IDLE)
         return;

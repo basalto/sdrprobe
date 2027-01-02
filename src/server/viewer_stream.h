@@ -34,6 +34,8 @@
 #define VIEWER_STATE_SECONDS 0.25
 #define VIEWER_HEALTH_SECONDS 1.0
 #define VIEWER_CHART_SECONDS 0.25
+/* A day's charts in one message, and a clock that shows seconds. */
+#define VIEWER_GPS_SECONDS 1.0
 
 #define VIEWER_STREAMS(ROW)                                                    \
     ROW(SPECTRUM,          "spectrum",          ON_DATA,   0.0, 1)             \
@@ -109,7 +111,11 @@
     ROW(SETTINGS_STATE,    "settings_state",    ON_TIME,                       \
         VIEWER_STATE_SECONDS, 0)                                               \
     ROW(CAL_STATE,         "cal_state",         ON_TIME,                       \
-        VIEWER_STATE_SECONDS, 0)
+        VIEWER_STATE_SECONDS, 0)                                               \
+    ROW(GPS_STATE,         "gps_state",         ON_TIME,                       \
+        VIEWER_GPS_SECONDS, 0)                                                 \
+    ROW(GPS_POSITION,      "gps_position",      ON_TIME,                       \
+        VIEWER_GPS_SECONDS, 0)
 
 enum viewer_stream {
 #define VIEWER_STREAM_ROW(id, name, pacing, seconds, type) VIEWER_STREAM_##id,

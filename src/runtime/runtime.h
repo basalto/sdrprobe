@@ -444,6 +444,12 @@ void update_drift_check(struct app *app, int have_block);
 /* After each look at the receiver's clock: whether the GPS's pulse still
    agrees with the correction in force. Tunes nothing. */
 void update_pulse_drift(struct app *app, double now);
+
+/* Look at the receiver's clock and GPS if it is time to, and keep what they
+   said. `open_gps()` shows it over whatever is up and stops none of it; -1 on
+   a receiver with no GPS. */
+void update_gps(struct app *app, double now);
+int open_gps(struct app *app);
 /*
  * Give up a re-check under way and give the receiver back, leaving the health
  * indicator as it was found. Before anything else moves the receiver: the

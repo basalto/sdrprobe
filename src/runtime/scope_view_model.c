@@ -15,6 +15,7 @@ void scope_view_model_build(const struct scope_view_model_input *in,
        receiver's, built by its own model -- see scope_view_model.h. */
     receiver_view_model_build(in->applied, in->device, in->tab, in->decode,
                               in->settings_open, in->calibration_open,
+                              in->gps_open,
                               in->sv->fft_size, in->waterfall_floor_dbfs,
                               &out->receiver);
     out->receiver.live = in->live;

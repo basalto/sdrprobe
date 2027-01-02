@@ -56,6 +56,7 @@ JS_ORDER = [
     "lib/readout.js",
     "lib/freqchart.js",
     "lib/scopecharts.js",
+    "lib/historychart.js",
     "lib/chartswitch.js",
     "lib/table.js",
     "lib/log.js",
@@ -76,6 +77,7 @@ JS_ORDER = [
     "views/nr.js",
     "views/settings.js",
     "views/calibration.js",
+    "views/gps.js",
     "help.js",
     "viewer.js",
 ]

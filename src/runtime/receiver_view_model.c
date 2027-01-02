@@ -36,7 +36,8 @@ int decode_kind_named(const char *name) {
  * what crosses the wire.
  */
 void receiver_screen_name(char *out, size_t size, int tab, int decode,
-                          int settings_open, int calibration_open) {
+                          int settings_open, int calibration_open,
+                          int gps_open) {
     const char *name = "scope";
 
     /*
@@ -45,8 +46,13 @@ void receiver_screen_name(char *out, size_t size, int tab, int decode,
      * reporting the tab would name a screen the reader is not looking at.
      * Settings outranks calibration for the same reason the frame loop's input
      * chain does -- settings can be opened over calibration and not the other
-     * way round.
+     * way round. The GPS can be opened over either, and opening either puts
+     * it away.
      */
+    if (gps_open) {
+        snprintf(out, size, "%s", "gps");
+        return;
+    }
     if (settings_open) {
         snprintf(out, size, "%s", "settings");
         return;
@@ -65,13 +71,14 @@ void receiver_screen_name(char *out, size_t size, int tab, int decode,
 void receiver_view_model_build(const struct receiver_applied *applied,
                                const struct device_profile *device,
                                int tab, int decode, int settings_open,
-                               int calibration_open, int fft_size,
+                               int calibration_open, int gps_open,
+                               int fft_size,
                                float waterfall_floor_dbfs,
                                struct receiver_view_model *out) {
     memset(out, 0, sizeof(*out));
 
     receiver_screen_name(out->screen, sizeof(out->screen), tab, decode,
-                         settings_open, calibration_open);
+                         settings_open, calibration_open, gps_open);
 
     out->center_hz = applied->frequency_hz;
     out->sample_rate_hz = applied->sample_rate_hz;
@@ -141,6 +148,7 @@ void receiver_clock_build(const struct receiver_clock *clock,
     const char *pulse = "";
 
     out->clock[0] = '\0';
+    out->gps = clock->known && c->has_gps;
     if (!clock->known)
         return;
     if (c->has_gps && !c->gps_answered)

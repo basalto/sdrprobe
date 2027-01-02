@@ -57,6 +57,7 @@ static void seed(struct app *app) {
 
 void open_settings(struct app *app) {
     seed(app);
+    app->gps.open = 0;
     app->set.open = 1;
 }
 

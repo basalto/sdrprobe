@@ -620,6 +620,52 @@ static void test_survey_streams_are_not_sent_when_unsubscribed(void) {
     viewer_link_close(&vlink);
 }
 
+/* Where the receiver is goes to the page that asked, while it asks, and to
+   no other. */
+static void test_the_position_goes_only_to_who_asks(void) {
+    static struct gps_view_model gps;
+    const struct gps_position_view position = {
+        .known = 1, .latitude = 10.5, .longitude = 20.25 };
+    const struct viewer_models models = { .gps = &gps,
+                                          .gps_position = &position };
+    uint16_t port = open_test_link();
+    struct test_client asks, other;
+    int opcode, i, asked = 0, others = 0;
+    const uint8_t *payload;
+    size_t len;
+
+    client_connect(&asks, port);
+    client_connect(&other, port);
+    client_pump(&asks, 10);
+    client_pump(&other, 10);
+    client_handshake(&asks);
+    client_handshake(&other);
+    client_send_text(&asks, "subscribe gps_state gps_position");
+    client_send_text(&other, "subscribe gps_state");
+    for (i = 0; i < 2; i++) {
+        client_pump(&asks, 10);
+        client_pump(&other, 10);
+        publish(VIEWER_STREAM_GPS_STATE, models);
+        publish(VIEWER_STREAM_GPS_POSITION, models);
+        client_pump(&asks, 10);
+        client_pump(&other, 10);
+        while (client_next_frame(&asks, &opcode, &payload, &len))
+            asked += contains(payload, len, "10.500000");
+        while (client_next_frame(&other, &opcode, &payload, &len)) {
+            others++;
+            check_true("another page is not sent it",
+                       !contains(payload, len, "10.500000"));
+        }
+        /* Hidden again: the same page stops asking. */
+        client_send_text(&asks, "subscribe gps_state");
+    }
+    check_int("the page that asked had it once, until it hid it", asked, 1);
+    check_int("and the other had the rest both times", others, 2);
+    client_close_conn(&asks);
+    client_close_conn(&other);
+    viewer_link_close(&vlink);
+}
+
 /*
  * Ticket 14's Phase 4: an FM view model distinct from its defaults in every
  * field a wire test reads, so nothing here can pass on a zeroed struct.
@@ -1632,7 +1678,7 @@ static void test_every_stream_name_can_be_subscribed_to(void) {
         "lte_pss", "lte_sss", "lte_channel", "lte_ports", "lte_scatter",
         "nr_pss", "nr_sss", "nr_channel", "nr_index", "nr_scatter",
         "magnitude", "scatter", "fm_sound",
-        "settings_state", "cal_state"
+        "settings_state", "cal_state", "gps_state", "gps_position"
     };
     size_t n = sizeof(names) / sizeof(names[0]);
     uint16_t port = open_test_link();
@@ -1883,7 +1929,7 @@ static void test_link_health_reports_this_clients_own_counters(void) {
         "lte_pss", "lte_sss", "lte_channel", "lte_ports", "lte_scatter",
         "nr_pss", "nr_sss", "nr_channel", "nr_index", "nr_scatter",
         "magnitude", "scatter", "fm_sound",
-        "settings_state", "cal_state"
+        "settings_state", "cal_state", "gps_state", "gps_position"
         };
         size_t n = sizeof(names) / sizeof(names[0]);
         size_t k;
@@ -2858,6 +2904,7 @@ int main(void) {
     test_survey_state_wire_format();
     test_survey_marks_travel_by_name();
     test_survey_streams_are_not_sent_when_unsubscribed();
+    test_the_position_goes_only_to_who_asks();
     test_fm_spectrum_wire_format();
     test_fm_audio_wire_format();
     test_fm_audio_spectrum_wire_format();

@@ -33,6 +33,7 @@
 // Starts its own `./sdrprobe web --no-browser` over a capture and its own headless
 // Chromium, and stops both. Nothing here needs a receiver.
 
+import { PLANT_GPS } from './gps_planted.mjs';
 import { appendFileSync } from 'node:fs';
 import { openViewer, sleep, stopChildren } from './viewer_browser.mjs';
 
@@ -1028,6 +1029,83 @@ async function run() {
     ok(`${size.w}x${size.h}: a retune or a stop leaves nothing playing`,
        sound.unasked === 0 && sound.retuned && sound.reopened && sound.stopped
          && sound.after === 2, JSON.stringify(sound));
+    /* The GPS tab, which a capture has none of: it is not offered, and its
+       readings are put through the view. */
+    {
+      const at = `${size.w}x${size.h} gps`;
+      ok(`${at}: no GPS, no tab`,
+         await evaluate(`document.getElementById('tab-gps').hidden`));
+      await evaluate(PLANT_GPS);
+      await sleep(600);
+      const m = await evaluate(MEASURE);
+      ok(`${at}: one panel, and the page does not scroll`,
+         m.shownPanels === 1 && m.scrollHeight <= m.clientHeight,
+         JSON.stringify(m));
+      for (const c of m.canvases)
+        ok(`${at}: ${c.id} store matches its box`,
+           c.storeW === c.boxW && c.storeH === c.boxH && c.boxH > 60,
+           JSON.stringify(c));
+      ok(`${at}: three charts`, m.canvases.length === 3);
+      const fits = await evaluate(`(function(){
+        const p=document.getElementById('gps-rows')
+          .closest('div[style*="overflow:auto"]');
+        return {wide:p.scrollWidth<=p.clientWidth,
+          rows:document.getElementById('gps-rows').textContent}; })()`);
+      ok(`${at}: the readings fit their column`,
+         fits.wide && /0\.6 ms ahead of GPS/.test(fits.rows),
+         JSON.stringify(fits));
+      const spot = (f) => evaluate(`(function(){
+        const c=document.getElementById('gps-crystal');
+        const r=c.getBoundingClientRect(), p=chartArea(c.width,c.height);
+        return {x:r.left+(p.x+p.width*${f})*r.width/c.width,
+                y:r.top+r.height/2}; })()`);
+      const point = async (f) => {
+        const { x, y } = await spot(f);
+        return (await hover(x, y)).text;
+      };
+      const good = await point(0.9), lost = await point(208 / 359);
+      ok(`${at}: a chart reads the reading under the pointer`,
+         /^3[56] min ago\ncorrection   -3\.64 ppm\ncrystal   -3\.\d\d to -3\.\d\d ppm$/
+           .test(good), JSON.stringify(good));
+      ok(`${at}: and says there was no fix`,
+         /^2\.5 h ago\ncorrection   -3\.64 ppm\nno fix$/.test(lost),
+         JSON.stringify(lost));
+      await hover(survey.x, 5);
+      const where = await evaluate(`(function(){
+        const q=(id)=>document.getElementById(id), b=q('gps-position-show');
+        const text=()=>q('gps-where').textContent, g=window.__gps;
+        const first=b.textContent, none=text();
+        g.place({}); const unasked=text();
+        b.click(); g.place({}); const shown=text(), label=b.textContent;
+        g.place({known:false,note:'NOFIX'}); const lost=text();
+        b.click(); const hidden=text(); g.place({}); const late=text();
+        b.click(); g.place({});
+        selectView(ScopeView,false); selectView(GpsView,false);
+        const left=text();
+        g.show({age:[0],fix:[0],satellites:[0],hdop:[null],
+          crystal_low:[null],crystal_high:[null],correction:[0],
+          clock_low:[null],clock_high:[null]});
+        return {first,none,unasked,shown,label,lost,hidden,late,left,
+                sent:g.sent}; })()`);
+      ok(`${at}: the position is not there until it is asked for`,
+         where.first === 'Show position' && where.none === ''
+           && where.unasked === '', JSON.stringify(where));
+      ok(`${at}: then it is, with its letters`,
+         where.label === 'Hide position' && where.shown
+           === '10.500000° S\n20.250000° E\n12 m above sea level',
+         JSON.stringify(where));
+      ok(`${at}: a fix that is lost takes it away`, where.lost === 'NOFIX');
+      ok(`${at}: and so do hiding it and leaving the tab`,
+         where.hidden === '' && where.late === '' && where.left === '',
+         JSON.stringify(where));
+      const asks = where.sent.filter((l) => /^subscribe/.test(l))
+        .map((l) => / gps_position/.test(l));
+      ok(`${at}: it is subscribed to while it is shown and no longer`,
+         asks.join() === 'false,true,false,true,false,false',
+         JSON.stringify(where.sent));
+      await evaluate(`window.__gps.done(); true`);
+      await sleep(600);
+    }
     const help = await evaluate(`(function(){
       const sent=[], send=sendCommand, bad=[];
       sendCommand=(line)=>{ sent.push(line); };

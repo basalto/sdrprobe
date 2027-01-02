@@ -24,6 +24,8 @@ const DRAWN = {
   nr_state: ['web/views/nr.js', 's'],
   settings_state: ['web/views/settings.js', 's'],
   cal_state: ['web/views/calibration.js', 's'],
+  gps_state: ['web/views/gps.js', 's'],
+  gps_position: ['web/views/gps.js', 'p'],
 };
 
 let checks = 0, failures = 0;

@@ -77,6 +77,9 @@ in a second bounded context (see `CONTEXT-MAP.md`). No CI.
   typed number is not, including one equal to the suggestion.
 - `make check-gps-calibration` — calibrating on the GPS pulse, from Start to a
   lock, and starting over when the pulse or the fix goes away.
+- `make check-gps-view` — the GPS tab with no GPS: dates and positions out of
+  its sentences, which second a pulse began, a fix lost and regained, and a day
+  of readings reduced to what the page is sent. The positions are invented.
 - `make check-calibration` — the rule that decides whether a frequency
   correction may be applied, and the robust statistics behind it, from
   `src/runtime/calibration_gate.h`. Each clause of the gate is refused on its own, and
@@ -199,6 +202,9 @@ in a second bounded context (see `CONTEXT-MAP.md`). No CI.
   The ADS-B view has the same button; recording is shared
   (`start_capture_record()`), because it is not a property of either decode
   view. The
+  GPS tab, there only for a receiver with a GPS, shows the fix, the crystal
+  against the pulse and this computer's clock, over the run; **Show position**
+  asks for where the receiver is, for that page alone. The
   Calibration tab is GSM 900 (ARFCN 1-124), LTE and, on a receiver with one,
   GPS pulse calibration, with **Auto** to find its own reference,
   including expected/measured carrier markers and a stability-gated PPM
@@ -547,6 +553,12 @@ C sources and headers live in `src/`; hardware-free DSP test sources live in
   anything else that moves the receiver. `update_pulse_drift()` asks the same
   of a GPS's pulse after every look at the clock, whoever measured the
   correction, and tunes nothing.
+- `src/runtime/gps_runtime.c` — the GPS tab: each look at the clock, kept in
+  `gps_history.h` for a day whether or not the tab is open, and `open_gps()`,
+  which shows it over whatever is running and stops none of it.
+  `gps_view_model.c` makes the lines and the chart points.
+  `gps_clock.h` says how far this computer's clock is from GPS.
+  `web/views/gps.js` draws it, with `web/lib/historychart.js`.
 - `src/runtime/receiver_borrow.c` — borrowing the receiver and giving it back,
   by `receiver_lease.h`'s rule: the half that retunes. A claim knows where its
   owner left the receiver (`receiver_moved()`), and borrowing takes a function

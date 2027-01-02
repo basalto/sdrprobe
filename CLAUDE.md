@@ -37,6 +37,7 @@ make check-lte-chain-analysis # one LTE chain walk, over both LTE captures
 make check-calibration # the lock gate, and the machine that fills its buffer
 make check-settings-apply # what is measured is saved and what is typed is not
 make check-gps-calibration # calibrating on the GPS's pulse, and losing it
+make check-gps-view   # the GPS tab: its sentences, the clocks, a day of readings
 make check-scan       # the band scan's coverage and the channel it chooses
 make check-adsb-analysis # trace latching, the message log, the funnel
 make check-gsm-continuity # whether consecutive SCH decodes hang together
@@ -2024,6 +2025,17 @@ lines it does not know to the end, so hundredths it left behind are told apart.
 reading of the crystal; the median of the last minute against the correction is
 the health dot. It retunes nothing, so it is not opt-in, and while it answers
 the GSM re-check stays away.
+
+**The GPS tab is an overlay** (`src/runtime/gps_runtime.c`), as Settings is, and
+stops nothing: what was running goes on under it. It is there only for a
+receiver that has a GPS, so no capture shows it, and `scripts/gps_planted.mjs`
+puts made-up readings in the page for `check-web-layout` and
+`make screens NAMES=gps`. **The receiver position is in one stream,
+`gps_position`**, which a page is sent only while it shows it, and in no log,
+report or other message (ADR-0033): `check-viewer-message` looks for its digits
+in all of them. **A picture with the position shown is never committed.** Which
+second a pulse began comes from a sentence sent later, and one second out looks
+steady, so `gps_clock_offset()` refuses a sentence of a doubtful age.
 
 **Auto calibration finds its own reference.** `startup_session.{c,h}` is the
 machine, behind the Calibration tab's **Auto** button and `--calibrate auto`:

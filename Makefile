@@ -152,7 +152,7 @@ CORE_SRC=$(SRC)/runtime/installation.c $(SRC)/runtime/backend_rtlsdr.c $(SRC)/ru
 	$(SRC)/runtime/gsm_runtime.c $(SRC)/runtime/adsb_runtime.c $(SRC)/runtime/tetra_runtime.c \
 	$(SRC)/runtime/srd_runtime.c $(SRC)/runtime/lte_runtime.c \
 	$(SRC)/runtime/lte_sib1_runtime.c $(SRC)/runtime/nr_runtime.c $(SRC)/runtime/scope_runtime.c \
-	$(SRC)/runtime/scan_runtime.c $(SRC)/runtime/calibration_runtime.c $(SRC)/runtime/calibration_reference.c $(SRC)/runtime/calibration_apply.c $(SRC)/runtime/gps_calibration.c $(SRC)/runtime/startup_runtime.c \
+	$(SRC)/runtime/scan_runtime.c $(SRC)/runtime/calibration_runtime.c $(SRC)/runtime/calibration_reference.c $(SRC)/runtime/calibration_apply.c $(SRC)/runtime/gps_calibration.c $(SRC)/runtime/gps_runtime.c $(SRC)/runtime/gps_view_model.c $(SRC)/runtime/startup_runtime.c \
 	$(SRC)/runtime/survey_runtime.c $(SRC)/runtime/survey_controls.c $(SRC)/runtime/survey_installation.c \
 	$(SRC)/runtime/survey_handoff.c $(SRC)/core/band_plan.c \
 	$(SRC)/runtime/decode_controls.c \
@@ -164,7 +164,7 @@ CORE_HDR=$(SRC)/app/decode_report.h $(SRC)/core/ppm.h $(SRC)/model/si_list.h $(S
 	$(SRC)/core/clock_chain.h $(SRC)/tech/lte_chain_analysis.h $(SRC)/core/survey_carrier.h \
 	$(SRC)/core/survey_confirm.h $(SRC)/runtime/site_history.h $(SRC)/runtime/survey_store.h \
 	$(SRC)/runtime/survey_record.h $(SRC)/core/signal_frame.h $(SRC)/runtime/receiver_runtime.h \
-	$(SRC)/runtime/frame_advance.h $(SRC)/runtime/decode_view.h $(SRC)/runtime/block_loop.h $(SRC)/model/receiver_view_model.h $(SRC)/runtime/receiver_clock.h $(SRC)/runtime/gps_reference.h $(SRC)/core/nmea.h $(SRC)/model/scope_view_model.h $(SRC)/model/scope_charts.h \
+	$(SRC)/runtime/frame_advance.h $(SRC)/runtime/decode_view.h $(SRC)/runtime/block_loop.h $(SRC)/model/receiver_view_model.h $(SRC)/runtime/receiver_clock.h $(SRC)/runtime/gps_reference.h $(SRC)/runtime/gps_clock.h $(SRC)/runtime/gps_history.h $(SRC)/core/nmea.h $(SRC)/model/gps_view_model.h $(SRC)/model/scope_view_model.h $(SRC)/model/scope_charts.h \
 	$(SRC)/model/survey_view_model.h $(SRC)/model/band_plan_view.h $(SRC)/model/site_seen.h $(SRC)/model/survey_tuning.h \
 	$(SRC)/model/fm_view_model.h $(SRC)/model/gsm_view_model.h $(SRC)/model/adsb_view_model.h $(SRC)/model/tetra_view_model.h $(SRC)/model/srd_view_model.h $(SRC)/model/lte_view_model.h $(SRC)/model/nr_view_model.h $(SRC)/model/settings_view_model.h $(SRC)/model/calibration_view_model.h $(SRC)/runtime/runtime.h $(SRC)/server/websocket.h \
 	$(SRC)/server/viewer_link.h $(SRC)/server/viewer_message.h \
@@ -346,6 +346,18 @@ check-receiver-view-model: $(TESTS)/receiver_view_model_test.c $(TESTS)/check.h 
 		$(TESTS)/receiver_view_model_test.c $(SRC)/runtime/receiver_view_model.c -lm
 	$(Q)./$(BUILD)/receiver_view_model_test
 
+# The GPS tab, from the sentences to the lines and the charts, with no GPS.
+check-gps-view: $(TESTS)/gps_view_test.c $(TESTS)/check.h \
+		$(TESTS)/fake_backend.c $(TESTS)/fake_backend.h \
+		$(SRC)/runtime/gps_runtime.c $(SRC)/runtime/gps_view_model.c \
+		$(CORE_HDR) $(DSP_HDR)
+	@mkdir -p $(BUILD)
+	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -I$(TESTS) \
+		-o $(BUILD)/gps_view_test $(TESTS)/gps_view_test.c \
+		$(TESTS)/fake_backend.c $(SRC)/runtime/gps_runtime.c \
+		$(SRC)/runtime/gps_view_model.c -lm
+	$(Q)./$(BUILD)/gps_view_test
+
 # The survey's candidate view model, built from known inputs -- see the file
 # comment in survey_view_model.h for the two drawings' duplicated decision it
 # replaces.
@@ -515,7 +527,7 @@ check-fm-view-model: $(TESTS)/fm_view_model_test.c $(TESTS)/check.h \
 # tests/pipelines.sh guards its captures the same way, and CLAUDE.md's
 # reason is that a check quietly not running is worse than no check.
 #: [Checks] the browser page's layout, in a real browser (WEB_SIZES=; needs node + chromium)
-check-web-layout: sdrprobe scripts/web_layout.mjs \
+check-web-layout: sdrprobe scripts/web_layout.mjs scripts/gps_planted.mjs \
 		scripts/viewer_browser.mjs $(WEB_SRC)
 	@if ! command -v node >/dev/null 2>&1; then \
 		printf '  %-56s %s\n' "the browser page in a real browser" \
@@ -1466,7 +1478,7 @@ check-receiver-lease: $(TESTS)/receiver_lease_test.c $(TESTS)/check.h \
 #
 #   for r in $(CHECK_UNITS); do /usr/bin/time -f "%e $$r" $(MAKE) $$r; done
 #
-CHECK_UNITS=check-signal-probe check-scripted-runs check-layers check-no-graphics check-signal-frame check-receiver-runtime check-frame-advance check-block-loop check-viewer-session check-loop-watch check-scope-view-model check-receiver-view-model check-gsm-view-model check-adsb-view-model check-tetra-view-model check-srd-view-model check-lte-view-model check-settings-view-model check-settings-apply check-gps-calibration check-calibration-view-model check-survey-view-model check-fm-view-model check-web-layout check-websocket check-viewer-link check-viewer-message check-json-writer check-process-cpu check-viewer-command check-tetra-session check-lte-dsp \
+CHECK_UNITS=check-signal-probe check-scripted-runs check-layers check-no-graphics check-signal-frame check-receiver-runtime check-frame-advance check-block-loop check-viewer-session check-loop-watch check-scope-view-model check-receiver-view-model check-gsm-view-model check-adsb-view-model check-tetra-view-model check-srd-view-model check-lte-view-model check-settings-view-model check-settings-apply check-gps-calibration check-gps-view check-calibration-view-model check-survey-view-model check-fm-view-model check-web-layout check-websocket check-viewer-link check-viewer-message check-json-writer check-process-cpu check-viewer-command check-tetra-session check-lte-dsp \
 	check-fm-dsp check-lte-mib check-gsm-session check-fm-session \
 	check-lte-session check-survey-session check-startup-session check-page-calibration check-startup-runtime \
 	check-gsm-dsp check-rds \

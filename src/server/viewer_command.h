@@ -241,7 +241,9 @@ enum viewer_screen {
        "which screen is up" is the overlay, not the tab underneath
        (`web-visualization/17`). */
     VIEWER_SCREEN_SETTINGS,
-    VIEWER_SCREEN_CALIBRATION
+    VIEWER_SCREEN_CALIBRATION,
+    /* And one that stops nothing and needs a receiver with a GPS. */
+    VIEWER_SCREEN_GPS
 };
 
 struct viewer_command {

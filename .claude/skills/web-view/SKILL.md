@@ -347,6 +347,12 @@ the failure these exist for.
   `decode_screens[]` (`receiver_view_model.c`), and the same name in
   `viewer_screens[]` and `enum viewer_screen`. `show_decode()` is how one is
   opened.
+- **A tab that is not always there** is hidden by the shell from a field of
+  `receiver_state`, as GPS is, and stands last in `VIEWS` so that no other tab's
+  digit moves. A state no capture has is planted: `scripts/gps_planted.mjs`.
+- **A stream a page must ask for** is added to the view's own `streams` and
+  `subscribeToActiveView()` called, as the chart switch and the receiver
+  position do. The server then needs no switch.
 - `receiver_state` carries one **`screen` name**, which is the view's own
   `id`; `viewForState()` matches on it. It used to carry `tab` and `decode`
   as integers, which is what drew the survey's marks swapped

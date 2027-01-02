@@ -36,7 +36,7 @@ void usage(const char *program) {
             "          [--gain max|auto|dB] [--ppm number]\n"
             "          [--file capture.bin] [--device index]\n"
             "          [--view scope|survey|fm|gsm|adsb|tetra|srd|lte|nr|\n"
-            "                  settings|calibration]\n"
+            "                  settings|calibration|gps]\n"
             "          [--record-seconds n] [--technology gsm|adsb|lte|fm|tetra|srd|raw]\n"
             "          [--debug-log FILE|-] [--survey-select n] [--fft points]\n"
             "          [--antenna name] [--site name]\n"
@@ -282,7 +282,8 @@ int parse_view(const char *text, enum start_view *view) {
         { "tetra", START_VIEW_TETRA },
         { "srd", START_VIEW_SRD },
         { "calibration", START_VIEW_CALIBRATION },
-        { "settings", START_VIEW_SETTINGS }
+        { "settings", START_VIEW_SETTINGS },
+        { "gps", START_VIEW_GPS }
     };
 
     if (!text)

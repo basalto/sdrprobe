@@ -119,7 +119,10 @@ ALL_STREAMS = ("spectrum", "waterfall", "receiver_state", "link_health",
                "lte_pss", "lte_sss", "lte_channel", "lte_ports", "lte_scatter",
                "nr_pss", "nr_sss", "nr_channel", "nr_index", "nr_scatter",
                "magnitude", "scatter", "fm_sound",
-               "settings_state", "cal_state")
+               "settings_state", "cal_state", "gps_state", "gps_position")
+
+# Where the receiver is, so only when it is asked for by name (ADR-0033).
+DEFAULT_STREAMS = tuple(s for s in ALL_STREAMS if s != "gps_position")
 
 
 class ViewerClient:
@@ -552,9 +555,10 @@ def main():
                        help="the --serve-token value, required once the "
                             "server was started with --serve-bind beyond "
                             "loopback (ADR-0027's 2026-09-17 amendment)")
-    parser.add_argument("--subscribe", default=",".join(ALL_STREAMS),
+    parser.add_argument("--subscribe", default=",".join(DEFAULT_STREAMS),
                        help="comma-separated streams: spectrum,waterfall,"
-                            "receiver_state,link_health (default: all four)")
+                            "receiver_state,link_health... (default: all but "
+                            "gps_position, which says where the receiver is)")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--count", type=int, metavar="N",
                      help="print N messages, then exit")
