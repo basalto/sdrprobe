@@ -52,6 +52,10 @@ make check-nr-scan    # the 5G raster, its tunings, which cells stay, and whose
 make check-nr-scan-session # the 5G scan's passes, one look after another
 make check-nr-whose   # whose the cells of one 5G look are
 make check-nr-view    # the 5G scan step by step, and where it leaves the receiver
+make check-wifi-ofdm  # an 802.11a/g frame from samples, each rate and its level
+make check-wifi-dsss  # an 802.11b frame from samples, each rate and its level
+make check-wifi-frame # what a WiFi frame says, and how far its lengths are trusted
+make check-wifi-stream # WiFi frames from a stream cut anywhere, and a gap in it
 make check-lte-transport # CRC-24A, the fillers, and the circular buffer
 make check-lte-control # the LTE control region, laid out and read
 make check-lte-remove # an LTE cell taken out, and the one under it

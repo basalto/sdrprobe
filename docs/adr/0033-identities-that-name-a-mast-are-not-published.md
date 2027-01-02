@@ -67,3 +67,26 @@ stricter in two places:
 Two alternatives were turned down. Showing it only on loopback would refuse the
 operator's own phone. Never showing it would hide from the operator something
 they have a plain use for.
+
+## Amendment, 2027-01-02 -- WiFi names and addresses
+
+Not built yet (`.scratch/wifi/`). An access point's address names a place as a
+mast's identity does, in public databases of the same kind, and its network's
+name often does too. A device's address is another matter: it follows a person,
+and the names a device asks for can say where they live or work. The people are
+mostly neighbours who have not been asked.
+
+- **Shown in full in the browser, always**, devices' included, to any page let
+  in. The operator chose this over a label for each device, over full addresses
+  for their own network only, and over a button as for the receiver's position.
+- **Saved only by a button**, as headers in a pcap file under `captures/`. The
+  contents of a data frame are never kept, so there are none to save.
+- **Left out of every scripted report unless a flag asks**, a report on one
+  channel included. That is stricter than for one cell.
+- **Never in the debug log.**
+- **Never committed**: no name, address, picture, pcap or recording of a live
+  network. Checks use invented ones, and a local recording whose expected
+  answers stay in its sidecar.
+
+The cost is that the tab is not safe to show to others or to photograph, and
+that a page served to another machine shows it there.

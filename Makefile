@@ -126,7 +126,12 @@ LTE_SI_SRC=$(SRC)/tech/lte_sib1_message.c $(SRC)/tech/lte_si_message.c \
 	$(SRC)/tech/si_schedule.c
 LTE_SI_HDR=$(LTE_SI_SRC:.c=.h) $(SRC)/tech/packed_bits.h
 
-DSP_SRC=$(SRC)/tech/gsm_session.c $(SRC)/tech/gsm_scan_session.c $(SRC)/tech/tetra_session.c $(SRC)/tech/lte_session.c $(SRC)/tech/lte_measure.c $(SRC)/tech/lte_hold.c $(SRC)/tech/lte_remove.c $(SRC)/tech/lte_scan_session.c $(SRC)/tech/adsb_session.c $(SRC)/tech/fm_session.c $(SRC)/tech/fm_scan_session.c $(SRC)/tech/srd_session.c $(SRC)/core/signal_probe.c $(SRC)/core/sdr_dsp.c $(SRC)/tech/gsm_dsp.c $(SRC)/tech/gsm_bcch.c $(SRC)/tech/adsb_dsp.c \
+# A WiFi frame, from samples to what it says.
+WIFI_SRC=$(SRC)/tech/wifi_stream.c $(SRC)/tech/wifi_ofdm.c \
+	$(SRC)/tech/wifi_dsss.c $(SRC)/tech/wifi_frame.c
+WIFI_HDR=$(WIFI_SRC:.c=.h) $(SRC)/tech/wifi_phy.h
+
+DSP_SRC=$(WIFI_SRC) $(SRC)/tech/gsm_session.c $(SRC)/tech/gsm_scan_session.c $(SRC)/tech/tetra_session.c $(SRC)/tech/lte_session.c $(SRC)/tech/lte_measure.c $(SRC)/tech/lte_hold.c $(SRC)/tech/lte_remove.c $(SRC)/tech/lte_scan_session.c $(SRC)/tech/adsb_session.c $(SRC)/tech/fm_session.c $(SRC)/tech/fm_scan_session.c $(SRC)/tech/srd_session.c $(SRC)/core/signal_probe.c $(SRC)/core/sdr_dsp.c $(SRC)/tech/gsm_dsp.c $(SRC)/tech/gsm_bcch.c $(SRC)/tech/adsb_dsp.c \
 	$(SRC)/tech/lte_dsp.c $(SRC)/tech/nr_dsp.c $(SRC)/tech/nr_mib.c \
 	$(SRC)/tech/nr_polar.c $(SRC)/tech/nr_control.c $(SRC)/tech/nr_sib1.c \
 	$(SRC)/tech/nr_ldpc.c $(SRC)/tech/nr_shared.c $(SRC)/tech/nr_sib1_message.c \
@@ -183,7 +188,7 @@ CORE_HDR=$(SRC)/app/decode_report.h $(SRC)/core/ppm.h $(SRC)/model/si_list.h $(S
 	$(SRC)/runtime/version.h $(SRC)/tech/lte_stats.h $(SRC)/tech/lte_confirm.h \
 	$(SRC)/tech/lte_findings.h $(SRC)/tech/fm_scan.h $(SRC)/tech/fm_scan_session.h $(SRC)/core/iq_ring.h \
 	$(SRC)/core/survey_bands.h $(SRC)/model/survey_mark.h $(SRC)/runtime/acquisition.h
-DSP_HDR=$(SRC)/tech/packed_bits.h $(SRC)/tech/si_schedule.h $(SRC)/tech/lte_si_message.h $(SRC)/tech/lte_remove.h $(SRC)/tech/lte_block_code.h $(SRC)/tech/lte_sib1_session.h $(SRC)/tech/lte_sib1_message.h \
+DSP_HDR=$(WIFI_HDR) $(SRC)/tech/packed_bits.h $(SRC)/tech/si_schedule.h $(SRC)/tech/lte_si_message.h $(SRC)/tech/lte_remove.h $(SRC)/tech/lte_block_code.h $(SRC)/tech/lte_sib1_session.h $(SRC)/tech/lte_sib1_message.h \
 	$(SRC)/tech/lte_sib1.h $(SRC)/tech/lte_control.h \
 	$(SRC)/tech/lte_transport.h $(SRC)/tech/lte_turbo.h \
 	$(SRC)/tech/gsm_session.h $(SRC)/tech/tetra_session.h $(SRC)/tech/lte_session.h $(SRC)/tech/lte_measure.h $(SRC)/tech/lte_hold.h $(SRC)/tech/adsb_session.h $(SRC)/tech/fm_session.h $(SRC)/core/device_profile.h $(SRC)/core/signal_probe.h $(SRC)/core/signal_findings.h $(SRC)/core/sdr_dsp.h $(SRC)/tech/gsm_dsp.h $(SRC)/tech/gsm_bcch.h $(SRC)/tech/adsb_dsp.h \
@@ -732,6 +737,38 @@ check-lte-scan-session: $(TESTS)/lte_scan_session_test.c $(TESTS)/check.h \
 		$(TESTS)/lte_scan_session_test.c $(SRC)/tech/lte_scan_session.c \
 		$(SRC)/tech/lte_sib1_session.c $(SRC)/tech/si_schedule.c -lm
 	$(Q)./$(BUILD)/lte_scan_session_test
+
+check-wifi-ofdm: $(TESTS)/wifi_ofdm_test.c $(TESTS)/check.h \
+		$(TESTS)/wifi_annex.h $(TESTS)/wifi_tx.h $(SRC)/tech/wifi_ofdm.c \
+		$(SRC)/tech/wifi_ofdm.h $(SRC)/tech/wifi_phy.h
+	@mkdir -p $(BUILD)
+	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/wifi_ofdm_test \
+		$(TESTS)/wifi_ofdm_test.c $(SRC)/tech/wifi_ofdm.c -lm
+	$(Q)./$(BUILD)/wifi_ofdm_test
+
+check-wifi-dsss: $(TESTS)/wifi_dsss_test.c $(TESTS)/check.h \
+		$(TESTS)/wifi_b_tx.h $(TESTS)/wifi_tx.h $(SRC)/tech/wifi_dsss.c \
+		$(SRC)/tech/wifi_dsss.h $(SRC)/tech/wifi_phy.h
+	@mkdir -p $(BUILD)
+	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/wifi_dsss_test \
+		$(TESTS)/wifi_dsss_test.c $(SRC)/tech/wifi_dsss.c -lm
+	$(Q)./$(BUILD)/wifi_dsss_test
+
+check-wifi-frame: $(TESTS)/wifi_frame_test.c $(TESTS)/check.h \
+		$(TESTS)/wifi_annex.h $(TESTS)/wifi_frames.h \
+		$(SRC)/tech/wifi_frame.c $(SRC)/tech/wifi_frame.h
+	@mkdir -p $(BUILD)
+	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/wifi_frame_test \
+		$(TESTS)/wifi_frame_test.c $(SRC)/tech/wifi_frame.c -lm
+	$(Q)./$(BUILD)/wifi_frame_test
+
+check-wifi-stream: $(TESTS)/wifi_stream_test.c $(TESTS)/check.h \
+		$(TESTS)/wifi_b_tx.h $(TESTS)/wifi_tx.h $(TESTS)/wifi_frames.h \
+		$(WIFI_SRC) $(WIFI_HDR)
+	@mkdir -p $(BUILD)
+	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/wifi_stream_test \
+		$(TESTS)/wifi_stream_test.c $(WIFI_SRC) -lm
+	$(Q)./$(BUILD)/wifi_stream_test
 
 check-nr-dsp: $(TESTS)/nr_dsp_test.c $(TESTS)/check.h $(SRC)/tech/nr_dsp.c \
 		$(SRC)/tech/nr_dsp.h $(SRC)/tech/nr_mib.c $(SRC)/tech/nr_mib.h $(SRC)/tech/nr_polar.c $(SRC)/tech/nr_polar.h \
@@ -1482,7 +1519,7 @@ CHECK_UNITS=check-signal-probe check-scripted-runs check-layers check-no-graphic
 	check-fm-dsp check-lte-mib check-gsm-session check-fm-session \
 	check-lte-session check-survey-session check-startup-session check-page-calibration check-startup-runtime \
 	check-gsm-dsp check-rds \
-	check-lte-scan check-nr-dsp check-nr-mib check-nr-control check-nr-shared check-nr-sib1 check-nr-sib1-message check-nr-whose check-nr-scan-session check-nr-scan check-nr-view check-nr-view-model check-tetra-dsp check-srd-dsp check-srd-frame check-srd-record check-srd-session check-adsb-session \
+	check-lte-scan check-wifi-dsss check-wifi-ofdm check-wifi-stream check-wifi-frame check-nr-dsp check-nr-mib check-nr-control check-nr-shared check-nr-sib1 check-nr-sib1-message check-nr-whose check-nr-scan-session check-nr-scan check-nr-view check-nr-view-model check-tetra-dsp check-srd-dsp check-srd-frame check-srd-record check-srd-session check-adsb-session \
 	check-sdr-dsp check-sample-format check-survey-store check-survey-record \
 	check-lte-transport check-lte-turbo check-lte-control check-lte-remove check-lte-sib1 check-lte-sib1-message check-lte-si-message check-lte-sib1-session check-lte-sib1-borrow check-lte-scan-session check-lte-whose check-options check-tetra-sync \
 	check-gsm-bcch check-adsb-dsp check-suspect check-acquisition check-iq-ring check-config \
@@ -1955,6 +1992,14 @@ probe-nr: scripts/nr_probe.c $(PROBE_HDR) $(NR_SIB1_HDR) \
 		$(SRC)/core/sdr_dsp.c -lm
 	$(Q)./$(BUILD)/nr_probe $(FILE_NR) $(FREQ_NR) $(PERIODS_NR)
 
+#: the WiFi frames in a 20 MS/s recording, and how far each attempt got (FILE_WIFI= SHOW_WIFI=names)
+probe-wifi: scripts/wifi_probe.c $(PROBE_HDR) $(WIFI_SRC) $(WIFI_HDR) \
+		$(SRC)/core/sdr_dsp.c
+	@mkdir -p $(BUILD)
+	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/wifi_probe \
+		scripts/wifi_probe.c $(WIFI_SRC) $(SRC)/core/sdr_dsp.c -lm
+	$(Q)./$(BUILD)/wifi_probe $(FILE_WIFI) $(SHOW_WIFI)
+
 #: whose 5G cell it is, by SIB1, look by look, at 30.72 MS/s (FILE_NR= FREQ_NR= SHOW_SIB1=identity)
 probe-nr-sib1: scripts/nr_sib1_probe.c $(PROBE_HDR) $(NR_SIB1_SRC) $(NR_SIB1_HDR)
 	@mkdir -p $(BUILD)
@@ -2009,4 +2054,4 @@ hooks:
 clean:
 	rm -rf sdrprobe $(BUILD)
 
-.PHONY: help all check check-make-help $(CHECK_UNITS) hooks check-dsp probe-gsm-chain probe-adsb-chain probe-lte-chain probe-nbiot probe-two-cell probe-signal probe-ook probe-fcch probe-tone probe-artifacts probe-periodicity probe-nr probe-survey-threshold bench-dsp screens rescale-capture add-argument clean
+.PHONY: help all check check-make-help $(CHECK_UNITS) hooks check-dsp probe-gsm-chain probe-adsb-chain probe-lte-chain probe-nbiot probe-two-cell probe-signal probe-ook probe-fcch probe-tone probe-artifacts probe-periodicity probe-nr probe-wifi probe-survey-threshold bench-dsp screens rescale-capture add-argument clean
