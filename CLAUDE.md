@@ -84,6 +84,7 @@ make check-probe-capture # the probes read the container a capture has
 make check-probe-sources # every C file in scripts/ still compiles
 make check-touched-picks # a changed file picks the suites that cover it
 make check-device-backend # the contract a receiver has to satisfy
+make check-soapy-backend # the B210's backend, and a board that is pulled out
 make check-installation # what a measurement belongs to
 make check-survey-installation # a change of site takes the installation with it
 make check-survey-handoff # the survey's controls, and where a candidate goes next

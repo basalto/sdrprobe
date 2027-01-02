@@ -1285,6 +1285,16 @@ check-device-backend: $(TESTS)/device_backend_test.c $(TESTS)/check.h \
 		$(TESTS)/device_backend_test.c $(SRC)/runtime/backend_capture.c -lm
 	$(Q)./$(BUILD)/device_backend_test
 
+check-soapy-backend: $(TESTS)/soapy_backend_test.c $(TESTS)/check.h \
+		$(SRC)/runtime/device_backend.h $(SRC)/runtime/stream_gate.h \
+		$(SRC)/core/device_profile.h $(SRC)/core/nmea.h \
+		$(SRC)/runtime/backend_soapy.c
+	@mkdir -p $(BUILD)
+	$(Q)$(CC) $(CFLAGS) $(SOAPY_CFLAGS) $(SRC_INC) \
+		-o $(BUILD)/soapy_backend_test $(TESTS)/soapy_backend_test.c \
+		$(SRC)/runtime/backend_soapy.c -lm
+	$(Q)./$(BUILD)/soapy_backend_test
+
 check-capture-sidecar: $(TESTS)/capture_sidecar_test.c $(TESTS)/check.h \
 		$(SRC)/core/capture_sidecar.h $(SRC)/core/device_profile.h $(FORMAT16)
 	@mkdir -p $(BUILD)
@@ -1580,7 +1590,7 @@ CHECK_UNITS=check-signal-probe check-scripted-runs check-layers check-no-graphic
 	check-sdr-dsp check-sample-format check-survey-store check-survey-record \
 	check-lte-transport check-lte-turbo check-lte-control check-lte-remove check-lte-sib1 check-lte-sib1-message check-lte-si-message check-lte-sib1-session check-lte-sib1-borrow check-lte-scan-session check-lte-whose check-options check-tetra-sync \
 	check-gsm-bcch check-adsb-dsp check-suspect check-acquisition check-iq-ring check-config \
-	check-signal-findings check-signal-analysis check-device-backend check-site-history \
+	check-signal-findings check-signal-analysis check-device-backend check-soapy-backend check-site-history \
 	check-installation check-survey-installation check-survey-handoff check-decode-controls check-calibration-reference check-signal-pick check-calibration check-device-profile \
 	check-survey-carrier check-scan check-survey-sweep check-survey-bands \
 	check-lte-confirm check-lte-findings check-capture-sidecar \

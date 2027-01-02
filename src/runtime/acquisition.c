@@ -280,10 +280,12 @@ void *receiver_worker(void *arg) {
     if (!stopped) {
         if (result < 0)
             snprintf(error, sizeof(error),
-                     "RTL-SDR asynchronous read failed (%d)", result);
+                     "The receiver stopped sending samples (%d). It may have "
+                     "been disconnected.", result);
         else
             snprintf(error, sizeof(error),
-                     "RTL-SDR asynchronous acquisition ended unexpectedly");
+                     "The receiver stopped sending samples. It may have been "
+                     "disconnected.");
         finish_worker(acq, error);
     } else {
         finish_worker(acq, NULL);

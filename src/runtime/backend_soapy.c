@@ -59,8 +59,23 @@ struct soapy_handle {
     hertz tuned_hz;  /* the frequency wanted, 0 before the first tuning */
     int has_gps;        /* a GPS the driver can read */
     int gps_pulse;      /* and its pulse is the one being timed */
+    int gone;           /* a read failed: see soapy_live() */
     struct stream_gate gate;
 };
+
+/*
+ * The handle, or NULL once the board has stopped answering.
+ *
+ * **Nothing more is asked of a board that is gone.** UHD throws from a
+ * destructor when it stops the stream of a B210 that has left the USB bus, and
+ * that ends the process: there is no error to return (2027-01-02, UHD 4.11).
+ * What was open is left for the system to take back.
+ */
+static struct soapy_handle *soapy_live(const struct device_session *s) {
+    struct soapy_handle *h = s ? s->handle : NULL;
+
+    return h && !__atomic_load_n(&h->gone, __ATOMIC_SEQ_CST) ? h : NULL;
+}
 
 /*
  * What the drivers print, less one warning that is about nothing.
@@ -215,13 +230,13 @@ static void soapy_close(struct device_session *s) {
     struct soapy_handle *h = s ? s->handle : NULL;
     if (!h)
         return;
-    if (h->rx) {
-        SoapySDRDevice_deactivateStream(h->dev, h->rx, 0, 0);
-        SoapySDRDevice_closeStream(h->dev, h->rx);
-        h->rx = NULL;
-    }
-    if (h->dev)
+    if (soapy_live(s)) {
+        if (h->rx) {
+            SoapySDRDevice_deactivateStream(h->dev, h->rx, 0, 0);
+            SoapySDRDevice_closeStream(h->dev, h->rx);
+        }
         SoapySDRDevice_unmake(h->dev);
+    }
     free(h);
     s->handle = NULL;
 }
@@ -238,7 +253,7 @@ static double tuning_ppm(const struct soapy_handle *h) {
  * oscillator's. A driver that does not know the argument ignores it.
  */
 static int soapy_set_frequency(struct device_session *s, hertz hz) {
-    struct soapy_handle *h = s ? s->handle : NULL;
+    struct soapy_handle *h = soapy_live(s);
     SoapySDRKwargs args = { 0 };
     char offset[32];
     int result;
@@ -263,7 +278,7 @@ static int soapy_set_frequency(struct device_session *s, hertz hz) {
 }
 
 static int soapy_frequency(struct device_session *s, hertz *out) {
-    struct soapy_handle *h = s ? s->handle : NULL;
+    struct soapy_handle *h = soapy_live(s);
     double hz;
     if (!h || !out)
         return -1;
@@ -277,7 +292,7 @@ static int soapy_frequency(struct device_session *s, hertz *out) {
 /* The tuning is made again because where the oscillator is parked depends on
    the rate, and a new rate can change the converter's as well. */
 static int soapy_set_sample_rate(struct device_session *s, uint32_t hz) {
-    struct soapy_handle *h = s ? s->handle : NULL;
+    struct soapy_handle *h = soapy_live(s);
     double converter;
 
     if (!h)
@@ -294,7 +309,7 @@ static int soapy_set_sample_rate(struct device_session *s, uint32_t hz) {
 }
 
 static int soapy_sample_rate(struct device_session *s, uint32_t *out) {
-    struct soapy_handle *h = s ? s->handle : NULL;
+    struct soapy_handle *h = soapy_live(s);
     double hz;
     if (!h || !out)
         return -1;
@@ -316,7 +331,7 @@ static int soapy_sample_rate(struct device_session *s, uint32_t *out) {
  * 2 MHz span, 30 ppm of it is 30 Hz.
  */
 static int soapy_set_ppm(struct device_session *s, double ppm) {
-    struct soapy_handle *h = s ? s->handle : NULL;
+    struct soapy_handle *h = soapy_live(s);
     double old;
     if (!h)
         return -1;
@@ -337,7 +352,7 @@ static int soapy_set_ppm(struct device_session *s, double ppm) {
 }
 
 static int soapy_ppm(struct device_session *s, double *out) {
-    struct soapy_handle *h = s ? s->handle : NULL;
+    struct soapy_handle *h = soapy_live(s);
     if (!h || !out)
         return -1;
     *out = h->ppm;
@@ -350,7 +365,7 @@ static int soapy_ppm(struct device_session *s, double *out) {
  * overall gain in its own units.
  */
 static int soapy_set_gain(struct device_session *s, int manual, int value) {
-    struct soapy_handle *h = s ? s->handle : NULL;
+    struct soapy_handle *h = soapy_live(s);
     if (!h)
         return -1;
     if (SoapySDRDevice_setGainMode(h->dev, SOAPY_SDR_RX, SOAPY_RX_CHANNEL,
@@ -366,7 +381,7 @@ static int soapy_set_gain(struct device_session *s, int manual, int value) {
 }
 
 static int soapy_gain(struct device_session *s, int *out) {
-    struct soapy_handle *h = s ? s->handle : NULL;
+    struct soapy_handle *h = soapy_live(s);
     if (!h || !out)
         return -1;
     *out = (int)(SoapySDRDevice_getGain(h->dev, SOAPY_SDR_RX,
@@ -381,7 +396,7 @@ static int soapy_gain(struct device_session *s, int *out) {
  * a stub.
  */
 static int soapy_flush(struct device_session *s) {
-    return s && s->handle ? 0 : -1;
+    return soapy_live(s) ? 0 : -1;
 }
 
 /*
@@ -399,6 +414,7 @@ static int stream_blocks(struct soapy_handle *h, device_block_fn cb, void *ctx,
                          uint32_t block_bytes) {
     uint8_t *block;
     size_t elems_per_block;
+    int failed = 0;
 
     if (!cb || block_bytes == 0 || (block_bytes % 4) != 0)
         return -1;
@@ -420,7 +436,7 @@ static int stream_blocks(struct soapy_handle *h, device_block_fn cb, void *ctx,
         return -1;
     }
 
-    while (!stream_gate_stopping(&h->gate)) {
+    while (!failed && !stream_gate_stopping(&h->gate)) {
         size_t filled = 0;   /* pairs */
         int lost = 0;
 
@@ -440,8 +456,10 @@ static int stream_blocks(struct soapy_handle *h, device_block_fn cb, void *ctx,
                 lost = 1;   /* keep the slot current; do not queue (ADR-0002) */
             else if (n == SOAPY_SDR_TIMEOUT)
                 continue;
-            else
-                break;      /* a real error ends the stream */
+            else {
+                failed = n;   /* a real error ends the stream */
+                break;
+            }
         }
         if (filled == 0)
             break;
@@ -453,13 +471,17 @@ static int stream_blocks(struct soapy_handle *h, device_block_fn cb, void *ctx,
     }
 
     free(block);
+    if (failed) {
+        __atomic_store_n(&h->gone, 1, __ATOMIC_SEQ_CST);
+        return failed;
+    }
     SoapySDRDevice_deactivateStream(h->dev, h->rx, 0, 0);
     return 0;
 }
 
 static int soapy_stream(struct device_session *s, device_block_fn cb, void *ctx,
                         uint32_t block_bytes) {
-    struct soapy_handle *h = s ? s->handle : NULL;
+    struct soapy_handle *h = soapy_live(s);
     int result;
 
     if (!h)
@@ -491,7 +513,7 @@ static long long wall_ns(void) {
  */
 static int soapy_clock_status(struct device_session *s,
                               struct device_clock *out) {
-    struct soapy_handle *h = s ? s->handle : NULL;
+    struct soapy_handle *h = soapy_live(s);
     long long before;
     char *text;
 

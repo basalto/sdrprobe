@@ -239,8 +239,8 @@ static void test_a_receiver_that_fails(void) {
         plug_in(20);
         runs[i].as();
         check_run(runs[i].name, -1, runs[i].report);
-        first = strstr(printed, "read failed");
-        check_msg(first && !strstr(first + 1, "read failed"),
+        first = strstr(printed, "stopped sending");
+        check_msg(first && !strstr(first + 1, "stopped sending"),
                   "%s: says why, once:\n%s", runs[i].name, printed);
     }
 }
