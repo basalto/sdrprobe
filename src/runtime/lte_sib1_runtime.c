@@ -121,11 +121,8 @@ int lte_sib1_unstick(struct app *app) {
 }
 
 /* Look for the message in this block, and move the receiver if that is what
-   it takes or if it is over.
-
-   It reads the clock itself. `now` is not one clock here: the serve loop's
-   counts from its own start and the headless loop's does not, and a limit
-   measured between the two never passes. */
+   it takes or if it is over. It reads the clock itself, because moving the
+   receiver takes a while. */
 int lte_sib1_step(struct app *app) {
     struct lte_sib1_session *s = &app->lte.sib1;
     struct lte_sib1_cell was = as_it_was(app);

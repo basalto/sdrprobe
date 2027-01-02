@@ -982,8 +982,7 @@ static enum block_next acquire_step(struct app *app,
     char path[ACQUISITION_PATH_MAX];
 
     if (turn->have_new && app->options.decode && app->frame.pair_count > 0)
-        decode_report_block(app, turn->now - a->started, a->decoder,
-                            &a->report);
+        decode_report_block(app, turn->now, a->decoder, &a->report);
     if (a->recording && !acquisition_recording_status(&app->acq, &bytes, path,
                                                       sizeof(path))) {
         printf("%s\n", path);

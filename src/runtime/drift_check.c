@@ -33,12 +33,19 @@ int drift_check_end(struct app *app) {
    valid FCCH-backed calibration exists, and no overlay owns the tuning. See
    docs/adr/0006-gsm-drift-indicator.md. */
 void update_drift_check(struct app *app, int have_block) {
-    if (!app->cal.auto_drift || !app->cal.gsm_valid || !app->receiver_mode)
-        return;
-    if (app->cal.open || app->set.open)
-        return;
-
     double now = monotonic_seconds();
+
+    if (!app->receiver_mode || app->cal.open || app->set.open)
+        return;
+    if (!app->cal.auto_drift || !app->cal.gsm_valid) {
+        /* Turned off while the receiver would not go back: it still has to,
+           since no view is fed until then. Not on every frame. */
+        if (app->cal.drift_phase != DRIFT_IDLE &&
+            now - app->cal.drift_phase_started_at >=
+                DRIFT_CHECK_MEASURE_SECONDS && drift_check_end(app) < 0)
+            app->cal.drift_phase_started_at = now;
+        return;
+    }
 
     if (app->cal.drift_phase == DRIFT_IDLE) {
         if (now - app->cal.drift_last_check_at < DRIFT_CHECK_INTERVAL_SECONDS)
@@ -65,13 +72,10 @@ void update_drift_check(struct app *app, int have_block) {
             app->cal.drift_last_check_at = now; /* retry next interval */
             return;
         }
-        /* They are not fed until it is back, and these two have to know that
-           it was away: a settle to time again, and samples not to use. */
-        app->survey.lent = 1;
-        app->nr.elsewhere = 1;
+        receiver_lend_to_recheck(app);
         app->cal.drift_recent_count = 0;
         app->cal.drift_phase = DRIFT_SETTLE;
-        app->cal.drift_phase_started_at = now;
+        app->cal.drift_phase_started_at = monotonic_seconds();
         app->cal.drift_health = CAL_HEALTH_CHECKING;
         return;
     }

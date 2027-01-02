@@ -2209,7 +2209,9 @@ logging only the request -- the outcome is logged now, quoting
 - **A walk moves the receiver with `receiver_walk()`**, which says when the
   tuner arrived, and a settle is timed from that and not from before the move.
   Every `now` is `monotonic_seconds()`, the serve loop's too; only what the page
-  is sent counts from the start of the session.
+  is sent counts from the start of the session. The 5G scan is the one that tunes
+  with `receiver_tune_held()`: it wants an exact rate and has no settle, since it
+  drops what the ring held.
 
 - **Calibration lock** (`calibration_gate.h`, fed by `startup_session`)
   gates on a median/MAD-based standard error over a *source-homogeneous* residual

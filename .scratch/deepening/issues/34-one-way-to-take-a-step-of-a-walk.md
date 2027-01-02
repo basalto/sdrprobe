@@ -31,3 +31,5 @@ page is sent still counts from the start of the session.
   ran before `main()` had named a scratch directory, and the suite's `begin()`
   removes the file it finds. Restored from a copy made that afternoon. That
   suite and `check-settings-apply` now stop if the directory has not been named.
+- `--decode` passed seconds since its own start until 0.95.9. It is the one clock
+  there too now.

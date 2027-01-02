@@ -71,7 +71,7 @@ struct lte_view_context {
     double scan_all_seconds;
     int on_grid;                /* the receiver is at LTE's 1.92 MS/s */
     int receiver_mode;          /* a live receiver, not a capture */
-    double now;                 /* the session clock, for the two ages */
+    double now;                 /* monotonic_seconds(), for the two ages */
     /* The bands this receiver reaches (view_lte_bands()), none on a capture. */
     int bands[LTE_BANDS_MAX];
     int band_count;

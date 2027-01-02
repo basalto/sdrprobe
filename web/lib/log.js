@@ -5,7 +5,8 @@
 // message, so that a lost message loses nothing; the page keeps the ones that
 // have dropped off the end.
 //
-// Plain data: two arrays, newest first, and how to tell two rows are one.
+// `logMerge()` is the part that is only data: two arrays, newest first, and how
+// to tell two rows are one.
 
 // What `sent` adds to `kept`, as a new array, or `kept` itself when that is
 // nothing. Rows already kept stay the objects they were, so a selection can

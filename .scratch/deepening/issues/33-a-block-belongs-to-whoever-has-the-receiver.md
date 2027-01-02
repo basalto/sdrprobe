@@ -20,3 +20,5 @@ and the survey was called to turn itself away.
 - The survey and the 5G view have to know the receiver was away, and are told
   when it goes: one times its settle again, the other drops the samples.
 - This is ADR-0006's re-check as it was. What it measures has not changed.
+- The review found one way to be left unfed: a re-check whose return the tuner
+  refused, with the check then turned off, never asked again. It does now.

@@ -475,7 +475,7 @@ async function run() {
         spread_ppm:0.4,measurements:80,residuals:64,locked:false,
         unmet:'too-soon',suggested_ppm:32,applied_ppm:0,
         staged_note:'STAGED',
-        gsm:{valid:false},lte:{valid:false},have_both:false,apart_ppm:0,
+        gsm:{valid:false},lte:{valid:false},references_note:'',
         gps:{offered:false,valid:false,ppm:0},health:'unknown',notice:''};
       const stage=document.getElementById('cal-stage');
       CalibrationView.render({kind:'state',state:cal});

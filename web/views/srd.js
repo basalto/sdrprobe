@@ -223,8 +223,7 @@ const SrdView = (function () {
   function renderParams(s) {
     const e = elements();
     if (!s.have_parameters) {
-      e.paramsBody.innerHTML = '<tr><td style="color:' + ROW_LABEL
-        + '">no transmissions heard yet</td></tr>';
+      renderRows(e.paramsBody, [[cell('no transmissions heard yet', ROW_LABEL)]]);
       return;
     }
     const fmt = (v, d) => (v >= 0 ? '+' : '') + v.toFixed(d);
@@ -237,10 +236,8 @@ const SrdView = (function () {
         + fmt(s.over_floor_db, 1) + ' dB)', PARAM_VALUE],
       ['framing', '6x750us sync, 80b/24b', HEAD_COLOR],
     ];
-    e.paramsBody.innerHTML = rows.map(([l, v, c]) =>
-      '<tr><td style="color:' + ROW_LABEL + ';padding-right:14px">' + l
-      + '</td><td style="color:' + c + '">' + escapeHtml(v) + '</td></tr>')
-      .join('');
+    renderRows(e.paramsBody, rows.map(([l, v, c]) =>
+      [cell(l, ROW_LABEL, { style: 'padding-right:14px;' }), cell(v, c)]));
   }
 
   return {

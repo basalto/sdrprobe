@@ -525,6 +525,21 @@ static void test_a_recheck_that_ends_by_itself(void) {
     check_close("no tone was found, so nothing was checked",
                 app.cal.drift_checked_at, checked, 1e-9);
     the_view_has_it_back("a refused return");
+
+    /* Nor is it forgotten when the box that turns the check off is what ended
+       it: no view is fed until the receiver is back. */
+    begin_mid_recheck();
+    open_settings(&app);
+    app.set.auto_drift = 0;
+    fake_backend_state()->fail_frequency_in = 1;
+    check_int("the receiver will not go back", apply(), -1);
+    app.set.open = 0;
+    update_drift_check(&app, 0);
+    check_true("it is not asked again at once",
+               app.cal.drift_phase != DRIFT_IDLE);
+    clock_now += DRIFT_CHECK_MEASURE_SECONDS + 0.1;
+    update_drift_check(&app, 0);
+    the_view_has_it_back("a refused return with the check off");
 }
 
 /* A look at the clock every five seconds, from a crystal 3.625 ppm slow. */

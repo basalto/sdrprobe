@@ -22,3 +22,4 @@ Done in 0.95.3. `src/app/decode_report.c` is the printing, with its own state.
   `srd_remote_fsk_read()` has it now, in `srd_frame.c`.
 - Each technology keeps its own event (ADR-0023).
 - LTE's is still read as a change in the session's counts.
+- FM's report, like LTE's, still compares the session with what it printed last.

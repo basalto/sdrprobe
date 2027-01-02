@@ -1426,7 +1426,7 @@ check-page-data: $(TESTS)/page_data_test.mjs web/lib/waterfall.js \
 
 #: [Checks] every field a view reads is one its message says, and the reverse (needs node)
 check-page-contract: $(TESTS)/page_contract_test.mjs \
-		$(SRC)/server/viewer_message.c web/viewer.js web/wire.js \
+		$(SRC)/server/viewer_message.c $(SRC)/server/viewer_link.c web/viewer.js web/wire.js \
 		$(wildcard web/lib/*.js) $(wildcard web/views/*.js)
 	@if ! command -v node >/dev/null 2>&1; then \
 		printf '  %-56s %s\n' "what the page reads is what is sent" \

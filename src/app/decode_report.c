@@ -325,7 +325,9 @@ void decode_report_block(struct app *app, double now, enum decode_kind decoder,
     case DECODE_LTE:   report_lte(app, now, r); break;
     case DECODE_FM:    report_fm(app, now, r); break;
     case DECODE_GSM:   report_gsm(app, now); break;
-    default:           report_adsb(app, now); break;
+    case DECODE_ADSB:  report_adsb(app, now); break;
+    case DECODE_NR:    /* --nr-scan reports it, and nothing else does */
+    case DECODE_KIND_COUNT: break;
     }
     fflush(stdout);
 }

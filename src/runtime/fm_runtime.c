@@ -205,14 +205,6 @@ void enter_fm(struct app *app, double now) {
     fm_scan_begin(app);
 }
 
-/*
- * Retune, and start the decode again from nothing.
- *
- * Everything in the view describes one carrier: the pilot the loop is tracking,
- * the bits in the window, the station assembled from them. Carrying any of it
- * across a retune would put the last station's name over the new one's signal
- * for as long as the window took to empty.
- */
 /* Nothing heard so far is of the station the receiver is on now. */
 static void new_station(struct app *app) {
     app->fm.session.soft_count = 0;
@@ -235,6 +227,14 @@ static void new_station(struct app *app) {
     fm_audio_init(&app->fm.audio, (double)app->applied.sample_rate_hz);
 }
 
+/*
+ * Retune, and start the decode again from nothing.
+ *
+ * Everything in the view describes one carrier: the pilot the loop is tracking,
+ * the bits in the window, the station assembled from them. Carrying any of it
+ * across a retune would put the last station's name over the new one's signal
+ * for as long as the window took to empty.
+ */
 int fm_tune(struct app *app, double hz) {
     if (retune_receiver(app, (uint32_t)llround(hz), app->applied.ppm) < 0)
         return -1;

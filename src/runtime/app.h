@@ -629,7 +629,7 @@ struct survey_view {
     /* The setup changed while Calibration had the receiver, so what was under
        way starts over once it is closed. */
     int restart_due;
-    /* A drift re-check had the receiver between two sweeps of a watch. */
+    /* A drift re-check has had the receiver since the survey last tuned it. */
     int lent;
 
     int selected;               /* index into the session's peaks, -1 for none */
@@ -784,6 +784,13 @@ struct app {
    not because anybody asked. No block is anybody else's until it is back. */
 static inline int receiver_lent_to_recheck(const struct app *app) {
     return app->cal.drift_phase != DRIFT_IDLE;
+}
+
+/* And when one takes it. Two views have to know that it was away: the survey
+   has a settle to time again, and the 5G one samples it must not use. */
+static inline void receiver_lend_to_recheck(struct app *app) {
+    app->survey.lent = 1;
+    app->nr.elsewhere = 1;
 }
 
 #endif
