@@ -56,6 +56,12 @@ make check-wifi-ofdm  # an 802.11a/g frame from samples, each rate and its level
 make check-wifi-dsss  # an 802.11b frame from samples, each rate and its level
 make check-wifi-frame # what a WiFi frame says, and how far its lengths are trusted
 make check-wifi-stream # WiFi frames from a stream cut anywhere, and a gap in it
+make check-wifi-session # WiFi networks, devices and the last frames, as they are heard
+make check-wifi-listen # WiFi's samples from the ring, each once, and the time passed by
+make check-wifi-scan-session # the walk along the WiFi channels
+make check-wifi-pcap  # WiFi frames as pcap records, and what stays out
+make check-wifi-view-model # the WiFi screen's networks, devices, log and words
+make check-wifi-view  # the WiFi view: where the receiver goes, and the file
 make check-lte-transport # CRC-24A, the fillers, and the circular buffer
 make check-lte-control # the LTE control region, laid out and read
 make check-lte-remove # an LTE cell taken out, and the one under it
@@ -980,6 +986,37 @@ of 66 reads where added 62 do.
 Carrying the channel from one symbol to the next needs the tuned frequency
 (`centre_hz`), because a 5G cell restarts its carrier's phase at every symbol.
 With it 15 MHz out, 13 of 73 blocks read alone where 57 do.
+
+And WiFi, which needs 20 MS/s, so the B210:
+
+```sh
+./sdrprobe headless --wifi-scan                       # channels 1 to 13, ~10 s
+./sdrprobe headless --technology wifi --decode --frequency 2437M --duration 20
+./sdrprobe headless --technology wifi --decode --once --file testfiles/wifi_ch11.bin \
+    --frequency 2462M
+```
+
+One `network` line for each access point, then counts of devices, frames and
+how the channel was used. **No name and no address unless `--wifi-names` asks**
+(ADR-0033): with it they are other people's, so never commit or paste that, nor
+a picture of the WiFi tab over a live channel. They are never in the debug log.
+
+`src/tech/wifi_stream.c` finds frames in the samples, `wifi_ofdm.c` and
+`wifi_dsss.c` read them, and `wifi_frame.c` says what they hold. A frame is
+believed when its 32-bit check passes. 802.11n, ac and ax are named and timed
+and not read. `wifi_session.c` keeps the networks, the devices and the last 500
+frames, **each cut where the program stops reading it**, which for a data frame
+is its header, so no contents are ever in memory to leak.
+
+Its samples come from the ring by position and not from the block slot
+(`src/runtime/wifi_listen.c`), since a block is 6.55 ms at this rate and one
+missed would cut a frame. More than 0.25 s behind, it goes to the newest and
+**counts what it passed by**, which the tab and the report say: that time is
+not quiet air. One thread is enough here, at about half of a core on a
+busy channel; a channel full of frames at 54 Mb/s would take three.
+
+`make probe-wifi` walks a recording stage by stage, and `make screens
+NAMES="wifi wifi-charts"` photographs the tab over `scripts/wifi_planted.mjs`.
 
 Reading a band survey without a browser — the only way an agent can see what
 the survey found, since a sweep is otherwise reached by clicking:

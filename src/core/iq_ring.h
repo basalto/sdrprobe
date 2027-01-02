@@ -41,6 +41,11 @@ struct iq_ring {
     char source[128];
     char tuner[32];
     double latest_now;      /* Monotonic time of newest block */
+
+    /* The stream position after the newest pair, and how many pairs up to it
+       follow on from each other without a gap. */
+    uint64_t end_pair;
+    uint64_t run_pairs;
 };
 
 struct iq_snapshot {
@@ -80,6 +85,23 @@ int iq_ring_configure(struct iq_ring *ring, uint32_t sample_rate,
 /* Push a new block of raw I/Q bytes into the ring buffer. */
 void iq_ring_push(struct iq_ring *ring, const unsigned char *data,
                   size_t len, double now);
+
+/* The same, saying where in the stream the block begins. What was pushed before
+   and does not lead up to there is on the far side of a gap. */
+void iq_ring_push_at(struct iq_ring *ring, const unsigned char *data,
+                     size_t len, double now, uint64_t first_pair);
+
+/*
+ * Read on through the stream: up to `max_pairs` from `*position` into `out`,
+ * which holds that many at `bytes_per_pair`. Returns how many.
+ *
+ * Where the ring has not got `*position`, because it has been written over or
+ * there is a gap after it, `*position` moves to the oldest pair that leads
+ * without a gap to the newest. `*end` is the position after the newest.
+ */
+size_t iq_ring_read_on(struct iq_ring *ring, uint64_t *position,
+                       unsigned char *out, size_t max_pairs,
+                       unsigned bytes_per_pair, uint64_t *end);
 
 /*
  * Extract an owned sample snapshot carrying its bytes and coherent metadata.

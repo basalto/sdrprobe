@@ -69,6 +69,7 @@ int iq_ring_configure(struct iq_ring *ring, uint32_t sample_rate,
     /* Reconfiguration resets history so old samples are never paired with new tuning/format */
     ring->head = 0;
     ring->filled_bytes = 0;
+    ring->run_pairs = 0;
 
     size_t needed_bytes = (size_t)(ring->duration_seconds *
                                   (double)sample_rate *
@@ -89,8 +90,52 @@ int iq_ring_configure(struct iq_ring *ring, uint32_t sample_rate,
     return 0;
 }
 
+/* Called with the mutex held. */
+static void copy_back(const struct iq_ring *ring, size_t back,
+                      unsigned char *out, size_t bytes) {
+    size_t from = (ring->head + ring->capacity_bytes - back) %
+                  ring->capacity_bytes;
+    size_t first = ring->capacity_bytes - from;
+
+    if (first > bytes)
+        first = bytes;
+    memcpy(out, ring->buffer + from, first);
+    memcpy(out + first, ring->buffer, bytes - first);
+}
+
+size_t iq_ring_read_on(struct iq_ring *ring, uint64_t *position,
+                       unsigned char *out, size_t max_pairs,
+                       unsigned bytes_per_pair, uint64_t *end) {
+    uint64_t held;
+    size_t pairs = 0;
+
+    if (!ring || !ring->mutex_ready)
+        return 0;
+    pthread_mutex_lock(&ring->mutex);
+    *end = ring->end_pair;
+    held = bytes_per_pair ? ring->filled_bytes / bytes_per_pair : 0;
+    if (held > ring->run_pairs)
+        held = ring->run_pairs;
+    if (ring->buffer && bytes_per_pair == ring->bytes_per_pair) {
+        if (*position > ring->end_pair || *position < ring->end_pair - held)
+            *position = ring->end_pair - held;
+        held = ring->end_pair - *position;
+        pairs = held < max_pairs ? (size_t)held : max_pairs;
+        copy_back(ring, (size_t)held * bytes_per_pair, out,
+                  pairs * bytes_per_pair);
+    }
+    pthread_mutex_unlock(&ring->mutex);
+    return pairs;
+}
+
 void iq_ring_push(struct iq_ring *ring, const unsigned char *data,
                   size_t len, double now) {
+    if (ring)
+        iq_ring_push_at(ring, data, len, now, ring->end_pair);
+}
+
+void iq_ring_push_at(struct iq_ring *ring, const unsigned char *data,
+                     size_t len, double now, uint64_t first_pair) {
     if (!ring || !ring->mutex_ready || !ring->buffer ||
         ring->capacity_bytes == 0 || !data || len == 0)
         return;
@@ -117,6 +162,10 @@ void iq_ring_push(struct iq_ring *ring, const unsigned char *data,
             ring->filled_bytes = ring->capacity_bytes;
     }
     ring->latest_now = now;
+    if (first_pair != ring->end_pair)
+        ring->run_pairs = 0;
+    ring->run_pairs += len / ring->bytes_per_pair;
+    ring->end_pair = first_pair + len / ring->bytes_per_pair;
     pthread_mutex_unlock(&ring->mutex);
 }
 

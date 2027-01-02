@@ -11,6 +11,7 @@
 #include "model/gsm_view_model.h"
 #include "model/lte_view_model.h"
 #include "model/nr_view_model.h"
+#include "model/wifi_view_model.h"
 #include "model/scope_charts.h"
 #include "model/scope_view_model.h"
 #include "model/settings_view_model.h"
@@ -78,6 +79,8 @@ struct viewer_models {
     const struct srd_view_model *srd;
     const struct lte_view_model *lte;
     const struct nr_view_model *nr;
+    const struct wifi_view_model *wifi;
+    const struct wifi_log_view *wifi_log;
     const struct settings_view_model *settings;
     const struct calibration_view_model *calibration;
     const struct gps_view_model *gps;

@@ -83,6 +83,20 @@ static void test_every_rate(void) {
                   "%d octets at 11 Mb/s: %d\n", length, got.length);
 }
 
+/* Over the noise as it is sent, and not stopped by the shape of a chip. */
+static void test_the_level_is_said(void) {
+    int snr, r;
+
+    for (snr = 0; snr <= 25; snr += 5)
+        for (r = 0; r < 4; r += 3) {
+            struct wifi_tx_path path = { .snr_db = snr + 0.01,
+                                         .offset_hz = 40e3 };
+
+            goes_through(rates[r], 200, 0, 0, &path);
+            check_close("the level over the noise", got.snr_db, snr, 2.0);
+        }
+}
+
 /* The longest frame at 5.5 and at 11 Mb/s, in which two clocks 40 ppm apart
    come apart by more than a chip. */
 static void test_a_long_frame_and_two_clocks(void) {
@@ -168,6 +182,7 @@ static void test_noise(void) {
 
 int main(void) {
     test_every_rate();
+    test_the_level_is_said();
     test_a_long_frame_and_two_clocks();
     test_the_level_each_rate_stops_at();
     test_echoes();

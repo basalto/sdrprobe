@@ -1,6 +1,6 @@
 # 05 - The WiFi scan
 
-Status: ready-for-agent
+Status: resolved
 Blocked by: 04
 
 ## What to do
@@ -23,3 +23,21 @@ Blocked by: 04
 - The session: a refusal, a stop, one network from two channels.
 - The report's default output holds none of the planted names or addresses.
 - On air: the list against the computer's own WiFi card, by count and channel.
+
+## Comments
+
+**2027-01-02.** 0.6 s on each channel, 10 s in all. Networks found on air, three
+scans each:
+
+| stay | networks |
+|---|---|
+| 0.3 s | 24, 25, 25 |
+| 0.6 s | 30, 30, 29 |
+| 1.0 s | 33, 32, 31 |
+
+Recordings of 1, 6 and 11 flatten earlier, at 0.2 to 0.3 s: on air the weakest
+ones are there only some of the time. A second scan adds to the first, as the
+lists stay.
+
+Against this computer's WiFi card, at a stay of 0.3 s: 21 here, 31 there, 17 in
+both, **and the same channel for all 17**.

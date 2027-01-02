@@ -31,6 +31,7 @@ enum start_view {
     START_VIEW_ADSB,
     START_VIEW_LTE,
     START_VIEW_NR,
+    START_VIEW_WIFI,
     START_VIEW_FM,
     START_VIEW_TETRA,
     START_VIEW_SRD,
@@ -104,10 +105,14 @@ enum scripted_run {
     RUN_CALIBRATE,
     RUN_LTE_CHAIN,
     RUN_LTE_SCAN,
-    RUN_NR_SCAN
+    RUN_NR_SCAN,
+    RUN_WIFI,               /* --technology wifi --decode */
+    RUN_WIFI_SCAN
 };
 
 struct options {
+    int wifi_scan;            /* walk the WiFi channels */
+    int wifi_names;           /* and say whose they are: names, addresses */
     uint32_t frequency;
     uint32_t sample_rate;
     enum gain_request_kind gain_kind;

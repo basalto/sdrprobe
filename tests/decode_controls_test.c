@@ -169,6 +169,43 @@ void nr_view_stop(struct app *a) {
     a->nr.scan.phase = NR_SCAN_IDLE;
 }
 
+int wifi_scan_running(const struct app *a) {
+    return a->wifi.scan.phase != WIFI_SCAN_IDLE;
+}
+
+int wifi_view_channels(const struct app *a, int *out) {
+    (void)a;
+    out[0] = 1;
+    out[1] = 6;
+    return 2;
+}
+
+int wifi_scan_begin(struct app *a) {
+    if (refuse) {
+        snprintf(a->wifi.problem, sizeof(a->wifi.problem), "no WiFi here");
+        return -1;
+    }
+    a->wifi.scan.phase = WIFI_SCAN_TUNING;
+    return 0;
+}
+
+int wifi_listen_to(struct app *a, int channel) {
+    if (refuse) {
+        snprintf(a->wifi.problem, sizeof(a->wifi.problem), "no WiFi here");
+        return -1;
+    }
+    a->wifi.channel = channel;
+    return 0;
+}
+
+void wifi_view_stop(struct app *a) { a->wifi.scan.phase = WIFI_SCAN_IDLE; }
+
+int wifi_save_log(struct app *a, char *error, size_t cap) {
+    (void)a;
+    snprintf(error, cap, "no frame yet");
+    return refuse ? -1 : 0;
+}
+
 static int rate_given_back;
 
 /* What is being read has the receiver until then. */
@@ -357,6 +394,32 @@ static void test_5g_scans_from_its_own_view(void) {
     check_int("not from another view",
               decode_nr_scan(&app, error, sizeof(error)), -1);
     check_true("which it names", strstr(error, "5G view") != NULL);
+}
+
+static void test_wifi_channels(void) {
+    begin(DECODE_WIFI);
+    check_int("a channel", decode_wifi_channel(&app, 6, error, sizeof(error)),
+              0);
+    check_int("is gone to", app.wifi.channel, 6);
+    check_int("not one it does not reach",
+              decode_wifi_channel(&app, 48, error, sizeof(error)), -1);
+    check_true("which it names", strstr(error, "channel 48") != NULL);
+    check_int("scan", decode_wifi_scan(&app, error, sizeof(error)), 0);
+    check_int("during which there is none to choose",
+              decode_wifi_channel(&app, 1, error, sizeof(error)), -1);
+    check_true("and it says why", strstr(error, "scan") != NULL);
+    decode_scan_stop(&app);
+    check_int("the one stop ends it", app.wifi.scan.phase, WIFI_SCAN_IDLE);
+    check_int("the log", decode_wifi_save(&app, error, sizeof(error)), 0);
+    refuse = 1;
+    check_int("one that cannot be saved",
+              decode_wifi_save(&app, error, sizeof(error)), -1);
+    check_int("or begun", decode_wifi_scan(&app, error, sizeof(error)), -1);
+    check_str("is quoted", error, "no WiFi here");
+    begin(DECODE_LTE);
+    check_int("not from another view",
+              decode_wifi_channel(&app, 6, error, sizeof(error)), -1);
+    check_int("nor its log", decode_wifi_save(&app, error, sizeof(error)), -1);
 }
 
 static void test_5g_bands_and_cells(void) {
@@ -616,6 +679,7 @@ int main(void) {
     test_lte_scans_from_its_own_view();
     test_a_tuning_waits_for_what_is_moving_the_receiver();
     test_5g_scans_from_its_own_view();
+    test_wifi_channels();
     test_5g_bands_and_cells();
     test_adsb_goes_home();
     test_a_view_without_the_receiver_refuses();

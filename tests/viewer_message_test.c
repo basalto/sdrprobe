@@ -18,6 +18,8 @@ static struct tetra_view_model tetra;
 static struct srd_view_model srd;
 static struct lte_view_model lte;
 static struct nr_view_model nr;
+static struct wifi_view_model wifi;
+static struct wifi_log_view wifi_log;
 static struct settings_view_model settings;
 static struct calibration_view_model calibration;
 static struct gps_view_model gps;
@@ -41,6 +43,8 @@ static struct viewer_models every_model(void) {
     m.srd = &srd;
     m.lte = &lte;
     m.nr = &nr;
+    m.wifi = &wifi;
+    m.wifi_log = &wifi_log;
     m.settings = &settings;
     m.calibration = &calibration;
     m.gps = &gps;
@@ -79,6 +83,8 @@ static void measure_everything(void) {
     lte.port_count = LTE_PORT_COUNT;
     lte.element_count = LTE_PBCH_RESOURCE_ELEMENTS;
     nr.chart.valid = 1;
+    wifi.points = WIFI_TRACE_POINTS;
+    wifi.carriers = WIFI_CARRIERS;
 }
 
 /* Those the link makes itself, one client at a time. */
@@ -141,6 +147,7 @@ static void test_a_chart_of_nothing_is_not_sent(void) {
     memset(&srd, 0, sizeof(srd));
     memset(&lte, 0, sizeof(lte));
     nr.chart.valid = 0;
+    memset(&wifi, 0, sizeof(wifi));
     for (s = 0; s < VIEWER_STREAM_COUNT; s++)
         if (viewer_stream_info(s)->message_type)
             check_msg(viewer_message_build(s, &m, out, sizeof(out)) == 0,
@@ -280,6 +287,105 @@ static void test_a_day_of_gps_fits(void) {
                                     sizeof(out)) > 0);
 }
 
+/* A name is whatever somebody sent, and comes as text: a page that is handed
+   one has nothing to take apart. */
+static void test_wifi_names_are_text(void) {
+    static const uint8_t markup[] = "\"}<img src=x>\x1b\n\xff";
+    struct viewer_models m = every_model();
+    long length;
+    int s, held = 0;
+
+    memset(&wifi, 0, sizeof(wifi));
+    memset(&wifi_log, 0, sizeof(wifi_log));
+    wifi.network_count = wifi.device_count = wifi_log.count = 1;
+    wifi.device[0].network = -1;
+    wifi.device[0].asked_count = 1;
+    wifi.network[0].security = wifi_log.row[0].kind = "x";
+    wifi_name_text(markup, sizeof(markup) - 1, wifi.network[0].name,
+                   sizeof(wifi.network[0].name));
+    strcpy(wifi.device[0].asked[0], wifi.network[0].name);
+    strcpy(wifi_log.row[0].name, wifi.network[0].name);
+    length = viewer_message_build(VIEWER_STREAM_WIFI_STATE, &m, out,
+                                  sizeof(out));
+    check_int("the quote does not end the string, and the rest is spelt out",
+              count_of("\"\\\"}<img src=x>\\\\x1b\\\\x0a\\\\xff\"",
+                       length), 2);
+
+    /* Other people's networks are in the two streams of the tab that shows
+       them and in no other. */
+    for (s = 0; s < VIEWER_STREAM_COUNT; s++) {
+        length = viewer_message_build(s, &m, out, sizeof(out) - 1);
+        if (length <= 0 || viewer_stream_info(s)->message_type)
+            continue;
+        out[length] = '\0';
+        if (!strstr((const char *)out, "<img"))
+            continue;
+        held++;
+        check_msg(s == VIEWER_STREAM_WIFI_STATE ||
+                      s == VIEWER_STREAM_WIFI_LOG,
+                  "%s has a network's name in it\n",
+                  viewer_stream_info(s)->name);
+    }
+    check_int("which both do", held, 2);
+}
+
+/* Every table full of the longest names there are. */
+static void test_full_wifi_tables_fit(void) {
+    struct viewer_models m = every_model();
+    long length;
+    int n, k;
+
+    memset(&wifi, 0, sizeof(wifi));
+    memset(&wifi_log, 0, sizeof(wifi_log));
+    m.began_seconds = 50000.0;
+    wifi.network_count = WIFI_NETWORKS_MAX;
+    for (n = 0; n < WIFI_NETWORKS_MAX; n++) {
+        struct wifi_view_network *net = &wifi.network[n];
+
+        memset(net->address, 'a', sizeof(net->address) - 1);
+        memset(net->name, 'n', sizeof(net->name) - 1);
+        net->security = "WPA2 and WPA3";
+        for (k = 0; k < WIFI_FACT_COUNT; k++)
+            strcpy(net->fact[k], "1 to 54 Mb/s");
+    }
+    wifi.device_count = WIFI_DEVICES_MAX;
+    for (n = 0; n < WIFI_DEVICES_MAX; n++) {
+        struct wifi_view_device *d = &wifi.device[n];
+
+        memset(d->address, 'd', sizeof(d->address) - 1);
+        d->network = n % WIFI_NETWORKS_MAX;
+        d->asked_count = WIFI_ASKED_MAX;
+        for (k = 0; k < WIFI_ASKED_MAX; k++)
+            memset(d->asked[k], 'n', sizeof(d->asked[k]) - 1);
+    }
+    length = viewer_message_build(VIEWER_STREAM_WIFI_STATE, &m, out,
+                                  sizeof(out));
+    check_int("every network", count_of("\"facts\":", length),
+              WIFI_NETWORKS_MAX);
+    k = count_of("\"asked\":", length);
+    check_msg(k >= 100, "most of the devices at their longest (%d)\n", k);
+    check_true("and the message closes", ends_with("]}]}", length));
+
+    wifi_log.count = WIFI_VIEW_ROWS;
+    for (n = 0; n < WIFI_VIEW_ROWS; n++) {
+        struct wifi_view_row *row = &wifi_log.row[n];
+
+        row->number = 1000000000u + (unsigned)n;
+        row->at = 50004.0;
+        row->kind = "block acknowledgement request";
+        memset(row->from, 'a', sizeof(row->from) - 1);
+        memset(row->to, 'a', sizeof(row->to) - 1);
+        memset(row->name, 'n', sizeof(row->name) - 1);
+        memset(row->rate, 'r', sizeof(row->rate) - 1);
+    }
+    length = viewer_message_build(VIEWER_STREAM_WIFI_LOG, &m, out,
+                                  sizeof(out));
+    check_int("every row of the log", count_of("\"number\":", length),
+              WIFI_VIEW_ROWS);
+    check_int("timed from the start of the session",
+              count_of("\"time\":4.000", length), WIFI_VIEW_ROWS);
+}
+
 int main(void) {
     test_every_stream_has_something_behind_it();
     test_a_chart_of_nothing_is_not_sent();
@@ -288,5 +394,7 @@ int main(void) {
     test_a_log_counts_from_the_start_of_the_session();
     test_the_position_is_in_one_stream();
     test_a_day_of_gps_fits();
+    test_wifi_names_are_text();
+    test_full_wifi_tables_fit();
     return check_report("what each Viewer stream says, and when it is silent");
 }

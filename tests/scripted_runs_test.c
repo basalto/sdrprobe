@@ -144,6 +144,15 @@ static void as_nr_scan(void) {
     app.options.nr_scan_band = 78;
 }
 
+static void as_wifi_scan(void) { app.options.run = RUN_WIFI_SCAN; }
+
+static void as_wifi(void) {
+    app.options.run = RUN_WIFI;
+    app.options.decode = 1;
+    app.options.technology = "wifi";
+    app.options.frequency = 2437000000u;
+}
+
 static void as_lte_chain(void) {
     app.options.run = RUN_LTE_CHAIN;
     app.options.lte_chain = 1;
@@ -205,6 +214,8 @@ static void test_a_receiver_that_fails(void) {
     } runs[] = {
         { "--lte-scan", as_lte_scan, "lte-scan band 20 channels" },
         { "--nr-scan", as_nr_scan, "Scanning 5G band 78" },
+        { "--wifi-scan", as_wifi_scan, "wifi-scan channels" },
+        { "--technology wifi", as_wifi, "wifi channel 6" },
         { "--lte-chain", as_lte_chain, "held 0 reason no-samples" },
         { "--lte-chain-band", as_lte_chain_band, "reason no-samples" },
         { "--calibrate gsm", as_calibrate_gsm, "reason no-samples" },
@@ -237,6 +248,8 @@ static void test_a_receiver_that_will_not_tune(void) {
         const char *report;
     } runs[] = {
         { "--lte-scan", as_lte_scan, 2, "lte-scan band 20 channels" },
+        { "--wifi-scan", as_wifi_scan, 2, "wifi-scan channels 1 of 13" },
+        { "--technology wifi", as_wifi, 1, "Could not tune channel 6" },
         { "--lte-chain", as_lte_chain, 1, "reason no-tune" },
         { "--lte-chain-band", as_lte_chain_band, 2, "reason no-tune" },
         { "--calibrate gsm", as_calibrate_gsm, 1, "reason no-tune" },
@@ -293,6 +306,12 @@ static void nr_scan(void) {
 }
 static void nr_end(void) { nr_view_stop(&app); }
 
+static void wifi_scan(void) {
+    enter_wifi(&app, 0.0);
+    wifi_scan_begin(&app);
+}
+static void wifi_end(void) { wifi_view_stop(&app); }
+
 static void sweep(void) {
     view_survey_enter(&app, monotonic_seconds());
     survey_start(&app, monotonic_seconds());
@@ -316,6 +335,7 @@ static void test_a_scan_says_it_is_busy(void) {
         { "an FM scan", fm_scan, fm_end },
         { "an LTE scan", lte_scan, lte_end },
         { "a 5G scan", nr_scan, nr_end },
+        { "a WiFi scan", wifi_scan, wifi_end },
         { "a survey", sweep, sweep_end },
         { "Auto calibration", search, search_end },
     };

@@ -24,6 +24,8 @@
 #include "tech/lte_scan_session.h"
 #include "tech/nr_scan_session.h"
 #include "tech/nr_watch.h"
+#include "tech/wifi_scan_session.h"
+#include "tech/wifi_session.h"
 #include "runtime/receiver_lease.h"
 #include "runtime/options.h"
 #include "tech/gsm_session.h"
@@ -106,6 +108,7 @@ enum decode_kind {
     DECODE_NR,
     DECODE_TETRA,
     DECODE_SRD,
+    DECODE_WIFI,
     DECODE_KIND_COUNT
 };
 /* What the ADS-B view decides -- the log row, which frame the charts are
@@ -522,6 +525,25 @@ struct nr_view {
     int starved;             /* and it is, with no samples coming */
 };
 
+/* The WiFi view: the channel it listens to, what has been heard in this run,
+   and the walk along the channels. */
+struct wifi_listen;
+struct wifi_view {
+    struct receiver_lease_token lease_token;
+    int channel;             /* the one chosen, 0 before any was */
+    int on;                  /* and where the receiver was put, in a scan too */
+    int listening;
+    int elsewhere;           /* somebody moved the receiver */
+    int starved;             /* no samples come */
+    double last_samples;
+    size_t turn_pairs;       /* heard by the last update */
+    struct wifi_scan_session scan;
+    struct wifi_session *session;    /* made when it is first listened to */
+    struct wifi_listen *listen;
+    char problem[200];       /* why it is not listening, or empty */
+    char notice[240];        /* what came of the last save */
+};
+
 /*
  * The GSM decode screen's own state: which channel is being inspected, the
  * last SCH decode and the symbols behind it, and the decode options the
@@ -666,6 +688,7 @@ struct app {
     struct tetra_view tetra;
     struct lte_view lte;
     struct nr_view nr;
+    struct wifi_view wifi;
     struct fm_view fm;
     struct srd_view srd;
     struct settings_panel set;

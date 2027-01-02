@@ -70,7 +70,7 @@ they have a plain use for.
 
 ## Amendment, 2027-01-02 -- WiFi names and addresses
 
-Not built yet (`.scratch/wifi/`). An access point's address names a place as a
+An access point's address names a place as a
 mast's identity does, in public databases of the same kind, and its network's
 name often does too. A device's address is another matter: it follows a person,
 and the names a device asks for can say where they live or work. The people are

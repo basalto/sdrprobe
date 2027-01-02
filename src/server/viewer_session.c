@@ -73,6 +73,10 @@ static int handle_action(struct app *app, const struct viewer_command *cmd,
         return decode_nr_at(app, cmd->hz,
                             monotonic_seconds(),
                             error, cap);
+    case VIEWER_ACTION_WIFI_CHANNEL:
+        return decode_wifi_channel(app, cmd->value, error, cap);
+    case VIEWER_ACTION_WIFI_SAVE:
+        return decode_wifi_save(app, error, cap);
     case VIEWER_ACTION_GSM_RECORD:
         return decode_record(app, DECODE_GSM, 0.0, error, cap);
     case VIEWER_ACTION_LTE_RECORD:
@@ -362,6 +366,8 @@ static int viewer_session_handle_command(void *ctx, const struct viewer_command 
         }
         if (cmd->scan == VIEWER_SCAN_GSM)
             return decode_gsm_scan(app, error, error_cap);
+        if (cmd->scan == VIEWER_SCAN_WIFI)
+            return decode_wifi_scan(app, error, error_cap);
         if (cmd->scan == VIEWER_SCAN_NR)
             return decode_nr_scan(app, error, error_cap);
         if (cmd->scan == VIEWER_SCAN_LTE)
@@ -448,6 +454,7 @@ static enum viewer_screen screen_of_view(enum start_view view) {
     case START_VIEW_SRD:         return VIEWER_SCREEN_SRD;
     case START_VIEW_LTE:         return VIEWER_SCREEN_LTE;
     case START_VIEW_NR:          return VIEWER_SCREEN_NR;
+    case START_VIEW_WIFI:        return VIEWER_SCREEN_WIFI;
     case START_VIEW_SETTINGS:    return VIEWER_SCREEN_SETTINGS;
     case START_VIEW_CALIBRATION: return VIEWER_SCREEN_CALIBRATION;
     case START_VIEW_GPS:         return VIEWER_SCREEN_GPS;
@@ -501,6 +508,8 @@ int viewer_session_run(struct app *app) {
     static struct srd_view_model srd_svm;
     static struct lte_view_model lte_svm;
     static struct nr_view_model nr_svm;
+    static struct wifi_view_model wifi_svm;
+    static struct wifi_log_view wifi_log;
     static struct settings_view_model settings_svm;
     static struct calibration_view_model cal_svm;
     static struct gps_view_model gps_svm;
@@ -518,6 +527,8 @@ int viewer_session_run(struct app *app) {
     models.srd = &srd_svm;
     models.lte = &lte_svm;
     models.nr = &nr_svm;
+    models.wifi = &wifi_svm;
+    models.wifi_log = &wifi_log;
     models.settings = &settings_svm;
     models.calibration = &cal_svm;
     models.gps = &gps_svm;
@@ -866,6 +877,19 @@ int viewer_session_run(struct app *app) {
                                 spectrum_updated, now, tuning_generation))
             gps_view_model_build(&app->clock, &app->gps.history,
                                  app->applied.ppm, now, &gps_svm);
+        /* The charts are of the same moment, and as often. */
+        if (viewer_link_wanted(&link, VIEWER_STREAM_WIFI_STATE) &&
+            viewer_schedule_due(&schedule, VIEWER_STREAM_WIFI_STATE,
+                                spectrum_updated, now, tuning_generation)) {
+            struct wifi_view_context wifi_ctx;
+
+            wifi_view_context_from(app, now, &wifi_ctx);
+            wifi_view_model_build(app->wifi.session, &wifi_ctx, &wifi_svm);
+        }
+        if (viewer_link_wanted(&link, VIEWER_STREAM_WIFI_LOG) &&
+            viewer_schedule_due(&schedule, VIEWER_STREAM_WIFI_LOG,
+                                spectrum_updated, now, tuning_generation))
+            wifi_log_view_build(app->wifi.session, now, &wifi_log);
         if (viewer_link_wanted(&link, VIEWER_STREAM_GPS_POSITION))
             gps_position_view_build(&app->clock, &gps_position);
         if (viewer_schedule_due(&schedule, VIEWER_STREAM_LINK_HEALTH,
@@ -889,11 +913,13 @@ int viewer_session_run(struct app *app) {
 
         published = monotonic_seconds();
         /* A block at LTE's borrowed rate is 8.5 ms, and the usual wait would
-           sleep through two of every three. It is held four seconds at most. */
+           sleep through two of every three. It is held four seconds at most.
+           WiFi's are 6.5 ms, and one turn hears eight of them. */
         viewer_link_poll(&link, lte_sib1_session_borrowing(&app->lte.sib1)
                                     ? 1 : VIEWER_SESSION_POLL_MS);
         if (debug_log_active()) {
             struct loop_pass pass;
+            size_t pairs;
             double end = monotonic_seconds();
             double waited = VIEWER_SESSION_POLL_MS / 1000.0;
 
@@ -902,8 +928,13 @@ int viewer_session_run(struct app *app) {
             pass.seconds[LOOP_PUBLISH] = published - advanced;
             pass.seconds[LOOP_LINK] =
                 end - published > waited ? end - published - waited : 0.0;
+            /* What the pass had to keep up with: WiFi hears several blocks
+               in one, straight from the ring. */
+            pairs = SAMPLE_BLOCK_PAIRS;
+            if (wifi_listening(app) && app->wifi.turn_pairs > pairs)
+                pairs = app->wifi.turn_pairs;
             pass.block_seconds = app->applied.sample_rate_hz
-                                     ? (double)SAMPLE_BLOCK_PAIRS /
+                                     ? (double)pairs /
                                            app->applied.sample_rate_hz
                                      : 0.0;
             pass.had_block = spectrum_updated;

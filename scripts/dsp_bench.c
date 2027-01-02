@@ -28,6 +28,9 @@
 #include <string.h>
 #include <time.h>
 #include "probe_capture.h"
+#include "tech/wifi_stream.h"
+#include "../tests/wifi_b_tx.h"
+#include "../tests/wifi_frames.h"
 
 #define BLOCK_PAIRS SAMPLE_BLOCK_PAIRS
 #define SAMPLE_RATE 2000000.0
@@ -83,6 +86,109 @@ static void load_block(const char *path, unsigned char *raw) {
         filled += got;
     }
     fclose(f);
+}
+
+/* ---- WiFi ---- */
+
+#define WIFI_LOOK 2000000            /* 100 ms */
+
+static void nobody(void *context, const struct wifi_heard *heard) {
+    *(int *)context += heard->read;
+}
+
+/* What 100 ms of this costs, and how many frames of it read. */
+static double wifi_cost(const float *i, const float *q, int *read) {
+    struct wifi_listener to = { nobody, NULL, read };
+    struct wifi_stream *s = wifi_stream_make();
+    const int times = 5;
+    double start;
+    int n, k;
+
+    *read = 0;
+    start = now_ms();
+    for (n = 0; n < times; n++)
+        for (k = 0; k + BLOCK_PAIRS <= WIFI_LOOK; k += BLOCK_PAIRS)
+            wifi_stream_feed(s, i + k, q + k, BLOCK_PAIRS,
+                             (uint64_t)(n * (WIFI_LOOK / BLOCK_PAIRS)) *
+                                     BLOCK_PAIRS + (uint64_t)k, &to);
+    start = now_ms() - start;
+    wifi_stream_free(s);
+    *read /= times;
+    return start / times;
+}
+
+/*
+ * The detector over quiet air, which is the price of every sample, and what a
+ * frame of 1000 octets adds to it, against the time the frame is on the air.
+ */
+static void wifi_path(void) {
+    static const struct { int ofdm, rate; const char *name; } rates[] = {
+        { 1, 0, "6 Mb/s" }, { 1, 4, "24 Mb/s" }, { 1, 7, "54 Mb/s" },
+        { 0, 10, "1 Mb/s, 802.11b" }, { 0, 110, "11 Mb/s, 802.11b" }
+    };
+    static uint8_t body[1000];
+    const double look_ms = (double)(WIFI_LOOK / BLOCK_PAIRS * BLOCK_PAIRS) /
+                           WIFI_RATE_HZ * 1e3;
+    float *i = malloc(WIFI_LOOK * sizeof(*i));
+    float *q = malloc(WIFI_LOOK * sizeof(*q));
+    struct wifi_octets f = wifi_data(1, 2, 1, body, 1000);
+    double quiet = 0.0;
+    size_t r;
+
+    printf("\nWiFi, at 20 MS/s, where a block lasts %.2f ms\n",
+           BLOCK_PAIRS * 1e3 / WIFI_RATE_HZ);
+    for (r = 0; i && q && r <= sizeof(rates) / sizeof(*rates); r++) {
+        uint32_t seed = 4;
+        /* The one sender is at 100 and the other at 1. */
+        double noise = r && !rates[r - 1].ofdm ? 0.01 : 1.0;
+        double cost, air_ms = 0.0;
+        int n, read;
+
+        for (n = 0; n < WIFI_LOOK; n++) {
+            i[n] = (float)(noise * wifi_tx_normal(&seed));
+            q[n] = (float)(noise * wifi_tx_normal(&seed));
+        }
+        for (n = 20000; r; ) {
+            struct wifi_tx_path path = { .snr_db = 200,
+                                         .offset_hz = 15e3 };
+            size_t pairs;
+
+            if (rates[r - 1].ofdm) {
+                struct wifi_tx *tx = wifi_tx_frame(rates[r - 1].rate, f.at,
+                                                   f.length, 33);
+                pairs = wifi_tx_pairs(tx);
+                if (n + pairs < WIFI_LOOK)
+                    wifi_tx_send(tx, &path, i + n, q + n, pairs, 0);
+                free(tx);
+            } else {
+                struct wifi_b_tx *tx = wifi_b_frame(rates[r - 1].rate, f.at,
+                                                    f.length, 0, 0);
+                pairs = wifi_b_pairs(tx);
+                if (n + pairs < WIFI_LOOK)
+                    wifi_b_send(tx, &path, i + n, q + n, pairs, 0);
+                free(tx);
+            }
+            air_ms = (double)pairs * 1e3 / WIFI_RATE_HZ;
+            if (n + pairs >= WIFI_LOOK)
+                break;
+            n += (int)pairs + 2000;
+        }
+        cost = wifi_cost(i, q, &read);
+        if (!r) {
+            quiet = cost;
+            printf("  %-34s %8.3f ms/block   %6.2f%% of the time\n",
+                   "quiet air", cost * BLOCK_PAIRS / WIFI_RATE_HZ * 1e3 /
+                                    look_ms, 100.0 * cost / look_ms);
+            continue;
+        }
+        printf("  a frame at %-23s %8.3f ms more    %6.2f%% of its %.2f ms "
+               "(%d read)\n", rates[r - 1].name,
+               read ? (cost - quiet) / read : 0.0,
+               read ? 100.0 * (cost - quiet) / read / air_ms : 0.0, air_ms,
+               read);
+    }
+    free(i);
+    free(q);
 }
 
 int main(int argc, char **argv) {
@@ -337,6 +443,8 @@ int main(int argc, char **argv) {
                    "  channel shape", per, 100.0 * per / lte_budget_ms);
         }
     }
+
+    wifi_path();
 
     puts("\nA stage at a few per cent of the budget is not where the time");
     puts("goes; the receiver delivers one block every 65.5 ms whatever the");

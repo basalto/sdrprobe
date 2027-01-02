@@ -75,6 +75,7 @@ JS_ORDER = [
     "views/srd.js",
     "views/lte.js",
     "views/nr.js",
+    "views/wifi.js",
     "views/settings.js",
     "views/calibration.js",
     "views/gps.js",

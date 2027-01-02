@@ -105,6 +105,14 @@
         VIEWER_CHART_SECONDS, 31)                                              \
     ROW(NR_SCATTER,        "nr_scatter",        ON_TIME,                       \
         VIEWER_CHART_SECONDS, 32)                                              \
+    ROW(WIFI_STATE,        "wifi_state",        ON_TIME,                       \
+        VIEWER_STATE_SECONDS, 0)                                               \
+    ROW(WIFI_LOG,          "wifi_log",          ON_TIME,                       \
+        VIEWER_STATE_SECONDS, 0)                                               \
+    ROW(WIFI_SCATTER,      "wifi_scatter",      ON_TIME,                       \
+        VIEWER_CHART_SECONDS, 33)                                              \
+    ROW(WIFI_CHANNEL,      "wifi_channel",      ON_TIME,                       \
+        VIEWER_CHART_SECONDS, 34)                                              \
     ROW(MAGNITUDE,         "magnitude",         ON_DATA,   0.0, 25)            \
     ROW(SCATTER,           "scatter",           ON_DATA,   0.0, 26)            \
     ROW(FM_SOUND,          "fm_sound",          ON_DATA,   0.0, 27)            \

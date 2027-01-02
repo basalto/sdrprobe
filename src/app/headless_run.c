@@ -14,6 +14,7 @@
 #include <time.h>
 
 #include "app/decode_report.h"
+#include "app/wifi_report.h"
 #include "tech/adsb_dsp.h"
 #include "runtime/app.h"
 #include "runtime/block_loop.h"
@@ -1070,6 +1071,10 @@ int run_headless(struct app *app) {
         return lte_scan_report(app);
     case RUN_NR_SCAN:
         return nr_scan_report(app);
+    case RUN_WIFI_SCAN:
+        return wifi_scan_report(app);
+    case RUN_WIFI:
+        return wifi_decode_report(app);
     case RUN_LTE_CHAIN:
         return lte_chain_report(app);
     case RUN_CALIBRATE:

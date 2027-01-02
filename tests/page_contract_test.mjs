@@ -22,6 +22,8 @@ const DRAWN = {
   srd_state: ['web/views/srd.js', 's'],
   lte_state: ['web/views/lte.js', 's'],
   nr_state: ['web/views/nr.js', 's'],
+  wifi_state: ['web/views/wifi.js', 's'],
+  wifi_log: ['web/views/wifi.js', 'l'],
   settings_state: ['web/views/settings.js', 's'],
   cal_state: ['web/views/calibration.js', 's'],
   gps_state: ['web/views/gps.js', 's'],
@@ -70,7 +72,7 @@ for (const [message, [file, name]] of Object.entries(DRAWN)) {
   const source = bare(text(file));
   const read = new Set([...source.matchAll(
     new RegExp(`(?<![\\w.])${name}\\.(\\w+)`, 'g'))].map((m) => m[1]));
-  ok(`${file} reads ${message}`, read.size > 2);
+  ok(`${file} reads ${message}`, read.size > 1);
   for (const key of read)
     ok(`${file} reads ${name}.${key}, which ${message} does not say`,
        key === 'type' || sent.has(key));

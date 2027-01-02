@@ -58,6 +58,9 @@ const MSG_NR_SCATTER = 32;
 const NR_SERIES = { [MSG_NR_PSS]: 'nr_pss', [MSG_NR_SSS]: 'nr_sss',
                     [MSG_NR_CHANNEL]: 'nr_channel',
                     [MSG_NR_INDEX]: 'nr_index' };
+// The WiFi charts: a frame's constellation, and its channel.
+const MSG_WIFI_SCATTER = 33;
+const MSG_WIFI_CHANNEL = 34;
 const MAGNITUDE_FIGURES = 5;
 
 function gsmCloud(data, bins, which) {
@@ -243,6 +246,17 @@ function decodeMessage(ev, latestGeneration) {
   if (type === MSG_NR_SCATTER) {
     return {
       kind: 'nr_scatter', bytes: bytes,
+      x: new Float32Array(ev.data, 20, bins),
+      y: new Float32Array(ev.data, 20 + bins * 4, bins),
+    };
+  }
+  if (type === MSG_WIFI_CHANNEL) {
+    return { kind: 'wifi_channel', bytes: bytes,
+             data: new Float32Array(ev.data, 20, bins) };
+  }
+  if (type === MSG_WIFI_SCATTER) {
+    return {
+      kind: 'wifi_scatter', bytes: bytes,
       x: new Float32Array(ev.data, 20, bins),
       y: new Float32Array(ev.data, 20 + bins * 4, bins),
     };

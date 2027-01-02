@@ -14,7 +14,7 @@
 static const char *const decode_screens[DECODE_KIND_COUNT] = {
     [DECODE_FM] = "fm", [DECODE_ADSB] = "adsb", [DECODE_GSM] = "gsm",
     [DECODE_LTE] = "lte", [DECODE_NR] = "nr", [DECODE_TETRA] = "tetra",
-    [DECODE_SRD] = "srd"
+    [DECODE_SRD] = "srd", [DECODE_WIFI] = "wifi"
 };
 
 const char *decode_kind_name(int kind) {

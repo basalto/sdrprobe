@@ -327,6 +327,7 @@ void decode_report_block(struct app *app, double now, enum decode_kind decoder,
     case DECODE_GSM:   report_gsm(app, now); break;
     case DECODE_ADSB:  report_adsb(app, now); break;
     case DECODE_NR:    /* --nr-scan reports it, and nothing else does */
+    case DECODE_WIFI:  /* wifi_report.c, which has no blocks */
     case DECODE_KIND_COUNT: break;
     }
     fflush(stdout);

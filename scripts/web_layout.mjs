@@ -34,6 +34,7 @@
 // Chromium, and stops both. Nothing here needs a receiver.
 
 import { PLANT_GPS } from './gps_planted.mjs';
+import { PLANT_WIFI } from './wifi_planted.mjs';
 import { appendFileSync } from 'node:fs';
 import { openViewer, sleep, stopChildren } from './viewer_browser.mjs';
 
@@ -1029,6 +1030,113 @@ async function run() {
     ok(`${size.w}x${size.h}: a retune or a stop leaves nothing playing`,
        sound.unasked === 0 && sound.retuned && sound.reopened && sound.stopped
          && sound.after === 2, JSON.stringify(sound));
+    /* The WiFi tab, over networks that are not there. What they are called is
+       the strangers' choice, and the page must come to no harm by it. */
+    {
+      const at = `${size.w}x${size.h} wifi`;
+      await evaluate(PLANT_WIFI);
+      await sleep(600);
+      const m = await evaluate(MEASURE);
+      ok(`${at}: one panel, and the page does not scroll`,
+         m.shownPanels === 1 && m.scrollHeight <= m.clientHeight,
+         JSON.stringify(m));
+      ok(`${at}: it is mostly the view, and that mostly lists`,
+         m.panelH >= m.clientHeight * 0.65
+           && m.tallestScroller >= m.panelH * 0.25, JSON.stringify(m));
+      const seen = await evaluate(`(function(){
+        const q=(id)=>document.getElementById('wifi-'+id), w=window.__wifi;
+        const rows=(id)=>[...q(id).rows], out={};
+        const name=(i)=>rows('networks')[i].cells[0].textContent;
+        const fits=(id)=>{ const p=q(id).closest('div[style*="overflow:auto"]');
+          return p.scrollWidth<=p.clientWidth; };
+        out.names=w.networks.every((n,i)=>name(i)===n.name);
+        out.harmless=!window.__ran
+          && !document.querySelector('#panel-wifi img');
+        out.fits=fits('networks') && fits('devices');
+        w.show({networks:[]});
+        out.none=q('which').textContent+'/'+rows('devices')[0].textContent;
+        w.show({}); w.sent.length=0;
+        rows('networks')[1].click();
+        out.goes=w.sent.join();
+        out.which=q('which').textContent.startsWith('<img src=x');
+        w.sent.length=0;
+        // The list is drawn again between the press and the release.
+        const press=(type)=>rows('networks')[2].dispatchEvent(
+          new MouseEvent(type,{bubbles:true}));
+        press('mousedown');
+        w.show({networks:w.networks.slice(1)});
+        press('click');
+        out.pressed=q('which').textContent.startsWith('planted-two')
+          && q('which').textContent.endsWith(w.networks[2].address);
+        out.stays=w.sent.join();
+        w.show({});
+        out.devices=rows('devices').map((r)=>r.cells.length).join('');
+        out.head=rows('devices')[0].textContent;
+        out.free=rows('devices')[4].textContent;
+        out.facts=q('facts').rows.length+q('facts').textContent;
+        out.before=rows('rows').length;
+        w.frames(200); w.frames(200); w.frames(200);
+        out.kept=rows('rows').length;
+        out.newest=rows('rows')[0].cells[0].textContent;
+        w.show({warning:true,note:'refused',can_move:false,can_save:false,
+          networks:[],devices:[],shares:[]});
+        out.refused=q('scan').disabled && q('channel').disabled
+          && q('save').disabled && q('note').textContent==='refused';
+        out.still=q('which').textContent;
+        w.show({scanning:true,can_move:false});
+        out.stop=q('scan').textContent+q('scan').disabled;
+        w.sent.length=0; q('scan').click(); out.stops=w.sent.join();
+        w.show({}); w.sent.length=0;
+        q('charts').click(); out.streams=w.sent.join(); w.charts();
+        out.points=q('c-scatter').series||null;
+        return out; })()`);
+      ok(`${at}: every name is there as it was sent`, seen.names);
+      ok(`${at}: and none of them is markup`, seen.harmless && seen.which,
+         JSON.stringify(seen));
+      ok(`${at}: the longest of them leave the lists their width`, seen.fits);
+      ok(`${at}: with none picked it says so`,
+         seen.none === 'click a network/of no network that was heard: 2',
+         seen.none);
+      ok(`${at}: picking a network goes to its channel`,
+         seen.goes === 'wifi channel 1', seen.goes);
+      ok(`${at}: a click is of the row it was pressed on, and one on this `
+           + 'channel moves nothing', seen.pressed && seen.stays === '',
+         JSON.stringify(seen));
+      ok(`${at}: its devices, and then nobody's`,
+         seen.devices === '1555155' && seen.head === 'of this network: 3'
+           && seen.free === 'of no network that was heard: 2',
+         JSON.stringify(seen));
+      ok(`${at}: what it says of itself`, /^7Width20 MHz/.test(seen.facts),
+         seen.facts);
+      ok(`${at}: the log keeps its last 500`,
+         seen.before === 60 && seen.kept === 500 && seen.newest === '21.042',
+         JSON.stringify(seen));
+      ok(`${at}: a refusal leaves nothing to press`, seen.refused);
+      ok(`${at}: a network that is gone is not shown as another`,
+         seen.still === 'click a network', seen.still);
+      ok(`${at}: a scan can be stopped`, seen.stop === 'Stopfalse'
+           && seen.stops === 'scan stop', JSON.stringify(seen));
+      ok(`${at}: the charts are asked for, and the log no longer`,
+         /wifi_scatter wifi_channel$/.test(seen.streams)
+           && !/wifi_log/.test(seen.streams), seen.streams);
+      await sleep(600);
+      const charts = (await evaluate(MEASURE)).canvases;
+      ok(`${at}: two charts, each of its box's size`, charts.length === 2
+           && charts.every((c) => c.storeW === c.boxW && c.storeH === c.boxH
+                                   && c.boxH > 50), JSON.stringify(charts));
+      await evaluate(`document.getElementById('wifi-charts').click();
+        window.__wifi.done(); true`);
+      await sleep(600);
+      await evaluate(`document.getElementById('tab-wifi').click(); true`);
+      ok(`${at}: the server opens it`, await settled());
+      await sleep(600);
+      const why = await evaluate(
+        `document.getElementById('wifi-note').textContent`);
+      ok(`${at}: over a capture of something else it says why not`,
+         /^WiFi takes 20 MS\/s, and this capture/.test(why), why);
+      await evaluate(`document.getElementById('tab-scope').click(); true`);
+      await settled();
+    }
     /* The GPS tab, which a capture has none of: it is not offered, and its
        readings are put through the view. */
     {

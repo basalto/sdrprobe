@@ -1,6 +1,6 @@
 # 04 - The WiFi tab
 
-Status: ready-for-agent
+Status: resolved
 Blocked by: 02, 03
 
 Read the `web-view` skill first. The arrangement is in the spec.
@@ -37,3 +37,19 @@ Read the `web-view` skill first. The arrangement is in the spec.
 - **No name or address in the debug log**: plant one and look for it.
 - `check-web-layout`, and a picture over planted networks. A picture over live
   ones is never committed.
+
+## Comments
+
+**2027-01-02.** The key is `w`. Nine tabs are before it, so it has no digit and
+moves nobody's: Settings and Calibration had none either.
+
+- A message of the log holds 200 frames, four times a second. What comes faster
+  is counted and said.
+- The state message holds the longest names a full table can have for every
+  network and over 100 of 256 devices; with real ones all of them fit.
+- The list goes by channel and name, which do not move as levels do, and a click
+  is of the row it was pressed on.
+- The serve loop called itself slow for hearing 50 ms of samples in 15, since it
+  compared with one block. It compares with what the pass had to hear.
+- `tests/wifi_view_test.c` has every line this would log, over a scan of
+  planted frames, and neither the name nor an address is in it.

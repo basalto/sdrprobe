@@ -1,6 +1,6 @@
 # 06 - Save the frames held to a pcap file
 
-Status: ready-for-agent
+Status: resolved
 Blocked by: 04
 
 ## What to do
@@ -23,3 +23,14 @@ the channel, contents included. Say that in the help too.
 - A planted data frame with known contents: those bytes are in neither the log's
   memory nor the file.
 - The file read back field by field, and opened once by hand in Wireshark.
+
+## Comments
+
+**2027-01-02.** `captures/wifi_<time>.pcap`, mode 0600, up to 500 frames.
+
+- The level is in the radiotap field for a reference of one's own, over
+  -128 dBFS, since nothing here knows dBm.
+- Frames whose header was not read are left out, and the notice counts them.
+- The check at the end of a frame is left out and the flags say there is none.
+- Wireshark's own reader opened one of 500 frames: beacons, probe responses and
+  acknowledgements at 1 Mb/s on 2462 MHz, and none of them malformed.

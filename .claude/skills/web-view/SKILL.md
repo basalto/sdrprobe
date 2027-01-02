@@ -350,6 +350,13 @@ the failure these exist for.
 - **A tab that is not always there** is hidden by the shell from a field of
   `receiver_state`, as GPS is, and stands last in `VIEWS` so that no other tab's
   digit moves. A state no capture has is planted: `scripts/gps_planted.mjs`.
+- **A list that is built again while a reader clicks it** loses the click: the row
+  pressed is gone before the release. `web/views/wifi.js` remembers the row from
+  `mousedown`, and `check-web-layout` redraws between the two.
+- **What strangers send can be markup.** Plant a name that runs if it is taken for
+  some, and look for what it would have set: `scripts/wifi_planted.mjs`.
+- **A view that hears several blocks in a pass** has to say so to the loop watch
+  (`app->wifi.turn_pairs`), or every good pass is logged as a slow one.
 - **A stream a page must ask for** is added to the view's own `streams` and
   `subscribeToActiveView()` called, as the chart switch and the receiver
   position do. The server then needs no switch.
@@ -457,6 +464,7 @@ more than half:
 | tetra | waterfall `3`, identity log `1` | waterfall 484 |
 | srd | waterfall `2`, frame log `2` | even |
 | nr | waterfall `3`, cell list `2` | waterfall 320 |
+| wifi | the lists, then the log; no waterfall | lists and log |
 
 TETRA's log is one row per *identity*, not per burst -- a base station has
 one -- so it is the chart that needs the room there, the opposite of ADS-B.

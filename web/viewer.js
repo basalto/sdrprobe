@@ -20,7 +20,7 @@ const versionEl = document.getElementById('version');
 // The views used to also declare `tab` and `decode` as raw numbers, which
 // was two of this program's enums re-declared in JavaScript.
 const VIEWS = [ScopeView, SurveyView, FmView, GsmView, AdsbView, TetraView,
-               SrdView, LteView, NrView, SettingsView,
+               SrdView, LteView, NrView, WifiView, SettingsView,
                CalibrationView, GpsView];
 
 let activeView = null;
@@ -205,7 +205,7 @@ function subscribeToActiveView() {
 // Letters and digits, which the charts leave free (lib/freqchart.js has the
 // arrows, + - and 0). Nothing while something is taking what is typed, a menu
 // is open for a letter, or a modifier makes it the browser's key.
-const PAGE_KEYS = { s: 'settings', c: 'calibration', g: 'gps' };
+const PAGE_KEYS = { s: 'settings', c: 'calibration', g: 'gps', w: 'wifi' };
 const viewKeys = {};
 function onPageKey(viewId, keys) { viewKeys[viewId] = keys; }
 window.addEventListener('keydown', (ev) => {

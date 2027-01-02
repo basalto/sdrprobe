@@ -128,8 +128,10 @@ LTE_SI_HDR=$(LTE_SI_SRC:.c=.h) $(SRC)/tech/packed_bits.h
 
 # A WiFi frame, from samples to what it says.
 WIFI_SRC=$(SRC)/tech/wifi_stream.c $(SRC)/tech/wifi_ofdm.c \
-	$(SRC)/tech/wifi_dsss.c $(SRC)/tech/wifi_frame.c
-WIFI_HDR=$(WIFI_SRC:.c=.h) $(SRC)/tech/wifi_phy.h
+	$(SRC)/tech/wifi_dsss.c $(SRC)/tech/wifi_frame.c \
+	$(SRC)/tech/wifi_session.c $(SRC)/tech/wifi_scan_session.c \
+	$(SRC)/tech/wifi_pcap.c
+WIFI_HDR=$(WIFI_SRC:.c=.h) $(SRC)/tech/wifi_phy.h $(SRC)/tech/wifi_channel.h
 
 DSP_SRC=$(WIFI_SRC) $(SRC)/tech/gsm_session.c $(SRC)/tech/gsm_scan_session.c $(SRC)/tech/tetra_session.c $(SRC)/tech/lte_session.c $(SRC)/tech/lte_measure.c $(SRC)/tech/lte_hold.c $(SRC)/tech/lte_remove.c $(SRC)/tech/lte_scan_session.c $(SRC)/tech/adsb_session.c $(SRC)/tech/fm_session.c $(SRC)/tech/fm_scan_session.c $(SRC)/tech/srd_session.c $(SRC)/core/signal_probe.c $(SRC)/core/sdr_dsp.c $(SRC)/tech/gsm_dsp.c $(SRC)/tech/gsm_bcch.c $(SRC)/tech/adsb_dsp.c \
 	$(SRC)/tech/lte_dsp.c $(SRC)/tech/nr_dsp.c $(SRC)/tech/nr_mib.c \
@@ -149,14 +151,14 @@ CORE_SRC=$(SRC)/runtime/installation.c $(SRC)/runtime/backend_rtlsdr.c $(SRC)/ru
 	$(SRC)/tech/lte_chain_analysis.c $(SRC)/core/signal_frame.c $(SRC)/runtime/receiver_runtime.c \
 	$(SRC)/runtime/frame_advance.c $(SRC)/runtime/decode_view.c $(SRC)/runtime/block_loop.c $(SRC)/runtime/app_runtime.c \
 	$(SRC)/runtime/receiver_borrow.c $(SRC)/runtime/drift_check.c \
-	$(SRC)/app/headless_run.c $(SRC)/app/decode_report.c $(SRC)/runtime/receiver_view_model.c $(SRC)/runtime/scope_view_model.c \
+	$(SRC)/app/headless_run.c $(SRC)/app/decode_report.c $(SRC)/app/wifi_report.c $(SRC)/runtime/receiver_view_model.c $(SRC)/runtime/scope_view_model.c \
 	$(SRC)/runtime/scope_charts.c \
 	$(SRC)/runtime/survey_view_model.c $(SRC)/runtime/fm_view_model.c $(SRC)/runtime/gsm_view_model.c $(SRC)/runtime/adsb_view_model.c $(SRC)/runtime/tetra_view_model.c $(SRC)/runtime/srd_view_model.c $(SRC)/runtime/lte_view_model.c $(SRC)/runtime/nr_view_model.c $(SRC)/runtime/settings_view_model.c $(SRC)/runtime/settings_runtime.c $(SRC)/runtime/calibration_view_model.c $(SRC)/server/websocket.c \
 	$(SRC)/server/viewer_link.c $(SRC)/server/viewer_message.c \
 	$(SRC)/server/json_writer.c $(SRC)/server/viewer_session.c $(SRC)/runtime/fm_runtime.c \
 	$(SRC)/runtime/gsm_runtime.c $(SRC)/runtime/adsb_runtime.c $(SRC)/runtime/tetra_runtime.c \
 	$(SRC)/runtime/srd_runtime.c $(SRC)/runtime/lte_runtime.c \
-	$(SRC)/runtime/lte_sib1_runtime.c $(SRC)/runtime/nr_runtime.c $(SRC)/runtime/scope_runtime.c \
+	$(SRC)/runtime/lte_sib1_runtime.c $(SRC)/runtime/nr_runtime.c $(SRC)/runtime/wifi_runtime.c $(SRC)/runtime/wifi_listen.c $(SRC)/runtime/wifi_view_model.c $(SRC)/runtime/scope_runtime.c \
 	$(SRC)/runtime/scan_runtime.c $(SRC)/runtime/calibration_runtime.c $(SRC)/runtime/calibration_reference.c $(SRC)/runtime/calibration_apply.c $(SRC)/runtime/gps_calibration.c $(SRC)/runtime/gps_runtime.c $(SRC)/runtime/gps_view_model.c $(SRC)/runtime/startup_runtime.c \
 	$(SRC)/runtime/survey_runtime.c $(SRC)/runtime/survey_controls.c $(SRC)/runtime/survey_installation.c \
 	$(SRC)/runtime/survey_handoff.c $(SRC)/core/band_plan.c \
@@ -165,7 +167,7 @@ CORE_SRC=$(SRC)/runtime/installation.c $(SRC)/runtime/backend_rtlsdr.c $(SRC)/ru
 	$(SRC)/runtime/survey_report.c $(SRC)/runtime/survey_store.c $(SRC)/runtime/survey_session.c \
 	$(SRC)/runtime/startup_session.c \
 	$(SRC)/runtime/debug_log.c $(SRC)/server/process_cpu.c $(SRC)/server/viewer_command.c $(SRC)/server/browser.c
-CORE_HDR=$(SRC)/app/decode_report.h $(SRC)/core/ppm.h $(SRC)/model/si_list.h $(SRC)/runtime/options.h $(SRC)/runtime/config.h $(SRC)/core/reading_origin.h \
+CORE_HDR=$(SRC)/model/wifi_view_model.h $(SRC)/runtime/wifi_listen.h $(SRC)/app/decode_report.h $(SRC)/app/wifi_report.h $(SRC)/core/ppm.h $(SRC)/model/si_list.h $(SRC)/runtime/options.h $(SRC)/runtime/config.h $(SRC)/core/reading_origin.h \
 	$(SRC)/core/clock_chain.h $(SRC)/tech/lte_chain_analysis.h $(SRC)/core/survey_carrier.h \
 	$(SRC)/core/survey_confirm.h $(SRC)/runtime/site_history.h $(SRC)/runtime/survey_store.h \
 	$(SRC)/runtime/survey_record.h $(SRC)/core/signal_frame.h $(SRC)/runtime/receiver_runtime.h \
@@ -532,7 +534,7 @@ check-fm-view-model: $(TESTS)/fm_view_model_test.c $(TESTS)/check.h \
 # tests/pipelines.sh guards its captures the same way, and CLAUDE.md's
 # reason is that a check quietly not running is worse than no check.
 #: [Checks] the browser page's layout, in a real browser (WEB_SIZES=; needs node + chromium)
-check-web-layout: sdrprobe scripts/web_layout.mjs scripts/gps_planted.mjs \
+check-web-layout: sdrprobe scripts/web_layout.mjs scripts/gps_planted.mjs scripts/wifi_planted.mjs \
 		scripts/viewer_browser.mjs $(WEB_SRC)
 	@if ! command -v node >/dev/null 2>&1; then \
 		printf '  %-56s %s\n' "the browser page in a real browser" \
@@ -564,7 +566,8 @@ check-viewer-message: $(TESTS)/viewer_message_test.c $(TESTS)/check.h \
 	@mkdir -p $(BUILD)
 	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -I$(TESTS) \
 		-o $(BUILD)/viewer_message_test $(TESTS)/viewer_message_test.c \
-		$(SRC)/server/viewer_message.c $(SRC)/server/json_writer.c -lm
+		$(SRC)/server/viewer_message.c $(SRC)/server/json_writer.c \
+		$(SRC)/tech/wifi_frame.c -lm
 	$(Q)./$(BUILD)/viewer_message_test
 
 # The Viewer link over real loopback sockets -- no receiver, no hardware.
@@ -769,6 +772,60 @@ check-wifi-stream: $(TESTS)/wifi_stream_test.c $(TESTS)/check.h \
 	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/wifi_stream_test \
 		$(TESTS)/wifi_stream_test.c $(WIFI_SRC) -lm
 	$(Q)./$(BUILD)/wifi_stream_test
+
+check-wifi-session: $(TESTS)/wifi_session_test.c $(TESTS)/check.h \
+		$(TESTS)/wifi_tx.h $(TESTS)/wifi_frames.h $(WIFI_SRC) $(WIFI_HDR)
+	@mkdir -p $(BUILD)
+	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/wifi_session_test \
+		$(TESTS)/wifi_session_test.c $(WIFI_SRC) -lm
+	$(Q)./$(BUILD)/wifi_session_test
+
+check-wifi-listen: $(TESTS)/wifi_listen_test.c $(TESTS)/check.h \
+		$(TESTS)/wifi_tx.h $(TESTS)/wifi_frames.h $(WIFI_SRC) $(WIFI_HDR) \
+		$(SRC)/runtime/wifi_listen.c $(SRC)/runtime/wifi_listen.h \
+		$(SRC)/runtime/acquisition.h $(SRC)/core/iq_ring.c \
+		$(SRC)/core/iq_ring.h $(SRC)/core/sdr_dsp.c $(SRC)/core/sdr_dsp.h
+	@mkdir -p $(BUILD)
+	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -pthread -o $(BUILD)/wifi_listen_test \
+		$(TESTS)/wifi_listen_test.c $(SRC)/runtime/wifi_listen.c \
+		$(WIFI_SRC) $(SRC)/core/iq_ring.c $(SRC)/core/sdr_dsp.c -lm -pthread
+	$(Q)./$(BUILD)/wifi_listen_test
+
+check-wifi-scan-session: $(TESTS)/wifi_scan_session_test.c $(TESTS)/check.h \
+		$(SRC)/tech/wifi_scan_session.c $(SRC)/tech/wifi_scan_session.h \
+		$(SRC)/tech/wifi_channel.h $(SRC)/tech/wifi_phy.h
+	@mkdir -p $(BUILD)
+	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/wifi_scan_session_test \
+		$(TESTS)/wifi_scan_session_test.c $(SRC)/tech/wifi_scan_session.c -lm
+	$(Q)./$(BUILD)/wifi_scan_session_test
+
+WIFI_AIR=$(TESTS)/check.h $(TESTS)/wifi_air.h $(TESTS)/wifi_tx.h \
+	$(TESTS)/wifi_frames.h $(WIFI_SRC) $(WIFI_HDR)
+
+check-wifi-pcap: $(TESTS)/wifi_pcap_test.c $(WIFI_AIR)
+	@mkdir -p $(BUILD)
+	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/wifi_pcap_test \
+		$(TESTS)/wifi_pcap_test.c $(WIFI_SRC) -lm
+	$(Q)./$(BUILD)/wifi_pcap_test
+
+check-wifi-view-model: $(TESTS)/wifi_view_model_test.c $(WIFI_AIR) \
+		$(SRC)/runtime/wifi_view_model.c $(SRC)/model/wifi_view_model.h
+	@mkdir -p $(BUILD)
+	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/wifi_view_model_test \
+		$(TESTS)/wifi_view_model_test.c $(SRC)/runtime/wifi_view_model.c \
+		$(WIFI_SRC) -lm
+	$(Q)./$(BUILD)/wifi_view_model_test
+
+check-wifi-view: $(TESTS)/wifi_view_test.c $(TESTS)/check.h \
+		$(TESTS)/wifi_tx.h $(TESTS)/wifi_frames.h $(SRC)/runtime/wifi_runtime.c \
+		$(SRC)/runtime/wifi_listen.c $(SRC)/runtime/receiver_borrow.c \
+		$(SRC)/core/iq_ring.c $(SRC)/core/sdr_dsp.c $(WIFI_SRC) $(CORE_HDR) $(DSP_HDR)
+	@mkdir -p $(BUILD)
+	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -pthread -o $(BUILD)/wifi_view_test \
+		$(TESTS)/wifi_view_test.c $(SRC)/runtime/wifi_runtime.c \
+		$(SRC)/runtime/wifi_listen.c $(SRC)/runtime/receiver_borrow.c \
+		$(WIFI_SRC) $(SRC)/core/iq_ring.c $(SRC)/core/sdr_dsp.c -lm -pthread
+	$(Q)./$(BUILD)/wifi_view_test
 
 check-nr-dsp: $(TESTS)/nr_dsp_test.c $(TESTS)/check.h $(SRC)/tech/nr_dsp.c \
 		$(SRC)/tech/nr_dsp.h $(SRC)/tech/nr_mib.c $(SRC)/tech/nr_mib.h $(SRC)/tech/nr_polar.c $(SRC)/tech/nr_polar.h \
@@ -1519,7 +1576,7 @@ CHECK_UNITS=check-signal-probe check-scripted-runs check-layers check-no-graphic
 	check-fm-dsp check-lte-mib check-gsm-session check-fm-session \
 	check-lte-session check-survey-session check-startup-session check-page-calibration check-startup-runtime \
 	check-gsm-dsp check-rds \
-	check-lte-scan check-wifi-dsss check-wifi-ofdm check-wifi-stream check-wifi-frame check-nr-dsp check-nr-mib check-nr-control check-nr-shared check-nr-sib1 check-nr-sib1-message check-nr-whose check-nr-scan-session check-nr-scan check-nr-view check-nr-view-model check-tetra-dsp check-srd-dsp check-srd-frame check-srd-record check-srd-session check-adsb-session \
+	check-lte-scan check-wifi-dsss check-wifi-ofdm check-wifi-stream check-wifi-frame check-wifi-session check-wifi-scan-session check-wifi-pcap check-wifi-view-model check-wifi-view check-wifi-listen check-nr-dsp check-nr-mib check-nr-control check-nr-shared check-nr-sib1 check-nr-sib1-message check-nr-whose check-nr-scan-session check-nr-scan check-nr-view check-nr-view-model check-tetra-dsp check-srd-dsp check-srd-frame check-srd-record check-srd-session check-adsb-session \
 	check-sdr-dsp check-sample-format check-survey-store check-survey-record \
 	check-lte-transport check-lte-turbo check-lte-control check-lte-remove check-lte-sib1 check-lte-sib1-message check-lte-si-message check-lte-sib1-session check-lte-sib1-borrow check-lte-scan-session check-lte-whose check-options check-tetra-sync \
 	check-gsm-bcch check-adsb-dsp check-suspect check-acquisition check-iq-ring check-config \

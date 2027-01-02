@@ -499,6 +499,31 @@ static double finer_turn(const struct frame *f, int bits) {
                          (bits / 2);
 }
 
+/*
+ * The noise, from how far each bit is from the one before it once what was sent
+ * is taken out, and so the level over it. The code's share of the energy only
+ * says it while the noise is louder than what the code has not got of a chip's
+ * shape.
+ */
+static void learn_level(const struct frame *f, int bits,
+                        struct wifi_phy_frame *out) {
+    double c = cos(f->turn), s = sin(f->turn), apart = 0.0, noise;
+    int k;
+
+    for (k = f->bits - bits + 1; k < f->bits; k++) {
+        const struct point p = f->points[k], l = f->points[k - 1];
+        int turned = (f->phases[k] - f->phases[k - 1]) & 3;
+        double uc = c * quarter_c[turned] - s * quarter_s[turned];
+        double us = s * quarter_c[turned] + c * quarter_s[turned];
+        double a = p.re - (l.re * uc - l.im * us);
+        double b = p.im - (l.re * us + l.im * uc);
+
+        apart += a * a + b * b;
+    }
+    noise = apart / (2.0 * (bits - 1)) + 1e-20;
+    out->snr_db = (float)(10.0 * log10(fmax(out->power / noise - 1.0, 0.01)));
+}
+
 static void fit(struct chips *x, const struct frame *f, int bits) {
     static const signed char barker[CHIPS] = BARKER;
     double a[TAPS][TAPS][2] = { { { 0 } } };
@@ -690,6 +715,7 @@ enum wifi_phy_result wifi_dsss_read(const float *i, const float *q,
     memset(out->octets, 0, (size_t)out->length);
     f.turn = finer_turn(&f, f.bits < TRAIN_BITS ? f.bits : TRAIN_BITS);
     out->offset_hz = f.turn * 1e6 / (2.0 * M_PI);
+    learn_level(&f, f.bits < TRAIN_BITS ? f.bits : TRAIN_BITS, out);
     out->trace.bits_per_point = out->rate_kbps == 1000 ? 1 : 2;
     if (out->rate_kbps > 2000)
         read_cck(&f, out);

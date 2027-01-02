@@ -87,7 +87,8 @@ MESSAGE_TYPE_NAMES = {1: "spectrum", 2: "waterfall", 3: "survey_spectrum",
                       23: "lte_ports", 24: "lte_scatter",
                       25: "magnitude", 26: "scatter", 27: "fm_sound",
                       28: "nr_pss", 29: "nr_sss", 30: "nr_channel",
-                      31: "nr_index", 32: "nr_scatter"}
+                      31: "nr_index", 32: "nr_scatter",
+                      33: "wifi_scatter", 34: "wifi_channel"}
 
 # The message types carrying VIEWER_RANGE_HEADER_BYTES rather than the
 # plain 20-byte one: an array whose frequencies are its own, not the
@@ -118,11 +119,14 @@ ALL_STREAMS = ("spectrum", "waterfall", "receiver_state", "link_health",
                "nr_state",
                "lte_pss", "lte_sss", "lte_channel", "lte_ports", "lte_scatter",
                "nr_pss", "nr_sss", "nr_channel", "nr_index", "nr_scatter",
+               "wifi_state", "wifi_log", "wifi_scatter", "wifi_channel",
                "magnitude", "scatter", "fm_sound",
                "settings_state", "cal_state", "gps_state", "gps_position")
 
 # Where the receiver is, so only when it is asked for by name (ADR-0033).
-DEFAULT_STREAMS = tuple(s for s in ALL_STREAMS if s != "gps_position")
+# WiFi's two name other people's networks and devices, so likewise.
+DEFAULT_STREAMS = tuple(s for s in ALL_STREAMS
+                        if s not in ("gps_position", "wifi_state", "wifi_log"))
 
 
 class ViewerClient:
@@ -302,7 +306,7 @@ def decode_binary(payload):
         # constellations (i/x then q/y: FM's RDS and TETRA's phase steps); one
         # for everything else on the base header (the waterfall row, the FM
         # audio waveform, the TETRA profile).
-        array_count = 2 if mtype in (1, 7, 8, 15, 19, 24, 26, 32) else 1
+        array_count = 2 if mtype in (1, 7, 8, 15, 19, 24, 26, 32, 33) else 1
     arrays_bytes = len(payload) - header_len
     expected = bins * 4 * array_count
     if arrays_bytes != expected:
@@ -411,6 +415,18 @@ def run_print(client, count):
                      f"{state['antenna_ports']}port "
                      f"findings={len(state['findings'])} "
                      f"found={len(state['found'])} "
+                     f"age={now_ms - state['timestamp_ms']:.1f} ms")
+            elif state.get("type") == "wifi_state":
+                # Counts, and no name or address: this goes to a terminal.
+                print(f"wifi_state      channel={state['channel']} "
+                     f"scanning={state['scanning']} "
+                     f"networks={state['network_count']} "
+                     f"devices={state['device_count']} "
+                     f"{state['use']!r} "
+                     f"age={now_ms - state['timestamp_ms']:.1f} ms")
+            elif state.get("type") == "wifi_log":
+                print(f"wifi_log        frames={len(state['frames'])} "
+                     f"{state['log_note']!r} "
                      f"age={now_ms - state['timestamp_ms']:.1f} ms")
             elif state.get("type") == "nr_state":
                 print(f"nr_state        scanning={state['scanning']} "

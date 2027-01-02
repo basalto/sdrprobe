@@ -47,6 +47,7 @@ static struct {
     int update_lte_calls;
     int unstick_calls;
     int update_nr_calls;
+    int update_wifi_calls;
 
 
     int update_drift_calls;
@@ -140,6 +141,12 @@ void update_nr(struct app *app, int ended) {
     fake.update_nr_calls++;
 }
 
+size_t update_wifi(struct app *app) {
+    (void)app;
+    fake.update_wifi_calls++;
+    return 0;
+}
+
 /* Which view was entered last, and which was left. */
 static char entered[8], left[8];
 
@@ -157,6 +164,7 @@ VIEW(gsm)
 VIEW(lte)
 VIEW(nr)
 VIEW(srd)
+VIEW(wifi)
 
 void update_lte_scan(struct app *app, double now, int have_block) {
     (void)app;
@@ -367,7 +375,7 @@ static void test_a_lent_receiver_feeds_nobody(void) {
             calls = fake.update_adsb_calls + fake.update_gsm_sch_calls +
                     fake.update_tetra_calls + fake.update_srd_calls +
                     fake.update_lte_calls + fake.update_lte_scan_calls +
-                    fake.update_nr_calls;
+                    fake.update_nr_calls + fake.update_wifi_calls;
             if (kind != DECODE_FM)
                 check_msg(lent ? calls == 0 : calls > 0,
                           "decoder %d in phase %d: %d calls\n", kind,
@@ -441,6 +449,7 @@ static void test_each_view_is_entered_and_left_as_itself(void) {
     static const char *const own[DECODE_KIND_COUNT] = {
         [DECODE_ADSB] = "adsb", [DECODE_GSM] = "gsm", [DECODE_LTE] = "lte",
         [DECODE_NR] = "nr", [DECODE_SRD] = "srd",
+        [DECODE_WIFI] = "wifi",
         [DECODE_TETRA] = "",    /* goes nowhere of its own */
         [DECODE_FM] = ""        /* the real one: check-scripted-runs has it */
     };
@@ -525,6 +534,25 @@ static void test_nr_dispatch(void) {
     frame_advance(&app, &snapshot, 4.0, 2048);
     check_int("5G: but not behind calibration, nor another tab",
               fake.update_nr_calls, 2);
+}
+
+/* WiFi hears the ring too, and a block that came says nothing of what is in
+   it. */
+static void test_wifi_dispatch(void) {
+    static struct app app;
+    struct slot_snapshot snapshot;
+
+    zero_app(&app);
+    fake_reset();
+    app.tab = TAB_DECODE;
+    app.decode = DECODE_WIFI;
+    frame_advance(&app, &snapshot, 4.0, 2048);
+    fake.consume_latest_returns = 0;
+    frame_advance(&app, &snapshot, 4.0, 2048);
+    check_int("WiFi: with a block and without", fake.update_wifi_calls, 2);
+    app.cal.open = 1;
+    frame_advance(&app, &snapshot, 4.0, 2048);
+    check_int("WiFi: but not behind calibration", fake.update_wifi_calls, 2);
 }
 
 /* FM is the one technology that keeps running while calibration is open -- a
@@ -704,6 +732,7 @@ int main(void) {
     test_each_view_is_entered_and_left_as_itself();
     test_lte_dispatch();
     test_nr_dispatch();
+    test_wifi_dispatch();
     test_fm_dispatch_ignores_calibration();
     test_fm_pilot_locks_through_the_dispatch();
     test_survey_dispatch();

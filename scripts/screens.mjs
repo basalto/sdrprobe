@@ -13,6 +13,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { openViewer, sleep, stopChildren } from './viewer_browser.mjs';
 import { PLANT_GPS } from './gps_planted.mjs';
+import { PLANT_WIFI } from './wifi_planted.mjs';
 
 const args = process.argv.slice(2);
 const opt = (name, fallback) => {
@@ -46,6 +47,12 @@ const RECIPES = TAB ? [[opt('--serve', GSM), [
     ['help', 'gsm', ['help-open'], 1],
     // Last of these: what it shows is put there, and the server held off.
     ['gps', 'scope', [], 1, PLANT_GPS],
+  ]],
+  // Never over a live channel, and the recording in testfiles/ is one.
+  [GSM, [
+    ['wifi', 'scope', [], 1, PLANT_WIFI + `; document.getElementById(
+      'wifi-networks').rows[2].click(); true`],
+    ['wifi-charts', 'wifi', ['wifi-charts'], 1, '__wifi.charts(); true'],
   ]],
   ['--file testfiles/adsb_cpr_pair.bin --frequency 1090M', [
     ['adsb', 'adsb', [], 6],

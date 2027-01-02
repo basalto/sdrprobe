@@ -383,6 +383,34 @@ C sources and headers live in `src/`; hardware-free DSP test sources live in
   when its view is left or a calibration opens. Checked with no receiver by
   `tests/fm_scan_session_test.c`, and ending with its screen by
   `tests/scripted_runs_test.c`.
+- `src/tech/wifi_phy.h`, `wifi_ofdm.{c,h}`, `wifi_dsss.{c,h}` — one WiFi frame
+  from samples at 20 MS/s: 802.11a/g at 6 to 54 Mb/s, and 802.11b at 1 to 11.
+  A newer format is named, with its length and time on the air, and not read.
+- `src/tech/wifi_frame.{c,h}` — its octets to who sent it, to whom, and for the
+  frames that are addressed to anybody, what a network says of itself.
+  `wifi_name_text()` makes a name text whatever it holds.
+- `src/tech/wifi_stream.{c,h}` — where frames begin in a stream cut anywhere.
+- `src/tech/wifi_session.{c,h}` — the networks, the devices, the last 500 frames
+  and how the channel is used. Full tables drop what was heard longest ago, and
+  count it.
+- `src/tech/wifi_scan_session.{c,h}`, `wifi_channel.h` — the walk along the
+  channels, 0.6 s on each, and what frequency each one is.
+- `src/tech/wifi_pcap.{c,h}` — a frame of the log as a pcap record with a
+  radiotap header.
+- `src/runtime/wifi_listen.{c,h}` — samples from the ring to the session, each
+  once, and how much was passed by when this cannot keep up.
+- `src/runtime/wifi_runtime.c` — the view's hands: the receiver at 20 MS/s on
+  one channel, the scan, and **Save frames**, which writes
+  `captures/wifi_<time>.pcap` for its owner alone to read. Checked by
+  `tests/wifi_view_test.c`, which also looks for a planted name and address in
+  the debug log.
+- `src/model/wifi_view_model.h` / `src/runtime/wifi_view_model.c` — what the WiFi
+  tab says, in the streams `wifi_state`, `wifi_log`, `wifi_scatter` and
+  `wifi_channel`, and `web/views/wifi.js` draws it. **Scan** is `scan wifi`, Stop
+  `scan stop`, the channel picker and a row of the networks `wifi channel <n>`,
+  and **Save frames** `wifi save`. Its key is `w`: nine tabs are before it.
+- `src/app/wifi_report.{c,h}` — `--wifi-scan` and `--technology wifi --decode`,
+  with names and addresses only for `--wifi-names`.
 - `src/tech/nr_dsp.h` / `src/tech/nr_dsp.c` — the 5G NR cell search, primary
   and secondary sequences to a physical cell identity, at 30 kHz spacing and
   15.36 MS/s or 15 kHz and 7.68; `nr_cell_search_all()`, which also finds the

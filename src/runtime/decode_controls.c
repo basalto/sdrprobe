@@ -315,10 +315,52 @@ int decode_nr_at(struct app *app, uint32_t hz, double now, char *error,
     return 0;
 }
 
+static int wifi_refused(const struct app *app, char *error, size_t cap) {
+    if (!app->wifi.problem[0])
+        return refused(app, error, cap);
+    snprintf(error, cap, "%s", app->wifi.problem);
+    return -1;
+}
+
+int decode_wifi_scan(struct app *app, char *error, size_t cap) {
+    if (!view_has_receiver(app, DECODE_WIFI, "WiFi", error, cap))
+        return -1;
+    return wifi_scan_begin(app) < 0 ? wifi_refused(app, error, cap) : 0;
+}
+
+int decode_wifi_channel(struct app *app, int channel, char *error,
+                        size_t cap) {
+    int channels[WIFI_CHANNELS_MAX], count, n;
+
+    if (!view_has_receiver(app, DECODE_WIFI, "WiFi", error, cap))
+        return -1;
+    if (wifi_scan_running(app)) {
+        snprintf(error, cap, "a scan is running; stop it first");
+        return -1;
+    }
+    count = wifi_view_channels(app, channels);
+    for (n = 0; n < count && channels[n] != channel; n++)
+        ;
+    if (n == count) {
+        snprintf(error, cap, "this receiver does not reach WiFi channel %d",
+                 channel);
+        return -1;
+    }
+    return wifi_listen_to(app, channel) < 0 ? wifi_refused(app, error, cap)
+                                            : 0;
+}
+
+int decode_wifi_save(struct app *app, char *error, size_t cap) {
+    if (!view_is_up(app, DECODE_WIFI, "WiFi", error, cap))
+        return -1;
+    return wifi_save_log(app, error, cap);
+}
+
 void decode_scan_stop(struct app *app) {
     fm_scan_stop(app);
     scan_stop(app);
     nr_view_stop(app);
+    wifi_view_stop(app);
     if (app->bandscan.walk.running) {
         gsm_scan_stop(app);
         /* The scan forgot the channel it interrupted. */

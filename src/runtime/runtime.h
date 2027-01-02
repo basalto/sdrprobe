@@ -194,6 +194,11 @@ int decode_nr_cell(struct app *app, int entry, char *error, size_t cap);
 /* Leave the LTE view for the 5G one and look at one frequency there. */
 int decode_nr_at(struct app *app, uint32_t hz, double now, char *error,
                  size_t cap);
+int decode_wifi_scan(struct app *app, char *error, size_t cap);
+int decode_wifi_channel(struct app *app, int channel, char *error,
+                        size_t cap);
+/* The frame log, to a file. The view's notice says which. */
+int decode_wifi_save(struct app *app, char *error, size_t cap);
 int decode_gsm_scan(struct app *app, char *error, size_t cap);
 int decode_gsm_back(struct app *app, char *error, size_t cap);
 int decode_gsm_select(struct app *app, int arfcn, char *error, size_t cap);
@@ -284,6 +289,39 @@ void enter_nr(struct app *app, double now);
 void leave_nr(struct app *app);
 void nr_view_stop(struct app *app);
 void update_nr(struct app *app, int ended);
+
+/*
+ * The WiFi view, which borrows the tuning and 20 MS/s.
+ *
+ * wifi_listen_to() goes to a channel, or returns -1 with `app->wifi.problem`
+ * saying why not. update_wifi() hears what the ring has, about 50 ms at most,
+ * and returns how many pairs that was: 0 is that there are no more yet.
+ */
+/* One of the three that do not overlap, and where a reader starts. */
+#define WIFI_VIEW_CHANNEL 6
+int wifi_listen_to(struct app *app, int channel);
+int wifi_listening(const struct app *app);
+/* Why this receiver or this capture is no good for WiFi, or empty. */
+const char *wifi_refusal(const struct app *app, char *out, size_t cap);
+/* The channels there are to pick from, into `out` unless it is NULL. */
+int wifi_view_channels(const struct app *app, int *out);
+/* The walk along them all. wifi_scan_step() is for a script: a view's is in
+   update_wifi(), which also goes back after it. */
+int wifi_scan_begin(struct app *app);
+int wifi_scan_running(const struct app *app);
+size_t wifi_scan_step(struct app *app);
+void wifi_scan_stop(struct app *app);
+void enter_wifi(struct app *app, double now);
+void leave_wifi(struct app *app);
+/* End a walk, and back to the channel. */
+void wifi_view_stop(struct app *app);
+size_t update_wifi(struct app *app);
+void wifi_free(struct app *app);
+struct wifi_view_context;
+void wifi_view_context_from(const struct app *app, double now,
+                            struct wifi_view_context *out);
+/* Write the frame log to captures/, and say where in `app->wifi.notice`. */
+int wifi_save_log(struct app *app, char *error, size_t cap);
 /* Whether the receiver is on LTE's 1.92 MS/s grid, which is the one thing
    that has to be true before any of it works (ADR-0014). */
 int lte_on_grid(const struct app *app);

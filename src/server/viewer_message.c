@@ -125,6 +125,12 @@ static struct chart chart_of(enum viewer_stream stream,
         return two(m->fm->scatter_points, FM_VIEW_MODEL_SCATTER_POINTS,
                    m->fm->scatter_i, m->fm->scatter_q);
 
+    case VIEWER_STREAM_WIFI_SCATTER:
+        return two(m->wifi->points, WIFI_TRACE_POINTS, m->wifi->point_i,
+                   m->wifi->point_q);
+    case VIEWER_STREAM_WIFI_CHANNEL:
+        return one(m->wifi->carriers, WIFI_CARRIERS, m->wifi->channel_db);
+
     case VIEWER_STREAM_TETRA_SCATTER:
         return two(m->tetra->scatter_count, TETRA_VIEW_MODEL_SCATTER,
                    m->tetra->scatter_x, m->tetra->scatter_y);
@@ -924,6 +930,154 @@ static void nr_state(struct json_writer *w, const struct viewer_models *m) {
     json_close(w, ']');
 }
 
+/* Room for what follows the networks, and for what follows the devices. Names
+   can be four times their length and there are four to a device, so a full
+   table need not fit; each list ends at the last row that does. */
+#define WIFI_ROOM_AFTER_NETWORKS 49152
+#define WIFI_ROOM_AFTER_DEVICES 2048
+
+static void wifi_networks(struct json_writer *w,
+                          const struct wifi_view_model *s) {
+    int i, k;
+
+    json_open(w, "networks", '[');
+    for (i = 0; i < s->network_count; i++) {
+        const struct wifi_view_network *n = &s->network[i];
+        struct json_writer before = *w;
+
+        json_open(w, NULL, '{');
+        json_string(w, "address", n->address);
+        json_string(w, "name", n->name);
+        json_bool(w, "named", n->named);
+        json_value(w, "channel", "%d", n->channel);
+        json_string(w, "security", n->security);
+        json_value(w, "level_dbfs", "%.0f", (double)n->level_dbfs);
+        json_value(w, "seconds_ago", "%d", n->seconds_ago);
+        json_open(w, "facts", '[');
+        for (k = 0; k < WIFI_FACT_COUNT; k++)
+            json_string(w, NULL, n->fact[k]);
+        json_close(w, ']');
+        json_close(w, '}');
+        if (!json_keep(w, &before, WIFI_ROOM_AFTER_NETWORKS))
+            break;
+    }
+    json_close(w, ']');
+}
+
+static void wifi_devices(struct json_writer *w,
+                         const struct wifi_view_model *s) {
+    int i, k;
+
+    json_open(w, "devices", '[');
+    for (i = 0; i < s->device_count; i++) {
+        const struct wifi_view_device *d = &s->device[i];
+        struct json_writer before = *w;
+
+        json_open(w, NULL, '{');
+        json_string(w, "address", d->address);
+        json_bool(w, "random", d->random);
+        json_string(w, "network",
+                    d->network >= 0 ? s->network[d->network].address : "");
+        json_value(w, "sent", "%u", d->frames);
+        json_value(w, "received", "%u", d->sent_to);
+        if (d->has_level)
+            json_value(w, "level_dbfs", "%.0f", (double)d->level_dbfs);
+        else
+            json_value(w, "level_dbfs", "null");
+        json_value(w, "seconds_ago", "%d", d->seconds_ago);
+        json_open(w, "asked", '[');
+        for (k = 0; k < d->asked_count; k++)
+            json_string(w, NULL, d->asked[k]);
+        json_close(w, ']');
+        json_close(w, '}');
+        if (!json_keep(w, &before, WIFI_ROOM_AFTER_DEVICES))
+            break;
+    }
+    json_close(w, ']');
+}
+
+static void wifi_state(struct json_writer *w, const struct viewer_models *m) {
+    const struct wifi_view_model *s = m->wifi;
+    const struct wifi_funnel *f = &s->funnel;
+    const struct {
+        const char *name;
+        uint64_t count;
+    } funnel[] = {
+        { "Looked at", f->opened },
+        { "Began as a frame does", f->preambles },
+        { "Said its rate and length", f->signals },
+        { "Of a newer format, not read", f->unread },
+        { "Check failed", f->failed },
+        { "Read", f->read }
+    };
+    size_t k;
+    int i;
+
+    json_bool(w, "scanning", s->scanning);
+    json_bool(w, "can_move", s->can_move);
+    json_bool(w, "can_save", s->can_save);
+    json_value(w, "channel", "%d", s->channel);
+    numbers(w, "channels", s->channels, s->channel_count);
+    json_string(w, "note", s->note);
+    json_bool(w, "warning", s->warning);
+    json_string(w, "notice", s->notice);
+    json_string(w, "full", s->full);
+    json_string(w, "use", s->use);
+    json_open(w, "shares", '[');
+    for (i = 0; s->have_use && i < WIFI_SHARE_COUNT; i++) {
+        json_open(w, NULL, '{');
+        json_string(w, "name", wifi_share_name((enum wifi_share)i));
+        json_value(w, "percent", "%.1f", (double)s->percent[i]);
+        json_close(w, '}');
+    }
+    json_close(w, ']');
+    json_string(w, "look", s->look);
+    json_open(w, "funnel", '[');
+    for (k = 0; k < sizeof(funnel) / sizeof(funnel[0]); k++) {
+        json_open(w, NULL, '{');
+        json_string(w, "name", funnel[k].name);
+        json_value(w, "count", "%llu", (unsigned long long)funnel[k].count);
+        json_close(w, '}');
+    }
+    json_close(w, ']');
+    json_open(w, "fact_names", '[');
+    for (i = 0; i < WIFI_FACT_COUNT; i++)
+        json_string(w, NULL, wifi_view_fact_name((enum wifi_view_fact)i));
+    json_close(w, ']');
+    json_value(w, "network_count", "%d", s->network_count);
+    json_value(w, "device_count", "%d", s->device_count);
+    wifi_networks(w, s);
+    wifi_devices(w, s);
+}
+
+static void wifi_log(struct json_writer *w, const struct viewer_models *m) {
+    const struct wifi_log_view *v = m->wifi_log;
+    int i;
+
+    json_string(w, "log_note", v->note);
+    json_open(w, "frames", '[');
+    for (i = 0; i < v->count; i++) {
+        const struct wifi_view_row *e = &v->row[i];
+        struct json_writer before = *w;
+
+        json_open(w, NULL, '{');
+        json_value(w, "number", "%llu", (unsigned long long)e->number);
+        json_value(w, "time", "%.3f", e->at - m->began_seconds);
+        json_string(w, "kind", e->kind);
+        json_string(w, "from", e->from);
+        json_string(w, "to", e->to);
+        json_string(w, "name", e->name);
+        json_string(w, "rate", e->rate);
+        json_value(w, "length", "%d", e->length);
+        json_value(w, "level_dbfs", "%.0f", (double)e->level_dbfs);
+        json_value(w, "channel", "%d", e->channel);
+        json_close(w, '}');
+        if (!json_keep(w, &before, ROOM_TO_CLOSE))
+            break;
+    }
+    json_close(w, ']');
+}
+
 static void settings_state(struct json_writer *w,
                            const struct viewer_models *m) {
     const struct settings_view_model *s = m->settings;
@@ -1086,6 +1240,8 @@ long viewer_message_build(enum viewer_stream stream,
     case VIEWER_STREAM_SRD_STATE:      say = srd_state; break;
     case VIEWER_STREAM_LTE_STATE:      say = lte_state; break;
     case VIEWER_STREAM_NR_STATE:       say = nr_state; break;
+    case VIEWER_STREAM_WIFI_STATE:     say = wifi_state; break;
+    case VIEWER_STREAM_WIFI_LOG:       say = wifi_log; break;
     case VIEWER_STREAM_SETTINGS_STATE: say = settings_state; break;
     case VIEWER_STREAM_CAL_STATE:      say = cal_state; break;
     case VIEWER_STREAM_GPS_STATE:      say = gps_state; break;

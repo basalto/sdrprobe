@@ -45,7 +45,7 @@ static void test_every_stream_says_what_paces_it(void) {
     }
     check_int("the views are paced on data", n[VIEWER_PACED_ON_DATA], 15);
     check_int("the panels and the analysis charts on time",
-              n[VIEWER_PACED_ON_TIME], 31);
+              n[VIEWER_PACED_ON_TIME], 35);
     check_int("and command_result is a reply", n[VIEWER_PACED_ON_DEMAND], 1);
     check_int("which it is by name",
               pacing(VIEWER_STREAM_COMMAND_RESULT), VIEWER_PACED_ON_DEMAND);

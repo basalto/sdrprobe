@@ -39,6 +39,14 @@ static void step_nr(struct app *app, double now, int have_block, int ended) {
     update_nr(app, ended);
 }
 
+/* On every pass, for the samples come from the ring. */
+static void step_wifi(struct app *app, double now, int have_block, int ended) {
+    (void)now;
+    (void)have_block;
+    (void)ended;
+    update_wifi(app);
+}
+
 /* The pilot loop is a continuous thing and a block skipped is a quarter second
    of its lock thrown away. While the scan is walking the band it owns the
    receiver and feeds the chain itself. */
@@ -71,6 +79,7 @@ static const struct decode_view {
     [DECODE_NR]    = { enter_nr,   leave_nr,   NULL,       step_nr,  0 },
     [DECODE_TETRA] = { NULL,       NULL,       step_tetra, NULL,     0 },
     [DECODE_SRD]   = { enter_srd,  leave_srd,  step_srd,   NULL,     0 },
+    [DECODE_WIFI]  = { enter_wifi, leave_wifi, NULL,       step_wifi, 0 },
 };
 
 static const struct decode_view *showing(const struct app *app) {

@@ -202,7 +202,7 @@ static void publish_block_at(struct acquisition *acq,
 
     if (still_settling(acq, valid_len))
         return;
-    iq_ring_push(&acq->ring, data, valid_len, 0.0);
+    iq_ring_push_at(&acq->ring, data, valid_len, 0.0, first_pair);
     record_capture(acq, data, valid_len);
 }
 

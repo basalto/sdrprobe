@@ -180,6 +180,11 @@ static void say(struct wifi_stream *s, const struct wifi_phy_frame *f,
     to->frame(to->context, &heard);
 }
 
+/* What a frame carried is not kept past the call that was given it. */
+static void forget(struct wifi_phy_frame *f) {
+    memset(f->octets, 0, sizeof(f->octets));
+}
+
 static int check_passes(const struct wifi_phy_frame *f) {
     const uint8_t *tail = f->octets + f->length - WIFI_CHECK_OCTETS;
 
@@ -242,6 +247,7 @@ static int look(struct wifi_stream *s, int coded,
     s->funnel.read += read;
     s->funnel.failed += !read;
     say(s, f, read, to);
+    forget(f);
     /* A stronger frame may have begun on top of one that failed. */
     go_on(s, read ? f->end : f->start + (coded ? 192 * 20 : 400));
     return 1;

@@ -39,6 +39,7 @@ static const struct {
     { "srd",    VIEWER_SCREEN_SRD },
     { "lte",    VIEWER_SCREEN_LTE },
     { "nr",     VIEWER_SCREEN_NR },
+    { "wifi",   VIEWER_SCREEN_WIFI },
     { "settings", VIEWER_SCREEN_SETTINGS },
     { "calibration", VIEWER_SCREEN_CALIBRATION },
     { "gps", VIEWER_SCREEN_GPS }
@@ -110,6 +111,8 @@ static const struct {
     { "nr",   "band", VIEWER_ACTION_NR_BAND,   ACTION_NUMBER },
     { "nr",   "cell", VIEWER_ACTION_NR_CELL,   ACTION_NUMBER },
     { "nr",   "at",   VIEWER_ACTION_NR_AT,     ACTION_HZ },
+    { "wifi", "channel", VIEWER_ACTION_WIFI_CHANNEL, ACTION_NUMBER },
+    { "wifi", "save", VIEWER_ACTION_WIFI_SAVE, ACTION_BARE },
     { "gsm",  "record", VIEWER_ACTION_GSM_RECORD,  ACTION_BARE },
     { "lte",  "record", VIEWER_ACTION_LTE_RECORD,  ACTION_BARE },
     { "adsb", "record", VIEWER_ACTION_ADSB_RECORD, ACTION_BARE },
@@ -516,6 +519,7 @@ int viewer_command_parse(const char *line, size_t len, struct viewer_command *ou
             { "lte",  VIEWER_SCAN_LTE },
             { "nr",   VIEWER_SCAN_NR },
             { "gsm",  VIEWER_SCAN_GSM },
+            { "wifi", VIEWER_SCAN_WIFI },
             { "stop", VIEWER_SCAN_STOP }
         };
         char which[32];
@@ -526,7 +530,7 @@ int viewer_command_parse(const char *line, size_t len, struct viewer_command *ou
         while (*value_start == ' ' || *value_start == '\t')
             value_start++;
         if (sscanf(value_start, "%31s%n", which, &which_consumed) != 1) {
-            set_error(error, error_cap, "scan requires fm, gsm, lte, nr or stop");
+            set_error(error, error_cap, "scan requires fm, gsm, lte, nr, wifi or stop");
             return -1;
         }
         for (i = 0; value_start[which_consumed + i] != '\0'; i++) {
@@ -814,12 +818,14 @@ int viewer_command_moves_receiver(const struct viewer_command *cmd) {
         case VIEWER_ACTION_LTE_READ_AGAIN:
         case VIEWER_ACTION_NR_CELL:
         case VIEWER_ACTION_NR_AT:
+        case VIEWER_ACTION_WIFI_CHANNEL:
             return 1;
         /* Which one Scan walks. */
         case VIEWER_ACTION_NR_BAND:
         /* Which cell is shown, on the tuning there is. */
         case VIEWER_ACTION_LTE_CELL:
         case VIEWER_ACTION_LTE_ANY:
+        case VIEWER_ACTION_WIFI_SAVE:
         case VIEWER_ACTION_GSM_RECORD:
         case VIEWER_ACTION_LTE_RECORD:
         case VIEWER_ACTION_ADSB_RECORD:

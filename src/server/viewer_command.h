@@ -128,6 +128,10 @@ enum viewer_action {
     VIEWER_ACTION_NR_BAND,
     VIEWER_ACTION_NR_CELL,
     VIEWER_ACTION_NR_AT,
+    /* `wifi channel <n>` listens to another, and `wifi save` writes the frame
+       log to a file. */
+    VIEWER_ACTION_WIFI_CHANNEL,
+    VIEWER_ACTION_WIFI_SAVE,
     VIEWER_ACTION_GSM_RECORD,
     VIEWER_ACTION_LTE_RECORD,
     VIEWER_ACTION_ADSB_RECORD,
@@ -205,6 +209,7 @@ enum viewer_scan {
     VIEWER_SCAN_LTE,
     VIEWER_SCAN_NR,
     VIEWER_SCAN_GSM,
+    VIEWER_SCAN_WIFI,
     VIEWER_SCAN_STOP
 };
 
@@ -236,6 +241,7 @@ enum viewer_screen {
     VIEWER_SCREEN_SRD,
     VIEWER_SCREEN_LTE,
     VIEWER_SCREEN_NR,
+    VIEWER_SCREEN_WIFI,
     /* The two overlays. They are screens here for the same reason
        `receiver_state.screen` names them: each is a full-screen modal, so
        "which screen is up" is the overlay, not the tab underneath

@@ -4,6 +4,7 @@
 
 #include "tech/gsm_dsp.h"
 #include "tech/nr_scan.h"
+#include "tech/wifi_phy.h"
 
 #include <arpa/inet.h>
 #include <errno.h>
@@ -36,8 +37,8 @@ void usage(const char *program) {
             "          [--gain max|auto|dB] [--ppm number]\n"
             "          [--file capture.bin] [--device index]\n"
             "          [--view scope|survey|fm|gsm|adsb|tetra|srd|lte|nr|\n"
-            "                  settings|calibration|gps]\n"
-            "          [--record-seconds n] [--technology gsm|adsb|lte|fm|tetra|srd|raw]\n"
+            "                  wifi|settings|calibration|gps]\n"
+            "          [--record-seconds n] [--technology gsm|adsb|lte|fm|tetra|srd|wifi|raw]\n"
             "          [--debug-log FILE|-] [--survey-select n] [--fft points]\n"
             "          [--antenna name] [--site name]\n"
             "          [--arfcn 1-124] [--earfcn n] [--lte-scan band]\n"
@@ -98,6 +99,12 @@ void usage(const char *program) {
             "                    them at 30.72 for whose. Or a --file at one\n"
             "                    of those rates, with its --frequency and\n"
             "                    --sample-rate\n"
+            "  --wifi-scan       headless: listen to each WiFi channel and\n"
+            "                    print the networks heard, without their names\n"
+            "                    or addresses. Needs a receiver that samples\n"
+            "                    at 20 MS/s, as --technology wifi --decode\n"
+            "                    does on the one channel of --frequency\n"
+            "  --wifi-names      with either, print the names and addresses\n"
             "  --gsm-features    SCH decoder refinements to enable: any of\n"
             "                    filter,finecfo,trellis, or none (default all)\n"
             "  --dc-filter       spectrum/waterfall DC-spike removal\n"
@@ -278,6 +285,7 @@ int parse_view(const char *text, enum start_view *view) {
         { "adsb", START_VIEW_ADSB },
         { "lte", START_VIEW_LTE },
         { "nr", START_VIEW_NR },
+        { "wifi", START_VIEW_WIFI },
         { "fm", START_VIEW_FM },
         { "tetra", START_VIEW_TETRA },
         { "srd", START_VIEW_SRD },
@@ -363,7 +371,8 @@ static int settle_run(struct options *options) {
         { "--calibrate", options->calibrate != 0, RUN_CALIBRATE },
         { "--lte-chain", options->lte_chain, RUN_LTE_CHAIN },
         { "--lte-scan", options->lte_scan_band, RUN_LTE_SCAN },
-        { "--nr-scan", options->nr_scan_band, RUN_NR_SCAN }
+        { "--nr-scan", options->nr_scan_band, RUN_NR_SCAN },
+        { "--wifi-scan", options->wifi_scan, RUN_WIFI_SCAN }
     };
     const char *first = NULL;
     size_t i;
@@ -530,6 +539,10 @@ int parse_options(int argc, char **argv, struct options *options) {
                 parse_int(argv[++i], &options->nr_scan_band) < 0 ||
                 !nr_band_for_number(options->nr_scan_band))
                 return -1;
+        } else if (strcmp(option, "--wifi-scan") == 0) {
+            options->wifi_scan = 1;
+        } else if (strcmp(option, "--wifi-names") == 0) {
+            options->wifi_names = 1;
         } else if (strcmp(option, "--earfcn") == 0) {
             /* The range is every band the module knows, checked properly
                against the table in main(); this only refuses what could not
@@ -697,6 +710,7 @@ int parse_options(int argc, char **argv, struct options *options) {
                 strcmp(options->technology, "tetra") != 0 &&
                 strcmp(options->technology, "fm") != 0 &&
                 strcmp(options->technology, "srd") != 0 &&
+                strcmp(options->technology, "wifi") != 0 &&
                 strcmp(options->technology, "raw") != 0)
                 return -1;
         } else if (strcmp(option, "--survey-save") == 0) {
@@ -930,6 +944,33 @@ int parse_options(int argc, char **argv, struct options *options) {
             /* Asking again has to be of other samples. */
             options->play_once = 1;
         }
+    }
+    if (options->wifi_scan) {
+        /* It sets the tuning and the rate itself, and a capture has one. */
+        if (options->file_path || options->earfcn || options->arfcn ||
+            options->technology || options->record_seconds > 0.0 ||
+            frequency_seen || sample_rate_seen)
+            return -1;
+        options->technology = "wifi";
+    }
+    if (options->technology && strcmp(options->technology, "wifi") == 0) {
+        if (!sample_rate_seen)
+            options->sample_rate = WIFI_RATE_HZ;
+        if (options->decode) {
+            if (options->sample_rate != WIFI_RATE_HZ) {
+                snprintf(options->refusal, sizeof(options->refusal),
+                         "WiFi is decoded at 20 MS/s and at no other rate");
+                return -1;
+            }
+            options->run = RUN_WIFI;
+        }
+    }
+    if (options->wifi_names && options->run != RUN_WIFI &&
+        options->run != RUN_WIFI_SCAN) {
+        snprintf(options->refusal, sizeof(options->refusal),
+                 "--wifi-names needs --wifi-scan or --technology wifi "
+                 "--decode");
+        return -1;
     }
     /* Sweeping a receiver needs to be told what to sweep -- the whole tuner
        takes four minutes and is nobody's intended default. A capture holds one

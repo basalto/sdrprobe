@@ -210,6 +210,19 @@ static void test_conflicting_flags(void) {
     rejects("headless --nr-scan 78 --file x.bin");
     rejects("headless --nr-scan 78 --file x.bin --frequency 3564M"
             " --sample-rate 1920000");
+    /* And so is a walk along the WiFi channels, which a capture has one of. */
+    rejects("--wifi-scan");
+    rejects("headless --wifi-scan --file x.bin");
+    rejects("headless --wifi-scan --frequency 2437M");
+    rejects("headless --wifi-scan --sample-rate 20M");
+    rejects("headless --wifi-scan --technology wifi");
+    rejects("headless --wifi-scan --nr-scan 78");
+    /* Names are only for a run that has some. */
+    rejects("headless --wifi-names");
+    rejects("headless --wifi-names --decode --technology adsb");
+    rejects("--wifi-names");
+    rejects("headless --technology wifi --decode --frequency 2437M"
+            " --sample-rate 2000000");
     rejects("--arfcn 73 --technology adsb");
     rejects("--arfcn 0");
     rejects("--arfcn 125");
@@ -259,6 +272,10 @@ static void test_conflicting_flags(void) {
     accepts("headless --lte-scan 20");
     accepts("headless --nr-scan 78");
     accepts("headless --nr-scan 28");
+    accepts("headless --wifi-scan");
+    accepts("headless --wifi-scan --wifi-names");
+    accepts("headless --technology wifi --decode --frequency 2437M"
+            " --wifi-names");
     accepts("headless --lte-scan 3");        /* the receiver says, later */
     accepts("--view spectrum --duration 5");
     accepts("headless --lte-scan 28 --gain max");
@@ -284,6 +301,7 @@ static void test_one_run_to_a_command_line(void) {
         { "--lte-chain", "--lte-chain --lte-chain-band 20", RUN_LTE_CHAIN },
         { "--lte-scan", "--lte-scan 20", RUN_LTE_SCAN },
         { "--nr-scan", "--nr-scan 78", RUN_NR_SCAN },
+        { "--wifi-scan", "--wifi-scan", RUN_WIFI_SCAN },
     };
     const size_t count = sizeof(runs) / sizeof(runs[0]);
     struct options options;
@@ -356,6 +374,15 @@ static void test_implications(void) {
                "--lte-scan did not set LTE's sample grid");
     }
 
+    if (parse_line("headless --technology wifi --decode --file x.bin"
+                   " --frequency 2462M", &options) < 0) {
+        fail("--technology wifi --decode was rejected for a capture");
+    } else {
+        expect(options.run == RUN_WIFI, "WiFi is not a run of its own");
+        expect(options.sample_rate == 20000000U,
+               "--technology wifi did not set WiFi's rate");
+        expect(!options.wifi_names, "names are printed without being asked");
+    }
     if (parse_line("headless --nr-scan 78 --file x.bin --frequency 3564M",
                    &options) < 0) {
         fail("--nr-scan was rejected for a capture");
@@ -618,7 +645,7 @@ static void test_saving_a_scripted_sweep(void) {
  */
 static void test_every_screen_is_reachable(void) {
     static const char *const screens[] = {
-        "scope", "survey", "gsm", "adsb", "lte", "nr", "fm", "tetra", "srd",
+        "scope", "survey", "gsm", "adsb", "lte", "nr", "wifi", "fm", "tetra", "srd",
         "calibration", "settings", "gps"
     };
     enum { COUNT = sizeof(screens) / sizeof(screens[0]) };
