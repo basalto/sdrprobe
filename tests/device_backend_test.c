@@ -32,7 +32,7 @@
 /* ---- a fake device, so the contract is reachable without hardware ---- */
 
 struct fake {
-    uint32_t frequency_hz;
+    hertz frequency_hz;
     uint32_t sample_rate_hz;
     double ppm;
     int manual_gain;
@@ -59,7 +59,7 @@ static int fake_open(struct device_session *s, int index,
 
 static void fake_close(struct device_session *s) { s->handle = NULL; }
 
-static int fake_set_frequency(struct device_session *s, uint32_t hz) {
+static int fake_set_frequency(struct device_session *s, hertz hz) {
     struct fake *f = s->handle;
     if (f->fail_next_tune) {
         f->fail_next_tune = 0;
@@ -68,7 +68,7 @@ static int fake_set_frequency(struct device_session *s, uint32_t hz) {
     f->frequency_hz = hz;
     return 0;
 }
-static int fake_frequency(struct device_session *s, uint32_t *out) {
+static int fake_frequency(struct device_session *s, hertz *out) {
     *out = ((struct fake *)s->handle)->frequency_hz;
     return 0;
 }
@@ -136,7 +136,8 @@ static const struct device_backend sparse_backend = {
 static void test_the_contract_round_trips(void) {
     struct device_session s = { &fake_backend, NULL };
     struct device_profile p;
-    uint32_t hz = 0, rate = 0;
+    hertz hz = 0;
+    uint32_t rate = 0;
     double ppm = 0;
     int gain = 0;
 
@@ -176,7 +177,7 @@ static void test_the_contract_round_trips(void) {
 static void test_a_refused_tune_changes_nothing(void) {
     struct device_session s = { &fake_backend, NULL };
     struct device_profile p;
-    uint32_t before = 0, after = 0;
+    hertz before = 0, after = 0;
 
     fake_backend.open(&s, 0, &p);
     device_set_frequency_hz(&s, 800000000);
@@ -196,7 +197,7 @@ static void test_a_refused_tune_changes_nothing(void) {
 static void test_a_closed_or_sparse_session_refuses(void) {
     struct device_session closed = { NULL, NULL };
     struct device_session sparse = { &sparse_backend, (void *)1 };
-    uint32_t hz;
+    hertz hz;
     int n;
 
     check_true("a closed session is not open", !device_session_open(&closed));
@@ -238,7 +239,8 @@ static void count_block(void *ctx, const uint8_t *data, uint32_t bytes) {
 static void test_a_capture_refuses_what_a_recording_cannot_do(void) {
     struct device_session s = { NULL, NULL };
     struct device_profile p;
-    uint32_t hz = 0, rate = 0;
+    hertz hz = 0;
+    uint32_t rate = 0;
     double ppm = 0;
     int gain = 0;
 

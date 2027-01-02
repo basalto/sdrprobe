@@ -102,6 +102,7 @@ struct scope_view_model_input {
        because that is what is showing (ADR-0008). */
     int settings_open;
     int calibration_open;
+    int gps_open;
     /* `app->receiver_mode`: a receiver rather than a capture. */
     int live;
     /* The recorder's own account, read by the caller because it takes a lock.

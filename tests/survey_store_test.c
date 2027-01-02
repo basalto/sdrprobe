@@ -459,6 +459,7 @@ static void test_the_file_it_writes(void) {
     memset(&gain_target, 0, sizeof(gain_target));
     setup.gain_unit = GAIN_UNIT_INDEX;
     setup.gain_tenths = 40;
+    c[1].found_hz = 5240000000.0;        /* past what 32 bits hold */
     if (survey_record_form(&record, &plan, 0.12, &setup, &when, c, 2,
                            &gain_carrier, 1, &gain_target, 1) == 0 &&
         survey_store_write(&record, path, sizeof(path)) == 0) {
@@ -470,6 +471,8 @@ static void test_the_file_it_writes(void) {
             remove(path);
             check_true("an index gain is written as gain_index",
                        strstr(text, "\"gain_index\": 40") != NULL);
+            check_true("a frequency past 4295 MHz is whole",
+                       strstr(text, "5240000000") != NULL);
             check_true("and never mislabelled as decibels",
                        strstr(text, "\"gain_db\"") == NULL);
             check_true("the index-gain file is still well formed",

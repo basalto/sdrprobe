@@ -6,6 +6,9 @@ optional follow-ups. This is the robust refinement of the power-centroid carrier
 estimate used by the cellular calibration screen (see
 [cellular-frequency-correction.md](./cellular-frequency-correction.md)).
 
+The detector described here was replaced in 0.94.2 by one that works in the
+tone's own channel. That document has how it works now.
+
 ## Motivation
 
 The current GSM calibration estimates the carrier by taking the power centroid

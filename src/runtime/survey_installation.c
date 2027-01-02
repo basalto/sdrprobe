@@ -105,7 +105,7 @@ static void leave_setup(struct app *app, int moved, double now) {
 
     if (survey_session_confirming(ss) && !app->cal.open) {
         survey_session_confirm_abandon(ss, &event);
-        survey_obey(app, &event, now);
+        survey_obey(app, &event);
     } else if (survey_session_sweeping(ss)) {
         snprintf(ss->status, sizeof(ss->status),
                  "The setup changed, so the sweep started again.");
@@ -182,7 +182,7 @@ int claim_correction(struct app *app) {
     double ppm = 0;
 
     /* It moves the correction the readings under way were taken with. */
-    if (app->cal.running || app->cal.searching || app->bandscan.running) {
+    if (app->cal.running || app->cal.searching || app->bandscan.walk.running) {
         snprintf(status, size, "Stop the measurement before claiming.");
         return -1;
     }

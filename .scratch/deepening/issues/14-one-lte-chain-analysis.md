@@ -615,3 +615,8 @@ the only diff is that line.
 give it a check first -- even a thin one over the two captures -- so there is
 something to fail, and to move the cap with the size so coverage is held
 constant.
+
+### Phase 5 reopened in part, 2027-01-02
+
+The two walks are still two. What they measure of a cell is one module now,
+ticket 37.

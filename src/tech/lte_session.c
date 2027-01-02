@@ -1,4 +1,5 @@
 #include "tech/lte_session.h"
+#include "core/hertz.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -8,32 +9,6 @@ const int lte_session_port_hypotheses[LTE_SESSION_PORT_HYPOTHESES] = {1, 2, 4};
 void lte_session_reset(struct lte_session *s) {
     if (s)
         memset(s, 0, sizeof(*s));
-}
-
-/* Every measurement of this block into the run's statistics. */
-static void lte_session_accumulate(struct lte_session *s) {
-    lte_stats_for_cell(&s->stats, s->cell.pci);
-    lte_stat_add(&s->stats.frequency_khz,
-                 (float)(s->cell.frequency_offset_hz / 1e3));
-    lte_stat_add(&s->stats.pss, s->cell.pss_correlation);
-    lte_stat_add(&s->stats.sss, s->cell.sss_correlation);
-    if (s->power_valid) {
-        lte_stat_add(&s->stats.rsrp_dbfs, s->power.rsrp_dbfs);
-        lte_stat_add(&s->stats.rsrq_db, s->power.rsrq_db);
-        lte_stat_add(&s->stats.sinr_db, s->power.sinr_db);
-    }
-    if (s->shape_valid) {
-        lte_stat_add(&s->stats.delay_ns, s->shape.delay_ns);
-        lte_stat_add(&s->stats.spread_ns, s->shape.delay_spread_ns);
-        lte_stat_add(&s->stats.drift_hz, s->shape.drift_hz);
-    }
-    if (s->port_coherence_valid) {
-        int ports = 0, p;
-        for (p = 0; p < LTE_PORT_COUNT; p++)
-            if (s->port_coherence[p] >= LTE_PORT_COHERENCE_PRESENT)
-                ports++;
-        lte_stat_add(&s->stats.ports, (float)ports);
-    }
 }
 
 int lte_broadcast_read(const float *i_samples, const float *q_samples,
@@ -94,23 +69,21 @@ struct sighting {
     int read, believed, ports;
 };
 
-/* The samples a cell is looked for in: the block, or a copy of it with the
-   cell found first taken out. */
-struct view_of {
-    const float *i, *q;
-    size_t count;
-    double rate;
-    float full_scale;
-};
+/* The cell on screen, and what was measured of it. */
+static void forget_cell(struct lte_session *s) {
+    s->cell_valid = s->mib_valid = s->have_over = 0;
+    memset(&s->measured, 0, sizeof(s->measured));
+}
 
-static void forget_carrier(struct lte_session *s, uint32_t carrier_hz) {
+static void forget_carrier(struct lte_session *s, hertz carrier_hz) {
+    forget_cell(s);
     s->carrier_hz = carrier_hz;
     s->carrier_count = 0;
     s->have_picked = 0;
     s->looked = 0;
 }
 
-void lte_session_pick(struct lte_session *s, uint32_t carrier_hz, int pci) {
+void lte_session_pick(struct lte_session *s, hertz carrier_hz, int pci) {
     if (!s)
         return;
     if (!lte_same_carrier(s->carrier_hz, carrier_hz))
@@ -118,8 +91,7 @@ void lte_session_pick(struct lte_session *s, uint32_t carrier_hz, int pci) {
     s->have_picked = pci >= 0;
     s->picked_pci = pci;
     s->looked = 0;
-    s->cell_valid = s->mib_valid = s->have_over = 0;
-    s->power_valid = s->port_coherence_valid = s->shape_valid = 0;
+    forget_cell(s);
     memset(&s->stats, 0, sizeof(s->stats));
     s->status[0] = '\0';
 }
@@ -159,7 +131,7 @@ static void list_cell(struct lte_session *s, const struct sighting *seen,
     entry->read_at = now;
 }
 
-static void read_broadcast(const struct view_of *view, struct sighting *seen,
+static void read_broadcast(const struct lte_samples *view, struct sighting *seen,
                            struct lte_trace *trace) {
     seen->read = lte_broadcast_read(view->i, view->q, view->count, view->rate,
                                     &seen->cell, &seen->mib, &seen->ports,
@@ -181,7 +153,7 @@ static void note(struct lte_session *s, const struct lte_place *place,
 }
 
 /* The charts of a cell the search did not name. */
-static void draw(const struct view_of *view, const struct sighting *seen,
+static void draw(const struct lte_samples *view, const struct sighting *seen,
                  struct lte_trace *trace) {
     float soft[LTE_PBCH_SOFT_BITS];
     struct lte_cell again;
@@ -198,7 +170,7 @@ static void draw(const struct view_of *view, const struct sighting *seen,
 
 /* The cell of the block that is easiest to find: the search's, or one held. */
 static struct sighting first_cell(struct lte_session *s,
-                                  const struct view_of *view,
+                                  const struct lte_samples *view,
                                   const struct lte_place *place, double now,
                                   struct lte_trace *trace) {
     struct sighting seen;
@@ -253,8 +225,8 @@ static struct sighting first_cell(struct lte_session *s,
  * be. Returns the picked one, or with nothing found.
  */
 static struct sighting other_cells(struct lte_session *s,
-                                   const struct view_of *block,
-                                   const struct view_of *left,
+                                   const struct lte_samples *block,
+                                   const struct lte_samples *left,
                                    const struct lte_place *place,
                                    const struct sighting *first, int due,
                                    struct lte_remainder *room, double now) {
@@ -310,51 +282,15 @@ static struct sighting other_cells(struct lte_session *s,
     return picked;
 }
 
-/* Whether another cell of the carrier sends references where the one shown does.
-   Those of its first two antennas are three subcarriers apart. */
+/* Whether another cell of the carrier sends references where the one shown
+   does. */
 static int shares_references(const struct lte_session *s) {
     int i;
 
     for (i = 0; i < s->carrier_count; i++)
-        if (s->carrier[i].pci != s->cell.pci &&
-            s->carrier[i].pci % 3 == s->cell.pci % 3)
+        if (lte_shares_references(s->cell.pci, s->carrier[i].pci))
             return 1;
     return 0;
-}
-
-/* What the block's cell measures to. The carrier's own power is the whole
-   block's, whatever was taken out of it. */
-static void measure(struct lte_session *s, const struct view_of *block,
-                    const struct view_of *view) {
-    struct lte_reference_power whole;
-    float own;
-
-    s->power_valid = lte_reference_power(view->i, view->q, view->count,
-                                         view->rate, view->full_scale,
-                                         &s->cell, &s->power);
-    if (s->power_valid && s->have_over &&
-        lte_reference_power(block->i, block->q, block->count, block->rate,
-                            block->full_scale, &s->cell, &whole)) {
-        s->power.rsrq_db += s->power.rssi_dbfs - whole.rssi_dbfs;
-        s->power.rssi_dbfs = whole.rssi_dbfs;
-    }
-    /* There the power is that of both cells, and once the other is taken out
-       some of this one is gone too. Its own does not depend on which of them
-       the search named. */
-    if (s->power_valid && shares_references(s) &&
-        lte_own_reference_power(block->i, block->q, block->count, block->rate,
-                                block->full_scale, &s->cell, &own)) {
-        s->power.rsrq_db += own - s->power.rsrp_dbfs;
-        s->power.sinr_db += own - s->power.rsrp_dbfs;
-        s->power.rsrp_dbfs = own;
-    }
-    s->port_coherence_valid = lte_port_coherence(view->i, view->q, view->count,
-                                                 view->rate, &s->cell,
-                                                 s->port_coherence);
-    s->shape_valid = lte_channel_shape(view->i, view->q, view->count,
-                                       view->rate, view->full_scale, &s->cell,
-                                       &s->shape);
-    lte_session_accumulate(s);
 }
 
 /* Why no cell is reported from this block. The search fills in what it
@@ -378,7 +314,7 @@ static void say_nothing_found(struct lte_session *s,
 }
 
 /* Whether the block can be searched, with the reason when not. */
-static int can_search(struct lte_session *s, const struct view_of *block,
+static int can_search(struct lte_session *s, const struct lte_samples *block,
                       struct lte_session_event *event) {
     /* ADR-0014: the arithmetic is the 1.92 MS/s grid and nothing else will
        do. Saying so beats an empty screen. */
@@ -407,9 +343,9 @@ int lte_session_feed(struct lte_session *s, const float *i_samples,
                      const struct lte_place *place, double now,
                      struct lte_remainder *room, struct lte_trace *trace,
                      struct lte_session_event *out) {
-    struct view_of block = { i_samples, q_samples, pair_count, sample_rate,
+    struct lte_samples block = { i_samples, q_samples, pair_count, sample_rate,
                              full_scale };
-    struct view_of left = block, *view = &block;
+    struct lte_samples left = block, *view = &block;
     struct lte_session_event none;
     struct sighting shown;
     int at, due, elsewhere;
@@ -478,7 +414,9 @@ int lte_session_feed(struct lte_session *s, const float *i_samples,
     out->cell_held = shown.held;
     out->parity_passed = shown.read;
     out->message_confirmed = shown.believed;
-    measure(s, &block, view);
+    lte_measure_cell(&block, s->have_over ? view : NULL, &s->cell,
+                     shares_references(s), &s->measured);
+    lte_measured_add(&s->stats, &s->cell, &s->measured);
 
     /*
      * The mask is not required to agree with the combining, and requiring it

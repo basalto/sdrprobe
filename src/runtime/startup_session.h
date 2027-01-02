@@ -4,18 +4,19 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "core/hertz.h"
 #include "runtime/calibration_gate.h"
 #include "tech/gsm_dsp.h"
+#include "tech/gsm_scan_session.h"
 #include "tech/lte_dsp.h"
-#include "tech/lte_scan.h"
-#include "runtime/scan_plan.h"
+#include "tech/lte_scan_session.h"
 
 /*
  * Finding a reference and measuring the crystal against it, block by block,
  * with no receiver.
  *
  * `.scratch/startup-installation/issues/01-startup-session-machine.md`. The
- * browser's Auto button and `--calibrate` both drive this; neither owns it.
+ * Calibration tab and `--calibrate` both drive this; neither owns it.
  * ADR-0012 and ADR-0024: a function that draws or reads input may not also
  * decide, and this is the deciding half.
  *
@@ -63,8 +64,7 @@ struct startup_block {
      * estimator's own floor -- the same arrangement `survey_block` uses, and
      * for the same reason: the machine allocates nothing.
      *
-     * May be NULL when the centroid is not allowed, which is the startup
-     * form's case.
+     * May be NULL when the centroid is not allowed.
      */
     float *scratch;
     double centre_hz;           /* where the receiver is tuned */
@@ -93,7 +93,7 @@ enum startup_phase {
      * confidence** and a correction 14 ppm from what ARFCN 113 gives for the
      * same crystal; the scan takes the loudest channel carrying a tone, so it
      * took 63. (The 14 ppm was the estimate and not the cell: see
-     * `GSM_FCCH_REFINE_RATE_HZ`.)
+     * `GSM_FCCH_CHANNEL_RATE_HZ`.)
      *
      * **This gate did not settle that case** -- 63 passes it, BSIC 42, so it
      * is a real base station and the disagreement is something else
@@ -155,20 +155,23 @@ enum startup_reason {
     STARTUP_REASON_TIMEOUT,
     STARTUP_REASON_NO_TUNE,
     STARTUP_REASON_SKIPPED,
+    /* The source failed or ended first. A scripted run's to say: the machine
+       only sees that no block came. */
+    STARTUP_REASON_NO_SAMPLES,
     /*
      * Two references measured this crystal and did not agree.
      *
      * `.scratch/startup-installation/issues/08-*`: at one site here ARFCN 63
      * and ARFCN 113 differ by 15 ppm, both parity-verified GSM cells, both
-     * locking the gate, and **no single-channel statistic separates them** --
-     * the spreads overlap, the tone coherence is flat across a channel, and
+     * locking the gate, and **no single-channel statistic separated them** --
+     * the spreads overlapped, the tone coherence was flat across a channel, and
      * the bad one decodes 284 synchronisation bursts in 25 s. A threshold on
      * how far a tone may sit from nominal cannot work either, because on an
      * uncalibrated receiver it legitimately sits tens of kHz out, which is
      * what calibration is for.
      *
      * Those 15 ppm were the detector reading the whole span, corrected since
-     * (`GSM_FCCH_REFINE_RATE_HZ`). The refusal stays: a search that chose its
+     * (`GSM_FCCH_CHANNEL_RATE_HZ`). The refusal stays: a search that chose its
      * own reference still owes a second opinion.
      *
      * So this is a refusal rather than a failure, and `app.h` already said so
@@ -189,18 +192,6 @@ const char *startup_phase_name(enum startup_phase phase);
  */
 #define STARTUP_MEASURE_SECONDS 90.0
 
-/*
- * How long one LTE channel is looked at, and how many channels are tried.
- *
- * The look is `lte_scan.h`'s own settle and probe, because a shorter one here
- * would find different cells than the decode view's scan finds on the same
- * band. What is different is where it **stops**: this is looking for a
- * reference, not taking an inventory, so it stops at the first channel whose
- * identity repeats rather than walking the whole raster. The order is
- * `lte_scan_candidate()`'s, which tries whole megahertz first precisely
- * because that is where operators centre carriers, so the early stop usually
- * lands in the first thirty tunings rather than the three hundredth.
- */
 /*
  * How many blocks a candidate channel gets to produce a parity-valid SCH.
  *
@@ -263,8 +254,6 @@ const char *startup_phase_name(enum startup_phase phase);
 #define STARTUP_TONE_BLOCKS 5
 #define STARTUP_TONE_LOOK_BLOCKS (4 * STARTUP_TONE_BLOCKS)
 
-#define STARTUP_LTE_LOOKS LTE_SCAN_MIN_LOOKS
-
 /* The channels turned down that are kept with their reasons. */
 #define STARTUP_PASSED_MAX 16
 #define STARTUP_WHY_MAX 96
@@ -284,17 +273,14 @@ struct startup_session {
      * this step's answer. The session cannot know when the tuner moved, so
      * the adapter says so and the clock starts there.
      */
-    uint32_t want_hz;
+    hertz want_hz;
     uint32_t want_rate_hz;
     int tuned;
     double step_started_at;
 
-    /* The GSM 900 walk. `plan` is scan_plan.h's; the arrays are indexed by
-       ARFCN directly, so index 0 is unused. */
-    struct scan_plan plan;
-    int step;
-    float power[SCAN_ARFCN_LAST + 1];
-    float bcch_conf[SCAN_ARFCN_LAST + 1];
+    /* The GSM 900 walk. A candidate turned down has its confidence taken out of
+       it, so the next best is chosen. */
+    struct gsm_scan_session gsm;
     int arfcn;                  /* the BCCH chosen, or 0 */
     float arfcn_confidence;
     /*
@@ -340,7 +326,7 @@ struct startup_session {
        another would describe neither. */
     struct {
         struct calibration_tracker track;
-        uint32_t expected_hz;
+        hertz expected_hz;
         double measured_hz;
         double offset_hz;
         double started_at;
@@ -361,15 +347,14 @@ struct startup_session {
 
     /* The LTE walk, when GSM had nothing. */
     const struct lte_band *band;
-    int lte_index;              /* which candidate of the band */
-    struct lte_scan_looks lte_looks;    /* what this one has said so far */
+    struct lte_scan_session lte;
     unsigned int earfcn;        /* the channel chosen, or 0 */
     int pci;
     float pss;
 
     /* The measurement, and the gate over it. */
     struct calibration_tracker track;
-    uint32_t expected_hz;       /* the carrier being measured against */
+    hertz expected_hz;       /* the carrier being measured against */
     double applied_ppm;            /* the correction in force while measuring */
     double suggested_ppm;
     double measured_hz;
@@ -389,8 +374,8 @@ struct startup_session {
      * is the test a mode flag has to pass before it earns its place. The
      * search chooses its own reference and says no: a centroid residual is a
      * different measurement of a different thing, and a buffer holding both
-     * has a centre belonging to neither (ADR-0004). `--calibrate` serves an
-     * operator reading every residual as it arrives, where a reading that
+     * has a centre belonging to neither (ADR-0004). `--calibrate` and
+     * the tab's Start serve an operator reading every residual as it arrives, where a reading that
      * keeps moving between bursts is worth having and the gate already treats
      * the centroid as the weakest source -- it wants a carrier 8 dB clear of
      * its guard band before the residual counts at all.
@@ -399,6 +384,11 @@ struct startup_session {
      * decides whether it is ever told a centroid is available.
      */
     int allow_centroid;
+    float tone_confidence;      /* the last tone measured, or 0 */
+    /* Measure until told to stop, past a lock and with no budget: for a reader
+       who is watching. The caller's to set once a named measurement has begun,
+       as `cross_check` is for a search. */
+    int keep_measuring;
     /* What the centroid last measured, for the callers that report it. Zero
        when no centroid has been taken. */
     float peak_dbfs;
@@ -419,7 +409,7 @@ struct startup_session_event {
        rate -- 0 meaning "whatever it is now". The rate is here because LTE
        borrows 1.92 MS/s (ADR-0014) and GSM does not, and a machine that said
        only a frequency would leave that decision in the overlay. */
-    uint32_t retune_hz;
+    hertz retune_hz;
     uint32_t retune_rate_hz;
     int scan_finished;      /* a search ended; `arfcn` or `earfcn` says what it found */
     /* A candidate was turned down -- `rejected_arfcn` says which, and
@@ -496,9 +486,20 @@ void startup_session_set_budget(struct startup_session *s, double seconds);
 
 void startup_session_retuned(struct startup_session *s, double now);
 
-/* The adapter could not tune where the machine asked. A search moves on to
-   the next step; a measurement cannot, and ends. */
-void startup_session_retune_failed(struct startup_session *s, uint32_t hz,
+/* Another correction is in force, so what was measured against the last one
+   goes. In the header so that applying one needs none of the machine. */
+static inline void startup_session_corrected(struct startup_session *s,
+                                             double applied_ppm, double now) {
+    s->applied_ppm = applied_ppm;
+    s->suggested_ppm = applied_ppm;
+    calibration_tracker_reset(&s->track);
+    s->measure_started_at = now;
+}
+
+/* The adapter could not tune where the machine asked. The GSM scan moves on,
+   which is **another tuning wanted in `out`**; the LTE scan and a measurement
+   cannot, and end. */
+void startup_session_retune_failed(struct startup_session *s, hertz hz,
                                    const char *why,
                                    struct startup_session_event *out);
 

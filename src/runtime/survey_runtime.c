@@ -19,6 +19,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "core/hertz.h"
 #include "runtime/app.h"
 #include "runtime/debug_log.h"
 #include "runtime/installation.h"
@@ -85,14 +86,18 @@ struct survey_block survey_block_of(struct app *app) {
     return b;
 }
 
-/*
- * `now` is the caller's clock (`frame_advance.h`'s own rule), threaded through
- * from here down to `survey_obey()`, `survey_select()`,
- * `survey_confirm_if_asked()` and `survey_start()`.
- */
+/* A watch never ends, so a drift re-check has to fit between two of its
+   sweeps; `frame_advance()` feeds nobody meanwhile. */
+static int survey_walking(const struct app *app) {
+    const struct survey_session *ss = &app->survey.session;
+
+    return (survey_session_sweeping(ss) &&
+            !survey_session_between_sweeps(ss)) ||
+           survey_session_confirming(ss) || survey_session_measuring(ss);
+}
+
 void survey_obey(struct app *app,
-                        const struct survey_session_event *event,
-                        double now) {
+                        const struct survey_session_event *event) {
     struct survey_view *s = &app->survey;
     struct survey_session *ss = &s->session;
 
@@ -136,24 +141,24 @@ void survey_obey(struct app *app,
         /* Borrowed on the way in when nothing holds it yet: a confirmation
            pass nests inside the survey's own claim, and the sweep's claim is
            the one the view keeps for as long as it is up. */
-        int failed;
+        struct receiver_lease_token *token =
+            survey_session_confirming(ss) ? &s->confirm_lease_token
+                                          : &s->lease_token;
+        int mine = token == &s->confirm_lease_token &&
+                   !receiver_lease_token_active(token);
+        double arrived;
+        int failed = mine && receiver_borrow(app, token, survey_walking) < 0;
 
-        if (survey_session_confirming(ss)) {
-            failed = receiver_lease_token_active(&s->confirm_lease_token)
-                         ? retune_receiver(app, event->retune_hz,
-                                           app->applied.ppm) < 0
-                         : receiver_borrow_at(app, &s->confirm_lease_token,
-                                              event->retune_hz, 0) < 0;
-        } else {
-            failed = retune_receiver(app, event->retune_hz,
-                                     app->applied.ppm) < 0;
+        if (!failed &&
+            receiver_walk(app, token, event->retune_hz, 0, &arrived) < 0) {
+            failed = 1;
+            /* It did not move, so there is nothing to put back. */
+            if (mine)
+                receiver_lease_cancel(&app->lease, token);
         }
         if (!failed) {
             s->heard_ppm = app->applied.ppm;
-            /* The settle starts when the tuner moved, not when it was asked
-               to: a retune costs about a tenth of a second, which is the
-               whole of the settle. */
-            survey_session_retuned(ss, now);
+            survey_session_retuned(ss, arrived);
         } else {
             struct survey_session_event refusal;
 
@@ -202,7 +207,7 @@ void survey_confirm_if_asked(struct app *app, double now) {
     if (survey_session_confirm_changes(&s->session, now, &event) > 0) {
         s->confirm_printed = 1;
         survey_print_confirm_header();
-        survey_obey(app, &event, now);
+        survey_obey(app, &event);
     } else {
         const char *why = survey_session_nothing_to_ask(&s->session);
 
@@ -262,7 +267,7 @@ void survey_select(struct app *app, int index, double now) {
         return;
     }
     survey_session_measure(ss, hz, now, &event);
-    survey_obey(app, &event, now);
+    survey_obey(app, &event);
 }
 
 void survey_start_over(struct app *app, double now) {
@@ -291,7 +296,7 @@ void survey_start_over(struct app *app, double now) {
     } else {
         return;
     }
-    survey_obey(app, &event, now);
+    survey_obey(app, &event);
 }
 
 void update_survey(struct app *app, double now, int spectrum_updated) {
@@ -303,13 +308,8 @@ void update_survey(struct app *app, double now, int spectrum_updated) {
     int busy = was_sweeping || survey_session_confirming(ss) ||
                survey_session_measuring(ss);
 
-    /* Lent to a drift re-check between two sweeps of a watch: these blocks are
-       the calibration channel's, and the step's settle starts when the
-       receiver is back. */
-    if (app->cal.drift_phase != DRIFT_IDLE) {
-        s->lent = 1;
-        return;
-    }
+    /* Back from a drift re-check between two sweeps of a watch, so the step's
+       settle starts here. */
     if (s->lent) {
         s->lent = 0;
         survey_session_retuned(ss, now);
@@ -330,7 +330,7 @@ void update_survey(struct app *app, double now, int spectrum_updated) {
         debug_log_write("survey", "sweep done, %d peaks", ss->peak_count);
         survey_confirm_if_asked(app, now);
     }
-    survey_obey(app, &event, now);
+    survey_obey(app, &event);
     /*
      * And a script may ask for a candidate to be selected and measured.
      *
@@ -439,8 +439,8 @@ int survey_start(struct app *app, double now) {
     struct survey_view *s = &app->survey;
     struct survey_session *ss = &s->session;
     struct survey_session_event event;
-    uint32_t from_hz;
-    uint32_t to_hz;
+    hertz from_hz;
+    hertz to_hz;
     double dwell;
 
     if (!app->receiver_mode) {
@@ -481,7 +481,7 @@ int survey_start(struct app *app, double now) {
     /* The drawing follows the range that is about to be swept. */
     survey_clear(s);
     view_survey_enter(app, now);
-    survey_obey(app, &event, now);
+    survey_obey(app, &event);
     return survey_session_sweeping(ss) ? 0 : -1;
 }
 
@@ -497,7 +497,7 @@ void view_survey_enter(struct app *app, double now) {
     /* Re-entering a view that never gave the receiver back keeps the claim it
        already has: where the operator had it has not changed. */
     if (!receiver_lease_token_active(&s->lease_token))
-        receiver_borrow(app, &s->lease_token);
+        receiver_borrow(app, &s->lease_token, survey_walking);
     /* A range given on the command line arrives here, and sweeps without
        being asked twice: someone who typed it has already asked. */
     if (app->options.survey_seen && !survey_session_sweeping(&s->session)) {
@@ -524,13 +524,13 @@ void view_survey_leave(struct app *app) {
 
 /* Back into the spelling the field takes, so a range given on the command
    line reads the way someone would have typed it. */
-void survey_format_hz(char *text, size_t size, uint32_t hz) {
+void survey_format_hz(char *text, size_t size, hertz hz) {
     if (hz % 1000000U == 0)
-        snprintf(text, size, "%uM", hz / 1000000U);
+        snprintf(text, size, "%" PRIhertz "M", hz / 1000000U);
     else if (hz % 1000U == 0)
-        snprintf(text, size, "%uK", hz / 1000U);
+        snprintf(text, size, "%" PRIhertz "K", hz / 1000U);
     else
-        snprintf(text, size, "%u", hz);
+        snprintf(text, size, "%" PRIhertz, hz);
 }
 
 /* The survey's starting numbers, set by `main()` before any window

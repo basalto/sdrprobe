@@ -27,50 +27,40 @@ int drift_check_end(struct app *app) {
     return 0;
 }
 
-/*
- * Whether something is walking the receiver, and would be cut in two.
- *
- * Its next step would take the receiver off the calibration's channel, and
- * the check would then put back a step the walk has left. A watch never ends,
- * so it is asked between two of its sweeps; `update_survey()` waits meanwhile.
- */
-static int receiver_walking(const struct app *app) {
-    const struct survey_session *ss = &app->survey.session;
-
-    if (app->bandscan.running || app->lte.scan.running ||
-        lte_sib1_session_borrowing(&app->lte.sib1) ||
-        app->fm.scan.running || nr_scan_running(app))
-        return 1;
-    return (survey_session_sweeping(ss) &&
-            !survey_session_between_sweeps(ss)) ||
-           survey_session_confirming(ss) || survey_session_measuring(ss);
-}
-
 /* Periodically verify the applied PPM against the calibrated GSM carrier. Each
    check briefly retunes to the calibrated channel, measures the FCCH residual,
    then retunes back to the view frequency, so it only runs when enabled, a
    valid FCCH-backed calibration exists, and no overlay owns the tuning. See
    docs/adr/0006-gsm-drift-indicator.md. */
 void update_drift_check(struct app *app, int have_block) {
-    if (!app->cal.auto_drift || !app->cal.gsm_valid || !app->receiver_mode)
-        return;
-    if (app->cal.open || app->set.open)
-        return;
-
     double now = monotonic_seconds();
+
+    if (!app->receiver_mode || app->cal.open || app->set.open)
+        return;
+    if (!app->cal.auto_drift || !app->cal.gsm_valid) {
+        /* Turned off while the receiver would not go back: it still has to,
+           since no view is fed until then. Not on every frame. */
+        if (app->cal.drift_phase != DRIFT_IDLE &&
+            now - app->cal.drift_phase_started_at >=
+                DRIFT_CHECK_MEASURE_SECONDS && drift_check_end(app) < 0)
+            app->cal.drift_phase_started_at = now;
+        return;
+    }
 
     if (app->cal.drift_phase == DRIFT_IDLE) {
         if (now - app->cal.drift_last_check_at < DRIFT_CHECK_INTERVAL_SECONDS)
             return;
-        /* Nobody asked for this retune, so it waits for a recording or a walk
-           rather than cutting it short. */
+        /* Nobody asked for this retune, so it waits for a recording, or for
+           whoever is walking the receiver: the walk's next step would take it
+           off the calibration's channel, and this would then put back a step
+           the walk has left. */
         if (acquisition_recording_status(&app->acq, NULL, NULL, 0) ||
-            receiver_walking(app))
+            receiver_busy(app))
             return;
         app->cal.drift_health_prev = app->cal.drift_health;
         /* Borrowed from whichever decode view is on screen, and given back
            before that view can leave. */
-        if (receiver_borrow(app, &app->cal.drift_token) < 0) {
+        if (receiver_borrow(app, &app->cal.drift_token, NULL) < 0) {
             app->cal.drift_last_check_at = now;
             return;
         }
@@ -82,9 +72,10 @@ void update_drift_check(struct app *app, int have_block) {
             app->cal.drift_last_check_at = now; /* retry next interval */
             return;
         }
+        receiver_lend_to_recheck(app);
         app->cal.drift_recent_count = 0;
         app->cal.drift_phase = DRIFT_SETTLE;
-        app->cal.drift_phase_started_at = now;
+        app->cal.drift_phase_started_at = monotonic_seconds();
         app->cal.drift_health = CAL_HEALTH_CHECKING;
         return;
     }
@@ -179,6 +170,7 @@ void update_pulse_drift(struct app *app, double now) {
     enum gps_reading reading;
     int held, was = cal->drift_health;
 
+    cal->pulse_fresh = 0;
     reading = gps_reference_observe(&cal->pulse, &app->clock.last, now,
                                     &crystal_ppm);
     if (!gps_reading_usable(reading))
@@ -187,6 +179,7 @@ void update_pulse_drift(struct app *app, double now) {
         return;
     cal->pulse_crystal_ppm[cal->pulse_count++ % PULSE_DRIFT_RECENT] =
         crystal_ppm;
+    cal->pulse_fresh = 1;
     if (cal->pulse_count < PULSE_DRIFT_MIN_READINGS ||
         cal->drift_phase != DRIFT_IDLE)
         return;

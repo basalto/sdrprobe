@@ -12,6 +12,7 @@
 #include <string.h>
 
 #include "core/band_plan.h"
+#include "core/hertz.h"
 #include "runtime/app.h"
 #include "runtime/runtime.h"
 #include "tech/gsm_dsp.h"
@@ -86,7 +87,7 @@ static int sweep_inside(struct app *app, const char *from, const char *to,
     char was_from[sizeof(s->from)], was_to[sizeof(s->to)];
     char was_dwell[sizeof(s->dwell)];
     struct survey_plan plan;
-    uint32_t lower, upper;
+    hertz lower, upper;
     double seconds;
     int runs = app->receiver_mode && parse_frequency(from, &lower) == 0 &&
                parse_frequency(to, &upper) == 0 &&
@@ -135,9 +136,9 @@ int survey_sweep_around(struct app *app, double now) {
     lower = centre - SURVEY_SCAN_HALF_SPAN_HZ;
     if (lower < 1000000.0)
         lower = 1000000.0;
-    survey_format_hz(from, sizeof(from), (uint32_t)llround(lower));
+    survey_format_hz(from, sizeof(from), hertz_of(lower));
     survey_format_hz(to, sizeof(to),
-                     (uint32_t)llround(centre + SURVEY_SCAN_HALF_SPAN_HZ));
+                     hertz_of(centre + SURVEY_SCAN_HALF_SPAN_HZ));
     snprintf(dwell, sizeof(dwell), "%s", s->dwell);
     return sweep_inside(app, from, to, dwell, now);
 }
@@ -196,7 +197,7 @@ int survey_open_waterfall(struct app *app, double now) {
     centre = candidate_hz(s);
     survey_session_stop(ss, NULL);
     if (app->receiver_mode &&
-        retune_receiver(app, (uint32_t)llround(centre - SURVEY_OFFSET_HZ),
+        retune_receiver(app, hertz_of(centre - SURVEY_OFFSET_HZ),
                         app->applied.ppm) < 0) {
         snprintf(ss->status, sizeof(ss->status),
                  "The receiver would not tune to %.4f MHz.", centre / 1e6);
@@ -223,7 +224,7 @@ static void pick_lte_band(struct app *app, int earfcn) {
 
     for (i = 0; band && i < count; i++)
         if (bands[i] == band->band)
-            app->lte.scan.band = i;
+            app->lte.band_index = i;
 }
 
 /*
@@ -275,7 +276,7 @@ int survey_inspect(struct app *app, double now) {
          * cell search refuses to work without (ADR-0014).
          */
         int earfcn = lte_earfcn_for_hz(hz);
-        uint32_t centre = 0;
+        hertz centre = 0;
         int tuned = 0;
 
         view_survey_leave(app);

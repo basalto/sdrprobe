@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "core/hertz.h"
 #include "core/ppm.h"
 #include "core/sdr_dsp.h"
 #include "model/settings_view_model.h"
@@ -57,6 +58,7 @@ static void seed(struct app *app) {
 
 void open_settings(struct app *app) {
     seed(app);
+    app->gps.open = 0;
     app->set.open = 1;
 }
 
@@ -122,7 +124,7 @@ int settings_apply(struct app *app) {
      * frequency, because a PPM or gain change restarts acquisition and the
      * device comes back untuned.
      */
-    uint32_t frequency = app->applied.frequency_hz;
+    hertz frequency = app->applied.frequency_hz;
     double was = app->applied.ppm;
     double ppm;
 

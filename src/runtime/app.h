@@ -7,6 +7,7 @@
 #include <stdio.h>
 #include <time.h>
 
+#include "core/hertz.h"
 #include "runtime/acquisition.h"
 #include "runtime/signal_pick.h"
 #include "core/band_plan.h"
@@ -21,9 +22,11 @@
 #include "tech/lte_remove.h"
 #include "tech/lte_stats.h"
 #include "tech/lte_mib.h"
-#include "tech/lte_scan.h"
-#include "tech/nr_scan.h"
+#include "tech/lte_scan_session.h"
+#include "tech/nr_scan_session.h"
 #include "tech/nr_watch.h"
+#include "tech/wifi_scan_session.h"
+#include "tech/wifi_session.h"
 #include "runtime/receiver_lease.h"
 #include "runtime/options.h"
 #include "tech/gsm_session.h"
@@ -34,6 +37,7 @@
 #include "tech/fm_session.h"
 #include "runtime/installation.h"
 #include "runtime/device_backend.h"
+#include "runtime/gps_history.h"
 #include "runtime/gps_reference.h"
 #include "runtime/receiver_clock.h"
 #include "core/sdr_dsp.h"
@@ -104,7 +108,9 @@ enum decode_kind {
     DECODE_LTE,
     DECODE_NR,
     DECODE_TETRA,
-    DECODE_SRD
+    DECODE_SRD,
+    DECODE_WIFI,
+    DECODE_KIND_COUNT
 };
 /* What the ADS-B view decides -- the log row, which frame the charts are
    drawn from, and the funnel -- is in a header the checks can reach. */
@@ -114,58 +120,11 @@ enum decode_kind {
 #include "model/srd_view_model.h"
 #include "model/tetra_view_model.h"
 #include "tech/fm_dsp.h"
-#include "tech/fm_scan.h"
+#include "tech/fm_scan_session.h"
 #include "tech/rds.h"
 #include "tech/srd_dsp.h"
 #include "tech/srd_frame.h"
 #include "tech/srd_session.h"
-
-/*
- * Walking band II.
- *
- * Two passes, for the reason fm_scan.h sets out: a coarse sweep says where
- * the carriers are and only those get the quarter second a pilot needs. The
- * state is one struct because it is one activity -- which pass, how far
- * through it, and what has been found.
- */
-#define FM_SCAN_MAX_FOUND 48
-
-struct fm_found_station {
-    int channel;                /* index into the 100 kHz raster */
-    double frequency_hz;
-    float power_dbfs;
-    int stereo;                 /* a pilot: the station is broadcasting in
-                                   stereo, since one is sent for no other
-                                   reason */
-    int rds;                    /* groups arrived */
-    int pi_valid;
-    uint16_t pi;
-    char ps[9];                 /* empty unless a whole name repeated */
-};
-
-struct fm_scan {
-    int running;
-    int sweeping;               /* pass one: the coarse spectrum sweep */
-    int step;
-    struct fm_scan_plan plan;
-    double step_started_at;
-    float power[206];           /* one per channel of the raster */
-    struct fm_found_station found[FM_SCAN_MAX_FOUND];
-    int found_count;
-    int visiting;               /* pass two: which candidate */
-    /*
-     * Pass three: back to the ones that answered, for long enough to read
-     * their name. Only those -- a name costs seconds where deciding whether
-     * there is RDS at all costs under one, so spending it on every carrier
-     * would turn a scan of band II into a scan of the whole tuner.
-     */
-    int naming;
-    int naming_pass;            /* pass two is done; this one is running */
-    /* Band II is walked in thirteen tunings and then revisited; this is where
-       the operator had the receiver before any of that (receiver_lease.h). */
-    struct receiver_lease_token lease_token;
-    char status[160];
-};
 
 /*
  * FM broadcast, and what a station's RDS says about it.
@@ -238,7 +197,10 @@ struct fm_view {
        symbol clock about to slip. */
     float timing_energy[FM_RDS_SAMPLES_PER_SYMBOL];
 
-    struct fm_scan scan;
+    struct fm_scan_session scan;
+    /* While a scan walks the band: where the operator had the receiver. */
+    struct receiver_lease_token scan_token;
+    int scan_cut_short;         /* by leaving the view, and not by Stop */
 };
 /* The SCH decode is reported as it comes off the burst; the running memory
    kept to notice a decode that cannot be right is in gsm_continuity.h, where
@@ -262,24 +224,7 @@ enum drift_phase {
 #include "runtime/screen.h"
 
 struct band_scan {
-    int running;
-    int step;
-    double step_started_at;
-    struct scan_plan plan;      /* how the downlink is covered, in scan_plan.h */
-    /*
-     * What the sweep measured, per ARFCN: the channel's power, and how
-     * confident the FCCH tone detector is that it carries a BCCH.
-     *
-     * Measurements, which is why they belong here rather than beside the
-     * drawing -- the same argument the survey's snapshot settled
-     * (`survey_session_keep()`, ticket 04).
-     *
-     * Indexed by ARFCN directly, so index 0 is unused and the bound is
-     * scan_plan.h's own `SCAN_ARFCN_LAST` rather than the bare 125 these were
-     * declared with.
-     */
-    float power[SCAN_ARFCN_LAST + 1];
-    float bcch_conf[SCAN_ARFCN_LAST + 1];
+    struct gsm_scan_session walk;
     /*
      * Pick the best BCCH when this scan finishes, rather than leaving the
      * reader on a chart.
@@ -308,7 +253,7 @@ struct calibration {
     int band;
     char channel[16];
     int channel_length;
-    uint32_t tune_hz;
+    hertz tune_hz;
     double measured_hz;
     double offset_hz;
     float peak_dbfs;
@@ -330,7 +275,7 @@ struct calibration {
 
     int open;                      /* the Calibration tab is up */
     int technology;                /* enum calibration_technology */
-    uint32_t expected_hz;          /* the carrier being measured against */
+    hertz expected_hz;          /* the carrier being measured against */
     /*
      * What the overlay's status line says.
      *
@@ -350,8 +295,8 @@ struct calibration {
     int gsm_valid;                 /* an FCCH-backed GSM calibration exists */
     double gsm_ppm;                   /* PPM applied at calibration */
     int gsm_arfcn;                 /* channel, for the notice text */
-    uint32_t gsm_expected_hz;      /* calibrated carrier */
-    uint32_t gsm_tune_hz;          /* receiver center used for the re-check */
+    hertz gsm_expected_hz;      /* calibrated carrier */
+    hertz gsm_tune_hz;          /* receiver center used for the re-check */
     int lte_valid;
     int lte_earfcn;
     double lte_ppm;                   /* what the LTE reference suggested */
@@ -385,6 +330,7 @@ struct calibration {
     struct gps_reference pulse;
     double pulse_crystal_ppm[PULSE_DRIFT_RECENT];
     int pulse_count;               /* ever; the ring holds the last of them */
+    int pulse_fresh;               /* the last look at the clock gave one */
 };
 
 /*
@@ -401,8 +347,8 @@ struct calibration_lock {
     double ppm;
     int source;                    /* enum calibration_source */
     int channel;                   /* ARFCN or EARFCN, by `source` */
-    uint32_t expected_hz;
-    uint32_t tune_hz;
+    hertz expected_hz;
+    hertz tune_hz;
     int measurements;
     double sem_ppm;
     /* The site in force when it was staged. A correction belongs to a receiver
@@ -530,60 +476,6 @@ struct srd_view {
  * actually succeeded, which is the difference between a marginal cell and a
  * strong one.
  */
-/* One cell a scan found, and enough about it to be worth listing. */
-/*
- * A walk along a band's channels, looking for a cell at each.
- *
- * It has to tune to every one of them -- see lte_scan.h for why -- so it is
- * slow enough that the reader watches it happen, which is why the results
- * accumulate in a list rather than being replaced, and why the list is what
- * gets picked from rather than a single winner being chosen for them. The GSM
- * scan hands back one ARFCN; this hands back everything it saw.
- */
-/* What a band scan is run for: a carrier to measure against, or to say whose
-   each cell is as well. */
-enum lte_scan_purpose {
-    LTE_SCAN_FOR_CARRIERS,
-    LTE_SCAN_FOR_OPERATORS
-};
-
-struct lte_band_scan {
-    int running;
-    int band;                   /* index into lte_band_at() */
-    int candidate;              /* how far along the order */
-    int total;
-    double step_started;
-    /* When the scan last ran. Calibration, and any other tab, holds it still
-       for as long as it is open. */
-    double last_ran;
-    int settled;                /* past the tuner's settling time */
-    struct lte_scan_looks looks;    /* what this one has said so far */
-    struct lte_found_cell found[LTE_SCAN_MAX_FOUND];
-    int found_count;
-    int selected;               /* the row the reader picked, -1 for none */
-    /*
-     * The confirmation pass, which runs once the sweep has walked the band:
-     * every entry above is revisited and asked again, and one that does not
-     * repeat its identity is dropped. `confirming` says the pass is under
-     * way, `confirm_index` which entry is being revisited, and
-     * `confirm_total` how many there were when it began, and any listed beside
-     * them since -- the list shortens as entries fail, so it cannot be
-     * recovered afterwards, and the caption needs it to say how far along the
-     * pass is.
-     */
-    int confirming;
-    int confirm_index;
-    int confirm_total;
-    int confirm_dropped;
-    /*
-     * The last pass, which asks whose each cell is (lte_whose_runtime.c), when
-     * that is the purpose.
-     */
-    enum lte_scan_purpose purpose;
-    int asking_whose;
-    int whose_index;
-};
-
 struct lte_view {
     int earfcn;                 /* 0 when the tuning is not on the raster */
     /* The decode itself: the cell, its measurements, the run's statistics and
@@ -594,17 +486,9 @@ struct lte_view {
        borrowing's own and sits on top of the view's (receiver_lease.h). */
     struct lte_sib1_session sib1;
     struct receiver_lease_token sib1_token;
-    uint32_t sib1_tuned_hz;     /* where the borrowing left the receiver */
     struct lte_sib1_work sib1_work;
     struct lte_narrow_run narrow;   /* a wide capture, for the narrow chain */
     struct lte_remainder remainder; /* a block without the cells read */
-    /* The identity a scripted run has already printed. The search finds the
-       same cell in every block, and a line each would bury the message. This
-       is the printer's business, not the decode's, so it stays here. */
-    int announced_pci;
-    /* And the carrier's other cells it has named, on this tuning. */
-    uint8_t announced_here[LTE_PCI_COUNT];
-    uint32_t announced_here_hz;
 
     /*
      * The receiver's tuning and rate before this view took them.
@@ -619,7 +503,9 @@ struct lte_view {
        cal_return_sample_rate the calibration overlay used to need. */
     struct receiver_lease_token lease_token;
 
-    struct lte_band_scan scan;
+    int band_index;             /* the band picked, into view_lte_bands() */
+    /* The walk along that band, and the list a reader picks a cell from. */
+    struct lte_scan_session scan;
 
     /* What the search saw on its way to the numbers, for the charts. */
     struct lte_trace trace;
@@ -630,12 +516,34 @@ struct lte_view {
 struct nr_view {
     struct receiver_lease_token lease_token;
     int band;                /* the number picked, 0 before anybody has */
-    struct nr_band_scan scan;
+    struct nr_scan_session scan;
     struct nr_watch watch;
     struct nr_look *look;    /* nr_runtime.c's, for the watch */
+    struct nr_look *scan_look;       /* and for a scan, while one runs */
+    uint64_t scan_began;     /* the stream's position when it started */
     double next_look;
     int elsewhere;           /* the receiver is not on the watched cell */
     int starved;             /* and it is, with no samples coming */
+};
+
+/* The WiFi view: the channel it listens to, what has been heard in this run,
+   and the walk along the channels. */
+struct wifi_listen;
+struct wifi_view {
+    struct receiver_lease_token lease_token;
+    int channel;             /* the one chosen, 0 before any was */
+    int channel_24, channel_5;      /* the last chosen in each band */
+    int on;                  /* and where the receiver was put, in a scan too */
+    int listening;
+    int elsewhere;           /* somebody moved the receiver */
+    int starved;             /* no samples come */
+    double last_samples;
+    size_t turn_pairs;       /* heard by the last update */
+    struct wifi_scan_session scan;
+    struct wifi_session *session;    /* made when it is first listened to */
+    struct wifi_listen *listen;
+    char problem[200];       /* why it is not listening, or empty */
+    char notice[240];        /* what came of the last save */
 };
 
 /*
@@ -701,26 +609,14 @@ struct scope_view {
 #define SURVEY_SCAN_HALF_SPAN_HZ 2000000.0  /* "scan this frequency" window */
 
 /*
- * Finding a reference and measuring it, for the browser's Auto button and
- * `--calibrate auto`. `struct startup_session` decides; this holds the
- * receiver it borrowed and the retune it is waiting for.
+ * Finding a reference and measuring it, for the Calibration tab and
+ * `--calibrate`. `struct startup_session` decides; this holds the receiver a
+ * search borrowed. A measurement the tab's Start began is under `cal`'s claim.
  */
 struct startup_view {
     struct startup_session session;
 
-    /* Which of the reachable LTE bands the fall-back would scan. An index
-       into view_lte_bands(), not a band number: the list is the receiver's
-       and a number that is not on it is not reachable. */
-    int band;
-
-    /* The receiver, while the measurement owns it. */
     struct receiver_lease_token lease_token;
-    /* Whether the machine's last retune request has been passed to the
-       receiver yet, and what it was -- so the adapter can report the tuning
-       back exactly once. */
-    uint32_t pending_hz;
-    uint32_t pending_rate_hz;
-    int retune_pending;
 };
 
 /*
@@ -759,7 +655,7 @@ struct survey_view {
     /* The setup changed while Calibration had the receiver, so what was under
        way starts over once it is closed. */
     int restart_due;
-    /* A drift re-check has the receiver between two sweeps of a watch. */
+    /* A drift re-check has had the receiver since the survey last tuned it. */
     int lent;
 
     int selected;               /* index into the session's peaks, -1 for none */
@@ -794,6 +690,7 @@ struct app {
     struct tetra_view tetra;
     struct lte_view lte;
     struct nr_view nr;
+    struct wifi_view wifi;
     struct fm_view fm;
     struct srd_view srd;
     struct settings_panel set;
@@ -820,6 +717,11 @@ struct app {
        included by a header every view reads. */
     struct device_session source;
     struct receiver_clock clock;
+    /* The GPS tab, an overlay as Settings is, and what it charts. */
+    struct gps_view {
+        int open;
+        struct gps_history history;
+    } gps;
     FILE *capture;
     int signals_ready;
     int receiver_mode;
@@ -909,5 +811,18 @@ struct app {
 
 
 };
+
+/* Whether a drift re-check has the receiver, for a few seconds at a time and
+   not because anybody asked. No block is anybody else's until it is back. */
+static inline int receiver_lent_to_recheck(const struct app *app) {
+    return app->cal.drift_phase != DRIFT_IDLE;
+}
+
+/* And when one takes it. Two views have to know that it was away: the survey
+   has a settle to time again, and the 5G one samples it must not use. */
+static inline void receiver_lend_to_recheck(struct app *app) {
+    app->survey.lent = 1;
+    app->nr.elsewhere = 1;
+}
 
 #endif

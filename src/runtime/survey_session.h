@@ -4,6 +4,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "core/hertz.h"
 #include "core/sdr_dsp.h"
 #include "core/signal_probe.h"
 #include "runtime/site_history.h"
@@ -273,7 +274,7 @@ struct survey_session {
 struct survey_session_event {
     /* Where the machine wants the receiver, or 0 for "stay put". The adapter
        tunes and, if it cannot, says so with survey_session_retune_failed(). */
-    uint32_t retune_hz;
+    hertz retune_hz;
     int release_receiver;   /* the sweep is over; the tuning is nobody's */
     int sweep_finished;
     int sweep_stopped;      /* it ended without reaching the last step */

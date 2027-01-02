@@ -32,8 +32,12 @@ int nr_scan_running(const struct app *a) {
 }
 
 /* The receiver, as far as this needs one. */
-int retune_receiver(struct app *a, uint32_t frequency, double ppm) {
+/* How long the tuner takes to move. */
+static double a_move_takes;
+
+int retune_receiver(struct app *a, hertz frequency, double ppm) {
     retunes++;
+    clock_now += a_move_takes;
     if (refuse) {
         snprintf(a->receiver_error, sizeof(a->receiver_error),
                  "the tuner said no");
@@ -44,7 +48,7 @@ int retune_receiver(struct app *a, uint32_t frequency, double ppm) {
     return 0;
 }
 
-int retune_receiver_at_rate(struct app *a, uint32_t frequency, uint32_t rate,
+int retune_receiver_at_rate(struct app *a, hertz frequency, uint32_t rate,
                             double ppm) {
     a->applied.sample_rate_hz = rate;
     return retune_receiver(a, frequency, ppm);
@@ -107,13 +111,25 @@ static int sweeps_on_file(const char *site, const char *antenna) {
                                                            : 0;
 }
 
+/* `main()` names a scratch directory for the files. Before it has, the one
+   found here is the configuration of whoever runs this. */
+static int scratch_is_named;
+
+static void forget_the_config(void) {
+    char path[512];
+
+    if (!scratch_is_named) {
+        fprintf(stderr, "a test began before the scratch directory\n");
+        exit(1);
+    }
+    if (config_path(path, sizeof(path)) == 0)
+        unlink(path);
+}
+
 /* SN1 at home on a whip, corrected by what it was calibrated to there; it has
    been calibrated on the roof too. */
 static void begin(void) {
-    char path[512];
-
-    if (config_path(path, sizeof(path)) == 0)
-        unlink(path);
+    forget_the_config();
     memset(&app, 0, sizeof(app));
     retunes = refuse = 0;
     app.receiver_mode = 1;
@@ -305,7 +321,7 @@ static void a_block(void) {
     block = survey_block_of(&app);
     block.spectrum = spectrum;
     survey_session_tick(&app.survey.session, &block, 1, clock_now, &event);
-    survey_obey(&app, &event, clock_now);
+    survey_obey(&app, &event);
 }
 
 /* Home on a whip, watching 88-108 MHz and part of the way across it. */
@@ -348,8 +364,8 @@ static void starts_again(const char *after) {
               "after %s it keeps %d blocks heard before\n", after,
               ss->blocks_folded);
     check_msg(app.applied.frequency_hz ==
-                  (uint32_t)survey_plan_step_centre(&ss->plan, 0),
-              "after %s the receiver is on %u\n", after,
+                  hertz_of(survey_plan_step_centre(&ss->plan, 0)),
+              "after %s the receiver is on %" PRIhertz "\n", after,
               app.applied.frequency_hz);
 }
 
@@ -380,7 +396,7 @@ static void test_a_sweep_under_way_starts_again(void) {
 /* One frame of the serve loop, with nothing new from the receiver. */
 static void a_frame(void) {
     clock_now += 0.001;
-    if (!app.cal.open)
+    if (!app.cal.open && !receiver_lent_to_recheck(&app))
         update_survey(&app, clock_now, 0);
 }
 
@@ -390,10 +406,10 @@ static void test_a_change_under_calibration_leaves_it_the_receiver(void) {
     struct survey_session *ss = &app.survey.session;
 
     begin_watching();
-    receiver_borrow_at(&app, &app.survey.lease_token,
+    receiver_borrow_at(&app, &app.survey.lease_token, NULL,
                        app.applied.frequency_hz, 0);
     app.cal.open = 1;
-    receiver_borrow_at(&app, &app.cal.lease_token, 957200000, 0);
+    receiver_borrow_at(&app, &app.cal.lease_token, NULL, 957200000, 0);
     listen_on("discone");
     check_int("the measurement keeps the receiver",
               (int)app.applied.frequency_hz, 957200000);
@@ -463,7 +479,7 @@ static void test_a_pass_under_way_is_given_up(void) {
         a_block();
     check_true("something to ask about",
                survey_session_confirm_changes(ss, clock_now, &event) > 1);
-    survey_obey(&app, &event, clock_now);
+    survey_obey(&app, &event);
     check_int("two claims on the receiver", receiver_lease_depth(&app.lease),
               2);
     listen_on("discone");
@@ -487,7 +503,7 @@ static void test_moving_during_a_drift_recheck(void) {
     app.cal.gsm_tune_hz = 957200000;
     app.cal.drift_health = CAL_HEALTH_GOOD;
     clock_now = 1000.0;
-    receiver_borrow_at(&app, &view, 1090000000, 0);
+    receiver_borrow_at(&app, &view, NULL, 1090000000, 0);
     update_drift_check(&app, 0);
     check_int("the re-check has the receiver",
               (int)app.applied.frequency_hz, 957200000);
@@ -540,7 +556,11 @@ static void it_waits_for(const char *walk) {
               "a re-check started during %s\n", walk);
 }
 
+static int walking_now;
+static int walking(const struct app *a) { (void)a; return walking_now; }
+
 static void test_a_recheck_waits_for_a_walk(void) {
+    struct receiver_lease_token walk = { 0 }, still = { 0 };
     struct survey_session *ss = &app.survey.session;
     struct survey_session_event event;
     int i;
@@ -548,18 +568,12 @@ static void test_a_recheck_waits_for_a_walk(void) {
     begin();
     clock_now = 1000.0;
     a_recheck_is_due();
-    app.bandscan.running = 1;
-    it_waits_for("a GSM scan");
-    app.bandscan.running = 0;
-    app.lte.scan.running = 1;
-    it_waits_for("an LTE scan");
-    app.lte.scan.running = 0;
-    app.fm.scan.running = 1;
-    it_waits_for("an FM scan");
-    app.fm.scan.running = 0;
-    app.nr.scan.phase = NR_SCAN_SWEEP;
-    it_waits_for("a 5G scan");
-    app.nr.scan.phase = NR_SCAN_IDLE;
+    /* Which scans say so is `check-scripted-runs`'s. */
+    receiver_borrow(&app, &walk, walking);
+    receiver_borrow(&app, &still, NULL);
+    walking_now = 1;
+    it_waits_for("a walk with another claim on it");
+    walking_now = 0;
     update_drift_check(&app, 0);
     check_int("and then starts", (int)app.applied.frequency_hz, 957200000);
 
@@ -582,10 +596,10 @@ static void test_a_recheck_waits_for_a_walk(void) {
         a_block();
     check_true("something to ask about",
                survey_session_confirm_changes(ss, clock_now, &event) > 0);
-    survey_obey(&app, &event, clock_now);
+    survey_obey(&app, &event);
     it_waits_for("a confirmation pass");
     survey_session_confirm_abandon(ss, &event);
-    survey_obey(&app, &event, clock_now);
+    survey_obey(&app, &event);
     survey_select(&app, 0, clock_now);
     it_waits_for("a measurement");
 }
@@ -598,7 +612,7 @@ static void test_a_recheck_between_two_sweeps_of_a_watch(void) {
     a_recheck_is_due();
     it_waits_for("a watch's sweep");
     finish_the_sweep();
-    first = (uint32_t)survey_plan_step_centre(&ss->plan, 0);
+    first = hertz_of(survey_plan_step_centre(&ss->plan, 0));
     update_drift_check(&app, 0);
     check_int("it runs between two", (int)app.applied.frequency_hz,
               957200000);
@@ -621,15 +635,31 @@ static void test_a_recheck_between_two_sweeps_of_a_watch(void) {
     check_int("and the watch goes on", ss->watching, 1);
 }
 
+/* A retune takes about as long as the settle, and a settle timed from before it
+   is over when the tuner arrives. The session says the same of itself: it is
+   told when the receiver got there. */
+static void test_a_settle_starts_when_the_tuner_is_there(void) {
+    struct survey_session *ss = &app.survey.session;
+    int step;
+
+    a_move_takes = 0.1;
+    begin_watching();
+    for (step = ss->step; ss->step == step;)
+        a_block();
+    check_close("a step of a sweep", ss->step_started_at, clock_now, 1e-9);
+    finish_the_sweep();
+    a_move_takes = 0.0;
+}
+
 int main(void) {
     char scratch[] = "/tmp/sdrprobe-survey-XXXXXX";
-    char path[600];
 
     if (!mkdtemp(scratch) || setenv("XDG_CONFIG_HOME", scratch, 1) != 0 ||
         chdir(scratch) != 0) {
         fprintf(stderr, "no scratch directory for the files\n");
         return 1;
     }
+    scratch_is_named = 1;
     test_the_history_moves_with_the_site();
     test_the_history_moves_with_the_antenna();
     test_the_correction_is_this_receivers();
@@ -647,9 +677,9 @@ int main(void) {
     test_a_correction_moving_starts_it_again();
     test_a_recheck_waits_for_a_walk();
     test_a_recheck_between_two_sweeps_of_a_watch();
+    test_a_settle_starts_when_the_tuner_is_there();
 
-    if (config_path(path, sizeof(path)) == 0)
-        unlink(path);
+    forget_the_config();
     unlink("surveys/history-SN1-home-whip.txt");
     unlink("surveys/history-SN1-roof-whip.txt");
     unlink("surveys/history-SN1-home-discone.txt");

@@ -13,11 +13,9 @@ link is a mirror of one operator's own screen, not a second product.
 Two ideas are worth a ticket on their own, independent of anything else
 OpenWebRX does:
 
-1. **A server-side send-rate cap for the waterfall/spectrum stream**, shaped
-   like `VIEWER_SESSION_STATE_INTERVAL_SECONDS`'s `viewer_update_due()` gate
-   (`src/server/viewer_session.h:69`, `src/server/viewer_session.c:340`) but for
-   `viewer_link_publish_waterfall_row()`/`_publish_spectrum()`
-   (`src/server/viewer_session.c:311-312`). OpenWebRX's `FftChain._updateParameters()`
+1. **A server-side send-rate cap for the waterfall/spectrum stream**, which
+   `viewer_schedule_due()` (`src/server/viewer_session.h`) sends with every
+   block where it holds the state streams to an interval. OpenWebRX's `FftChain._updateParameters()`
    (`csdr/chain/fft.py:75-85`) reaches the same end differently — it sizes
    the FFT's input block from `sample_rate / fft_fps` so the *generation*
    rate is capped, not just the send — but the send-side version is the one
@@ -128,7 +126,7 @@ concrete, adoptable ideas:
   `fft_fps=9`), so the FFT is *computed* at the target rate rather than
   computed every block and later dropped. sdrprobe currently computes and
   publishes the waterfall on every completed acquisition block
-  (`viewer_session.c:310-312`, ~15.3 rows/sec at 2 MS/s) with no cap at all —
+  (~15.3 rows/sec at 2 MS/s) with no cap at all —
   see the recommendation above.
 - **Compression**: an optional `FftAdpcm` stage delta-codes the FFT's dB
   bins (`fft_compression: "adpcm"`), applied uniformly for every subscriber
@@ -138,15 +136,15 @@ concrete, adoptable ideas:
   saves against sdrprobe's already-modest ~0.5 MB/s (ADR-0027's own figure).
 - **Wire framing**: both use a one-byte message-type prefix over raw binary
   WebSocket frames with no JSON envelope (OpenWebRX's `bytes([0x01]) + data`
-  in `owrx/connection.py`; sdrprobe's `VIEWER_MESSAGE_*` header in
-  `src/server/viewer_link.c`'s `publish_binary()`). No change indicated — this is
+  in `owrx/connection.py`; sdrprobe's type byte (`viewer_stream.h`) in
+  `src/server/viewer_message.c`'s `binary_message()`). No change indicated — this is
   independent confirmation the current wire shape is a reasonable one, not
   a novelty to reconsider.
 - **Backpressure**: OpenWebRX buffers up to 100 pending messages per client
   in a `Queue`, and closes the connection outright when that fills
   (`owrx/connection.py`'s `mp_send()`). sdrprobe's per-stream single
   overwriteable slot (`slot_ready_for_new_message()`,
-  `src/server/viewer_link.c:961`) just drops the stale row and keeps the client
+  `queue_message()` in `src/server/viewer_link.c`) just drops the stale row and keeps the client
   connected. For a LAN diagnostic tool where a dropped Viewer means someone
   has to notice and reopen a browser tab, sdrprobe's more forgiving choice
   reads as correct as-is; OpenWebRX's harsher policy makes more sense for a
@@ -163,8 +161,8 @@ configured decode frequencies when nobody is watching.
 
 sdrprobe's `frame_advance()` gates its own decode dispatch on the *active
 tab*: `update_adsb()`, `update_gsm_sch()`, `update_tetra()` and
-`update_srd()` each run only `if have_new && app->tab == TAB_DECODE &&
-app->decode == DECODE_*` (`src/runtime/frame_advance.c:33-47`). Tuned to an ADS-B
+`update_srd()` each run only on a new block and while their view is up
+(`decode_view_step()` in `src/runtime/decode_view.c`). Tuned to an ADS-B
 frequency but looking at the Scope tab, no Mode S message is parsed at all
 — the decode simply isn't running. Headless mode already covers the
 scripted case (`./sdrprobe headless --technology adsb --decode`), but the

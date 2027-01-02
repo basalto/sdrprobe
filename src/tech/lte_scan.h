@@ -1,6 +1,7 @@
 #ifndef LTE_SCAN_H
 #define LTE_SCAN_H
 
+#include "core/hertz.h"
 #include "tech/lte_dsp.h"
 #include "tech/lte_remove.h"
 #include "tech/lte_sib1_session.h"
@@ -247,7 +248,7 @@ static inline enum lte_whose lte_scan_whose(const struct lte_sib1_cell *cell,
  */
 struct lte_found_cell {
     unsigned int earfcn;
-    uint32_t frequency_hz;
+    hertz frequency_hz;
     int pci;
     float pss;
     float sss_margin;

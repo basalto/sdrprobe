@@ -1,9 +1,12 @@
+#include "core/hertz.h"
 #include "core/ppm.h"
 #include "runtime/options.h"
 #include "core/sdr_dsp.h"
 
 #include "tech/gsm_dsp.h"
 #include "tech/nr_scan.h"
+#include "tech/wifi_channel.h"
+#include "tech/wifi_phy.h"
 
 #include <arpa/inet.h>
 #include <errno.h>
@@ -36,8 +39,8 @@ void usage(const char *program) {
             "          [--gain max|auto|dB] [--ppm number]\n"
             "          [--file capture.bin] [--device index]\n"
             "          [--view scope|survey|fm|gsm|adsb|tetra|srd|lte|nr|\n"
-            "                  settings|calibration]\n"
-            "          [--record-seconds n] [--technology gsm|adsb|lte|fm|tetra|srd|raw]\n"
+            "                  wifi|settings|calibration|gps]\n"
+            "          [--record-seconds n] [--technology gsm|adsb|lte|fm|tetra|srd|wifi|raw]\n"
             "          [--debug-log FILE|-] [--survey-select n] [--fft points]\n"
             "          [--antenna name] [--site name]\n"
             "          [--arfcn 1-124] [--earfcn n] [--lte-scan band]\n"
@@ -98,6 +101,12 @@ void usage(const char *program) {
             "                    them at 30.72 for whose. Or a --file at one\n"
             "                    of those rates, with its --frequency and\n"
             "                    --sample-rate\n"
+            "  --wifi-scan 2.4|5 headless: listen to each WiFi channel of a\n"
+            "                    band and print the networks heard, without\n"
+            "                    their names or addresses. Needs a receiver\n"
+            "                    that samples at 20 MS/s, as --technology wifi\n"
+            "                    --decode does on the channel of --frequency\n"
+            "  --wifi-names      with either, print the names and addresses\n"
             "  --gsm-features    SCH decoder refinements to enable: any of\n"
             "                    filter,finecfo,trellis, or none (default all)\n"
             "  --dc-filter       spectrum/waterfall DC-spike removal\n"
@@ -170,7 +179,7 @@ int parse_u32(const char *text, uint32_t *value) {
     return 0;
 }
 
-int parse_frequency(const char *text, uint32_t *value) {
+int parse_frequency(const char *text, hertz *value) {
     char *end = NULL;
     double parsed;
     double multiplier = 1.0;
@@ -203,10 +212,10 @@ int parse_frequency(const char *text, uint32_t *value) {
         }
     }
     hz = parsed * multiplier;
-    if (!isfinite(hz) || hz < 1.0 || hz > UINT32_MAX ||
+    if (!isfinite(hz) || hz < 1.0 || hz > HERTZ_MAX ||
         fabs(hz - round(hz)) > 1e-6)
         return -1;
-    *value = (uint32_t)llround(hz);
+    *value = hertz_of(hz);
     return 0;
 }
 
@@ -278,11 +287,13 @@ int parse_view(const char *text, enum start_view *view) {
         { "adsb", START_VIEW_ADSB },
         { "lte", START_VIEW_LTE },
         { "nr", START_VIEW_NR },
+        { "wifi", START_VIEW_WIFI },
         { "fm", START_VIEW_FM },
         { "tetra", START_VIEW_TETRA },
         { "srd", START_VIEW_SRD },
         { "calibration", START_VIEW_CALIBRATION },
-        { "settings", START_VIEW_SETTINGS }
+        { "settings", START_VIEW_SETTINGS },
+        { "gps", START_VIEW_GPS }
     };
 
     if (!text)
@@ -347,6 +358,45 @@ static int flag_gone_with_window(const char *option) {
     for (size_t i = 0; i < sizeof(gone) / sizeof(gone[0]); i++)
         if (strcmp(option, gone[i]) == 0)
             return 1;
+    return 0;
+}
+
+/* Which run was asked for: one, or a refusal that names the second. */
+static int settle_run(struct options *options) {
+    const struct {
+        const char *name;
+        int asked;
+        enum scripted_run run;
+    } runs[] = {
+        { "--decode", options->decode, RUN_ACQUIRE },
+        { "--survey", options->survey_report, RUN_SURVEY },
+        { "--calibrate", options->calibrate != 0, RUN_CALIBRATE },
+        { "--lte-chain", options->lte_chain, RUN_LTE_CHAIN },
+        { "--lte-scan", options->lte_scan_band, RUN_LTE_SCAN },
+        { "--nr-scan", options->nr_scan_band, RUN_NR_SCAN },
+        { "--wifi-scan", options->wifi_scan, RUN_WIFI_SCAN }
+    };
+    const char *first = NULL;
+    size_t i;
+
+    for (i = 0; i < sizeof(runs) / sizeof(runs[0]); i++) {
+        if (!runs[i].asked)
+            continue;
+        if (options->command != COMMAND_HEADLESS) {
+            snprintf(options->refusal, sizeof(options->refusal),
+                     "%s prints what it finds and needs \"headless\" first",
+                     runs[i].name);
+            return -1;
+        }
+        if (first) {
+            snprintf(options->refusal, sizeof(options->refusal),
+                     "%s and %s are each a run of their own; ask for one",
+                     first, runs[i].name);
+            return -1;
+        }
+        first = runs[i].name;
+        options->run = runs[i].run;
+    }
     return 0;
 }
 
@@ -491,6 +541,18 @@ int parse_options(int argc, char **argv, struct options *options) {
                 parse_int(argv[++i], &options->nr_scan_band) < 0 ||
                 !nr_band_for_number(options->nr_scan_band))
                 return -1;
+        } else if (strcmp(option, "--wifi-scan") == 0) {
+            if (options->wifi_scan || i + 1 >= argc)
+                return -1;
+            i++;
+            if (!strcmp(argv[i], "2.4"))
+                options->wifi_scan = WIFI_BAND_24;
+            else if (!strcmp(argv[i], "5"))
+                options->wifi_scan = WIFI_BAND_5;
+            else
+                return -1;
+        } else if (strcmp(option, "--wifi-names") == 0) {
+            options->wifi_names = 1;
         } else if (strcmp(option, "--earfcn") == 0) {
             /* The range is every band the module knows, checked properly
                against the table in main(); this only refuses what could not
@@ -539,8 +601,8 @@ int parse_options(int argc, char **argv, struct options *options) {
 
             if (options->serve_bind_kind != SERVE_BIND_LOOPBACK ||
                 i + 1 >= argc) {
-                snprintf(options->serve_bind_error,
-                        sizeof(options->serve_bind_error),
+                snprintf(options->refusal,
+                        sizeof(options->refusal),
                         "--serve-bind needs a value (\"any\" or an IPv4 "
                         "address), and only once");
                 return -1;
@@ -554,8 +616,8 @@ int parse_options(int argc, char **argv, struct options *options) {
                 options->serve_bind_addr = ntohl(parsed.s_addr);
             } else {
                 /* neither "any" nor a parseable IPv4 address */
-                snprintf(options->serve_bind_error,
-                        sizeof(options->serve_bind_error),
+                snprintf(options->refusal,
+                        sizeof(options->refusal),
                         "--serve-bind \"%.90s\" is neither \"any\" nor a "
                         "parseable IPv4 address",
                         options->serve_bind_text);
@@ -574,8 +636,8 @@ int parse_options(int argc, char **argv, struct options *options) {
             size_t token_len;
 
             if (options->serve_token || i + 1 >= argc) {
-                snprintf(options->serve_bind_error,
-                        sizeof(options->serve_bind_error),
+                snprintf(options->refusal,
+                        sizeof(options->refusal),
                         "--serve-token needs a value, and only once");
                 return -1;
             }
@@ -584,8 +646,8 @@ int parse_options(int argc, char **argv, struct options *options) {
             if (token_len < 8 || token_len > 128) {
                 /* too short to be a secret, or too long for the fixed
                    buffers a printed URL uses */
-                snprintf(options->serve_bind_error,
-                        sizeof(options->serve_bind_error),
+                snprintf(options->refusal,
+                        sizeof(options->refusal),
                         "--serve-token must be 8-128 characters (got %zu)",
                         token_len);
                 return -1;
@@ -593,8 +655,8 @@ int parse_options(int argc, char **argv, struct options *options) {
             for (p = options->serve_token; *p; p++)
                 if (!((*p >= 'a' && *p <= 'z') || (*p >= 'A' && *p <= 'Z') ||
                       (*p >= '0' && *p <= '9') || *p == '-' || *p == '_')) {
-                    snprintf(options->serve_bind_error,
-                            sizeof(options->serve_bind_error),
+                    snprintf(options->refusal,
+                            sizeof(options->refusal),
                             "--serve-token may only contain letters, "
                             "digits, - or _ (found '%c')", *p);
                     return -1;
@@ -658,6 +720,7 @@ int parse_options(int argc, char **argv, struct options *options) {
                 strcmp(options->technology, "tetra") != 0 &&
                 strcmp(options->technology, "fm") != 0 &&
                 strcmp(options->technology, "srd") != 0 &&
+                strcmp(options->technology, "wifi") != 0 &&
                 strcmp(options->technology, "raw") != 0)
                 return -1;
         } else if (strcmp(option, "--survey-save") == 0) {
@@ -787,7 +850,7 @@ int parse_options(int argc, char **argv, struct options *options) {
      */
     if (options->serve && options->serve_bind_kind != SERVE_BIND_LOOPBACK &&
         !options->serve_token && !options->serve_allow_no_token) {
-        snprintf(options->serve_bind_error, sizeof(options->serve_bind_error),
+        snprintf(options->refusal, sizeof(options->refusal),
                 "--serve-bind beyond loopback requires --serve-token, or "
                 "--no-token to say explicitly that none is wanted "
                 "(ADR-0027's 2026-09-17 amendment)");
@@ -797,11 +860,13 @@ int parse_options(int argc, char **argv, struct options *options) {
        contradiction, not a preference between them -- refused rather
        than silently letting one win. */
     if (options->serve_token && options->serve_allow_no_token) {
-        snprintf(options->serve_bind_error, sizeof(options->serve_bind_error),
+        snprintf(options->refusal, sizeof(options->refusal),
                 "--serve-token and --no-token contradict each other");
         return -1;
     }
 
+    if (settle_run(options) < 0)
+        return -1;
     if (options->file_path && options->gain_seen)
         return -1;
     if (options->file_path && device_seen)
@@ -827,24 +892,6 @@ int parse_options(int argc, char **argv, struct options *options) {
     if ((options->lte_chain_band || options->lte_chain_seconds > 0.0) &&
         !options->lte_chain)
         return -1;
-    /* Its own run, like the calibration and the survey. */
-    if (options->lte_chain && (options->calibrate || options->survey_seen ||
-                               options->decode || options->lte_scan_band))
-        return -1;
-    /*
-     * Serving is its own run too, chosen over the same one-shot headless
-     * modes `lte_chain` and `calibrate` already refuse to share -- one
-     * process, one stdout, one thing to be doing. `--survey`
-     * (`survey_report`) is exactly that kind of one-shot run --
-     * `survey_report_run()` sweeps, prints and exits -- and stays refused
-     * here for the same reason.
-     * `--survey-range` is not in this list: the Survey tab sweeps it
-     * (`view_survey_enter()`).
-     */
-    if (options->serve && (options->calibrate || options->survey_report ||
-                           options->decode || options->lte_scan_band ||
-                           options->lte_chain))
-        return -1;
     /*
      * A calibration needs to know what to point at: an ARFCN for GSM, and for
      * LTE either an EARFCN or a band to find one in.
@@ -860,12 +907,6 @@ int parse_options(int argc, char **argv, struct options *options) {
         return -1;
     if (options->calibrate_seconds > 0.0 && !options->calibrate)
         return -1;
-    /* And it is a run of its own, not something to bolt onto a sweep or a
-       decode. */
-    if (options->calibrate &&
-        (options->survey_seen || options->decode || options->lte_scan_band))
-        return -1;
-
     /* Saving is saving a sweep, so there has to be one. */
     if (options->survey_save && !options->survey_report)
         return -1;
@@ -884,36 +925,18 @@ int parse_options(int argc, char **argv, struct options *options) {
         return -1;
     if (options->earfcn && options->arfcn)
         return -1;
-    /* Looping is a property of playback, and decoding needs to know which
-       decoder to run: --technology names it, and --arfcn implies GSM. */
+    /* Looping is a property of playback. */
     if (options->play_once && !options->file_path)
         return -1;
-    if (options->decode && !headless)
-        return -1;
-    /* A headless survey prints candidates; a headless decode prints messages.
-       Asking for both leaves two things interleaved on one stdout. */
-    if (options->survey_report && !headless)
-        return -1;
-    if (options->survey_report && options->decode)
-        return -1;
-    /* A scan walks the band and prints what it found; a decode prints
-       messages from one tuning. Asking for both interleaves two things on one
-       stdout, and the scan is retuning under the decode's feet besides. */
-    if (options->lte_scan_band && !headless)
-        return -1;
-    if (options->lte_scan_band && (options->decode || options->survey_report))
-        return -1;
-    /* And it needs a receiver: a capture holds one tuning. */
+    /* A band scan needs a receiver: a capture holds one tuning. */
     if (options->lte_scan_band && options->file_path)
         return -1;
     if (options->lte_scan_band && (options->earfcn || frequency_seen))
         return -1;
-    /* A run of its own too. A capture will do, being one tuning of the band. */
+    /* A capture will do for this one, being one tuning of the band. */
     if (options->nr_scan_band) {
-        if (!headless || options->decode || options->survey_report ||
-            options->lte_scan_band || options->lte_chain ||
-            options->calibrate || options->earfcn || options->arfcn ||
-            options->technology || options->record_seconds > 0.0)
+        if (options->earfcn || options->arfcn || options->technology ||
+            options->record_seconds > 0.0)
             return -1;
         /* It sets a receiver's tuning and rate itself. */
         if (!options->file_path && (frequency_seen || sample_rate_seen))
@@ -931,6 +954,40 @@ int parse_options(int argc, char **argv, struct options *options) {
             /* Asking again has to be of other samples. */
             options->play_once = 1;
         }
+    }
+    if (options->wifi_scan) {
+        /* It sets the tuning and the rate itself, and a capture has one. */
+        if (options->file_path || options->earfcn || options->arfcn ||
+            options->technology || options->record_seconds > 0.0 ||
+            frequency_seen || sample_rate_seen)
+            return -1;
+        options->technology = "wifi";
+    }
+    if (options->technology && strcmp(options->technology, "wifi") == 0) {
+        if (!sample_rate_seen)
+            options->sample_rate = WIFI_RATE_HZ;
+        if (options->decode) {
+            if (options->sample_rate != WIFI_RATE_HZ) {
+                snprintf(options->refusal, sizeof(options->refusal),
+                         "WiFi is decoded at 20 MS/s and at no other rate");
+                return -1;
+            }
+            if (frequency_seen && !options->file_path &&
+                !wifi_channel_of((double)options->frequency)) {
+                snprintf(options->refusal, sizeof(options->refusal),
+                         "%.3f MHz is not the middle of a WiFi channel",
+                         (double)options->frequency / 1e6);
+                return -1;
+            }
+            options->run = RUN_WIFI;
+        }
+    }
+    if (options->wifi_names && options->run != RUN_WIFI &&
+        options->run != RUN_WIFI_SCAN) {
+        snprintf(options->refusal, sizeof(options->refusal),
+                 "--wifi-names needs --wifi-scan or --technology wifi "
+                 "--decode");
+        return -1;
     }
     /* Sweeping a receiver needs to be told what to sweep -- the whole tuner
        takes four minutes and is nobody's intended default. A capture holds one

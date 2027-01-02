@@ -117,6 +117,17 @@ static struct receiver_runtime a_runtime(void) {
 }
 
 /* The ordinary case, so the failures below mean something. */
+/* Past 4295 MHz, where a frequency used to come round to another. */
+static void test_a_tuning_past_32_bits(void) {
+    struct receiver_runtime rt = a_runtime();
+
+    check_int("it tunes", receiver_runtime_tune(&rt, 5240000001u, 0), 0);
+    check_true("the device is asked for exactly that",
+               fake_backend_state()->frequency_hz == 5240000001u);
+    check_true("and that is what is applied",
+               applied.frequency_hz == 5240000001u);
+}
+
 static void test_a_tuning_that_takes(void) {
     struct receiver_runtime rt = a_runtime();
 
@@ -523,7 +534,7 @@ static void test_the_break_comes_before_the_change(void) {
     struct receiver_runtime rt = a_runtime();
     struct receiver_gain want = { 1, 300 };
     struct receiver_gain had = { 1, 100 };
-    uint32_t hz = fake_backend_state()->frequency_hz;
+    hertz hz = fake_backend_state()->frequency_hz;
     uint32_t rate = fake_backend_state()->sample_rate_hz;
 
     check_int("a retune", receiver_runtime_tune(&rt, 948400000, 0), 0);
@@ -620,6 +631,7 @@ static void test_refusals(void) {
 }
 
 int main(void) {
+    test_a_tuning_past_32_bits();
     test_a_tuning_that_takes();
     test_the_rate_takes_and_the_tuning_refuses();
     test_a_rate_that_refuses();

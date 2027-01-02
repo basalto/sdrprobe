@@ -4,6 +4,7 @@
 #include "core/sdr_dsp.h"
 #include "tech/gsm_bcch.h"
 #include "tech/gsm_session.h"
+#include "tech/scan_plan.h"
 
 /*
  * What the GSM screen says, as plain data -- no `Rectangle`, no `Color`
@@ -75,16 +76,8 @@ static inline const char *gsm_bcch_reading_name(enum gsm_bcch_reading r) {
  * The band's channels, as the Channel Power Scan draws them. `power` is dBFS
  * per ARFCN, `SCAN_SENTINEL_DBFS` meaning "not visited"; `bcch_confidence` is
  * the FCCH-tone detector's, which colours a channel green.
- *
- * GSM 900 downlink is ARFCN 1 to 124, and the bound is **mirrored** from
- * `scan_plan.h` rather than included: that header is `runtime/` and a model
- * may not reach up into it (ADR-0028). `gsm_view_model.c` -- which is in
- * `runtime/` and can see both -- asserts at compile time that the two still
- * agree, so a band that grew would stop the build rather than truncate a
- * chart.
  */
-#define GSM_VIEW_MODEL_LAST_ARFCN 124
-#define GSM_VIEW_MODEL_CHANNELS (GSM_VIEW_MODEL_LAST_ARFCN + 1)
+#define GSM_VIEW_MODEL_CHANNELS (SCAN_ARFCN_LAST + 1)
 
 struct gsm_view_model {
     /* Which channel is being inspected, and its carrier. 0 means none. */
@@ -130,7 +123,7 @@ struct gsm_view_model {
     float bcch_min_confidence;  /* from here up a channel is a broadcast one */
     /* What the scan came to, and what a click on it does. Empty while one is
        running and when nothing was measured. */
-    char scan_note[128];
+    char scan_note[160];
     /* Where channel 0 would be and how far apart they are, so that a
        frequency axis can be read in channels. */
     double channel_base_hz;

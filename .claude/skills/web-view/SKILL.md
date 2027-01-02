@@ -72,10 +72,11 @@ file runs: `viewer.js` is concatenated last and inserts it at
   the shared controls: `tunefield.js`, `record.js`, `signalmenu.js`,
   `scanchart.js`, `scopecharts.js` (`drawSeriesChart` and
   `drawPointsChart`: an analysis chart drawn through one of these answers the
-  pointer, one drawn by hand does not), `sound.js`. Look there before writing a
+  pointer, one drawn by hand does not), `chartswitch.js`, `sound.js`. Look there before writing a
   control; `escapeHtml` is in `format.js`. A drawing there takes plain data;
-  a shared control may also call `sendCommand`, and nothing else of the
-  shell's.
+  a shared control may also call `sendCommand`, and the chart switch
+  `subscribeToActiveView`, and nothing else of the shell's. The switch is
+  handed the stream names and reads none.
 - `web/views/` never opens a socket and never names a message type.
 - `web/viewer.js` owns everything that is not drawing: the socket, the
   reconnect, ADR-0027's generation rule, the registry, tab routing, the
@@ -163,11 +164,11 @@ The pattern, as FM did it:
   builder takes the two or three structs it is about; the suite then sets
   those rather than filling nine megabytes.
 - **`check-layers` will refuse a model that reaches up.** GSM's header
-  wanted `SCAN_ARFCN_LAST` from `runtime/scan_plan.h` and could not have
-  it. The idiom for that: mirror the constant in the
-  model, and have the builder -- which sees both -- assert at compile time
-  that they still agree, so a band that grew is a build error rather than a
-  truncated chart.
+  wanted `SCAN_ARFCN_LAST` while `scan_plan.h` was in `runtime/`. It knows
+  nothing of the program, so it was in the wrong layer: it is in `tech/` now.
+  Ask that first. Where a constant does belong above, mirror it in the model
+  and have the builder, which sees both, assert at compile time that they
+  agree.
 - **Anything the drawing *chose*** — which of several sentences, which
   emphasis, which mark — moves into the model as a value.
   **The test for this is "would a second implementation get it right?", and
@@ -225,11 +226,20 @@ months on a count of input call sites that was about other screens. Before
 accepting a stated blocker, check that the measurement behind it is about the
 thing in front of you.
 
-**A log the server keeps longer than it sends is grown in the page**, with
-`lib/log.js`: `logMerge()` lines the newest rows up with the ones kept, so a
-repeated message adds nothing. Select a row by the object and not its index,
-because each new row moves the others down one -- ADS-B's selection slid onto a
-different aircraft that way until 0.71.0.
+**A log is `createLog()`**, in `lib/log.js`: rows, marks down the waterfall by
+age, the picked row, and the rows the server has stopped sending. It picks the
+row and not its index, because each new row moves the others down one --
+ADS-B's slid onto a different aircraft until 0.71.0, and SRD's and TETRA's did
+until 0.95.2, because each had its own copy.
+
+**Text on its way to a table stays text.** Give `renderRows()` values or
+`cell(text, colour)`, never `<td>`: it escapes them, and it leaves the rows alone
+when nothing changed, so a view keeps no signature of its own. `setMarkup()` does
+the same for anything else. FM drew what a station sent as HTML until 0.95.2.
+
+**`check-page-contract` holds the page to the message**: every `s.field` a view
+reads is sent, and everything sent is read. A view that draws two messages has
+to give them different names.
 
 **A view model is built to a wire's budget.** ADS-B's message log is 48 rows
 because that is what the link can afford every block. Do not take that for how
@@ -263,21 +273,24 @@ the failure these exist for.
 
 ## The wire
 
-- **JSON state stream** (the usual case): add to `enum viewer_stream` and
-  `stream_names[]` in `viewer_link.c` (one table, matched by the subscribe
-  parser — do not add a hand-written branch), a `viewer_link_publish_*`,
-  and a call in `viewer_session.c` gated on `spectrum_updated`. **That gate
-  is load-bearing**: publishing every loop iteration measured at 234216
-  messages in 10 seconds, because publishing queues rather than sends.
-- **Binary array stream**: also a `enum viewer_message_type`, and `wire.js`.
-  If the array does not sit on the receiver's own frequency grid, use
-  `VIEWER_RANGE_HEADER_BYTES` and `publish_range_binary()` — it carries
-  `lower_hz`/`upper_hz` and both the survey sweep and the FM multiplex go
-  through it. **Two arrays ride one message** the way a spectrum carries
-  average-then-peak: `publish_binary()` takes `array_a` and `array_b`, and
-  the FM constellation sends i-then-q that way (one `bins`, two float runs).
-- **`stream_names[]` is matched by position.** A name added at the end while
-  its enum entry went in the middle subscribed to nothing, silently.
+- **A stream is a row in `VIEWER_STREAMS`** (`src/server/viewer_stream.h`): its
+  name, what paces it, how often, and its type byte, 0 for JSON. The enum, the
+  subscribe parser, the serve loop and `link_health` all read the rows, so there
+  is nothing to add to `viewer_link.c`.
+- **What it says is a case in `viewer_message.c`**: in `chart_of()` for an
+  array (`one()`, `two()` for i then q, `across()` for one that is not on the
+  receiver's own grid and so carries its range), or a function of `json_*()`
+  calls for JSON. `check-viewer-message` fails for a row with nothing behind it.
+  A view model of its own is a pointer in `struct viewer_models`, set in
+  `viewer_session.c`, where it is also built.
+- **A list that can be long ends with `json_keep()`**, which takes out the row
+  that did not fit. Anything else that is too long is not sent, and stderr and
+  the debug log say so once.
+- **Every string goes through `json_string()`.** Dozens of fields did not until
+  2027-01-01, on the strength of who wrote them.
+- **Publishing queues and does not send**, so a publish outside the loop over
+  `viewer_schedule_due()` spins the serve loop: 234216 messages in 10 seconds.
+  `make bench-serve` is what shows one.
 - **Sound is the one stream that is not a State update** (ADR-0027, 2026-12-27).
   `fm_sound` has a queue per listener, is never replaced, and is dropped whole
   on a retune or when full. Do not reach for it for anything a newer message
@@ -297,31 +310,26 @@ the failure these exist for.
   carries 2N"; the FM charts hit exactly that. `run_stats()` also skips a
   text message with no `timestamp_ms` — `command_result`, the reply to the
   `--send` line — rather than aging against a key it does not have.
-- **A measurement chart does not have to pace on data.** The FM analysis
-  charts are arrays but paced **on time** at a 4 Hz heartbeat
-  (`viewer_stream_pacing()` → `VIEWER_PACED_ON_TIME`, a `*_published_at` local
-  and `VIEWER_SESSION_CHART_INTERVAL_SECONDS`), because a human reading a
-  chart does not need 15 Hz and the audio spectrum recomputes only that often.
-  An on-time publish fires on passes with no new block, so its view model
-  must **persist across loop iterations** (declared before the `while`, zeroed
-  once, rebuilt in the on-data block) rather than being a loop-body local the
-  on-data block alone fills — else it reads garbage on a no-block pass. The
-  pacing table change makes `check-viewer-session`'s on-time count move, which
-  is the check forcing you to say the stream joined that family.
-- **A view can swap its own stream set.** `streams` can be a mutable array the
-  view rewrites on an internal toggle, calling viewer.js's
-  `subscribeToActiveView()` after. FM's "Show charts" does this: the signal
-  view subscribes the waterfall, the charts view subscribes the three analysis
-  streams and **drops the waterfall** (hidden then, and the page's largest
-  stream), so the swap is close to throughput-neutral and the charts cost
-  nothing while the signal view is up. Mutate the array in place — the
-  registry holds that reference.
+- **An analysis chart is paced on time**, `VIEWER_CHART_SECONDS`, because
+  nobody reads one at 15 Hz. It goes out on passes with no block, so its view
+  model outlives the pass that filled it: they are all static in
+  `viewer_session_run()`. `check-viewer-session` counts each family, so a stream
+  added has to be put in one.
+- **The switch between a view's waterfall and its charts is
+  `createChartSwitch()`**, `lib/chartswitch.js`. A view gives its two lists of
+  streams and what is its own to show; the switch hides one and shows the
+  other, and asks the server for the new list, so the waterfall, the page's
+  largest stream, is not sent while it is hidden. A view reads `.on`, and its
+  `streams` is the switch's array, which is changed in place because the shell
+  holds it.
 - **Every decode view now has its analysis charts**, each the FM pattern
   repeated: FM (6), TETRA (2), SRD (2), ADS-B (4), GSM (4), LTE (5), 5G (5).
-  Four things recurred and are worth knowing before porting another:
-  - **Clear a chart when what it is of changes.** Nothing is published while
-    there is nothing measured, so 5G's charts of one cell stayed up under the
-    next one's name until the page was told there was no measurement.
+  Three things recurred and are worth knowing before porting another:
+  - **Clear a chart when what it is of changes**: tell the switch, with
+    `.of(...)`. Nothing is published while there is nothing measured, so a chart
+    of one cell stays up under the next one's name. It takes the server too: a
+    view model that still holds the old arrays sends them again within a quarter
+    of a second.
   - **The chart data is usually computed already, sometimes behind a gate.**
     TETRA's and SRD's and ADS-B's arrays are filled by the decode every block;
     FM's audio spectrum, FM's timing, and **LTE's whole trace** were gated on
@@ -329,22 +337,29 @@ the failure these exist for.
     silent hole `fm_spectrum` had. Drop the gate (the cost is small and a
     computation should not answer to who is drawing); do not leave it and
     wonder why the browser chart is empty.
-  - **A constellation is two arrays, `publish_binary(a, b)`** — i/x then q/y,
+  - **A constellation is two arrays, `two(a, b, count, most)`** — i/x then q/y,
     the spectrum's average/peak layout. Everything else is one array. Carry
     the points already projected (GSM onto the unit
     circle; ADS-B's bit-decision y centred on the expected amplitude), so the
     browser only plots.
-  - **The link_health buffer is sized by the stream count.** Twenty-four chart
-    streams took it past the old 1280 bytes and the list truncated silently;
-    `check-viewer-link` walks every name and caught it. It is 4096 now.
-  - **One caveat that is faithful, not a bug:** LTE's PSS-correlation chart
-    is empty on a latched capture, because the session skips the full PSS
-    search once it has a cell. It fills during acquisition.
-- **A decode view is not a tab.** `view <name>` for one is a `set_decode()`
-  *then* a `set_tab()`, in that order — switching the tab first enters
-  whichever decode kind is already recorded and leaves it again on the way
-  past, retuning twice. Add the name to `viewer_screens[]` in
-  `viewer_command.c` and to `enum viewer_screen`.
+- **A new decode view is a row in `views[]`**, in `src/runtime/decode_view.c`:
+  what it does when shown, when left, and while it is up. Give it its name in
+  `decode_screens[]` (`receiver_view_model.c`), and the same name in
+  `viewer_screens[]` and `enum viewer_screen`. `show_decode()` is how one is
+  opened.
+- **A tab that is not always there** is hidden by the shell from a field of
+  `receiver_state`, as GPS is, and stands last in `VIEWS` so that no other tab's
+  digit moves. A state no capture has is planted: `scripts/gps_planted.mjs`.
+- **A list that is built again while a reader clicks it** loses the click: the row
+  pressed is gone before the release. `web/views/wifi.js` remembers the row from
+  `mousedown`, and `check-web-layout` redraws between the two.
+- **What strangers send can be markup.** Plant a name that runs if it is taken for
+  some, and look for what it would have set: `scripts/wifi_planted.mjs`.
+- **A view that hears several blocks in a pass** has to say so to the loop watch
+  (`app->wifi.turn_pairs`), or every good pass is logged as a slow one.
+- **A stream a page must ask for** is added to the view's own `streams` and
+  `subscribeToActiveView()` called, as the chart switch and the receiver
+  position do. The server then needs no switch.
 - `receiver_state` carries one **`screen` name**, which is the view's own
   `id`; `viewForState()` matches on it. It used to carry `tab` and `decode`
   as integers, which is what drew the survey's marks swapped
@@ -354,7 +369,7 @@ the failure these exist for.
   check. Adding a stream means adding the name in three places; the suite
   fails by name until you do, which is how GSM's was caught.
 
-`link_health` names **every** stream, walked from `stream_names[]`, and the
+`link_health` names **every** stream, walked from the stream table, and the
 footer shows whichever the page is subscribed to plus any that has dropped.
 
 **Do not read a fresh stream's counts off a screenshot.** `link_health`
@@ -401,7 +416,7 @@ states. `visible_seconds` is `canvas.height * SAMPLE_BLOCK_PAIRS /
 sample_rate` (one waterfall row is one block), and `fitCanvas` uses CSS-pixel
 backing stores, so `canvas.height` equals the measured CSS height and the
 age-to-pixel map needs no dpr term. **Split the build from the move**: rebuild
-the pill DOM only on a content or selection change (the click-survival gate),
+the pill DOM only on a content or selection change (`setMarkup()` does),
 and reposition the existing pills (`style.top`) every waterfall row --
 touching the DOM every row would destroy a pill mid-click. Marks far apart in
 time separate cleanly; ones close in time overlap.
@@ -411,8 +426,8 @@ GSM's `select arfcn`, LTE's `select cell` and the survey's `select candidate`
 retune or re-inspect the receiver, which is shared state, so they go to the
 server (`viewer_command.h`'s `select`). SRD's, ADS-B's and TETRA's selections
 are *reader's cursors* -- they only highlight a mark
-and a row, touching nothing on the air -- so they stay in the browser: a
-`selectLog(i)` that flips a local index and re-renders. Do not send a command
+and a row, touching nothing on the air -- so they stay in the browser, in
+`createLog()`. Do not send a command
 for a cursor, and do not keep receiver state in the browser; which side a
 selection lives on is decided by whether anyone else can observe it. (GSM is
 the one whose log-like click *is* a retune -- `select arfcn` inspects a
@@ -424,11 +439,9 @@ the session stops *both* walks on, because a view's Stop button should not
 have to know which scan is running. A scan refused (no receiver, no band) is
 reported with its reason.
 
-**`renderRows(tbody, rows, rowStyle)` takes an optional per-row style.** Pass
-a `(i) => '<style>'` to highlight the selected row (SRD's frame log), rather
-than each view re-implementing the `<tr>` map. The click handler is still one
-delegated `onclick` on the tbody, gated by a content+selection signature so
-the row survives the click (the FM Band II race, one table over).
+**`renderRows(tbody, rows, rowStyle)` takes an optional per-row style**:
+`(i) => '<style>'`, with `PICKED_ROW` for the selected one. The click handler is
+one delegated `onclick` on the tbody, and finds the row by `sectionRowIndex`.
 
 ## How a view divides its height
 
@@ -451,6 +464,7 @@ more than half:
 | tetra | waterfall `3`, identity log `1` | waterfall 484 |
 | srd | waterfall `2`, frame log `2` | even |
 | nr | waterfall `3`, cell list `2` | waterfall 320 |
+| wifi | the lists, then the log; no waterfall | lists and log |
 
 TETRA's log is one row per *identity*, not per burst -- a base station has
 one -- so it is the chart that needs the room there, the opposite of ADS-B.

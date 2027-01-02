@@ -25,107 +25,44 @@ const SrdView = (function () {
         count: document.getElementById('srd-count'),
       };
       els.wfCtx = els.wf.getContext('2d');
-      els.charts.onclick = () => showCharts(!charting);
+      els.charts.onclick = () => analysis.flip();
       els.record = createRecordButton(document.getElementById('srd-record'),
         () => 'srd record '
           + document.getElementById('srd-seconds').value.trim(), 'Record');
       els.autosave = document.getElementById('srd-autosave');
       els.autosave.onclick = () => sendCommand('srd autosave '
         + (autoSaving ? 'off' : 'on'));
-      // Click a frame to select it -- the window's own marker click, which
-      // sets `selected_log` and highlights that transmission on the waterfall
-      // and in the table. It picks nothing on the receiver (an SRD selection
-      // is a reader's cursor, not a retune), so unlike GSM/LTE's `select` it
-      // stays in the browser rather than travelling as a command. One handler
-      // on the tbody, and the rows rebuild only when they change (below), so a
-      // click lands on a row that is still there rather than mid-rebuild.
-      els.rows.onclick = (ev) => {
-        const tr = ev.target.closest('tr');
-        if (!tr) return;
-        const i = Array.prototype.indexOf.call(els.rows.children, tr);
-        if (i < 0) return;
-        selectLog(i);
-        // The window's row click: select it, and go where it was heard.
-        if (live && selectedLog === i)
-          sendCommand('srd tune ' + Math.round(lastLog[i].hz));
-      };
-      // The same selection from the waterfall: a click on a transmission's
-      // pill. The marker carries its own log index, since the pills are laid
-      // out by frequency and not in log order.
-      els.markers.onclick = (ev) => {
-        const pill = ev.target.closest('[data-i]');
-        if (!pill) return;
-        const i = parseInt(pill.dataset.i, 10);
-        if (i >= 0) selectLog(i);
-      };
     }
     return els;
   }
 
-  // The selected transmission -- the window's `selected_log`, kept here
-  // because it is a per-viewer cursor. -1 is none.
-  let selectedLog = -1;
   let live = false;          // whether there is a receiver to move
-  // The log the last srd_state carried, kept so a click can re-highlight the
-  // rows and the marks without waiting for the next state.
-  let lastLog = [];
-
-  function selectLog(i) {
-    selectedLog = (i === selectedLog) ? -1 : i;
-    renderLog();
-    renderMarkers();
-  }
 
   const TRACE = '#5adcc8';
   const BAR = '#a9c5d6';
-  let charting = false;
   let tuneField = null;
-  // The received span, from the last receiver_state -- the transmission marks
-  // are positioned against it.
-  let lastLowerHz = 0, lastUpperHz = 0;
-  // Signatures of what the rows and the marks currently show, so each rebuilds
-  // only when it changes rather than on every srd_state -- which is what keeps
-  // a click landing on an element that is still there (the FM Band II lesson).
-  let rowSig = null, markerSig = null;
-  // The session's relative clock at the last srd_state, and the wall time this
-  // page read it -- so a marker's age can advance smoothly between states
-  // (`now()` below) and scroll each pill down the waterfall the way the window
-  // does, rather than pinning them all at the top where same-frequency
-  // transmissions pile up and only the last is clickable.
-  let lastNowSeconds = 0, lastNowStamp = 0;
-  // One waterfall row is one sample block; its duration sets how fast the marks
-  // scroll. SAMPLE_BLOCK_PAIRS is the program's block, in pairs.
-  const SRD_BLOCK_PAIRS = 131072;
-  function now() {
-    return lastNowSeconds + (performance.now() - lastNowStamp) / 1000;
-  }
-  // The stream set, swapped on the toggle: the charts view wants the two
-  // analysis streams and not the waterfall (hidden then). srd_state is in
-  // both, so the frame table is always fed. Mutated in place.
-  const SIGNAL_STREAMS = ['srd_state', 'waterfall'];
-  const CHART_STREAMS = ['srd_state', 'srd_envelope', 'srd_chips'];
-  const streams = SIGNAL_STREAMS.slice();
 
-  function showCharts(on) {
-    const e = elements();
-    charting = on;
-    e.wfWrap.hidden = on;
-    e.wfWrap.style.display = on ? 'none' : 'flex';
-    e.grid.hidden = !on;
-    e.grid.style.display = on ? 'grid' : 'none';
-    // The Parameters panel belongs to the charts arrangement, beside the log.
-    e.params.hidden = !on;
-    e.params.style.display = on ? 'block' : 'none';
-    e.charts.textContent = on ? 'Show waterfall' : 'Show charts';
-    const want = on ? CHART_STREAMS : SIGNAL_STREAMS;
-    streams.length = 0;
-    for (const s of want) streams.push(s);
-    if (typeof subscribeToActiveView === 'function') subscribeToActiveView();
-    resizeCanvases();
-    // The marks belong to the waterfall, so they clear with the charts and
-    // come back with the signal view.
-    renderMarkers();
-  }
+  const analysis = createChartSwitch({
+    signal: ['srd_state', 'waterfall'],
+    charts: ['srd_state', 'srd_envelope', 'srd_chips'],
+    els() {
+      const e = elements();
+      return { button: e.charts, signal: e.wfWrap, grid: e.grid };
+    },
+    changed(on) {
+      // The Parameters panel stands beside the log while the charts are up.
+      const { params } = elements();
+      params.hidden = !on;
+      params.style.display = on ? 'block' : 'none';
+      resizeCanvases();
+      // The marks belong to the waterfall, so they go with it.
+      log.drawMarks();
+    },
+    clear() {
+      drawEnvelope([]);
+      drawChips([]);
+    },
+  });
 
   function resizeCanvases() {
     const e = elements();
@@ -138,7 +75,7 @@ const SrdView = (function () {
       fitCanvas(g.c, b.width, b.height);
     }
     // The canvas height changed, so the age-to-pixel mapping did too.
-    positionMarkers();
+    log.position();
   }
 
   // The demodulated envelope (the work rate): a flat line is no signal, a
@@ -178,14 +115,13 @@ const SrdView = (function () {
 
   function renderAxis(state) {
     const { axis } = elements();
-    lastLowerHz = state.center_hz - state.sample_rate_hz / 2;
-    lastUpperHz = state.center_hz + state.sample_rate_hz / 2;
-    chart.setCaption(axis, (lastLowerHz / 1e6).toFixed(3) + ' - '
-      + (lastUpperHz / 1e6).toFixed(3) + ' MHz   (newest at top)');
+    const half = state.sample_rate_hz / 2;
+    chart.setCaption(axis, ((state.center_hz - half) / 1e6).toFixed(3) + ' - '
+      + ((state.center_hz + half) / 1e6).toFixed(3) + ' MHz   (newest at top)');
     chart.onReceiver(state);
     // The span moved, so the transmission marks move with it without waiting
     // for the next srd_state.
-    renderMarkers();
+    log.position();
   }
 
   let autoSaving = false;
@@ -231,50 +167,8 @@ const SrdView = (function () {
     document.getElementById('srd-home').style.display =
       s.readiness === 'receiver-elsewhere' ? '' : 'none';
     renderParams(s);
-    lastLog = s.log || [];
-    e.count.textContent = lastLog.length;
-    // The clock the marks age against, re-based each state so `now()` advances
-    // smoothly between them.
-    if (s.now_seconds !== undefined) {
-      lastNowSeconds = s.now_seconds;
-      lastNowStamp = performance.now();
-    }
-    // A selection past the end of a log that shrank is no selection.
-    if (selectedLog >= lastLog.length) selectedLog = -1;
-    renderLog();
-    renderMarkers();
-  }
-
-  // The frame table, rebuilt only when the log or the selection changes, so a
-  // click lands on a row that is still there. The selected row is highlighted
-  // the way the window highlights its selected marker.
-  function renderLog() {
-    const e = elements();
-    const sig = selectedLog + '|' + lastLog.map((f) =>
-      Math.round(f.hz) + ':' + f.at.toFixed(1) + ':' + f.kind).join('|');
-    if (sig === rowSig) return;
-    rowSig = sig;
-    renderRows(e.rows, lastLog.map((f, i) => [
-      '<td style="color:' + ROW_LABEL + '">' + f.at.toFixed(1) + 's</td>',
-      // The absolute frequency the row was heard at, fixed when it was
-      // written -- not the current tuning plus an offset, which would drag
-      // the whole history along on the next retune.
-      '<td style="color:' + ROW_VALUE + '">'
-        + (f.hz / 1e6).toFixed(4) + '</td>',
-      '<td style="color:' + (KIND_COLOR[f.kind] || ROW_LABEL) + '">'
-        + f.kind + '</td>',
-      '<td style="color:' + ROW_LABEL + '">' + f.modulation + '</td>',
-      // What the frame *proves* the device is. `unknown` for everything a
-      // decode does not establish, which is most of this band.
-      '<td style="color:' + ROW_LABEL + '">' + f.device + '</td>',
-      // And what the row says about itself -- chosen by the server, in the
-      // same words the window's table uses. This column used to compose its
-      // own sentence out of the bit count and the violations, so the two
-      // readers said different things about the same frame.
-      '<td style="color:' + ROW_VALUE + '">' + f.detail + '</td>',
-      '<td style="color:' + ROW_LABEL + '">' + f.bytes + '</td>',
-    ]), (i) => 'cursor:pointer'
-      + (i === selectedLog ? ';background:#1b3a2e' : ''));
+    log.update(s.log || [], s.now_seconds);
+    e.count.textContent = log.length();
   }
 
   /* The window's marker colours (srd_markers_build), by the frame kind and the
@@ -286,76 +180,39 @@ const SrdView = (function () {
     return '#64e696';                              /* 100,230,150 */
   }
 
-  // The transmission marks: one pill per logged frame at the frequency it was
-  // heard (the x), and at its age down the waterfall (the y) -- the window's
-  // own marks, as HTML over the canvas so the scrolling picture never erases
-  // them, and clickable so a reader can select a transmission from the
-  // waterfall.
-  //
-  // Two steps, deliberately split. `renderMarkers()` rebuilds the pill DOM,
-  // but only when the log, the selection or the span changes -- so a click
-  // lands on a pill that is still there rather than one destroyed mid-rebuild
-  // (the FM Band II race). `positionMarkers()` then moves the existing pills
-  // down every waterfall row without touching the DOM, which is what lets them
-  // scroll like the window's while staying clickable. The x (frequency) is set
-  // at build time; only the y (age) changes between builds.
-  function renderMarkers() {
-    const e = elements();
-    if (charting) { e.markers.innerHTML = ''; markerSig = null; return; }
-    // Rebuilt only when the transmissions or the selection change -- the
-    // frequency (x) is placed through the chart in positionMarkers now, so a
-    // zoom moves the pills without a rebuild and the span no longer enters the
-    // signature.
-    const sig = selectedLog + '|' + lastLog.map((f) =>
-      Math.round(f.hz) + ':' + f.kind).join('|');
-    if (sig !== markerSig) {
-      markerSig = sig;
-      e.markers.innerHTML = lastLog.map((f, i) => {
-        const sel = i === selectedLog;
-        const col = markerColor(f);
-        // Just the mark, no label: a small square coloured by kind, filled
-        // when selected and a translucent outline otherwise, the frame's text
-        // its hover title -- so a busy band is a column of dots, not a stack of
-        // overlapping words. x and y are set in positionMarkers.
-        const label = f.marker || f.kind || 'SRD';
-        return '<div data-i="' + i + '" id="srd-mark-' + i
-          + '" title="' + escapeHtml(label) + '" style="position:absolute;left:0;'
-          + 'transform:translate(-50%,-50%);width:9px;height:9px;'
-          + 'border:1px solid ' + col + ';border-radius:2px;background:'
-          + (sel ? col : 'rgba(10,15,22,0.55)')
-          + ';cursor:pointer;pointer-events:auto"></div>';
-      }).join('');
-    }
-    positionMarkers();
-  }
-
-  // Move each pill to its frequency (x, through the chart so a zoom shifts it
-  // and a transmission panned out of view is hidden) and its age (y, down the
-  // plot). The waterfall now reserves a frequency strip, so the age maps across
-  // the plot's share of the canvas height. Older than the plot holds, or from
-  // the future, is hidden rather than clamped where it would lie.
-  function positionMarkers() {
-    const e = elements();
-    if (charting) return;
-    const sampleRate = lastUpperHz - lastLowerHz;
-    const cssH = measure(e.wf).height;
-    if (sampleRate <= 0 || cssH <= 0 || e.wf.height <= 0) return;
-    const pf = chart.plotHeightFraction();
-    const visibleSeconds = e.wf.height * pf * (SRD_BLOCK_PAIRS / sampleRate);
-    const t = now();
-    for (const pill of e.markers.children) {
-      const f = lastLog[+pill.dataset.i];
-      const left = f ? chart.markerPercent(f.hz) : null;
-      const frac = f ? (t - f.at) / visibleSeconds : -1;
-      if (left === null || frac < 0 || frac > 1) {
-        pill.style.display = 'none';
-        continue;
-      }
-      pill.style.display = '';
-      pill.style.left = left + '%';
-      pill.style.top = (frac * cssH * pf).toFixed(1) + 'px';
-    }
-  }
+  // The frames heard, and a mark for each at the frequency it was heard. Its
+  // text is the mark's title and not a label: a busy band is a column of dots
+  // and not a stack of words over each other.
+  const log = createLog({
+    rows: () => elements().rows,
+    markers: () => elements().markers,
+    hidden: () => analysis.on,
+    chart,
+    same: (a, b) => a.at === b.at && a.hz === b.hz && a.kind === b.kind
+      && a.bytes === b.bytes && a.detail === b.detail,
+    time: (f) => f.at,
+    cells: (f) => [
+      cell(f.at.toFixed(1) + 's', ROW_LABEL),
+      // The absolute frequency the row was heard at, fixed when it was
+      // written -- not the current tuning plus an offset, which would drag
+      // the whole history along on the next retune.
+      cell((f.hz / 1e6).toFixed(4), ROW_VALUE),
+      cell(f.kind, KIND_COLOR[f.kind] || ROW_LABEL),
+      cell(f.modulation, ROW_LABEL),
+      // What the frame *proves* the device is. `unknown` for everything a
+      // decode does not establish, which is most of this band.
+      cell(f.device, ROW_LABEL),
+      // And what the row says about itself, in the server's words.
+      cell(f.detail, ROW_VALUE),
+      cell(f.bytes, ROW_LABEL),
+    ],
+    mark: (f) => ({ hz: f.hz, color: markerColor(f),
+                    title: f.marker || f.kind || 'SRD' }),
+    // The row's click also goes where it was heard.
+    picked: (f) => {
+      if (live) sendCommand('srd tune ' + Math.round(f.hz));
+    },
+  });
 
   // The Parameters panel of the window's "Show charts" arrangement
   // (draw_identity), row for row: the modulation (a constant "OOK (ASK)" on the
@@ -366,8 +223,7 @@ const SrdView = (function () {
   function renderParams(s) {
     const e = elements();
     if (!s.have_parameters) {
-      e.paramsBody.innerHTML = '<tr><td style="color:' + ROW_LABEL
-        + '">no transmissions heard yet</td></tr>';
+      renderRows(e.paramsBody, [[cell('no transmissions heard yet', ROW_LABEL)]]);
       return;
     }
     const fmt = (v, d) => (v >= 0 ? '+' : '') + v.toFixed(d);
@@ -380,19 +236,18 @@ const SrdView = (function () {
         + fmt(s.over_floor_db, 1) + ' dB)', PARAM_VALUE],
       ['framing', '6x750us sync, 80b/24b', HEAD_COLOR],
     ];
-    e.paramsBody.innerHTML = rows.map(([l, v, c]) =>
-      '<tr><td style="color:' + ROW_LABEL + ';padding-right:14px">' + l
-      + '</td><td style="color:' + c + '">' + escapeHtml(v) + '</td></tr>')
-      .join('');
+    renderRows(e.paramsBody, rows.map(([l, v, c]) =>
+      [cell(l, ROW_LABEL, { style: 'padding-right:14px;' }), cell(v, c)]));
   }
 
   return {
     id: 'srd',
     label: 'SRD',
-    streams: streams,
+    streams: analysis.streams,
     resize: resizeCanvases,
     mounted() {
       const e = elements();
+      log.mounted();
       tuneField = createTuneField({
         input: document.getElementById('srd-freq'),
         button: document.getElementById('srd-tune'),
@@ -404,11 +259,11 @@ const SrdView = (function () {
         wfCanvas: e.wf,
         isActive: () => {
           const p = document.getElementById('panel-srd');
-          if (!p || p.hidden || charting) return false;
+          if (!p || p.hidden || analysis.on) return false;
           const a = document.activeElement;
           return !(a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA'));
         },
-        onRedraw: positionMarkers,
+        onRedraw: log.position,
       });
     },
     // An even split: a press produces a handful of frames rather than the
@@ -482,11 +337,11 @@ const SrdView = (function () {
         // A new row is one row's worth of time passing, so the marks step
         // down with it -- positioning only, never a rebuild, so a click in
         // flight survives.
-        if (!charting) chart.renderRow(msg.row, msg.at);
+        if (!analysis.on) chart.renderRow(msg.row, msg.at);
       } else if (msg.kind === 'srd_envelope') {
-        if (charting) drawEnvelope(msg.envelope);
+        if (analysis.on) drawEnvelope(msg.envelope);
       } else if (msg.kind === 'srd_chips') {
-        if (charting) drawChips(msg.chips);
+        if (analysis.on) drawChips(msg.chips);
       } else if (msg.kind === 'state') {
         if (msg.state.type === 'srd_state') renderState(msg.state);
         else if (msg.state.type === 'receiver_state') {

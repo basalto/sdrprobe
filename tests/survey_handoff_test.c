@@ -2,6 +2,7 @@
 
 #include "check.h"
 
+#include "core/survey_bands.h"
 #include "runtime/app.h"
 #include "runtime/runtime.h"
 
@@ -27,8 +28,10 @@ static void note(const char *what, double value) {
              what, value);
 }
 
+double monotonic_seconds(void) { return 0.0; }
+
 /* The receiver, as far as this needs one. */
-int retune_receiver(struct app *a, uint32_t frequency, double ppm) {
+int retune_receiver(struct app *a, hertz frequency, double ppm) {
     (void)ppm;
     note("tune", (double)frequency);
     if (refuse)
@@ -37,7 +40,7 @@ int retune_receiver(struct app *a, uint32_t frequency, double ppm) {
     return 0;
 }
 
-int retune_receiver_at_rate(struct app *a, uint32_t frequency, uint32_t rate,
+int retune_receiver_at_rate(struct app *a, hertz frequency, uint32_t rate,
                             double ppm) {
     a->applied.sample_rate_hz = rate;
     return retune_receiver(a, frequency, ppm);
@@ -240,9 +243,9 @@ static void test_each_decoder(void) {
 
         view_lte_bands(&app, bands);
         check_int("in the band the view will park in",
-                  bands[app.lte.scan.band], 20);
+                  bands[app.lte.band_index], 20);
         inspecting(760000000.0);
-        check_int("whichever band that is", bands[app.lte.scan.band], 28);
+        check_int("whichever band that is", bands[app.lte.band_index], 28);
     }
 
     /* Tuned first: entering FM outside band II starts a scan. */
@@ -281,7 +284,7 @@ static void test_what_is_refused(void) {
 
         begin();
         measured_at(94400000.0);
-        receiver_borrow(&app, &drift);
+        receiver_borrow(&app, &drift, NULL);
         check_int("nor from under somebody else's loan",
                   survey_open_waterfall(&app, 2.0), -1);
         check_int("by either way out", survey_inspect(&app, 2.0), -1);
@@ -297,11 +300,155 @@ static void test_what_is_refused(void) {
               survey_inspect(&app, 2.0), -1);
 }
 
+static char why[200];
+
+/* The page a command comes from may be showing something else, and nothing
+   steps a sweep or a pass from any other screen. */
+static void test_only_the_survey_moves_the_receiver(void) {
+    static const struct { int tab, cal, set; } elsewhere[] = {
+        { TAB_SCOPE, 0, 0 }, { TAB_DECODE, 0, 0 },
+        { TAB_SURVEY, 1, 0 }, { TAB_SURVEY, 0, 1 },
+    };
+    size_t i;
+    int k;
+
+    for (i = 0; i < sizeof(elsewhere) / sizeof(elsewhere[0]); i++) {
+        begin();
+        app.tab = elsewhere[i].tab;
+        app.cal.open = elsewhere[i].cal;
+        app.set.open = elsewhere[i].set;
+        for (k = 0; k < 8; k++) {
+            int done = k == 0 ? survey_control_sweep(&app, "90M", "95M", "0.1",
+                                                     2.0, why, sizeof(why))
+                     : k == 1 ? survey_control_select(&app, 0, 2.0, why,
+                                                      sizeof(why))
+                     : k == 2 ? survey_control_ask(&app, 2.0, why, sizeof(why))
+                     : k == 3 ? survey_control_watch(&app, 2.0, why,
+                                                     sizeof(why))
+                     : k == 4 ? survey_control_around(&app, "", 2.0, why,
+                                                      sizeof(why))
+                     : k == 5 ? survey_control_zoom(&app, "90M", "95M", "0.1",
+                                                    2.0, why, sizeof(why))
+                     : k == 6 ? survey_control_waterfall(&app, 2.0, why,
+                                                         sizeof(why))
+                              : survey_control_inspect(&app, 2.0, why,
+                                                       sizeof(why));
+
+            check_msg(done == -1, "control %d went on from screen %zu\n", k, i);
+            check_str("and says so", why,
+                      "the Survey is not the screen that is up");
+        }
+        check_str("nothing moved", asked, "");
+        check_str("nor the range", app.survey.from, "88M");
+    }
+    begin();
+    check_int("from its own screen it sweeps",
+              survey_control_sweep(&app, "90M", "95M", "0.1", 2.0, why,
+                                   sizeof(why)), 0);
+    check_int("on the way", survey_session_sweeping(&app.survey.session), 1);
+}
+
+static void test_a_sweep_that_will_not_start_says_why(void) {
+    begin();
+    check_int("no such frequency",
+              survey_control_sweep(&app, "abc", "95M", "0.1", 2.0, why,
+                                   sizeof(why)), -1);
+    check_str("in the session's words", why,
+              "Use Hz or a K/M/G value, for example 88M");
+}
+
+/* A pass that is asking again has the receiver. */
+static void test_what_waits_for_a_pass(void) {
+    struct survey_session *ss = &app.survey.session;
+    struct survey_session_event event;
+    const char *wait = "still asking again; wait for it to finish";
+
+    begin();
+    ss->carrier_count = 1;
+    ss->carriers[0].centre_hz = ss->carriers[0].power_centre_hz = 98000000.0;
+    survey_session_confirm_all(ss, 2.0, &event);
+    survey_obey(&app, &event);
+    check_int("a pass runs", survey_session_confirming(ss), 1);
+    check_int("no sweep over it",
+              survey_control_sweep(&app, "90M", "95M", "0.1", 2.0, why,
+                                   sizeof(why)), -1);
+    check_str("which says to wait", why, wait);
+    check_int("nor another candidate",
+              survey_control_select(&app, 0, 2.0, why, sizeof(why)), -1);
+    check_str("the same", why, wait);
+    check_int("nor a watch",
+              survey_control_watch(&app, 2.0, why, sizeof(why)), -1);
+    check_str("the same again", why, wait);
+
+    /* Under a calibration its claim is not the newest, and given up now it
+       could not be returned: it would be left on the stack for good. */
+    app.cal.open = 1;
+    check_int("nor stopped under a calibration",
+              survey_control_stop(&app, SURVEY_CONTROL_ASK, why, sizeof(why)),
+              -1);
+    check_int("so it goes on", survey_session_confirming(ss), 1);
+    app.cal.open = 0;
+    check_int("but by itself it is",
+              survey_control_stop(&app, SURVEY_CONTROL_ASK, why, sizeof(why)),
+              0);
+    check_int("over", survey_session_confirming(ss), 0);
+    check_true("its claim given back",
+               !receiver_lease_token_active(&app.survey.confirm_lease_token));
+    check_int("with nothing to stop it is no refusal",
+              survey_control_stop(&app, SURVEY_CONTROL_ASK, why, sizeof(why)),
+              0);
+}
+
+/* Whatever the picker offers can be typed, and is swept: the two fields read
+   back to the allocation's own ends, on a receiver that goes past 32 bits. */
+static void test_every_band_the_picker_offers(void) {
+    int i, count, past = 0;
+
+    begin();
+    app.device.tune_lower_hz = 70e6;
+    app.device.tune_upper_hz = 6e9;
+    count = survey_band_count(app.device.tune_lower_hz,
+                              app.device.tune_upper_hz);
+    for (i = 0; i < count; i++) {
+        const struct band_plan_entry *e = survey_band_at(
+            i, app.device.tune_lower_hz, app.device.tune_upper_hz);
+        struct survey_view *s = &app.survey;
+        char text[32];
+        double from, to;
+        hertz back = 0;
+
+        if (!e || survey_band_range(e, app.device.tune_lower_hz,
+                                     app.device.tune_upper_hz, &from, &to) < 0) {
+            check_true("it is there", 0);
+            continue;
+        }
+        survey_format_hz(text, sizeof(text), hertz_of(from));
+        check_msg(parse_frequency(text, &back) == 0 &&
+                      fabs((double)back - from) <= 0.5,
+                  "%s comes back as %.0f\n", text, (double)back);
+        /* As the page writes them, and as a sweep takes them. */
+        snprintf(s->from, sizeof(s->from), "%.6fM", from / 1e6);
+        snprintf(s->to, sizeof(s->to), "%.6fM", to / 1e6);
+        check_msg(survey_start(&app, 1.0) == 0 &&
+                      fabs(s->session.plan.lower_hz - from) < 1.0 &&
+                      fabs(s->session.plan.upper_hz - to) < 1.0,
+                  "%.1f - %.1f MHz: %s\n", from / 1e6, to / 1e6,
+                  s->session.status);
+        survey_session_stop(&s->session, NULL);
+        past += to > 4294967295.0;
+    }
+    check_true("some of them past 32 bits", past > 0);
+}
+
 int main(void) {
+    test_every_band_the_picker_offers();
+    test_only_the_survey_moves_the_receiver();
+    test_a_sweep_that_will_not_start_says_why();
+    test_what_waits_for_a_pass();
     test_a_sweep_around_and_back();
     test_a_sweep_of_the_zoomed_part();
     test_the_waterfall_keeps_the_tuning();
     test_each_decoder();
     test_what_is_refused();
-    return check_report("where a survey candidate goes next");
+    return check_report("the survey's controls, and where a candidate goes next");
 }

@@ -138,7 +138,7 @@ static int replay(const char *path, double rate, struct replay *out) {
             out->named_330 += session.cell.pci == 330;
             out->shown[session.cell.pci]++;
             out->over += session.have_over;
-            out->level[session.have_over] += session.power.rsrp_dbfs;
+            out->level[session.have_over] += session.measured.power.rsrp_dbfs;
             if (session.cell.pci != out->last_pci) {
                 out->pci_changes++;
                 out->last_pci = session.cell.pci;
@@ -179,7 +179,7 @@ static void test_cell_28(void) {
 
     /* The port coherence is a second, independent count of the antennas: it
        reads the reference phases and shares no code with the parity mask. */
-    check_true("the ports were measured", session.port_coherence_valid != 0);
+    check_true("the ports were measured", session.measured.ports_valid != 0);
 }
 
 /*
@@ -429,7 +429,7 @@ static void test_the_cell_asked_for_is_the_one_shown(void) {
     room = &copy;
     if (replay(two_cells, RATE, &r)) {
         beside = lte_stat_mean(&session.stats.rsrp_dbfs);
-        carrier = session.power.rssi_dbfs;
+        carrier = session.measured.power.rssi_dbfs;
     }
     picked = 158;
     if (replay(two_cells, RATE, &r)) {
@@ -444,9 +444,9 @@ static void test_the_cell_asked_for_is_the_one_shown(void) {
                   "%.1f dBFS is the weaker one's, under %.1f",
                   (double)lte_stat_mean(&session.stats.rsrp_dbfs),
                   (double)beside);
-        check_msg(fabsf(session.power.rssi_dbfs - carrier) < 1.5f,
+        check_msg(fabsf(session.measured.power.rssi_dbfs - carrier) < 1.5f,
                   "%.1f dBFS is the whole carrier's, as in %.1f",
-                  (double)session.power.rssi_dbfs, (double)carrier);
+                  (double)session.measured.power.rssi_dbfs, (double)carrier);
     }
     picked = 59;
     if (replay(two_cells, RATE, &r)) {
@@ -520,10 +520,14 @@ static void test_another_carrier_starts_over(void) {
         check_int("a cell long unread is not listed", session.carrier_count,
                   0);
         check_int("and may still be the picked one", session.have_picked, 1);
+        check_int("nor is the one on screen gone", session.cell_valid, 1);
         place.carrier_hz += 5000000;
         lte_session_feed(&session, zero, zero, BLOCK_PAIRS, RATE, FULL_SCALE,
                          &place, now + 32.0, room, NULL, &event);
         check_int("but not on another carrier", session.have_picked, 0);
+        check_int("where the cell on screen is not", session.cell_valid, 0);
+        check_int("nor its broadcast", session.mib_valid, 0);
+        check_int("nor its antennas", session.measured.ports_valid, 0);
     }
     picked = -1;
     placing = UNPLACED;

@@ -55,7 +55,8 @@ each thing there is to look at: **Scope**, where it opens, **Survey**, one for e
 - **Four scope views** — magnitude over time, dBFS spectrum with average and
   peak hold, I/Q scatter, and a frequency/time waterfall. Scroll to
   zoom, drag to pan; `+`/`-`, `Left`/`Right` and `0` do the same.
-- **A decode view per technology** — FM, ADS-B, GSM, LTE, 5G, TETRA and SRD.
+- **A decode view per technology** — FM, ADS-B, GSM, LTE, 5G, WiFi, TETRA
+  and SRD.
   **Show charts** opens the analysis behind the data.
 - **A decode funnel on every one of them.** Two empty panels look identical
   whether nothing is transmitting or every message is failing parity, and the
@@ -66,6 +67,9 @@ each thing there is to look at: **Scope**, where it opens, **Survey**, one for e
   receiver with a GPS, its pulse, with a median/MAD stability gate. A correction belongs to one receiver at one site:
   it compensates that receiver's crystal and records where the reference was
   measured.
+- **GPS tab** — on a receiver with a GPS: its fix, the crystal's error and this
+  computer's clock against it, over the last day. Where the receiver is stays
+  hidden until a page asks for it.
 - **Retrospective signal inspection** — acquisition keeps recent raw I/Q in a
   ring. Right-click a waterfall to save the past two seconds or run a signal
   report without interrupting reception.
@@ -97,6 +101,10 @@ one that needs a person to click cannot be checked (ADR-0012):
 # samples at 30.72 MS/s
 ./sdrprobe headless --nr-scan 78
 ./sdrprobe headless --nr-scan 28
+# The WiFi networks on every channel of a band, without their names, on a
+# receiver that samples at 20 MS/s
+./sdrprobe headless --wifi-scan 2.4
+./sdrprobe headless --wifi-scan 5
 ./sdrprobe headless --calibrate auto --site home
 ```
 
@@ -110,7 +118,7 @@ people's work can break against, not against C symbols nobody links to:
 
 - **the command line** — flag names, their values, what they refuse;
 - **the headless reports** other programs parse — `--decode`, `--survey`,
-  `--lte-scan`, `--nr-scan`, `--lte-chain`, `--calibrate`, and the `candidate` and `survey`
+  `--lte-scan`, `--nr-scan`, `--wifi-scan`, `--lte-chain`, `--calibrate`, and the `candidate` and `survey`
   record lines behind `scripts/survey_tool.py`;
 - **the files kept between runs** — `~/.config/sdrprobe/config`, the survey
   JSON under `surveys/`,

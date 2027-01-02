@@ -31,3 +31,7 @@ when the GPS has stopped answering. An RTL-SDR and a capture say nothing.
 About an hour after the measurements above the GPS had a fix, with three
 satellites in use, and the page said so: `own crystal, GPS fix (3 satellites in
 use), pulse arriving`. A 35 s run read 534 blocks with none slow.
+
+**2027-01-02.** "No position" is narrowed, not dropped. `receiver_state` still
+carries none. The GPS view may show it to a page that asks, as a stream of its
+own: `.scratch/gps-view/`, and ADR-0033's amendment.

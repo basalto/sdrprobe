@@ -2,6 +2,7 @@
 #define FM_VIEW_MODEL_H
 
 #include "tech/fm_dsp.h"
+#include "tech/fm_scan_session.h"
 #include "tech/rds.h"
 
 /* The FM view's own state (`app.h`), which is all this reads: forward
@@ -59,12 +60,7 @@ enum fm_reading_tone {
     FM_READING_WEAK          /* it stopped, and the sentence says where */
 };
 
-/*
- * One carrier a band walk found, as plain fields -- the mirror of
- * `struct fm_found_station` (`app.h`), restated here because this header is
- * below the runtime layer and cannot reach it (`check-layers`). The builder,
- * which sees both, asserts the two stay the same shape.
- */
+/* One carrier a band walk found, flat, as it is spelled for a reader. */
 struct fm_model_station {
     double frequency_hz;
     float power_dbfs;
@@ -74,15 +70,6 @@ struct fm_model_station {
     unsigned pi;            /* programme identification */
     char ps[9];             /* a whole repeated name, else empty */
 };
-
-/*
- * `FM_SCAN_MAX_FOUND` (app.h) mirrored, for the same reason
- * `FM_VIEW_MODEL_MAX_BINS` mirrors the spectrum length: a wire writer sizes
- * its buffer from this header without reaching up into the runtime layer. The
- * builder has both in hand and asserts they are equal, so this cannot quietly
- * become a cap that drops carriers.
- */
-#define FM_VIEW_MODEL_MAX_STATIONS 48
 
 /* The name that crosses the wire, for the reason `site_seen_name()` gives. */
 static inline const char *fm_reading_tone_name(enum fm_reading_tone tone) {
@@ -215,7 +202,7 @@ struct fm_view_model {
     int scanning;              /* a sweep is under way */
     char scan_status[160];
     int station_count;
-    struct fm_model_station stations[FM_VIEW_MODEL_MAX_STATIONS];
+    struct fm_model_station stations[FM_SCAN_MAX_FOUND];
 };
 
 /*

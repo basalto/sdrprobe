@@ -77,6 +77,9 @@ in a second bounded context (see `CONTEXT-MAP.md`). No CI.
   typed number is not, including one equal to the suggestion.
 - `make check-gps-calibration` — calibrating on the GPS pulse, from Start to a
   lock, and starting over when the pulse or the fix goes away.
+- `make check-gps-view` — the GPS tab with no GPS: dates and positions out of
+  its sentences, which second a pulse began, a fix lost and regained, and a day
+  of readings reduced to what the page is sent. The positions are invented.
 - `make check-calibration` — the rule that decides whether a frequency
   correction may be applied, and the robust statistics behind it, from
   `src/runtime/calibration_gate.h`. Each clause of the gate is refused on its own, and
@@ -199,6 +202,9 @@ in a second bounded context (see `CONTEXT-MAP.md`). No CI.
   The ADS-B view has the same button; recording is shared
   (`start_capture_record()`), because it is not a property of either decode
   view. The
+  GPS tab, there only for a receiver with a GPS, shows the fix, the crystal
+  against the pulse and this computer's clock, over the run; **Show position**
+  asks for where the receiver is, for that page alone. The
   Calibration tab is GSM 900 (ARFCN 1-124), LTE and, on a receiver with one,
   GPS pulse calibration, with **Auto** to find its own reference,
   including expected/measured carrier markers and a stability-gated PPM
@@ -358,6 +364,54 @@ C sources and headers live in `src/`; hardware-free DSP test sources live in
   channel's looks add up to, `struct lte_scan_looks`, for the band scan and
   Auto calibration both, and which other cells of a carrier are listed beside
   the one a scan confirmed, `lte_scan_add_beside()`.
+- `src/tech/lte_scan_session.{c,h}` — the scan those rules are for, pass by
+  pass: the sweep, the confirmation and whose each cell is. It takes one block
+  at a time and returns what it wants done, a tuning or a step of the SIB1 read,
+  and `lte_runtime.c` does it. Auto calibration's `startup_session` drives the
+  sweep alone, to its first cell. One rule covers a scan held still while another
+  tab is up, whichever pass it was in. Checked with no receiver by
+  `tests/lte_scan_session_test.c`, and moving one by `tests/lte_whose_test.c`.
+- `src/tech/gsm_scan_session.{c,h}` — one walk of GSM 900 in steps of several
+  channels, over `src/tech/scan_plan.h`: each channel's power and how sure the
+  tone detector is of it. Auto calibration, the Calibration tab's scan and the
+  GSM view's all use it, and each does what it likes with the answer. A step the
+  receiver refuses is passed over and counted. Checked by
+  `tests/startup_session_test.c` and `tests/page_calibration_test.c`.
+- `src/tech/fm_scan_session.{c,h}` — the walk of band II, in the same shape: the
+  sweep, a visit to each carrier, and the wait for names. It asks for a tuning
+  or for a block to be heard, and `fm_runtime.c` does both. `leave_fm()` ends it
+  when its view is left or a calibration opens. Checked with no receiver by
+  `tests/fm_scan_session_test.c`, and ending with its screen by
+  `tests/scripted_runs_test.c`.
+- `src/tech/wifi_phy.h`, `wifi_ofdm.{c,h}`, `wifi_dsss.{c,h}` — one WiFi frame
+  from samples at 20 MS/s: 802.11a/g at 6 to 54 Mb/s, and 802.11b at 1 to 11.
+  A newer format is named, with its length and time on the air, and not read.
+- `src/tech/wifi_frame.{c,h}` — its octets to who sent it, to whom, and for the
+  frames that are addressed to anybody, what a network says of itself.
+  `wifi_name_text()` makes a name text whatever it holds.
+- `src/tech/wifi_stream.{c,h}` — where frames begin in a stream cut anywhere.
+- `src/tech/wifi_session.{c,h}` — the networks, the devices, the last 500 frames
+  and how the channel is used. Full tables drop what was heard longest ago, and
+  count it.
+- `src/tech/wifi_scan_session.{c,h}`, `wifi_channel.h` — the walk along the
+  channels, 0.6 s on each, and what frequency each one is.
+- `src/tech/wifi_pcap.{c,h}` — a frame of the log as a pcap record with a
+  radiotap header.
+- `src/runtime/wifi_listen.{c,h}` — samples from the ring to the session, each
+  once, and how much was passed by when this cannot keep up.
+- `src/runtime/wifi_runtime.c` — the view's hands: the receiver at 20 MS/s on
+  one channel, the scan, and **Save frames**, which writes
+  `captures/wifi_<time>.pcap` for its owner alone to read. Checked by
+  `tests/wifi_view_test.c`, which also looks for a planted name and address in
+  the debug log.
+- `src/model/wifi_view_model.h` / `src/runtime/wifi_view_model.c` — what the WiFi
+  tab says, in the streams `wifi_state`, `wifi_log`, `wifi_scatter` and
+  `wifi_channel`, and `web/views/wifi.js` draws it. **Scan** is `scan wifi`, Stop
+  `scan stop`, the band buttons `wifi band 2` and `wifi band 5`, the channel
+  picker and a row of the networks `wifi channel <n>`,
+  and **Save frames** `wifi save`. Its key is `w`: nine tabs are before it.
+- `src/app/wifi_report.{c,h}` — `--wifi-scan 2.4|5` and `--technology wifi --decode`,
+  with names and addresses only for `--wifi-names`.
 - `src/tech/nr_dsp.h` / `src/tech/nr_dsp.c` — the 5G NR cell search, primary
   and secondary sequences to a physical cell identity, at 30 kHz spacing and
   15.36 MS/s or 15 kHz and 7.68; `nr_cell_search_all()`, which also finds the
@@ -380,6 +434,11 @@ C sources and headers live in `src/`; hardware-free DSP test sources live in
   SIB1's bits out of the shared channel it points to. `nr_sib1_remove()` takes
   both out of the samples again, for a cell under it. `--nr-scan` and `make
   probe-nr-sib1` call it.
+- `src/tech/nr_whose.h` / `src/tech/nr_whose.c` — whose the cells of one look
+  are: the order their SIB1s are read in, which are taken out for a cell under
+  them, and when one is asked again. Samples, cells and the scan's list in, so
+  `check-nr-whose` asks it of recordings. The probe has an order of its own,
+  since it prints every place.
 - `src/tech/packed_bits.h` — the bit reader LTE's and 5G's SIB1 messages share.
 - `src/tech/nr_ldpc.h` / `src/tech/nr_ldpc.c` — 5G's low-density parity-check
   code, base graph 2 and one code block, which is all system information uses.
@@ -389,7 +448,10 @@ C sources and headers live in `src/`; hardware-free DSP test sources live in
   Two bits to a symbol, blocks not scattered.
 - `src/tech/nr_sib1_message.h` / `src/tech/nr_sib1_message.c` — SIB1's bits to
   its operators, tracking areas and cell identities, and the band it names.
-- `src/tech/nr_scan.h` — the 5G band scan's arithmetic and its state: the bands 1, 3,
+- `src/tech/nr_scan_session.{c,h}` — the 5G band scan's three passes, one look
+  after another: where the next one is, and what was in it. No receiver and no
+  samples of its own. Checked by `tests/nr_scan_session_test.c`.
+- `src/tech/nr_scan.h` — the 5G band scan's arithmetic and its list: the bands 1, 3,
   7, 28, 38 and 78 with their block spacing, both rasters, seven or twelve
   references to a tuning, and a cell staying when its broadcast reads or
   it comes back in two of three more looks; then up to eight looks at 30.72 MS/s
@@ -415,6 +477,9 @@ C sources and headers live in `src/`; hardware-free DSP test sources live in
   broadcast has been read, found again in later blocks at the place they
   have to be; and the rule for believing a message, one per identity.
   `--lte-chain` says `from hold` or `from search` on each cell's line.
+- `src/tech/lte_measure.{c,h}` — what one LTE cell measures to in one block, for
+  the LTE view and for `--lte-chain`: its level, allowing for another cell on the
+  same reference positions, its antennas, its channel, and the run's statistics.
 - `src/tech/lte_remove.h` / `src/tech/lte_remove.c` — a cell that has been read,
   taken out of the samples, and the cells under it. For the band scan's second
   looks and its last pass, and once a second in `lte_session`. On the wide
@@ -444,7 +509,7 @@ C sources and headers live in `src/`; hardware-free DSP test sources live in
   `--lte-chain`, which prints an `lte-chain-sib1` line. The LTE view shows the
   answer in its Broadcast panel, or a sentence saying why there is none, and
   a band scan ends by asking every cell it found
-  (`src/runtime/lte_whose_runtime.c`), which fills the operator, tracking area
+  (`src/tech/lte_scan_session.c`), which fills the operator, tracking area
   and cell identity columns of its list and the `sib1` lines of `--lte-scan`.
   **Cells here** lists every cell of the carrier whose broadcast has been read,
   those under a stronger one too; a click keeps the panels on one
@@ -517,13 +582,26 @@ C sources and headers live in `src/`; hardware-free DSP test sources live in
   anything else that moves the receiver. `update_pulse_drift()` asks the same
   of a GPS's pulse after every look at the clock, whoever measured the
   correction, and tunes nothing.
+- `src/runtime/gps_runtime.c` — the GPS tab: each look at the clock, kept in
+  `gps_history.h` for a day whether or not the tab is open, and `open_gps()`,
+  which shows it over whatever is running and stops none of it.
+  `gps_view_model.c` makes the lines and the chart points.
+  `gps_clock.h` says how far this computer's clock is from GPS.
+  `web/views/gps.js` draws it, with `web/lib/historychart.js`.
 - `src/runtime/receiver_borrow.c` — borrowing the receiver and giving it back,
-  by `receiver_lease.h`'s rule: the half that retunes.
+  by `receiver_lease.h`'s rule: the half that retunes. A claim knows where its
+  owner left the receiver (`receiver_moved()`), and borrowing takes a function
+  that says when the owner is busy, which the drift re-check waits for.
 - `src/runtime/survey_installation.c` — which site and antenna the survey is at.
   Naming another moves the configuration and the installation together, reloads
   the history that setup has, and restores this receiver's correction for that
   site when it has one (ADR-0018, ADR-0022). A sweep under way starts again and
   a confirmation pass is given up; with Calibration open, once it closes.
+- `src/app/decode_report.{c,h}` — what `headless --decode` prints for each
+  technology, from what its session found in the block.
+- `src/runtime/survey_controls.c` — the survey's controls as a browser asks for
+  them: which act only while the Survey is the screen that is up, and why one did
+  not. Checked by `tests/survey_handoff_test.c`.
 - `src/runtime/survey_handoff.c` — where a selected candidate goes next: a sweep
   around it and back, the waterfall, or the decoder its allocation has. The
   browser's `survey` commands call it.
@@ -550,9 +628,18 @@ C sources and headers live in `src/`; hardware-free DSP test sources live in
   reaches a file.
 - `src/runtime/survey_report.c` — the other adapter, printing the same machine for
   `--survey`, `--survey-confirm`, `--survey-watch` and `--survey-save`. One
-  `while` loop for the sweep, the pass and the measurement, because the
-  session makes them one machine; the two shapes it replaced were the same
-  loop written twice with different bugs.
+  step for the sweep, the pass and the measurement, because the session makes
+  them one machine.
+- `src/runtime/decode_view.{c,h}` — one row for each decode view: what it does
+  when it is shown, when it is left, and while it is up. `set_tab()` and
+  `set_decode()` go through it, and so does `frame_advance()`.
+  `check-scripted-runs` shows every view, leaves it for every other, and asks
+  whether the receiver came back.
+- `src/runtime/block_loop.c` — the loop under every scripted run: take a block,
+  process it, hand it to the run's step, and stop when the step is done, the
+  source fails or ends, or on Ctrl-C. `check-scripted-runs` holds what each run
+  then says and exits with, and, having the whole program, that each scan says
+  it is busy.
 - `src/runtime/receiver_runtime.{c,h}` — changing what the receiver is doing, as a
   transaction that either takes or leaves it where it was found: stop, apply,
   flush, read back, restart, with a rollback at every step. It **borrows** rather than owns -- the applied state stays

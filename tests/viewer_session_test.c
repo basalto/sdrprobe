@@ -3,104 +3,142 @@
 #include "server/viewer_session.h"
 
 /*
- * When a metadata State update is due.
+ * When each stream of the Viewer link is due.
  *
- * This is one `if` in the serve loop, and it is out here because that loop
- * takes `struct app` and nothing windowless can reach it (ADR-0012). It is
- * also the whole of a measured fault: `viewer_link_publish_*()` queues rather
- * than sends, so a publish always leaves a slot with unsent bytes,
- * `viewer_link_poll()` then registers the client for writing, and `select()`
- * returns at once because a loopback socket is writable. The 20 ms poll
- * timeout is the loop's only pacing, so publishing unconditionally meant it
- * could never be reached.
- *
- * Measured before the fix: ~100 000 loop iterations a second and 98.6% of a
- * core for a client subscribed to `receiver_state` alone, against 9.8% with
- * no client at all (`.scratch/web-visualization/issues/10-*`). The numbers
- * are in that ticket; what is pinned here is the decision that produced them.
+ * Publishing queues and does not send, so a stream published on every pass
+ * keeps select() ready and the loop never waits. Measured before there was a
+ * schedule: about 100 000 passes a second and 98.6% of a core for a client
+ * subscribed to `receiver_state` alone, against 9.8% with no client
+ * (`.scratch/web-visualization/issues/10-*`), and 234216 survey messages in
+ * ten seconds.
  */
 
-/* Never published is not "published at time zero", and a loop timing from its
-   own start reaches a real 0.0 -- so the sentinel has to be outside the range
-   a clock can take, and a check that used 0.0 for both would pass either
-   way. */
-static void test_a_first_update_is_always_due(void) {
-    check_int("never published, at the very start of the clock",
-              viewer_update_due(0.0, -1.0, 0.25, 0), 1);
-    check_int("never published, later",
-              viewer_update_due(9999.0, -1.0, 0.25, 0), 1);
-    check_int("and 0.0 is a real time, not a sentinel",
-              viewer_update_due(0.0, 0.0, 0.25, 0), 0);
+static enum viewer_stream_pacing pacing(int stream) {
+    return viewer_stream_info(stream)->pacing;
 }
 
-/* The interval, from both sides of it. */
-static void test_the_heartbeat(void) {
-    check_int("just after publishing, nothing is due",
-              viewer_update_due(10.0, 10.0, 0.25, 0), 0);
-    check_int("a tenth of a second later, still not",
-              viewer_update_due(10.1, 10.0, 0.25, 0), 0);
-    check_int("at the interval exactly, it is",
-              viewer_update_due(10.25, 10.0, 0.25, 0), 1);
-    check_int("and past it",
-              viewer_update_due(10.9, 10.0, 0.25, 0), 1);
+/* A stream that has just gone out at `at`, in tuning 1. */
+static struct viewer_schedule sent_at(enum viewer_stream stream, double at) {
+    struct viewer_schedule s;
+
+    viewer_schedule_init(&s);
+    viewer_schedule_sent(&s, stream, at, 1);
+    return s;
 }
 
 /*
- * **A change does not wait for the interval.** This is what makes a retune
- * immediate: the caller's `changed` is the tuning generation differing from
- * the one last published, and a Viewer must not draw a quarter second of
- * measurements under the previous frequency.
+ * Counts, so that a stream added makes somebody say which family it joined: a
+ * panel that changes when somebody types does not wait for a block.
  */
-static void test_a_change_beats_the_interval(void) {
-    check_int("a change in the same instant it was published",
-              viewer_update_due(10.0, 10.0, 0.25, 1), 1);
-    check_int("and with no time passed at all",
-              viewer_update_due(0.0, 0.0, 1000.0, 1), 1);
+static void test_every_stream_says_what_paces_it(void) {
+    int n[3] = { 0, 0, 0 };
+    int s;
+
+    for (s = 0; s < VIEWER_STREAM_COUNT; s++) {
+        const struct viewer_stream_info *info = viewer_stream_info(s);
+
+        n[info->pacing]++;
+        check_msg((info->seconds > 0.0) ==
+                      (info->pacing == VIEWER_PACED_ON_TIME),
+                  "%s has an interval when the clock paces it, and only "
+                  "then\n", info->name);
+    }
+    check_int("the views are paced on data", n[VIEWER_PACED_ON_DATA], 15);
+    check_int("the panels and the analysis charts on time",
+              n[VIEWER_PACED_ON_TIME], 35);
+    check_int("and command_result is a reply", n[VIEWER_PACED_ON_DEMAND], 1);
+    check_int("which it is by name",
+              pacing(VIEWER_STREAM_COMMAND_RESULT), VIEWER_PACED_ON_DEMAND);
+    check_true("there is no row outside the enum",
+               viewer_stream_info(VIEWER_STREAM_COUNT) == NULL &&
+                   viewer_stream_info((enum viewer_stream)-1) == NULL);
 }
 
-/*
- * The two intervals the session uses, asserted here rather than restated:
- * a check naming 0.25 of its own would agree with itself while the program
- * published at some other rate.
- */
-static void test_the_intervals_the_session_uses(void) {
-    check_true("the receiver's state is well under a block at 2 MS/s",
-               VIEWER_SESSION_STATE_INTERVAL_SECONDS < 1.0 / 15.26 * 10.0);
-    check_true("and not so fast that it becomes the loop's clock",
-               VIEWER_SESSION_STATE_INTERVAL_SECONDS >= 1.0 / 15.26);
-    check_true("health is no faster than its own CPU sample",
-               VIEWER_SESSION_HEALTH_INTERVAL_SECONDS >= 1.0);
+/* Not also on a timer, which would send the same numbers again. */
+static void test_a_data_stream_waits_for_a_block(void) {
+    int s;
 
-    /* What the fault was: at these intervals a loop that idles between
-       updates publishes tens per second, not tens of thousands. */
-    check_true("under a hundred receiver_state updates a second",
-               1.0 / VIEWER_SESSION_STATE_INTERVAL_SECONDS < 100.0);
-    check_true("and under ten of link_health",
-               1.0 / VIEWER_SESSION_HEALTH_INTERVAL_SECONDS < 10.0);
+    for (s = 0; s < VIEWER_STREAM_COUNT; s++) {
+        struct viewer_schedule at = sent_at(s, 0.0);
+
+        if (pacing(s) != VIEWER_PACED_ON_DATA)
+            continue;
+        check_msg(!viewer_schedule_due(&at, s, 0, 3600.0, 2),
+                  "%s waits for a block, whatever the clock says\n",
+                  viewer_stream_info(s)->name);
+        check_msg(viewer_schedule_due(&at, s, 1, 0.0, 1),
+                  "%s goes out when one arrives\n",
+                  viewer_stream_info(s)->name);
+    }
 }
 
-/* A loop that publishes on every pass is the fault; walk one and count. */
-static void test_a_run_of_the_loop_publishes_at_the_interval(void) {
-    double published_at = -1.0;
-    int sent = 0;
-    int pass;
+static void test_a_timed_stream_keeps_its_interval(void) {
+    int s;
 
-    /*
-     * Ten seconds of a loop free-running at 100 kHz -- what was measured.
-     * The clock is `pass * 10 us` rather than a `now += 0.00001`
-     * accumulator, which lands on 1000001 passes and would have made this a
-     * check about floating-point addition.
-     */
+    for (s = 0; s < VIEWER_STREAM_COUNT; s++) {
+        struct viewer_schedule never, at = sent_at(s, 0.0);
+        const struct viewer_stream_info *info = viewer_stream_info(s);
+
+        if (info->pacing != VIEWER_PACED_ON_TIME)
+            continue;
+        viewer_schedule_init(&never);
+        check_msg(viewer_schedule_due(&never, s, 0, 0.0, 1),
+                  "%s: the first is due at once, block or no block\n",
+                  info->name);
+        check_msg(!viewer_schedule_due(&at, s, 1, 0.0, 1),
+                  "%s: zero is a time, not never\n", info->name);
+        check_msg(!viewer_schedule_due(&at, s, 1, info->seconds * 0.9, 1),
+                  "%s: a block does not bring it forward\n", info->name);
+        check_msg(viewer_schedule_due(&at, s, 0, info->seconds, 1),
+                  "%s: due at its interval\n", info->name);
+    }
+}
+
+/* Nobody may draw a quarter of a second under the frequency before. */
+static void test_a_retune_is_told_at_once(void) {
+    struct viewer_schedule at = sent_at(VIEWER_STREAM_RECEIVER_STATE, 10.0);
+
+    check_true("in the same instant",
+               viewer_schedule_due(&at, VIEWER_STREAM_RECEIVER_STATE, 0, 10.0,
+                                   2));
+    viewer_schedule_sent(&at, VIEWER_STREAM_RECEIVER_STATE, 10.0, 2);
+    check_true("and once",
+               !viewer_schedule_due(&at, VIEWER_STREAM_RECEIVER_STATE, 0,
+                                    10.0, 2));
+    at = sent_at(VIEWER_STREAM_LINK_HEALTH, 10.0);
+    check_true("which is nothing to the link's health",
+               !viewer_schedule_due(&at, VIEWER_STREAM_LINK_HEALTH, 0, 10.0,
+                                    2));
+}
+
+static void test_a_reply_is_never_due(void) {
+    struct viewer_schedule never;
+
+    viewer_schedule_init(&never);
+    check_true("on a block or not",
+               !viewer_schedule_due(&never, VIEWER_STREAM_COMMAND_RESULT, 1,
+                                    3600.0, 1) &&
+                   !viewer_schedule_due(&never, VIEWER_STREAM_COMMAND_RESULT,
+                                        0, 3600.0, 1));
+}
+
+/* Ten seconds of a loop that runs free at 100 kHz, which was the fault. */
+static void test_a_free_running_loop_publishes_at_the_interval(void) {
+    struct viewer_schedule s;
+    int sent = 0, pass;
+
+    viewer_schedule_init(&s);
     for (pass = 0; pass < 1000000; pass++) {
         double now = pass * 0.00001;
 
-        if (viewer_update_due(now, published_at,
-                              VIEWER_SESSION_STATE_INTERVAL_SECONDS, 0)) {
+        if (viewer_schedule_due(&s, VIEWER_STREAM_RECEIVER_STATE, 0, now, 0)) {
             sent++;
-            published_at = now;
+            viewer_schedule_sent(&s, VIEWER_STREAM_RECEIVER_STATE, now, 0);
         }
     }
-    check_int("a million passes send forty updates, not a million", sent, 40);
+    check_int("a million passes send forty, not a million", sent, 40);
+    check_true("and it is not so short as to become the loop's clock",
+               VIEWER_STATE_SECONDS >= 1.0 / 15.26);
 }
 
 /*
@@ -130,138 +168,13 @@ static void test_the_duration_budget(void) {
               viewer_duration_elapsed(0.0, 0.0), 0);
 }
 
-/*
- * Every stream in the enum says what paces it.
- *
- * This is the enumeration an inline `if` cannot have, and it is the check
- * ticket 07's publish spin got past: the fault was fixed once for
- * `receiver_state` (ticket 10), the fix produced a named predicate covered
- * by this very suite, and the two new streams were then written with a bare
- * inline `if` instead. A guideline is weaker than a fix that was read,
- * understood and still not applied -- so this walks the enum.
- *
- * `VIEWER_PACED_UNKNOWN` is what a stream nobody has paced gets, so adding
- * one to `enum viewer_stream` without a row in `viewer_stream_pacing()`
- * fails here rather than shipping.
- */
-static void test_every_stream_says_what_paces_it(void) {
-    int s;
-    int on_data = 0, on_time = 0, on_demand = 0;
-
-    for (s = 0; s < VIEWER_STREAM_COUNT; s++) {
-        enum viewer_stream_pacing p =
-            viewer_stream_pacing((enum viewer_stream)s);
-
-        /* By index rather than by name: linking viewer_link.c for the
-           spelling would pull sockets and the embedded page into a suite of
-           pure predicates. check-viewer-link pins the names. */
-        check_msg(p != VIEWER_PACED_UNKNOWN,
-                  "stream %d says what paces it\n", s);
-        if (p == VIEWER_PACED_ON_DATA)
-            on_data++;
-        else if (p == VIEWER_PACED_ON_TIME)
-            on_time++;
-        else
-            on_demand++;
-    }
-
-    /*
-     * And the split, because the two families are not paced the same way
-     * and one predicate that flattened them would either spin the metadata
-     * streams or stall the data ones.
-     */
-    /*
-     * Stated as counts rather than as `COUNT - n`, so adding a stream makes
-     * somebody say which family it joined. That is not hypothetical: adding
-     * `settings_state` failed this check until the on-time count was raised
-     * from 2 to 3, which is the moment to think about whether a panel that
-     * changes when somebody *types* should wait for a sample block. It
-     * should not.
-     */
-    check_int("the fifteen view streams are paced on data", on_data, 15);
-    /* receiver_state, link_health, the Settings and Calibration panels, and
-       the analysis charts -- three for FM, two each for TETRA and SRD, four
-       each for ADS-B and GSM, five each for LTE and 5G -- which are measurement
-       arrays but paced on a 4 Hz heartbeat rather than per block, deliberately (a human
-       reading a chart does not need 15 Hz, and the audio spectrum recomputes
-       only at that cadence). That is the "which family did it join" decision
-       this count forces. */
-    check_int("the panels and the analysis charts are paced on time",
-              on_time, 29);
-    check_int("and command_result is a reply, not a stream", on_demand, 1);
-    check_int("which is all of them", on_data + on_time + on_demand,
-              VIEWER_STREAM_COUNT);
-    check_str("which is what it is called",
-              viewer_pacing_name(
-                  viewer_stream_pacing(VIEWER_STREAM_COMMAND_RESULT)),
-              "on-demand");
-}
-
-/*
- * What the two reasons do, and the one they must not do.
- *
- * A data stream is deliberately not also given an interval: a timer there
- * would republish numbers no new block produced, and a publish **queues into
- * a replaceable slot rather than sending**, so the loop's `select()` stays
- * ready and it never waits. Measured at **234216 messages in 10 seconds**
- * against the 15.26/s a live receiver's block rate caps it at.
- */
-static void test_a_data_stream_is_not_also_on_a_timer(void) {
-    int s;
-
-    for (s = 0; s < VIEWER_STREAM_COUNT; s++) {
-        enum viewer_stream stream = (enum viewer_stream)s;
-
-        if (viewer_stream_pacing(stream) != VIEWER_PACED_ON_DATA)
-            continue;
-        /* No block this pass, an hour since the last publish, and the
-           caller shouting that something changed: still not due. */
-        check_msg(!viewer_publish_due(stream, 0, 3600.0, 0.0, 0.25, 1),
-                  "stream %d waits for a block, whatever the clock says\n", s);
-        check_msg(viewer_publish_due(stream, 1, 3600.0, 3599.99, 0.25, 0),
-                  "stream %d goes out when one arrives\n", s);
-    }
-}
-
-/* The on-time streams keep `viewer_update_due()`'s three reasons -- changed,
-   never sent, or the interval has passed -- and are not held back by a pass
-   with no block in it, which is the whole reason they are not on-data. */
-static void test_an_on_time_stream_does_not_wait_for_a_block(void) {
-    check_true("a retune goes out at once, block or no block",
-               viewer_publish_due(VIEWER_STREAM_RECEIVER_STATE, 0, 10.0, 9.99,
-                                  0.25, 1));
-    check_true("and so does the first one ever",
-               viewer_publish_due(VIEWER_STREAM_RECEIVER_STATE, 0, 10.0, -1.0,
-                                  0.25, 0));
-    check_true("and the quarter-second heartbeat",
-               viewer_publish_due(VIEWER_STREAM_RECEIVER_STATE, 0, 10.0, 9.5,
-                                  0.25, 0));
-    check_true("but not twice inside it",
-               !viewer_publish_due(VIEWER_STREAM_RECEIVER_STATE, 0, 10.0,
-                                   9.9, 0.25, 0));
-}
-
-/* A reply is sent by whoever answers the command. The loop never publishes
-   it, whatever it is asked. */
-static void test_a_reply_is_never_due(void) {
-    check_true("not on a block",
-               !viewer_publish_due(VIEWER_STREAM_COMMAND_RESULT, 1, 10.0,
-                                   -1.0, 0.0, 0));
-    check_true("not on a timer",
-               !viewer_publish_due(VIEWER_STREAM_COMMAND_RESULT, 0, 3600.0,
-                                   0.0, 0.25, 1));
-}
-
 int main(void) {
     test_every_stream_says_what_paces_it();
-    test_a_data_stream_is_not_also_on_a_timer();
-    test_an_on_time_stream_does_not_wait_for_a_block();
+    test_a_data_stream_waits_for_a_block();
+    test_a_timed_stream_keeps_its_interval();
+    test_a_retune_is_told_at_once();
     test_a_reply_is_never_due();
-    test_a_first_update_is_always_due();
-    test_the_heartbeat();
-    test_a_change_beats_the_interval();
-    test_the_intervals_the_session_uses();
-    test_a_run_of_the_loop_publishes_at_the_interval();
+    test_a_free_running_loop_publishes_at_the_interval();
     test_no_budget_means_no_duration_limit();
     test_the_duration_budget();
     return check_report("what paces each Viewer stream, and when one is due");

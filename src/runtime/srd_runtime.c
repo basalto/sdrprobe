@@ -11,6 +11,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "core/hertz.h"
 #include "runtime/app.h"
 #include "runtime/debug_log.h"
 #include "tech/srd_log.h"
@@ -46,14 +47,15 @@ void view_srd_defaults(struct app *app) {
  * the mismatch as informational text instead), and a retune that fails --
  * the button offers a retry with app->receiver_error already in place.
  */
-void enter_srd(struct app *app) {
+void enter_srd(struct app *app, double now) {
+    (void)now;
     if (!app->receiver_mode)
         return;
     if (srd_tuned(app)) {
-        receiver_borrow(app, &app->srd.lease_token);
+        receiver_borrow(app, &app->srd.lease_token, NULL);
         return;
     }
-    receiver_borrow_at(app, &app->srd.lease_token, SRD_CENTER_HZ, 0);
+    receiver_borrow_at(app, &app->srd.lease_token, NULL, SRD_CENTER_HZ, 0);
 }
 
 void leave_srd(struct app *app) {
@@ -87,8 +89,7 @@ static void remember_frame(struct app *app, double now, const struct srd_frame *
 
     debug_log_write("srd", "%s %s %zu bytes, %.1f us",
                     f->modulation == SRD_MOD_FSK2 ? "2FSK" : "OOK",
-                    f->kind == SRD_FRAME_FULL ? "FULL" :
-                    f->kind == SRD_FRAME_REPEAT ? "REPEAT" : "GENERIC",
+                    srd_frame_kind_name(f->kind),
                     f->byte_count, chip_us);
 }
 
@@ -129,7 +130,7 @@ static void remember_undecoded_detection(struct app *app, double now,
                     mod == SRD_MOD_FSK2 ? "2FSK" : "OOK", chip_count, chip_us);
 }
 
-void update_srd(struct app *app, double now) {
+void update_srd(struct app *app, double now, struct srd_session_event *out) {
     struct srd_view *s = &app->srd;
     struct srd_session_event event;
     double sample_rate = (double)app->applied.sample_rate_hz;
@@ -138,6 +139,8 @@ void update_srd(struct app *app, double now) {
     srd_session_feed(&s->session, app->frame.i_samples, app->frame.q_samples,
                      app->frame.pair_count, sample_rate, full_scale,
                      s->polarity, now, &event);
+    if (out)
+        *out = event;
 
     for (int i = 0; i < event.frame_count; i++) {
         struct srd_session_frame_event *fe = &event.frames[i];
@@ -170,12 +173,12 @@ void update_srd(struct app *app, double now) {
     }
 }
 
-int srd_tune(struct app *app, uint32_t hz) {
+int srd_tune(struct app *app, hertz hz) {
     return retune_receiver(app, hz, app->applied.ppm);
 }
 
 int srd_tune_arrow(struct app *app, int direction) {
-    uint32_t target;
+    hertz target;
 
     if (!app->receiver_mode)
         return -1;

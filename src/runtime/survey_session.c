@@ -2,6 +2,7 @@
 
 #include "runtime/survey_session.h"
 
+#include "core/hertz.h"
 #include "runtime/survey_record.h"
 
 #include <math.h>
@@ -370,7 +371,7 @@ enum survey_plan_status survey_session_sweep(struct survey_session *s,
     }
     if (out)
         out->retune_hz =
-            (uint32_t)llround(survey_plan_step_centre(&s->plan, 0));
+            hertz_of(survey_plan_step_centre(&s->plan, 0));
     /* What this is going to cost, before it is spent: a long dwell over a wide
        range is minutes, and knowing that up front is the difference between
        patience and pressing Stop. */
@@ -468,7 +469,7 @@ static void survey_session_first_step(struct survey_session *s, double now,
     s->step_started_at = now;
     if (out)
         out->retune_hz =
-            (uint32_t)llround(survey_plan_step_centre(&s->plan, 0));
+            hertz_of(survey_plan_step_centre(&s->plan, 0));
 }
 
 int survey_session_restart(struct survey_session *s, double now,
@@ -607,7 +608,7 @@ static void survey_session_sweep_tick(struct survey_session *s,
     s->step_started_at = now;
     if (out)
         out->retune_hz =
-            (uint32_t)llround(survey_plan_step_centre(&s->plan, s->step));
+            hertz_of(survey_plan_step_centre(&s->plan, s->step));
 }
 
 void survey_session_stop(struct survey_session *s,
@@ -975,7 +976,7 @@ static int survey_session_confirm_arm(struct survey_session *s, int count,
     s->state = SURVEY_SESSION_CONFIRMING;
     survey_session_confirm_begin_target(s);
     if (out)
-        out->retune_hz = (uint32_t)llround(s->confirm.target[0].hz -
+        out->retune_hz = hertz_of(s->confirm.target[0].hz -
                                            SURVEY_CONFIRM_OFFSET_HZ);
     snprintf(s->status, sizeof(s->status), "Asking again about %d %s, %.0f s.",
              count, count == 1 ? "change" : "changes",
@@ -1154,7 +1155,7 @@ static void survey_session_confirm_tick(struct survey_session *s,
     survey_session_confirm_begin_target(s);
     if (out)
         out->retune_hz =
-            (uint32_t)llround(s->confirm.target[s->confirm.index].hz -
+            hertz_of(s->confirm.target[s->confirm.index].hz -
                               SURVEY_CONFIRM_OFFSET_HZ);
 }
 
@@ -1223,7 +1224,7 @@ void survey_session_measure(struct survey_session *s, double hz, double now,
     s->measure_started_at = now;
     s->state = SURVEY_SESSION_MEASURING;
     if (out)
-        out->retune_hz = (uint32_t)llround(hz - SURVEY_OFFSET_HZ);
+        out->retune_hz = hertz_of(hz - SURVEY_OFFSET_HZ);
     snprintf(s->status, sizeof(s->status), "Measuring %.4f MHz", hz / 1e6);
 }
 

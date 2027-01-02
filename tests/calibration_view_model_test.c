@@ -224,6 +224,7 @@ static void test_one_reference_is_not_a_disagreement(void) {
     check_int("the other has not", m.lte_valid, 0);
     check_int("so there is nothing to compare", m.have_both, 0);
     check_close("and no gap is claimed", m.references_apart_ppm, 0.0, 1e-12);
+    check_str("nor a verdict", m.references_note, "");
 
     cal.lte_valid = 1;
     cal.lte_ppm = -33;
@@ -232,12 +233,16 @@ static void test_one_reference_is_not_a_disagreement(void) {
     check_int("now there are two", m.have_both, 1);
     check_close("a ppm apart, as measured on air",
                 m.references_apart_ppm, 1.0, 1e-9);
+    check_str("which is agreement", m.references_note,
+              "they agree to 1.0 ppm");
 
     /* And the sign does not matter: what is wanted is how far apart. */
     cal.gsm_ppm = 32;
     m = build();
     check_close("distance, not difference", m.references_apart_ppm, 65.0,
                 1e-9);
+    check_true("and that is none",
+               strstr(m.references_note, "disagree by 65.0 ppm") != NULL);
 }
 
 /*
@@ -378,6 +383,8 @@ static void test_a_gps_measures_too(void) {
     m = build();
     check_close("of three, the furthest apart", m.references_apart_ppm, 4.0,
                 1e-9);
+    check_str("as near as Auto asks of its own two", m.references_note,
+              "they agree to 4.0 ppm");
 
     memset(&clock, 0, sizeof(clock));
     calibration_gps_build(&clock, &m);

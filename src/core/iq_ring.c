@@ -8,6 +8,7 @@
 #include <time.h>
 
 #include "core/capture_sidecar.h"
+#include "core/hertz.h"
 #include "core/iq_ring.h"
 
 int iq_ring_init(struct iq_ring *ring, double duration_seconds) {
@@ -44,7 +45,7 @@ void iq_ring_free(struct iq_ring *ring) {
 
 int iq_ring_configure(struct iq_ring *ring, uint32_t sample_rate,
                       enum sample_format format, float full_scale,
-                      uint32_t frequency_hz, int gain_tenths,
+                      hertz frequency_hz, int gain_tenths,
                       enum gain_unit gain_unit, int manual_gain, double ppm,
                       const char *source, const char *tuner) {
     if (!ring || !ring->mutex_ready || sample_rate == 0)
@@ -69,6 +70,7 @@ int iq_ring_configure(struct iq_ring *ring, uint32_t sample_rate,
     /* Reconfiguration resets history so old samples are never paired with new tuning/format */
     ring->head = 0;
     ring->filled_bytes = 0;
+    ring->run_pairs = 0;
 
     size_t needed_bytes = (size_t)(ring->duration_seconds *
                                   (double)sample_rate *
@@ -89,8 +91,52 @@ int iq_ring_configure(struct iq_ring *ring, uint32_t sample_rate,
     return 0;
 }
 
+/* Called with the mutex held. */
+static void copy_back(const struct iq_ring *ring, size_t back,
+                      unsigned char *out, size_t bytes) {
+    size_t from = (ring->head + ring->capacity_bytes - back) %
+                  ring->capacity_bytes;
+    size_t first = ring->capacity_bytes - from;
+
+    if (first > bytes)
+        first = bytes;
+    memcpy(out, ring->buffer + from, first);
+    memcpy(out + first, ring->buffer, bytes - first);
+}
+
+size_t iq_ring_read_on(struct iq_ring *ring, uint64_t *position,
+                       unsigned char *out, size_t max_pairs,
+                       unsigned bytes_per_pair, uint64_t *end) {
+    uint64_t held;
+    size_t pairs = 0;
+
+    if (!ring || !ring->mutex_ready)
+        return 0;
+    pthread_mutex_lock(&ring->mutex);
+    *end = ring->end_pair;
+    held = bytes_per_pair ? ring->filled_bytes / bytes_per_pair : 0;
+    if (held > ring->run_pairs)
+        held = ring->run_pairs;
+    if (ring->buffer && bytes_per_pair == ring->bytes_per_pair) {
+        if (*position > ring->end_pair || *position < ring->end_pair - held)
+            *position = ring->end_pair - held;
+        held = ring->end_pair - *position;
+        pairs = held < max_pairs ? (size_t)held : max_pairs;
+        copy_back(ring, (size_t)held * bytes_per_pair, out,
+                  pairs * bytes_per_pair);
+    }
+    pthread_mutex_unlock(&ring->mutex);
+    return pairs;
+}
+
 void iq_ring_push(struct iq_ring *ring, const unsigned char *data,
                   size_t len, double now) {
+    if (ring)
+        iq_ring_push_at(ring, data, len, now, ring->end_pair);
+}
+
+void iq_ring_push_at(struct iq_ring *ring, const unsigned char *data,
+                     size_t len, double now, uint64_t first_pair) {
     if (!ring || !ring->mutex_ready || !ring->buffer ||
         ring->capacity_bytes == 0 || !data || len == 0)
         return;
@@ -117,6 +163,10 @@ void iq_ring_push(struct iq_ring *ring, const unsigned char *data,
             ring->filled_bytes = ring->capacity_bytes;
     }
     ring->latest_now = now;
+    if (first_pair != ring->end_pair)
+        ring->run_pairs = 0;
+    ring->run_pairs += len / ring->bytes_per_pair;
+    ring->end_pair = first_pair + len / ring->bytes_per_pair;
     pthread_mutex_unlock(&ring->mutex);
 }
 
@@ -135,7 +185,7 @@ double iq_ring_available_seconds(struct iq_ring *ring) {
 int iq_ring_extract_slice(struct iq_ring *ring, double age_seconds,
                           double duration_seconds, unsigned char *out_buf,
                           size_t max_bytes, size_t *actual_bytes_out,
-                          uint32_t *sample_rate_out, uint32_t *freq_out,
+                          uint32_t *sample_rate_out, hertz *freq_out,
                           enum sample_format *format_out, float *full_scale_out) {
     if (!ring || !ring->mutex_ready || !out_buf || max_bytes == 0 ||
         duration_seconds <= 0.0)
@@ -335,7 +385,8 @@ int iq_snapshot_save(const struct iq_snapshot *snap, const char *path,
     fprintf(json, "  \"full_scale\": %.1f,\n", snap->full_scale);
     fprintf(json, "  \"bytes_per_pair\": %u,\n", snap->bytes_per_pair);
     fprintf(json, "  \"technology\": \"%s\",\n", technology ? technology : "raw");
-    fprintf(json, "  \"center_frequency_hz\": %u,\n", snap->frequency_hz);
+    fprintf(json, "  \"center_frequency_hz\": %" PRIhertz ",\n",
+            snap->frequency_hz);
     fprintf(json, "  \"sample_rate_hz\": %u,\n", snap->sample_rate);
     /* In the device's own unit: an RTL tuner's tenths of a dB, or an AD9361's
        gain-table index. Calling an index "gain_db" misreads it (index 40 as

@@ -503,6 +503,51 @@ fi
 rm -rf "$cut"
 fi
 
+# --- WiFi: the networks on a channel ---------------------------------------
+# What the networks are called is in the sidecar. It is compared and never
+# printed: they are other people's, and this output gets pasted.
+if have testfiles/wifi_ch11.bin testfiles/wifi_ch11.json; then
+printf '  WiFi decode\n'
+decode_wifi() {
+    run headless --file testfiles/wifi_ch11.bin --frequency 2462M \
+        --technology wifi --decode --once "$@"
+}
+heard=$(mktemp -d)
+decode_wifi --wifi-names >"$heard/named"
+decode_wifi >"$heard/bare"
+checked
+if said=$(python3 - "$heard" testfiles/wifi_ch11.json <<'EOF'
+import json, re, sys
+folder, sidecar = sys.argv[1:]
+want = json.load(open(sidecar))["wifi_expected"]
+row = re.compile(r'network (\d+) \d+ "([^"]*)" \S+ frames \d+ \w+ (\S+) (.*)')
+named = open(folder + "/named", errors="replace").read()
+got = {(m[3], m[4], int(m[1]), m[2]) for m in map(row.match,
+       named.splitlines()) if m}
+expected = {(n["address"], n["name"], n["channel"], n["security"])
+            for n in want["networks"]}
+bare = open(folder + "/bare", errors="replace").read()
+read = re.search(r"^frames read (\d+)", bare, re.M)
+told = [n for n in want["networks"] if n["address"] in bare
+        or (len(n["name"]) > 3 and n["name"] in bare)]
+if got != expected:
+    sys.exit("%d of %d networks" % (len(got & expected), len(expected)))
+if not read or int(read[1]) < want["frames_read"]:
+    sys.exit("%s frames read" % (read[1] if read else "no"))
+if told or re.search(r"(?:[0-9a-f]{2}:){5}", bare):
+    sys.exit("a report nobody asked names of has some")
+print("%d networks as its sidecar says, and none named unasked"
+      % len(expected))
+EOF
+)
+then
+    report "wifi_ch11.bin" "$said"
+else
+    fail "wifi_ch11 did not give what its sidecar says, or said too much"
+fi
+rm -rf "$heard"
+fi
+
 # --- TETRA: whose network is this -----------------------------------------
 printf '  TETRA decode\n'
 decode_tetra() {

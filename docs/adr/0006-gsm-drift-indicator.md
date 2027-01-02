@@ -50,7 +50,8 @@ unchanged. The code is `update_drift_check()` in `src/runtime/drift_check.c`.
 
 A walk that owns the tuning is a survey sweep, a confirmation pass, a candidate
 being measured, or a band scan; the check waits for it, as it does for a
-recording. A watch never ends, so there it runs between two sweeps, and the
+recording. So it does for SIB1 being read at a borrowed rate. Each answers
+through its claim on the receiver (`receiver_busy()`). A watch never ends, so there it runs between two sweeps, and the
 next one starts when the receiver is back.
 
 ## Amendment, 2026-12-28 -- a GPS's pulse checks it too

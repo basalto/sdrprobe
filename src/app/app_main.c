@@ -12,6 +12,7 @@
 #include <sys/stat.h>
 #include <time.h>
 
+#include "core/hertz.h"
 #include "runtime/app.h"
 #include "runtime/config.h"
 #include "runtime/debug_log.h"
@@ -43,18 +44,9 @@ int main(int argc, char **argv) {
 
     struct options options;
     if (parse_options(argc, argv, &options) < 0) {
-        /*
-         * The refusals that can say what the reader meant: every other
-         * parse failure is a bad flag or a bad combination, and the usage
-         * text is the whole answer there. `serve_bind_error` joined
-         * `unknown_command` here rather than getting its own dump-free
-         * path, because --serve-bind/--serve-token found the same gap
-         * `unknown_command` was written against: a rule specific to one
-         * flag (an address that does not parse, a token the wrong length)
-         * is not "a bad combination" a reader can find by re-reading the
-         * usage text -- it is a rule that text does not state anywhere
-         * near the flag it governs.
-         */
+        /* A refusal that can say why says only that: the usage text is a
+           hundred lines and would push it out of sight. An unknown command
+           gets both, because that is where the commands are listed. */
         if (options.unknown_command)
             fprintf(stderr, "%s: unknown command \"%s\"\n\n", argv[0],
                     options.unknown_command);
@@ -65,8 +57,10 @@ int main(int argc, char **argv) {
                     "version with the window.\n",
                     argv[0], options.gone_option);
             return 1;
-        } else if (options.serve_bind_error[0])
-            fprintf(stderr, "%s: %s\n\n", argv[0], options.serve_bind_error);
+        } else if (options.refusal[0]) {
+            fprintf(stderr, "%s: %s\n", argv[0], options.refusal);
+            return 1;
+        }
         usage(argv[0]);
         return 1;
     }
@@ -130,7 +124,7 @@ int main(int argc, char **argv) {
        carrier sits inside the span rather than on its DC spike, which is what
        the GSM view does when a channel is clicked. */
     if (options.arfcn) {
-        uint32_t channel_hz;
+        hertz channel_hz;
         if (!gsm_downlink_hz((unsigned int)options.arfcn, &channel_hz)) {
             fprintf(stderr, "ARFCN %d is not a GSM 900 downlink channel.\n",
                     options.arfcn);
@@ -146,7 +140,7 @@ int main(int argc, char **argv) {
      * either side of it.
      */
     if (options.earfcn) {
-        uint32_t carrier_hz;
+        hertz carrier_hz;
         if (!lte_earfcn_downlink_hz((unsigned int)options.earfcn,
                                     &carrier_hz)) {
             fprintf(stderr, "EARFCN %d is not an LTE downlink channel this "

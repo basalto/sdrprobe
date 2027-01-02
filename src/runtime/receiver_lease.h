@@ -14,7 +14,7 @@
  * strands the operator at a frequency nobody chose.
  *
  * A strict LIFO stack of prior tuning snapshots is that rule, and this header
- * is the whole of it: plain integers, no receiver, so the ordering can be
+ * is the whole of it: integers and a question to ask, no receiver, so it can be
  * checked without either (ADR-0012).
  *
  * What it is not:
@@ -27,9 +27,14 @@
  * - It does not carry PPM. Applying a calibration is deliberate persistent
  *   state and must survive every return; rolling one back with the tuning is
  *   the bug this refuses to make possible. There is no field to get wrong.
+ * - It does not say what to do about a receiver somebody else moved. A claim
+ *   knows that it was: a 5G scan then ends, a SIB1 read keeps the new place,
+ *   and a followed cell waits.
  */
 
 #include <stdint.h>
+
+#include "core/hertz.h"
 
 /* Two owners is the deepest any current path goes -- LTE then calibration,
    GSM then band scan, survey then confirmation. Four leaves room for the
@@ -42,7 +47,7 @@
    records the rate it did not change, so returning restores a pair rather
    than half of one. */
 struct receiver_tuning {
-    uint32_t center_hz;
+    hertz center_hz;
     uint32_t sample_rate_hz;
 };
 
@@ -62,9 +67,24 @@ struct receiver_lease_token {
     uint32_t generation;
 };
 
+struct app;
+
+/*
+ * Whether an owner is partway through something that moving the receiver would
+ * cut in two: a walk, or a read at a borrowed rate. Asked when somebody wants
+ * to know, so there is no flag for the end of a scan to forget.
+ */
+typedef int (*receiver_busy_fn)(const struct app *app);
+
+struct receiver_claim {
+    struct receiver_tuning saved;   /* where it was found */
+    struct receiver_tuning left;    /* where this owner last put it */
+    receiver_busy_fn busy;          /* NULL when never */
+    uint32_t generation;
+};
+
 struct receiver_lease {
-    struct receiver_tuning saved[RECEIVER_LEASE_MAX];
-    uint32_t generation[RECEIVER_LEASE_MAX];
+    struct receiver_claim claim[RECEIVER_LEASE_MAX];
     int depth;
     uint32_t next_generation;
 };
@@ -92,15 +112,20 @@ static inline int receiver_lease_token_active(
  */
 static inline int receiver_lease_acquire(struct receiver_lease *lease,
                                          struct receiver_tuning current,
+                                         receiver_busy_fn busy,
                                          struct receiver_lease_token *token) {
+    struct receiver_claim *claim;
+
     if (lease->depth >= RECEIVER_LEASE_MAX) {
         token->generation = 0;
         return -1;
     }
     if (lease->next_generation == 0)
         lease->next_generation = 1;
-    lease->saved[lease->depth] = current;
-    lease->generation[lease->depth] = lease->next_generation;
+    claim = &lease->claim[lease->depth];
+    claim->saved = claim->left = current;
+    claim->busy = busy;
+    claim->generation = lease->next_generation;
     token->generation = lease->next_generation;
     lease->next_generation++;
     lease->depth++;
@@ -112,7 +137,52 @@ static inline int receiver_lease_acquire(struct receiver_lease *lease,
 static inline int receiver_lease_is_top(const struct receiver_lease *lease,
                                         const struct receiver_lease_token *token) {
     return lease->depth > 0 && token->generation != 0 &&
-           lease->generation[lease->depth - 1] == token->generation;
+           lease->claim[lease->depth - 1].generation == token->generation;
+}
+
+/* The place of `token`'s claim in the stack, newest or not, or -1. */
+static inline int receiver_lease_find(const struct receiver_lease *lease,
+                                      const struct receiver_lease_token *token) {
+    int i;
+
+    for (i = lease->depth - 1; token->generation != 0 && i >= 0; i--)
+        if (lease->claim[i].generation == token->generation)
+            return i;
+    return -1;
+}
+
+/* This owner has put the receiver here. */
+static inline void receiver_lease_left(struct receiver_lease *lease,
+                                       const struct receiver_lease_token *token,
+                                       struct receiver_tuning here) {
+    int i = receiver_lease_find(lease, token);
+
+    if (i >= 0)
+        lease->claim[i].left = here;
+}
+
+/* Whether the receiver is somewhere other than where this owner left it. A
+   claim with another on top of it can ask too: whoever holds that one may have
+   moved it. An owner with no claim has left it nowhere, and is told no. */
+static inline int receiver_lease_moved(const struct receiver_lease *lease,
+                                       const struct receiver_lease_token *token,
+                                       struct receiver_tuning here) {
+    int i = receiver_lease_find(lease, token);
+
+    return i >= 0 && (lease->claim[i].left.center_hz != here.center_hz ||
+                      lease->claim[i].left.sample_rate_hz !=
+                          here.sample_rate_hz);
+}
+
+/* Whether any owner is partway through something, under others or not. */
+static inline int receiver_lease_busy(const struct receiver_lease *lease,
+                                      const struct app *app) {
+    int i;
+
+    for (i = 0; i < lease->depth; i++)
+        if (lease->claim[i].busy && lease->claim[i].busy(app))
+            return 1;
+    return 0;
 }
 
 /*
@@ -149,7 +219,7 @@ static inline int receiver_lease_begin_return(const struct receiver_lease *lease
                                               struct receiver_tuning *out) {
     if (!receiver_lease_is_top(lease, token))
         return -1;
-    *out = lease->saved[lease->depth - 1];
+    *out = lease->claim[lease->depth - 1].saved;
     return 0;
 }
 

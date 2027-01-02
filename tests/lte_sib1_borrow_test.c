@@ -29,7 +29,7 @@ void debug_log_write(const char *keyword, const char *fmt, ...) {
     (void)fmt;
 }
 
-int retune_receiver_at_rate(struct app *a, uint32_t frequency, uint32_t rate,
+int retune_receiver_at_rate(struct app *a, hertz frequency, uint32_t rate,
                             double ppm) {
     (void)ppm;
     retunes++;
@@ -40,7 +40,7 @@ int retune_receiver_at_rate(struct app *a, uint32_t frequency, uint32_t rate,
     return 0;
 }
 
-int retune_receiver(struct app *a, uint32_t frequency, double ppm) {
+int retune_receiver(struct app *a, hertz frequency, double ppm) {
     return retune_receiver_at_rate(a, frequency, a->applied.sample_rate_hz,
                                    ppm);
 }
@@ -86,7 +86,7 @@ static void begin(void) {
     app.device.rate_max_hz = 61440000;
     app.applied.frequency_hz = HOME;
     app.applied.sample_rate_hz = 2000000;
-    receiver_borrow(&app, &app.lte.lease_token);
+    receiver_borrow(&app, &app.lte.lease_token, NULL);
     app.applied.frequency_hz = CARRIER;
     app.applied.sample_rate_hz = NARROW;
     memset(&cell, 0, sizeof(cell));
@@ -101,7 +101,7 @@ static int step_after(double seconds) {
     return lte_sib1_step(&app);
 }
 
-static void narrow_on(const char *what, uint32_t frequency) {
+static void narrow_on(const char *what, hertz frequency) {
     check_int(what, (long)app.applied.sample_rate_hz, NARROW);
     check_int("on the carrier", (long)app.applied.frequency_hz,
               (long)frequency);
@@ -114,11 +114,13 @@ static void test_a_read(void) {
     begin();
     check_int("widening settles nothing", step_after(0), 0);
     check_int("wide", (long)app.applied.sample_rate_hz, WIDE);
+    check_int("and not to be interrupted", receiver_busy(&app), 1);
     answer = 1;
     check_int("read, with no list to go on with", step_after(0.1),
               LTE_SETTLED_SIB1 | LTE_SETTLED_NR);
     narrow_on("back after a read", CARRIER);
     check_int("two retunes", retunes, 2);
+    check_int("which may be now", receiver_busy(&app), 0);
     check_int("and it stays there", step_after(1), 0);
     check_int("without another", retunes, 2);
     receiver_return(&app, &app.lte.lease_token);
@@ -217,10 +219,6 @@ static void test_it_waits_its_turn(void) {
     step_after(0);
     check_int("a recording is not cut short", retunes, 0);
     recording = 0;
-    app.cal.drift_phase = DRIFT_MEASURE;
-    step_after(0);
-    check_int("nor the drift check", retunes, 0);
-    app.cal.drift_phase = DRIFT_IDLE;
     step_after(0);
     check_int("then it goes", (long)app.applied.sample_rate_hz, WIDE);
 }

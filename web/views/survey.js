@@ -47,10 +47,6 @@ const SurveyView = (function () {
     return els;
   }
 
-  // A signature of what the candidate rows show, so they rebuild only when the
-  // candidates change -- not every survey_state, which would destroy the row
-  // under a click.
-  let candidateSig = null;
 
   // `mark` arrives as survey_mark_name()'s own string, keyed
   // here by name and not by ordinal. It was indexed by the enum's integer
@@ -240,11 +236,6 @@ const SurveyView = (function () {
     active: '#fabe4a', info: '#95cde8', warn: '#c8a56e',
   };
 
-  function esc(s) {
-    return String(s).replace(/[&<>]/g,
-      (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
-  }
-
   // The Selected-candidate panel, rendered from the decided list the server
   // built (survey_detail_view): the browser chooses no sentence, only the
   // colour for a tone it is handed.
@@ -267,7 +258,7 @@ const SurveyView = (function () {
       const color = DETAIL_TONE[ln.tone] || DETAIL_TONE.value;
       const pad = ln.indent ? 'padding-left:16px;' : '';
       return '<div style="color:' + color + ';' + pad + 'margin:2px 0">'
-        + esc(ln.text) + '</div>';
+        + escapeHtml(ln.text) + '</div>';
     }).join('');
   }
 
@@ -313,7 +304,7 @@ const SurveyView = (function () {
     lastBands = state.bands || [];
     if (!bandsPopulated && lastBands.length) {
       elements().band.innerHTML = '<option>Band…</option>'
-        + lastBands.map((b) => '<option>' + esc(b.name) + '   '
+        + lastBands.map((b) => '<option>' + escapeHtml(b.name) + '   '
           + b.from_hz / 1e6 + ' - ' + b.to_hz / 1e6 + ' MHz</option>').join('');
       bandsPopulated = true;
     }
@@ -324,26 +315,16 @@ const SurveyView = (function () {
                  [marked('empty'), 'empty']].filter(([n]) => n);
     surveyCount.textContent = state.candidate_count
       + odd.map(([n, what]) => ', ' + n + ' ' + what).join('');
-    // Rebuilt only when the candidates change, so a click lands on a row that
-    // is still there (the FM Band II lesson).
-    const sig = selectedIndex + '|' + lastCandidates.map((c) => Math.round(c.hz) + ':' + c.mark + ':'
-      + c.power_dbfs.toFixed(1) + ':' + c.seen).join('|');
-    if (sig !== candidateSig) {
-      candidateSig = sig;
-      renderRows(surveyRows, lastCandidates.map((c) => {
-        const cls = MARK_CLASS[c.mark] || 'mark-signal';
-        const glyph = MARK_GLYPH[c.mark] || '●';
-        return [
-          '<td class="' + cls + '">' + glyph + '</td>',
-          '<td>' + (c.hz / 1e6).toFixed(4) + ' MHz</td>',
-          '<td>' + c.power_dbfs.toFixed(1) + ' dBFS</td>',
-          '<td>' + (c.has_carrier ? Math.round(c.width_hz / 1e3) + ' kHz' : '-') + '</td>',
-          '<td>' + (c.has_carrier ? c.shape : '-') + '</td>',
-          '<td' + (c.seen === 'new' ? ' style="color:' + NEW_HERE + '"' : '')
-            + '>' + c.seen + '</td>',
-        ];
-      }), (i) => 'cursor:pointer'
-        + (i === selectedIndex ? ';background:#1b3a2e' : ''));
+    const rebuilt = renderRows(surveyRows, lastCandidates.map((c) => [
+      cell(MARK_GLYPH[c.mark] || '●', '',
+           { cls: MARK_CLASS[c.mark] || 'mark-signal' }),
+      (c.hz / 1e6).toFixed(4) + ' MHz',
+      c.power_dbfs.toFixed(1) + ' dBFS',
+      c.has_carrier ? Math.round(c.width_hz / 1e3) + ' kHz' : '-',
+      c.has_carrier ? c.shape : '-',
+      cell(c.seen, c.seen === 'new' ? NEW_HERE : ''),
+    ]), (i) => 'cursor:pointer' + (i === selectedIndex ? PICKED_ROW : ''));
+    if (rebuilt) {
       if (selectedIndex >= 0 && selectedIndex !== shownIndex) {
         const row = surveyRows.children[selectedIndex];
         if (row) row.scrollIntoView({ block: 'nearest' });

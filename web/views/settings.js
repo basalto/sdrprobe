@@ -64,11 +64,8 @@ const SettingsView = (function () {
   }
 
   function row(label, staged, applied, dirty) {
-    return [
-      '<td style="color:' + LABEL + '">' + label + '</td>',
-      '<td style="color:' + (dirty ? DIRTY : VALUE) + '">' + staged + '</td>',
-      '<td style="color:' + MUTED + '">' + applied + '</td>',
-    ];
+    return [cell(label, LABEL), cell(staged, dirty ? DIRTY : VALUE),
+            cell(applied, MUTED)];
   }
 
   function renderState(s) {
@@ -107,7 +104,8 @@ const SettingsView = (function () {
     if (e.fftHint)
       e.fftHint.textContent = '(' + s.fft_min + ' to ' + s.fft_max + ' points)';
 
-    e.ppm.value = st.ppm;
+    // Not over what somebody is typing: this arrives four times a second.
+    if (document.activeElement !== e.ppm) e.ppm.value = st.ppm;
     e.dc.checked = !!st.remove_dc;
     e.drift.checked = !!st.auto_drift;
     // A capture has a gain baked in, which is a different answer from
@@ -144,7 +142,10 @@ const SettingsView = (function () {
       // Enter commits the field, the way the window's does; a keystroke does
       // not, because `set` is a command and not a text field.
       e.ppm.addEventListener('keydown', (ev) => {
-        if (ev.key === 'Enter') send('set ppm ' + e.ppm.value.trim());
+        if (ev.key !== 'Enter') return;
+        send('set ppm ' + e.ppm.value.trim());
+        // So that what the program made of it is what the field says next.
+        e.ppm.blur();
       });
       e.dc.addEventListener('change',
         () => send('set dc ' + (e.dc.checked ? 'on' : 'off')));

@@ -3,8 +3,9 @@
 
 #include <stdint.h>
 
+#include "core/hertz.h"
 #include "runtime/app.h"
-#include "tech/lte_scan.h"
+#include "tech/lte_scan_session.h"
 #include "tech/nr_scan.h"
 #include "runtime/survey_record.h"
 #include "runtime/survey_session.h"
@@ -18,8 +19,9 @@
  * belongs here.
  */
 
+#include "runtime/receiver_lease.h"
+
 struct app;
-struct receiver_lease_token;
 
 /*
  * Moving the receiver, and borrowing it.
@@ -33,23 +35,49 @@ struct receiver_lease_token;
  * holds one tuning and nothing can move it -- so a caller does not have to
  * guard each one with `app->receiver_mode`.
  */
-int retune_receiver(struct app *app, uint32_t frequency, double ppm);
+int retune_receiver(struct app *app, hertz frequency, double ppm);
 /* The same, changing the sample rate with the tuning. Only LTE needs it. */
-int retune_receiver_at_rate(struct app *app, uint32_t frequency,
+int retune_receiver_at_rate(struct app *app, hertz frequency,
                             uint32_t sample_rate, double ppm);
 /* Take the receiver where it stands, without moving it. For an owner that
-   tunes later, or several times, or not at all. */
-int receiver_borrow(struct app *app, struct receiver_lease_token *token);
+   tunes later, or several times, or not at all. `busy` says when moving it
+   would cut something in two, and is NULL when nothing of this owner's can be:
+   a walk with a claim of its own answers for itself. */
+int receiver_borrow(struct app *app, struct receiver_lease_token *token,
+                    receiver_busy_fn busy);
 /* Take it and move it in one step: on a refusal the token is cancelled, since
    retune_receiver*() has already put the hardware back. `sample_rate` of 0
    means "leave the rate alone". */
 int receiver_borrow_at(struct app *app, struct receiver_lease_token *token,
-                       uint32_t frequency, uint32_t sample_rate);
+                       receiver_busy_fn busy, hertz frequency,
+                       uint32_t sample_rate);
+/* Move it under a claim already held, which then knows where it left it. A
+   rate the receiver would not take exactly is a refusal like any other, and it
+   goes back to where it was. With no claim it only moves. */
+int receiver_tune_held(struct app *app,
+                       const struct receiver_lease_token *token,
+                       hertz frequency, uint32_t sample_rate);
+/* One step of a walk: move the receiver under a claim already held, or under
+   none, and say in `arrived` when it got there. Moving takes about as long as a
+   settle lasts, so a settle timed from before the move is over on arrival. A
+   `sample_rate` of 0 leaves the rate alone. Not done on a refusal: `arrived` is
+   then left as it was, and the reason is in `app->receiver_error`. */
+int receiver_walk(struct app *app, const struct receiver_lease_token *token,
+                  hertz frequency, uint32_t sample_rate, double *arrived);
+/* Whether it is no longer where this claim left it: where it was found, or put
+   by one of the calls here. An owner that calls retune_receiver() itself has
+   not told its claim. */
+int receiver_moved(const struct app *app,
+                   const struct receiver_lease_token *token);
+/* Whether any claim is partway through something. Nobody asked for the drift
+   re-check's retune, so it waits for that. */
+int receiver_busy(const struct app *app);
 int receiver_return(struct app *app, struct receiver_lease_token *token);
 /* Give up the claim and keep the tuning: the survey's "Open waterfall". */
 int receiver_commit(struct app *app, struct receiver_lease_token *token);
 
-/* The clock every runtime path uses. */
+/* The clock every runtime path uses, and the origin of every `now` they are
+   handed. */
 double monotonic_seconds(void);
 
 
@@ -76,8 +104,11 @@ const char *waterfall_technology(const struct app *app);
 
 /* --- GSM: the channel, the synchronization decode, the view's own state --- */
 
-void update_gsm_sch(struct app *app, double now);
-void enter_gsm(struct app *app);
+/* A block to the decode. Each `event` is what it read, for the scripted report;
+   NULL when nobody asks. */
+void update_gsm_sch(struct app *app, double now,
+                    struct gsm_session_event *event);
+void enter_gsm(struct app *app, double now);
 void leave_gsm(struct app *app);
 void view_gsm_defaults(struct app *app);
 int start_record(struct app *app);
@@ -85,19 +116,21 @@ void gsm_tune_selected(struct app *app, int arfcn);
 
 /* --- ADS-B: the tuning, one block of Mode S, the log's row format --- */
 
-void update_adsb(struct app *app, double now);
+/* How many messages the block put at the top of the log. */
+int update_adsb(struct app *app, double now);
 int adsb_tuned(const struct app *app);
-void enter_adsb(struct app *app);
+void enter_adsb(struct app *app, double now);
 void leave_adsb(struct app *app);
 void view_adsb_defaults(struct app *app);
 
 /* --- TETRA: one carrier, one block, to a network identity --- */
 
-void update_tetra(struct app *app, double now);
+void update_tetra(struct app *app, double now,
+                  struct tetra_session_event *event);
 
 /* --- SRD 430-440 MHz: the tuning, one block of OOK/Manchester --- */
 
-void update_srd(struct app *app, double now);
+void update_srd(struct app *app, double now, struct srd_session_event *event);
 void view_srd_defaults(struct app *app);
 /* Whether the receiver is tuned within the SRD band and fast enough to see
    it, the same shape as adsb_tuned() above -- off it, the view offers a
@@ -108,10 +141,10 @@ int srd_tuned(const struct app *app);
    a manual "Retune to 434 MHz" click depends on a click landing correctly,
    and the whole point of opening this view is to be listening in the right
    place. leave_srd() gives the borrowed tuning back. */
-void enter_srd(struct app *app);
+void enter_srd(struct app *app, double now);
 void leave_srd(struct app *app);
 /* Both return -1 when the receiver would not move. */
-int srd_tune(struct app *app, uint32_t hz);
+int srd_tune(struct app *app, hertz hz);
 int srd_tune_arrow(struct app *app, int direction);
 
 /*
@@ -134,18 +167,24 @@ static inline int view_lte_bands(const struct app *app, int *out) {
                                LTE_BANDS_MAX);
 }
 
+/* A bare frequency, whichever view is up: refused while something is
+   walking the receiver about. */
+int command_tune(struct app *app, hertz hz, char *error, size_t cap);
+
 /*
  * The decode views' own controls, as a browser asks for them
  * (decode_controls.c). Each returns 0, or -1 with the reason in `error`; none
  * of them but the scan's stop acts unless its view is the screen that is up,
  * because they move a receiver that view has borrowed.
  */
-int decode_fm_tune(struct app *app, uint32_t hz, char *error, size_t cap);
+int decode_fm_tune(struct app *app, hertz hz, char *error, size_t cap);
+int decode_fm_scan(struct app *app, char *error, size_t cap);
+int decode_lte_scan(struct app *app, double now, char *error, size_t cap);
 /* The signal at `hz` on the row drawn `age_seconds` ago, off whichever
    waterfall is up. */
 int decode_signal_open(struct app *app, double hz, double age_seconds,
                        char *error, size_t cap);
-int decode_srd_tune(struct app *app, uint32_t hz, char *error, size_t cap);
+int decode_srd_tune(struct app *app, hertz hz, char *error, size_t cap);
 int decode_srd_step(struct app *app, int direction, char *error, size_t cap);
 /* The "Retune to 434 MHz" and "Retune to 1090 MHz" buttons. */
 int decode_srd_home(struct app *app, char *error, size_t cap);
@@ -154,8 +193,14 @@ int decode_nr_scan(struct app *app, char *error, size_t cap);
 int decode_nr_band(struct app *app, int number, char *error, size_t cap);
 int decode_nr_cell(struct app *app, int entry, char *error, size_t cap);
 /* Leave the LTE view for the 5G one and look at one frequency there. */
-int decode_nr_at(struct app *app, uint32_t hz, double now, char *error,
+int decode_nr_at(struct app *app, hertz hz, double now, char *error,
                  size_t cap);
+int decode_wifi_scan(struct app *app, char *error, size_t cap);
+int decode_wifi_channel(struct app *app, int channel, char *error,
+                        size_t cap);
+int decode_wifi_band(struct app *app, int band, char *error, size_t cap);
+/* The frame log, to a file. The view's notice says which. */
+int decode_wifi_save(struct app *app, char *error, size_t cap);
 int decode_gsm_scan(struct app *app, char *error, size_t cap);
 int decode_gsm_back(struct app *app, char *error, size_t cap);
 int decode_gsm_select(struct app *app, int arfcn, char *error, size_t cap);
@@ -199,24 +244,16 @@ void view_survey_defaults(struct app *app);
 int set_frequency_correction(struct device_session *source, double ppm);
 /* The LTE view borrows the receiver: it needs 1.92 MS/s and a carrier centre,
    and gives both back on the way out. */
-void enter_lte(struct app *app);
+void enter_lte(struct app *app, double now);
 void leave_lte(struct app *app);
 /* The band scan. Driven every frame, not only when a block arrives, because
    most of its time is spent waiting for the tuner. */
 void update_lte_scan(struct app *app, double now, int have_block);
 /* Start one, by band number rather than by button. Returns 0 when it began.
-   Shared with the headless scan (ADR-0012). */
+   Shared with the headless scan (ADR-0012). -1 with `app->lte.scan.problem`
+   empty is a band this receiver does not reach. */
 int lte_scan_begin(struct app *app, int band_number,
                    enum lte_scan_purpose purpose, double now);
-int lte_scan_running(const struct app *app);
-/* The scan's last pass, which asks each cell found whose it is. A cell the
-   receiver would not tune to is marked refused and passed over. Beginning
-   returns -1 when that leaves nobody to ask, and a step 1 when it was the
-   last. */
-int lte_whose_begin(struct app *app, double now);
-int lte_whose_step(struct app *app, double now, int have_block);
-/* Put the answer the view has just read in the list as well. */
-void lte_whose_keep_answer(struct app *app);
 
 /* Begin the kept samples again, at the tuning in force. */
 void ring_follow_tuning(struct app *app);
@@ -250,10 +287,45 @@ const struct nr_band *nr_view_band(const struct app *app);
 /* The bands this receiver reaches, by number; none for a recording. */
 int nr_view_bands(const struct app *app, int out[NR_BANDS_MAX]);
 int nr_show_cell(struct app *app, int entry);
-void enter_nr(struct app *app);
+void enter_nr(struct app *app, double now);
 void leave_nr(struct app *app);
 void nr_view_stop(struct app *app);
 void update_nr(struct app *app, int ended);
+
+/*
+ * The WiFi view, which borrows the tuning and 20 MS/s.
+ *
+ * wifi_listen_to() goes to a channel, or returns -1 with `app->wifi.problem`
+ * saying why not. update_wifi() hears what the ring has, about 50 ms at most,
+ * and returns how many pairs that was: 0 is that there are no more yet.
+ */
+int wifi_listen_to(struct app *app, int channel);
+int wifi_listening(const struct app *app);
+/* Why this receiver or this capture is no good for WiFi, or empty. */
+const char *wifi_refusal(const struct app *app, char *out, size_t cap);
+/* The channels there are to pick from, into `out` unless it is NULL. */
+int wifi_view_channels(const struct app *app, int *out);
+/* The same of one band. The scan walks the band of the channel listened to,
+   and wifi_listen_to_band() goes to the last one chosen in the other. */
+int wifi_band_channels(const struct app *app, enum wifi_band band, int *out);
+int wifi_listen_to_band(struct app *app, enum wifi_band band);
+/* The walk along them all. wifi_scan_step() is for a script: a view's is in
+   update_wifi(), which also goes back after it. */
+int wifi_scan_begin(struct app *app);
+int wifi_scan_running(const struct app *app);
+size_t wifi_scan_step(struct app *app);
+void wifi_scan_stop(struct app *app);
+void enter_wifi(struct app *app, double now);
+void leave_wifi(struct app *app);
+/* End a walk, and back to the channel. */
+void wifi_view_stop(struct app *app);
+size_t update_wifi(struct app *app);
+void wifi_free(struct app *app);
+struct wifi_view_context;
+void wifi_view_context_from(const struct app *app, double now,
+                            struct wifi_view_context *out);
+/* Write the frame log to captures/, and say where in `app->wifi.notice`. */
+int wifi_save_log(struct app *app, char *error, size_t cap);
 /* Whether the receiver is on LTE's 1.92 MS/s grid, which is the one thing
    that has to be true before any of it works (ADR-0014). */
 int lte_on_grid(const struct app *app);
@@ -329,6 +401,7 @@ void calibration_correction_moved(struct app *app, double was);
 void calibration_restart_residuals(struct app *app);
 void open_calibration(struct app *app);
 void close_calibration(struct app *app);
+/* Measure against what the tab is pointed at, until it is stopped. */
 int start_calibration(struct app *app);
 /* The GPS's half of starting and of a block's work (gps_calibration.c). */
 int start_gps_calibration(struct app *app);
@@ -340,11 +413,11 @@ void calibration_log_measure(const struct app *app);
 int calibration_stop_measuring(struct app *app);
 /* Find a reference, measure it, and check it against a second one. */
 int calibration_search(struct app *app);
-/* Show where that search is, as any other measurement is shown. Its answer is
-   stable only once the search is over: before that a second reference may
-   still refuse it. */
-void calibration_follow_search(struct app *app,
-                               const struct startup_session *s);
+/* Show where the machine is, in a search or on a channel somebody named. A
+   search's answer is stable only once it is over: before that a second
+   reference may still refuse it. */
+void calibration_follow(struct app *app,
+                        const struct startup_session *s);
 /* Choosing the reference (calibration_reference.c). Each drops what was being
    measured, opens calibration if it is not open, and returns -1 with the
    reason in `cal.status`. `technology` is an enum calibration_technology; a
@@ -405,14 +478,20 @@ void decay_spectrum_peak(struct app *app, double now);
 
 void update_scan(struct app *app);
 
-/* --- Calibration's per-block work: the residual buffer and the drift
-       re-check. ADR-0004's source-homogeneity rule is theirs to keep. --- */
+/* --- A GPS's pulse, or the LTE scan of the Calibration tab, block by block. A
+       channel is measured by update_startup(). --- */
 
 void update_calibration_measurement(struct app *app);
 void update_drift_check(struct app *app, int have_block);
 /* After each look at the receiver's clock: whether the GPS's pulse still
    agrees with the correction in force. Tunes nothing. */
 void update_pulse_drift(struct app *app, double now);
+
+/* Look at the receiver's clock and GPS if it is time to, and keep what they
+   said. `open_gps()` shows it over whatever is up and stops none of it; -1 on
+   a receiver with no GPS. */
+void update_gps(struct app *app, double now);
+int open_gps(struct app *app);
 /*
  * Give up a re-check under way and give the receiver back, leaving the health
  * indicator as it was found. Before anything else moves the receiver: the
@@ -433,6 +512,10 @@ const struct lte_band *cal_selected_band(const struct app *app);
    saying why nothing began. */
 int startup_begin(struct app *app, int cross_check);
 void update_startup(struct app *app, int have_block);
+/* Take the receiver where `ev` says, and go on with what the machine makes of a
+   refusal. Shared with `--calibrate`, which has no lease. */
+void startup_obey(struct app *app, struct startup_session *s,
+                  struct startup_session_event *ev);
 /* Give the receiver back, whatever happened to the measurement. The form's
    own Cancel and Apply call it too, which is why it is exported. */
 void startup_release(struct app *app);
@@ -474,7 +557,7 @@ void survey_print_confirm_target(const struct survey_confirm_target *target);
 void survey_print_confirm_summary(const struct survey_session *ss);
 /* The range fields' own spelling of a frequency, and two predicates the view
    and the step share. */
-void survey_format_hz(char *text, size_t size, uint32_t hz);
+void survey_format_hz(char *text, size_t size, hertz hz);
 void survey_history_refresh(struct app *app);
 double survey_bin_hz(const struct survey_view *s, int bin);
 /* The receiver's own lifecycle, called by `main()`: open and configure the
@@ -487,6 +570,8 @@ int worker_is_reading(struct app *app, int *done);
    application layer, and a Viewer command reaches them. */
 void set_tab(struct app *app, int new_tab, double now);
 void set_decode(struct app *app, int kind, double now);
+/* Both, for a decode view asked for by itself. */
+void show_decode(struct app *app, int kind, double now);
 int configure_receiver(struct app *app);
 int start_acquisition(struct app *app);
 int stop_acquisition(struct app *app);
@@ -517,8 +602,7 @@ int claim_correction(struct app *app);
 void survey_clear(struct survey_view *s);
 void survey_load_installation(struct app *app);
 struct survey_block survey_block_of(struct app *app);
-void survey_obey(struct app *app, const struct survey_session_event *event,
-                 double now);
+void survey_obey(struct app *app, const struct survey_session_event *event);
 void survey_confirm_if_asked(struct app *app, double now);
 int survey_strongest(const struct survey_view *s, int rank);
 void survey_select(struct app *app, int index, double now);
@@ -534,6 +618,43 @@ int survey_sweep_zoom(struct app *app, const char *from, const char *to,
 int survey_sweep_back(struct app *app);
 int survey_open_waterfall(struct app *app, double now);
 int survey_inspect(struct app *app, double now);
+/*
+ * The survey's controls, as a browser asks for them (survey_controls.c). Each
+ * returns 0, or -1 with the reason in `error`. What moves the receiver acts only
+ * while the Survey is the screen that is up; saving, naming a site or an
+ * antenna, and stopping a watch act from any.
+ */
+enum survey_control_what {
+    SURVEY_CONTROL_SWEEP,
+    SURVEY_CONTROL_ASK,
+    SURVEY_CONTROL_WATCH
+};
+int survey_control_sweep(struct app *app, const char *from, const char *to,
+                         const char *dwell, double now, char *error,
+                         size_t cap);
+int survey_control_select(struct app *app, int index, double now, char *error,
+                          size_t cap);
+int survey_control_ask(struct app *app, double now, char *error, size_t cap);
+int survey_control_watch(struct app *app, double now, char *error, size_t cap);
+/* Nothing to stop is not a refusal. */
+int survey_control_stop(struct app *app, enum survey_control_what what,
+                        char *error, size_t cap);
+/* An empty `dwell` leaves the one in the field. */
+int survey_control_around(struct app *app, const char *dwell, double now,
+                          char *error, size_t cap);
+int survey_control_zoom(struct app *app, const char *from, const char *to,
+                        const char *dwell, double now, char *error,
+                        size_t cap);
+int survey_control_back(struct app *app, char *error, size_t cap);
+int survey_control_waterfall(struct app *app, double now, char *error,
+                             size_t cap);
+int survey_control_inspect(struct app *app, double now, char *error,
+                           size_t cap);
+int survey_control_save(struct app *app, double now, char *error, size_t cap);
+int survey_control_site(struct app *app, const char *site, double now,
+                        char *error, size_t cap);
+int survey_control_antenna(struct app *app, const char *antenna, double now,
+                           char *error, size_t cap);
 /* Set aside the survey a narrowing sweep is about to replace, for
    `survey_sweep_back()`. */
 void survey_keep_current(struct survey_view *s);
@@ -552,15 +673,16 @@ void view_fm_defaults(struct app *app);
    Returns -1 when the receiver would not move. */
 int fm_tune(struct app *app, double hz);
 /*
- * Walking band II: a coarse sweep, then the carriers it found.
- *
- * `now` is the caller's clock. See `fm_scan_begin()`'s own comment.
+ * Walking band II (fm_scan_session.h). Beginning returns -1 with the reason in
+ * the scan's status, and does nothing to one that is running.
  */
-void fm_scan_begin(struct app *app, double now);
+int fm_scan_begin(struct app *app);
 void fm_scan_stop(struct app *app);
 void update_fm_scan(struct app *app, double now, int have_block);
-/* Put the receiver in band II when the view is opened. Takes `now` for the
-   same reason `fm_scan_begin()` does -- it is one of its callers. */
+/* Put the receiver in band II when the view is opened. */
 void enter_fm(struct app *app, double now);
+/* A scan moves the receiver, so it ends when its view is left or a calibration
+   opens over it. */
+void leave_fm(struct app *app);
 
 #endif

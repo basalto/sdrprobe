@@ -1,4 +1,5 @@
 #include "tech/gsm_dsp.h"
+#include "core/hertz.h"
 
 #include <math.h>
 #include <stdlib.h>
@@ -6,9 +7,10 @@
 
 #define GSM_TWO_PI 6.283185307179586
 #define GSM_FCCH_WINDOW_SECONDS 400e-6
-#define GSM_FCCH_MIN_COHERENCE 0.9f
+#define GSM_FCCH_MIN_COHERENCE 0.9
+#define FCCH_FILTER_HOPS 6
 
-int gsm_downlink_hz(unsigned int arfcn, uint32_t *frequency_hz) {
+int gsm_downlink_hz(unsigned int arfcn, hertz *frequency_hz) {
     if (!frequency_hz || arfcn < 1 || arfcn > 124)
         return 0;
     *frequency_hz = 935000000U + arfcn * 200000U;
@@ -20,7 +22,7 @@ int gsm_arfcn_for_hz(double hz) {
     double nearest_away = 0.0;
 
     for (unsigned int arfcn = 1; arfcn <= 124; arfcn++) {
-        uint32_t carrier;
+        hertz carrier;
         if (!gsm_downlink_hz(arfcn, &carrier))
             continue;
         double away = fabs(hz - (double)carrier);
@@ -38,50 +40,102 @@ int gsm_arfcn_for_hz(double hz) {
 }
 
 /*
- * The tone's frequency from its own channel rather than from the whole span.
+ * The channel round `frequency`, mixed to zero, filtered and brought down to
+ * one sample in `hop`. Returns how many.
  *
- * The lag-1 angle is the power-weighted mean frequency of everything in the
- * buffer, so a neighbour holding a third of a percent of the power pulls a
- * 2 MS/s estimate by about a kilohertz, and by a different amount at every
- * tuning. Here the window is mixed down by that estimate and averaged into
- * segments of 1 / GSM_FCCH_REFINE_RATE_HZ, which is a filter as wide as the
- * tone's channel, and the angle is taken again.
+ * The filter is a Blackman-Harris window: 7 dB down at the 50 kHz a tone may be
+ * out by, and over 80 from 150 kHz on. It has to be: with a crystal 35 ppm out
+ * the next channel's tone is 167 kHz away, and folds to where this one's is.
  */
-static double fcch_refine(const float *i_samples, const float *q_samples,
-                          size_t window, double sample_rate, double frequency) {
-    size_t length = (size_t)llround(sample_rate / GSM_FCCH_REFINE_RATE_HZ);
-    size_t segments, m, k;
-    double accum_re = 0.0, accum_im = 0.0, last_re = 0.0, last_im = 0.0;
+static size_t fcch_channel(const float *i_samples, const float *q_samples,
+                           size_t pair_count, double sample_rate,
+                           double frequency, size_t hop, float *tap_re,
+                           float *tap_im, float *out_i, float *out_q) {
+    size_t length = FCCH_FILTER_HOPS * hop, m, k;
+    size_t count = (pair_count - length) / hop + 1;
+    double step = GSM_TWO_PI * frequency / sample_rate;
 
-    if (length < 2)
-        return frequency;       /* already as narrow as the filter would be */
-    segments = window / length;
-    for (m = 0; m < segments; m++) {
-        double re = 0.0, im = 0.0;
+    for (k = 0; k < length; k++) {
+        double at = GSM_TWO_PI * (double)k / (double)length;
+        double weight = (1.0 - 0.48829 / 0.35875 * cos(at) +
+                         0.14128 / 0.35875 * cos(2.0 * at) -
+                         0.01168 / 0.35875 * cos(3.0 * at)) / (double)length;
+
+        tap_re[k] = (float)(weight * cos(step * (double)k));
+        tap_im[k] = (float)(-weight * sin(step * (double)k));
+    }
+    for (m = 0; m < count; m++) {
+        const float *i = i_samples + m * hop, *q = q_samples + m * hop;
+        double turn = step * (double)(m * hop), c = cos(turn), s = sin(turn);
+        float re = 0.0f, im = 0.0f;
 
         for (k = 0; k < length; k++) {
-            size_t n = m * length + k;
-            double phase = -GSM_TWO_PI * frequency * (double)n / sample_rate;
-            double c = cos(phase), s = sin(phase);
-
-            re += i_samples[n] * c - q_samples[n] * s;
-            im += i_samples[n] * s + q_samples[n] * c;
+            re += i[k] * tap_re[k] - q[k] * tap_im[k];
+            im += i[k] * tap_im[k] + q[k] * tap_re[k];
         }
-        if (m > 0) {
-            accum_re += re * last_re + im * last_im;
-            accum_im += im * last_re - re * last_im;
-        }
-        last_re = re;
-        last_im = im;
+        out_i[m] = (float)(re * c + im * s);
+        out_q[m] = (float)(im * c - re * s);
     }
-    return frequency + atan2(accum_im, accum_re) / GSM_TWO_PI * sample_rate /
-                           (double)length;
+    return count;
+}
+
+/*
+ * How much of a window is one line, 0 to 1, and where, in radians a sample.
+ *
+ * The turn from one sample to the next says roughly where, and with that taken
+ * out the two halves of the window say it again over a longer time. Then what
+ * adds up in phase is the line.
+ */
+static double fcch_coherence(const float *i, const float *q, size_t window,
+                             double *turn, double *amplitude) {
+    double re = 0.0, im = 0.0, power = 0.0, size = 0.0;
+    double half_re[2], half_im[2];
+    size_t n;
+    int pass;
+
+    for (n = 0; n < window; n++) {
+        double p = (double)i[n] * i[n] + (double)q[n] * q[n];
+
+        power += p;
+        size += sqrt(p);
+        if (n) {
+            re += (double)i[n] * i[n - 1] + (double)q[n] * q[n - 1];
+            im += (double)q[n] * i[n - 1] - (double)i[n] * q[n - 1];
+        }
+    }
+    *amplitude = size / (double)window;
+    *turn = atan2(im, re);
+    for (pass = 0; pass < 2; pass++) {
+        double c = 1.0, s = 0.0, step_c = cos(*turn), step_s = sin(*turn);
+
+        half_re[0] = half_re[1] = half_im[0] = half_im[1] = 0.0;
+        for (n = 0; n < window; n++) {
+            double next = c * step_c - s * step_s;
+            int h = n >= window / 2;
+
+            half_re[h] += i[n] * c + q[n] * s;
+            half_im[h] += q[n] * c - i[n] * s;
+            s = s * step_c + c * step_s;
+            c = next;
+        }
+        if (!pass)
+            *turn += atan2(half_im[1] * half_re[0] - half_re[1] * half_im[0],
+                           half_re[1] * half_re[0] + half_im[1] * half_im[0]) /
+                     (double)(window / 2);
+    }
+    re = half_re[0] + half_re[1];
+    im = half_im[0] + half_im[1];
+    return power > 0.0 ? (re * re + im * im) / (power * (double)window) : 0.0;
 }
 
 int gsm_fcch_detect(const float *i_samples, const float *q_samples,
                     size_t pair_count, double sample_rate,
                     double target_offset_hz, double search_half_width_hz,
                     struct gsm_fcch_result *result) {
+    size_t hop, window, count, start;
+    double rate, best = 0.0;
+    float *work, *i, *q;
+
     if (!i_samples || !q_samples || !result || sample_rate <= 0.0 ||
         search_half_width_hz <= 0.0)
         return 0;
@@ -91,69 +145,40 @@ int gsm_fcch_detect(const float *i_samples, const float *q_samples,
     result->confidence = 0.0f;
     result->amplitude = 0.0f;
 
-    size_t window = (size_t)llround(GSM_FCCH_WINDOW_SECONDS * sample_rate);
-    if (window < 64)
-        window = 64;
-    if (window > pair_count)
-        return 0;
-    size_t hop = window / 4;
+    hop = (size_t)llround(sample_rate / GSM_FCCH_CHANNEL_RATE_HZ);
     if (hop < 1)
         hop = 1;
-
-    double best_coherence = 0.0;
-    double best_frequency = 0.0;
-    double best_amplitude = 0.0;
-    size_t best_start = 0;
-    int found = 0;
-
-    /* The FCCH burst is an all-zeros GMSK sequence, i.e. a pure tone. Over a
-       window that falls inside the burst the lag-1 autocorrelation phase is
-       constant, so the summed cross products stay coherent; modulated data and
-       noise cancel. The coherence ratio is the toneness metric and the angle
-       of the sum is a robust (amplitude-weighted) tone-frequency estimate. */
-    for (size_t start = 0; start + window <= pair_count; start += hop) {
-        double accum_re = 0.0;
-        double accum_im = 0.0;
-        double sum_mag = 0.0;
-        double amplitude_sum = 0.0;
-        double prev_mag = sqrt((double)i_samples[start] * i_samples[start] +
-                               (double)q_samples[start] * q_samples[start]);
-        for (size_t n = 1; n < window; n++) {
-            float i1 = i_samples[start + n];
-            float q1 = q_samples[start + n];
-            float i0 = i_samples[start + n - 1];
-            float q0 = q_samples[start + n - 1];
-            double cross_re = (double)i1 * i0 + (double)q1 * q0;
-            double cross_im = (double)q1 * i0 - (double)i1 * q0;
-            accum_re += cross_re;
-            accum_im += cross_im;
-            double mag = sqrt((double)i1 * i1 + (double)q1 * q1);
-            sum_mag += mag * prev_mag;
-            amplitude_sum += mag;
-            prev_mag = mag;
-        }
-        double accum_mag = sqrt(accum_re * accum_re + accum_im * accum_im);
-        double coherence = sum_mag > 0.0 ? accum_mag / sum_mag : 0.0;
-        double frequency = atan2(accum_im, accum_re) / GSM_TWO_PI * sample_rate;
-        if (fabs(frequency - target_offset_hz) > search_half_width_hz)
-            continue;
-        if (!found || coherence > best_coherence) {
-            best_coherence = coherence;
-            best_frequency = frequency;
-            best_start = start;
-            best_amplitude = amplitude_sum / (double)(window - 1);
-            found = 1;
-        }
-    }
-
-    if (!found)
+    rate = sample_rate / (double)hop;
+    window = (size_t)llround(GSM_FCCH_WINDOW_SECONDS * rate);
+    if (window < 8 || pair_count < (window - 1 + FCCH_FILTER_HOPS) * hop)
         return 0;
-    result->tone_frequency_hz =
-        fcch_refine(i_samples + best_start, q_samples + best_start, window,
-                    sample_rate, best_frequency);
-    result->confidence = (float)best_coherence;
-    result->amplitude = (float)best_amplitude;
-    result->detected = best_coherence >= GSM_FCCH_MIN_COHERENCE;
+    work = malloc((2 * FCCH_FILTER_HOPS * hop + 2 * (pair_count / hop + 1)) *
+                  sizeof(*work));
+    if (!work)
+        return 0;
+    i = work + 2 * FCCH_FILTER_HOPS * hop;
+    q = i + pair_count / hop + 1;
+    count = fcch_channel(i_samples, q_samples, pair_count, sample_rate,
+                         target_offset_hz, hop, work,
+                         work + FCCH_FILTER_HOPS * hop, i, q);
+
+    /* The burst is all zeros, which GMSK sends as a pure tone, for longer than
+       a window and the step to the next. */
+    for (start = 0; start + window <= count; start += window / 4) {
+        double turn, amplitude;
+        double coherence = fcch_coherence(i + start, q + start, window,
+                                          &turn, &amplitude);
+        double away = turn / GSM_TWO_PI * rate;
+
+        if (fabs(away) > search_half_width_hz || coherence <= best)
+            continue;
+        best = coherence;
+        result->tone_frequency_hz = target_offset_hz + away;
+        result->amplitude = (float)amplitude;
+    }
+    free(work);
+    result->confidence = (float)best;
+    result->detected = best >= GSM_FCCH_MIN_COHERENCE;
     return result->detected;
 }
 

@@ -5,7 +5,9 @@
 #include <string.h>
 #include <time.h>
 
+#include "core/hertz.h"
 #include "runtime/app.h"
+#include "runtime/block_loop.h"
 #include "runtime/debug_log.h"
 #include "runtime/runtime.h"
 #include "runtime/survey_session.h"
@@ -89,31 +91,12 @@ static struct survey_block survey_block_now(struct app *app) {
     return block;
 }
 
-/*
- * Wait briefly for a block, and process it if one is there. Returns 1 when a
- * block was consumed and turned into a spectrum, 0 when none had arrived, and
- * -1 when the source has ended.
- *
- * What to *do* with it is the session's, and that is the point of the split: a
- * block consumed before a retune's settle is over was in the pipeline while
- * the tuner was still moving, so it holds the previous tuning's samples.
- * Folding it writes that tuning's signal into these bins, at a frequency
- * nothing is transmitting on -- survey_sweep.h says so, the screen has always
- * obeyed it, and this path did not until the two shared a machine: it folded
- * every block it consumed, which on a 0.10 s settle and a 0.10 s dwell was a
- * third of everything it measured. It is still consumed, because leaving it in
- * the slot only means meeting it again a moment later.
- */
-static int next_block(struct app *app, struct slot_snapshot *snapshot) {
-    struct timespec pause = { 0, 2 * 1000 * 1000L };
-
-    if (consume_latest(&app->acq, snapshot))
-        return process_block(app, 0.0, scope_requested_fft_size(app)) > 0 ? 1 : 0;
-    if (snapshot->worker_failed || snapshot->worker_done)
-        return -1;
-    nanosleep(&pause, NULL);
-    return 0;
-}
+/* One drive of the session: what to print on the way, and whether the receiver
+   went everywhere it was sent. */
+struct survey_run {
+    int printing;
+    int refused;
+};
 
 /*
  * Do what the session asked for: this side holds the receiver with a straight
@@ -121,10 +104,10 @@ static int next_block(struct app *app, struct slot_snapshot *snapshot) {
  */
 static void survey_obey_headless(struct app *app,
                                  const struct survey_session_event *event,
-                                 int printing) {
+                                 struct survey_run *run) {
     struct survey_session *ss = &app->survey.session;
 
-    if (printing && event->target_finished > 0) {
+    if (run->printing && event->target_finished > 0) {
         struct survey_confirm_target *tgt = &ss->confirm.target[event->target_finished - 1];
         debug_log_write("survey-confirm", "target %d/%d %.6f MHz: hits %d/%d, verdict %d",
                         event->target_finished, ss->confirm.count,
@@ -148,53 +131,68 @@ static void survey_obey_headless(struct app *app,
     if (event->sweep_stopped)
         fprintf(stderr, "%s\n", ss->status);
     if (event->retune_hz) {
-        if (retune_receiver(app, event->retune_hz, app->applied.ppm) < 0) {
+        double arrived;
+
+        if (receiver_walk(app, &app->survey.lease_token, event->retune_hz, 0,
+                          &arrived) < 0) {
             struct survey_session_event refusal;
 
             fprintf(stderr, "The receiver would not tune to %.3f MHz.\n",
                     (double)event->retune_hz / 1e6);
             survey_session_retune_failed(ss, (double)event->retune_hz,
                                          &refusal);
+            run->refused = 1;
         } else {
-            /* The settle starts when the tuner moved, not when it was asked
-               to: a retune flushes the pipeline and costs about a tenth of a
-               second, which is the whole of the settle. */
-            survey_session_retuned(ss, monotonic_seconds());
+            survey_session_retuned(ss, arrived);
         }
     }
 }
 
+static enum block_next survey_step(struct app *app,
+                                   const struct block_turn *turn, void *run) {
+    struct survey_session *ss = &app->survey.session;
+    struct survey_block block = survey_block_now(app);
+    struct survey_session_event event;
+
+    /* A block consumed before a retune's settle is over holds the previous
+       tuning's samples, and what to do with one is the session's to say
+       (survey_sweep.h). */
+    survey_session_tick(ss, &block, turn->have_spectrum, turn->now, &event);
+    survey_obey_headless(app, &event, run);
+    return ss->state == SURVEY_SESSION_IDLE ? BLOCK_DONE : BLOCK_WAIT;
+}
+
 /*
- * Drive the session until it stops. Returns 0 when the source ended under it.
+ * Do what `first` asks for and drive the session until it stops. Returns -1
+ * when the source failed under it or the receiver would not tune, and what was
+ * swept by then stays.
  *
  * One loop for the sweep, the confirmation pass and the measurement, because
  * the session makes them one machine: feed it whatever arrives, obey what it
- * asks for. The two shapes this replaced -- a `do/while` over
- * `survey_step_may_advance` for the sweep and a nested `while` over the looks
- * for the pass -- were the same loop written twice with different bugs.
+ * asks for.
  */
-static int survey_drive(struct app *app, struct slot_snapshot *snapshot,
+static int survey_drive(struct app *app,
+                        const struct survey_session_event *first,
                         int printing) {
     struct survey_session *ss = &app->survey.session;
+    struct survey_run run = { printing, 0 };
+    enum block_loop_end end = BLOCK_LOOP_DONE;
 
-    while (ss->state != SURVEY_SESSION_IDLE && !stop_requested()) {
+    survey_obey_headless(app, first, &run);
+    if (ss->state != SURVEY_SESSION_IDLE)
+        end = block_loop(app, 1, survey_step, &run);
+    if (end == BLOCK_LOOP_ENDED || end == BLOCK_LOOP_FAILED) {
         struct survey_session_event event;
-        struct survey_block block;
-        int got = next_block(app, snapshot);
 
-        if (got < 0) {
-            survey_session_source_ended(ss,
-                                        snapshot->worker_error[0]
-                                            ? snapshot->worker_error : NULL,
-                                        &event);
-            survey_obey_headless(app, &event, printing);
-            return 0;
-        }
-        block = survey_block_now(app);
-        survey_session_tick(ss, &block, got > 0, monotonic_seconds(), &event);
-        survey_obey_headless(app, &event, printing);
+        survey_session_source_ended(ss,
+                                    end == BLOCK_LOOP_FAILED
+                                        ? app->receiver_error : NULL,
+                                    &event);
+        if (end == BLOCK_LOOP_FAILED)
+            event.sweep_stopped = 0;    /* the loop has said why */
+        survey_obey_headless(app, &event, &run);
     }
-    return 1;
+    return run.refused || end == BLOCK_LOOP_FAILED ? -1 : 0;
 }
 
 /*
@@ -331,26 +329,23 @@ static void report_candidates(struct app *app) {
  * also throw away the interesting half -- a signal that comes and goes is a
  * finding, not a mistake.
  */
-static int survey_confirm_sweep(struct app *app,
-                                struct slot_snapshot *snapshot) {
+static int survey_confirm_sweep(struct app *app) {
     struct survey_session *ss = &app->survey.session;
     struct survey_session_event event;
-    uint32_t home = app->applied.frequency_hz;
-    int asked;
+    hertz home = app->applied.frequency_hz;
+    int asked, result = 0;
 
     asked = survey_session_confirm_all(ss, monotonic_seconds(), &event);
     survey_print_confirm_header();
-    if (asked > 0) {
-        survey_obey_headless(app, &event, 1);
-        survey_drive(app, snapshot, 1);
-    }
+    if (asked > 0)
+        result = survey_drive(app, &event, 1);
     /* A sweep that found nothing still says so: "asked 0" is a pass that had
        nothing to ask about, and no summary line at all is a pass that did not
        run. A script reading this has to be able to tell them apart. */
     survey_print_confirm_summary(ss);
     if (asked > 0 && home)
         retune_receiver(app, home, app->applied.ppm);
-    return ss->confirm.count;
+    return result;
 }
 
 /*
@@ -445,22 +440,17 @@ static void survey_print_floor_bar(void) {
  */
 static int survey_capture(struct app *app) {
     struct survey_session *ss = &app->survey.session;
-    struct slot_snapshot snapshot;
     struct survey_session_event event;
     double rate = (double)app->applied.sample_rate_hz;
     double centre = (double)app->applied.frequency_hz;
+    int result;
 
     if (survey_session_one_tuning(ss, centre, rate, &event) !=
         SURVEY_PLAN_OK) {
         fprintf(stderr, "Cannot plan a survey at %.3f MHz.\n", centre / 1e6);
         return -1;
     }
-    memset(&snapshot, 0, sizeof(snapshot));
-    survey_drive(app, &snapshot, 0);
-    if (snapshot.worker_failed) {
-        fprintf(stderr, "Acquisition failed: %s\n", snapshot.worker_error);
-        return -1;
-    }
+    result = survey_drive(app, &event, 0);
     if (ss->blocks_folded == 0) {
         fprintf(stderr, "No spectrum was produced from the capture.\n");
         return -1;
@@ -475,7 +465,7 @@ static int survey_capture(struct app *app) {
     report_candidates(app);
     if (app->options.survey_save)
         survey_save_run(app);
-    return 0;
+    return result;
 }
 
 /* Sweep a receiver across the range asked for, folding whatever arrives in
@@ -484,11 +474,11 @@ static int survey_capture(struct app *app) {
 static int survey_receiver(struct app *app) {
     const struct options *options = &app->options;
     struct survey_session *ss = &app->survey.session;
-    struct slot_snapshot snapshot;
     struct survey_session_event event;
     double dwell = options->survey_dwell_seconds > 0.0
                        ? options->survey_dwell_seconds
                        : SURVEY_DWELL_DEFAULT;
+    int result;
 
     switch (survey_session_sweep(ss, (double)options->survey_from_hz,
                                  (double)options->survey_to_hz,
@@ -516,9 +506,7 @@ static int survey_receiver(struct app *app) {
            ss->plan.seconds);
     fflush(stdout);
 
-    memset(&snapshot, 0, sizeof(snapshot));
-    survey_obey_headless(app, &event, 0);
-    survey_drive(app, &snapshot, 0);
+    result = survey_drive(app, &event, 0);
 
     survey_print_blocks(ss);
     survey_print_floor_bar();
@@ -527,13 +515,13 @@ static int survey_receiver(struct app *app) {
      * Ask again before saving, so what is written down carries the verdict
      * rather than the sweep's first impression. The sweep is minutes and this
      * is seconds, and it is the difference between an archive of claims and an
-     * archive of findings.
+     * archive of findings. A receiver that gave out is not asked.
      */
-    if (options->survey_confirm)
-        survey_confirm_sweep(app, &snapshot);
+    if (options->survey_confirm && result == 0)
+        result = survey_confirm_sweep(app);
     if (app->options.survey_save)
         survey_save_run(app);
-    return 0;
+    return result;
 }
 
 int survey_report_run(struct app *app) {

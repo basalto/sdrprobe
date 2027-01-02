@@ -40,7 +40,7 @@ flowchart LR
     acq --> ring[iq_ring.c<br/>retrospective raw I/Q]
     acq --> record[raw recording<br/>plus capture sidecar]
 
-    slot -->|consume_latest| loop[viewer_session.c or headless_run.c<br/>serve or headless loop]
+    slot -->|consume_latest| loop[viewer_session.c or block_loop.c<br/>serve loop or a scripted run's]
     profile --> frame[signal_frame.c<br/>one converted and measured block]
     loop --> frame
     frame --> probe[Probe measurements<br/>and survey]
@@ -50,7 +50,7 @@ flowchart LR
     probe --> models[view models<br/>plain data]
     decoder --> models
     scope --> models
-    models --> link[viewer_link.c<br/>to the browser]
+    models --> link[viewer_message.c, viewer_link.c<br/>to the browser]
     probe --> text[text reports]
     decoder --> text
 ```
@@ -74,21 +74,23 @@ flowchart TD
     source --> mode{command}
 
     mode -->|web| serve[viewer_session.c<br/>serve loop]
-    mode -->|headless| headless[headless_run.c and survey_report.c]
+    mode -->|headless| headless[headless_run.c and survey_report.c<br/>a step and a report each]
+    headless --> blockLoop[block_loop.c<br/>take, process, stop]
 
     browser[web/ in a browser] -->|Viewer command| command[viewer_command.c]
     command --> serve
     serve --> runtimes[*_runtime.c<br/>one per area]
     serve --> advance[frame_advance.c<br/>what each block advances]
-    advance --> runtimes
+    advance --> decodeView[decode_view.c<br/>a row for each decode view]
+    decodeView --> runtimes
 
     runtimes --> surveySession[survey_session]
-    runtimes --> startupSession[startup_session<br/>Auto calibration]
+    runtimes --> startupSession[startup_session<br/>calibration]
     runtimes --> sessions[GSM, ADS-B, LTE,<br/>TETRA, FM and SRD sessions]
 
     surveySession --> models[*_view_model.c]
     sessions --> models
-    models --> link[viewer_link.c]
+    models --> link[viewer_message.c, viewer_link.c]
     link -->|State update| browser
 
     headless --> surveySession
@@ -134,9 +136,11 @@ flowchart TD
     record --> report
 
     frame --> startup[startup_session<br/>find and measure references]
-    scan[scan_plan] --> startup
+    scan[gsm_scan_session<br/>over scan_plan] --> startup
+    scan --> gsmScan[scan_runtime<br/>GSM view and Calibration tab]
     gate[calibration_gate<br/>source-homogeneous residuals] --> startup
-    gate --> cal[calibration_runtime<br/>and drift check]
+    startup --> cal[calibration_runtime<br/>Start and the tab]
+    gate --> drift[drift_check]
     startup --> startupView[startup_runtime<br/>Auto button]
     startup --> auto[headless auto calibration]
     cal --> install[installation<br/>one commit of setup facts]
@@ -255,7 +259,9 @@ real UHD backend establishes which semantics transfer from RTL-SDR.
 put the receiver back. It is a strict LIFO stack of prior frequency/rate
 snapshots. Out-of-order return changes neither hardware nor stack; a failed
 restore leaves the token live and retryable. PPM is not leased, because a
-calibration deliberately outlives the measurement. Commit means
+calibration deliberately outlives the measurement. A claim also knows where its
+owner left the receiver, so it can say whether somebody moved it, and can be
+asked whether its owner is busy, which the drift re-check waits for. Commit means
 "keep this tuning and release the claim"; the Survey tab's **Open waterfall**
 is its canonical caller.
 
@@ -310,7 +316,7 @@ objects inside or beside it.
 | --- | --- | --- |
 | `device_session`, `device_profile` | backend/profile headers | source operations and receiver facts |
 | `receiver_applied` | `receiver_runtime.h` | current frequency, sample rate and correction |
-| `receiver_lease` | `receiver_lease.h` | nested temporary tuning ownership |
+| `receiver_lease` | `receiver_lease.h` | nested temporary tuning ownership, and whether the receiver was moved or its owner is busy |
 | `acquisition` | `acquisition.h` | worker, latest block, recording and IQ ring |
 | `signal_frame` | `signal_frame.h` | one converted block and generic derived measurements |
 | `survey_view` | `app.h` | fields, menus, selection, lease and `survey_session` |

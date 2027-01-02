@@ -212,7 +212,8 @@ headless loop (decode/playback), which has always honoured its own
 duration. Every `server ... --duration N` invocation, with or without
 this amendment's flags, silently ran until killed rather than stopping
 at N seconds. `viewer_duration_elapsed()` (`viewer_session.h`, mirroring
-`viewer_update_due()`'s own shape as a pulled-out decision, ADR-0012) is
+`viewer_update_due()`'s own shape as a pulled-out decision, ADR-0012;
+that one is `viewer_schedule_due()` since 2027-01-01) is
 the fix, unit-tested in isolation from the loop it now gates.
 
 **Not addressed, and named rather than left implicit**: TLS (a

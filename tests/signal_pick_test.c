@@ -21,7 +21,7 @@ static struct iq_ring ring;
 static struct signal_pick pick;
 static char error[160];
 
-static void configure(uint32_t hz) {
+static void configure(hertz hz) {
     iq_ring_configure(&ring, RATE, SAMPLE_FORMAT_U8, 127.5f, hz, 0,
                       GAIN_UNIT_TENTHS_DB, 0, 0, "test", "test");
 }

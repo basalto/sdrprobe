@@ -126,7 +126,7 @@ static int report_through_ring(const char *path, uint32_t rate,
                                double offset_hz, const char *technology,
                                int wide, struct signal_analysis_result *out) {
     static unsigned char narrow[2 * REPORT_PAIRS], wider[4 * REPORT_PAIRS];
-    const uint32_t tuned_hz = 433900000;
+    const hertz tuned_hz = 433900000;
     struct iq_ring ring;
     struct iq_snapshot *snap;
     size_t got, n;

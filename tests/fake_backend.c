@@ -27,7 +27,7 @@ static int fake_open(struct device_session *s, int index,
 
 static void fake_close(struct device_session *s) { s->handle = NULL; }
 
-static int fake_set_frequency(struct device_session *s, uint32_t hz) {
+static int fake_set_frequency(struct device_session *s, hertz hz) {
     struct fake_device *f = s->handle;
     if (!f)
         return -1;
@@ -38,7 +38,7 @@ static int fake_set_frequency(struct device_session *s, uint32_t hz) {
     return 0;
 }
 
-static int fake_frequency(struct device_session *s, uint32_t *out) {
+static int fake_frequency(struct device_session *s, hertz *out) {
     struct fake_device *f = s->handle;
     if (!f)
         return -1;

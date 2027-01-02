@@ -68,7 +68,8 @@ static void test_push_and_extract(void) {
     /* Extract 0.5s slice centered at age 0.25s ago */
     unsigned char extracted[1024];
     size_t actual = 0;
-    uint32_t rate = 0, freq = 0;
+    uint32_t rate = 0;
+    hertz freq = 0;
     enum sample_format fmt;
     float fs = 0;
 
@@ -86,7 +87,7 @@ static void test_save_slice(void) {
     struct iq_ring ring;
     iq_ring_init(&ring, 2.0);
     iq_ring_configure(&ring, 10000, SAMPLE_FORMAT_U8, 127.5f,
-                      433800000, 496, GAIN_UNIT_TENTHS_DB, 1, 44,
+                      5240000000u, 496, GAIN_UNIT_TENTHS_DB, 1, 44,
                       "RTL2832U", "R820T");
 
     /* Push 20,000 bytes (1.0s) of test samples */
@@ -129,7 +130,7 @@ static void test_save_slice(void) {
         fread(content, 1, sizeof(content) - 1, fj);
         fclose(fj);
         check_true("sidecar has technology test_srd", strstr(content, "\"technology\": \"test_srd\"") != NULL);
-        check_true("sidecar has center frequency", strstr(content, "\"center_frequency_hz\": 433800000") != NULL);
+        check_true("sidecar has center frequency", strstr(content, "\"center_frequency_hz\": 5240000000,") != NULL);
         unlink(tmp_json);
     }
     unlink(tmp_bin);
@@ -222,7 +223,60 @@ static void test_snapshot_extraction_and_reconfiguration(void) {
     iq_ring_free(&ring);
 }
 
+/* Reading on by position: each pair once, over the wrap, and not over a gap. */
+static void test_read_on(void) {
+    struct iq_ring ring;
+    unsigned char block[600], out[2000];
+    uint64_t position = 5000, end = 0;
+    size_t got, total = 0;
+    int k, n, wrong = 0;
+
+    iq_ring_init(&ring, 1.0);
+    iq_ring_configure(&ring, 1000, SAMPLE_FORMAT_U8, 127.5f, 100000000, 0,
+                      GAIN_UNIT_DB, 0, 0.0, "test", "test");
+    /* 300 pairs at a time through a ring of 1000. */
+    for (k = 0; k < 9; k++) {
+        for (n = 0; n < 600; n++)
+            block[n] = (unsigned char)((5000 + 300 * k + n / 2) % 251);
+        iq_ring_push_at(&ring, block, 600, 0.0, 5000 + 300 * (uint64_t)k);
+        while ((got = iq_ring_read_on(&ring, &position, out, 170, 2, &end))) {
+            for (n = 0; n < (int)got * 2; n++)
+                wrong += out[n] !=
+                         (unsigned char)((position + (unsigned)n / 2) % 251);
+            position += got;
+            total += got;
+        }
+    }
+    check_size("every pair read", total, 2700);
+    check_int("and each the right one", wrong, 0);
+    check_true("up to the newest", position == end && end == 7700);
+
+    /* Left alone while the ring is written over. */
+    position = 5000;
+    got = iq_ring_read_on(&ring, &position, out, 1000, 2, &end);
+    check_true("what was written over is passed by",
+               got == 1000 && position == 6700);
+
+    /* A gap, and then 300 pairs. */
+    position = end;
+    iq_ring_push_at(&ring, block, 600, 0.0, 90000);
+    got = iq_ring_read_on(&ring, &position, out, 1000, 2, &end);
+    check_true("nothing from before a gap is joined to what is after it",
+               got == 300 && position == 90000);
+
+    /* A retune empties it, and the stream goes on. */
+    iq_ring_configure(&ring, 1000, SAMPLE_FORMAT_U8, 127.5f, 200000000, 0,
+                      GAIN_UNIT_DB, 0, 0.0, "test", "test");
+    got = iq_ring_read_on(&ring, &position, out, 1000, 2, &end);
+    check_true("nothing after it was emptied", got == 0 && position == 90300);
+    iq_ring_push_at(&ring, block, 600, 0.0, 90300);
+    got = iq_ring_read_on(&ring, &position, out, 1000, 2, &end);
+    check_true("but what came since", got == 300 && position == 90300);
+    iq_ring_free(&ring);
+}
+
 int main(void) {
+    test_read_on();
     test_init_and_configure();
     test_push_and_extract();
     test_snapshot_extraction_and_reconfiguration();

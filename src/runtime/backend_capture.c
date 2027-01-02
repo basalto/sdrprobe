@@ -15,6 +15,7 @@
 
 #define _POSIX_C_SOURCE 200809L
 
+#include "core/hertz.h"
 #include "runtime/device_backend.h"
 #include "core/capture_sidecar.h"
 
@@ -27,7 +28,7 @@ struct capture_handle {
     FILE *file;
     char path[1024];
     uint64_t bytes;      /* whole pairs only */
-    uint32_t frequency_hz;
+    hertz frequency_hz;
     uint32_t sample_rate_hz;
     double ppm;
     int loop;
@@ -60,7 +61,13 @@ static void capture_close(struct device_session *s) {
 
 /* One place on the band, one rate, one gain. All three are facts about the
    recording and none of them can be changed by asking. */
-static int capture_refuse_u32(struct device_session *s, uint32_t hz) {
+static int capture_refuse_frequency(struct device_session *s, hertz hz) {
+    (void)s;
+    (void)hz;
+    return -1;
+}
+
+static int capture_refuse_rate(struct device_session *s, uint32_t hz) {
     (void)s;
     (void)hz;
     return -1;
@@ -74,7 +81,7 @@ static int capture_refuse_gain(struct device_session *s, int manual,
     return -1;
 }
 
-static int capture_frequency(struct device_session *s, uint32_t *out) {
+static int capture_frequency(struct device_session *s, hertz *out) {
     struct capture_handle *h = s ? s->handle : NULL;
     if (!h || !out)
         return -1;
@@ -196,9 +203,9 @@ static const struct device_backend capture_backend = {
     "capture",
     capture_open_by_index,
     capture_close,
-    capture_refuse_u32,   /* set_frequency_hz */
+    capture_refuse_frequency, /* set_frequency_hz */
     capture_frequency,
-    capture_refuse_u32,   /* set_sample_rate_hz */
+    capture_refuse_rate,  /* set_sample_rate_hz */
     capture_sample_rate,
     capture_set_ppm,
     capture_ppm,
@@ -224,7 +231,7 @@ const struct device_backend *device_backend_capture(void) {
  * count is a two-byte format's answer.
  */
 int device_backend_capture_open(struct device_session *s, const char *path,
-                                uint32_t frequency_hz, uint32_t sample_rate_hz,
+                                hertz frequency_hz, uint32_t sample_rate_hz,
                                 double ppm, int loop,
                                 struct device_profile *out) {
     struct capture_sidecar sidecar;

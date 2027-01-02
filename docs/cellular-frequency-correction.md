@@ -49,9 +49,8 @@ every channel.
   seen at the tone offset across the step's probe blocks is kept, and a channel
   is flagged as a **BCCH** when it reaches `SCAN_BCCH_MIN_CONF` (0.85 — slightly
   below the live-lock 0.9 bar, since the scan is a hint you then confirm by
-  calibrating). FCCH bursts are intermittent and a strong neighbour can lower a
-  block's coherence, so the peak-over-blocks is far more reliable than a
-  single-block test. Power alone does not identify a BCCH — a strong traffic
+  calibrating). FCCH bursts are intermittent, so the peak-over-blocks is far more
+  reliable than a single-block test. Power alone does not identify a BCCH — a strong traffic
   carrier can outrank it.
 - The scan screen charts ARFCN (x) against power in dBFS (y) as bars. **BCCH
   channels are drawn green** with a cap marker; other channels are blue. The
@@ -96,7 +95,7 @@ live receiver and a sample rate of at least 1 MS/s.
    expected carrier, resets the receiver buffer, and restarts acquisition. The
    waterfall zooms to the selected channel (`expected ± 250 kHz`) and labels its
    axis with ARFCN numbers.
-7. Wait through the two-second settling interval and then for a stable lock.
+7. Wait for a stable lock.
    The lock needs a few seconds of consistent measurements for the correction's
    standard error to fall below the stability threshold; an FCCH-tone lock
    converges faster than a centroid-only lock.
@@ -144,7 +143,8 @@ waterfall views. It does not open another receiver stream or invoke
 
 | File | Responsibility |
 | --- | --- |
-| `src/runtime/calibration_runtime.c` | FCCH-vs-centroid selection and stability accumulation |
+| `src/runtime/startup_session.c` | FCCH-vs-centroid selection and stability accumulation |
+| `src/runtime/calibration_runtime.c` | The Calibration tab: what it is pointed at, and Start |
 | `src/runtime/drift_check.c` | The periodic drift check, and giving it up |
 | `src/runtime/calibration_gate.h` | When a correction may be trusted |
 | `src/runtime/calibration_apply.c` | What applying a correction does |
@@ -244,14 +244,9 @@ rather than weakening this validation.
 
 ## Receiver Tuning Strategy
 
-`start_calibration()` in `src/runtime/calibration_runtime.c` validates the technology, band,
-sample rate, and ARFCN. It then places the expected carrier 400 kHz above the
-receiver center:
-
-```c
-app->calibration_expected_hz = expected;
-app->calibration_tune_hz = expected - 400000U;
-```
+`start_calibration()` in `src/runtime/calibration_runtime.c` validates the sample
+rate, and `startup_session_measure_gsm()` the ARFCN. That asks for a tuning
+400 kHz below the expected carrier.
 
 At 2 MS/s, the visible complex bandwidth is approximately center ±1 MHz. A
 400 kHz offset keeps the complete carrier and its search/guard regions inside
@@ -421,10 +416,9 @@ when the FCCH tone is available (see
 ## Temporal Confidence And Stability
 
 One accepted spectrum is not enough to change receiver calibration. The
-application applies the following gates in `update_calibration_measurement()`:
+application applies the gates in `src/runtime/calibration_gate.h`:
 
 ```c
-#define CALIBRATION_SETTLE_SECONDS 2.0
 #define CALIBRATION_MIN_SECONDS 8.0
 #define CALIBRATION_RECENT 64
 #define CALIBRATION_MAX_SEM_PPM 1.0
@@ -432,19 +426,16 @@ application applies the following gates in `update_calibration_measurement()`:
 
 ### The measurement loop
 
-Every spectrum block, while calibration is running, does exactly one of three
-things:
+Every spectrum block, while calibration is running, does exactly one of two
+things. Nothing is discarded at the start: a retune empties the receiver's
+buffers before it is reported.
 
-1. **Settling.** For the first `CALIBRATION_SETTLE_SECONDS` (2.0 s) after any
-   Start, Retune, or Apply, the block is discarded and the screen reports
-   "Settling receiver...". This lets the tuner and AGC stabilize after the
-   frequency jump before any sample counts.
-2. **Carrier missing.** If `sdr_dsp_estimate_channel_center()` finds no
+1. **Carrier missing.** If `sdr_dsp_estimate_channel_center()` finds no
    isolated carrier at least 8 dB above the guard-band floor, the application
    **resets everything**: measurement count, the recent ring buffer, center,
    spread, and stable lock. A dropout discards all accumulated confidence rather
    than reusing stale samples.
-3. **Carrier found.** The block contributes one measurement.
+2. **Carrier found.** The block contributes one measurement.
 
 ### What each accepted measurement records
 
@@ -506,8 +497,8 @@ seconds.
 
 ### After Apply PPM
 
-Applying resets the measurement counters and the settle timer and re-tunes with
-the new correction. The application then measures the *residual*, which should
+Applying resets the measurement counters and re-tunes with the new correction.
+The application then measures the *residual*, which should
 show a center near 0 PPM and must re-satisfy the same standard-error gate before
 it is considered locked again.
 
@@ -522,21 +513,24 @@ Channel) burst is an all-zeros GMSK sequence, i.e. a **pure tone** at exactly
 located far more precisely than a modulated channel's power centroid and does
 not wander, so it is used to refine the per-block carrier estimate.
 
-`gsm_fcch_detect()` (in the DSP seam) slides a ~400 µs window across the
-raw I/Q block, accumulates the lag-1 autocorrelation `Σ z[n]·conj(z[n−1])`, and
-takes:
+`gsm_fcch_detect()` (in the DSP seam) first mixes the place the tone is expected
+at to zero, filters it to about 90 kHz and brings it down to 200 kHz
+(`GSM_FCCH_CHANNEL_RATE_HZ`). What is 150 kHz away or more is over 80 dB down, so
+the other channels take next to no part. Then it
+slides a 400 µs window across that, and for each one takes:
 
-- the **angle** of that sum as an amplitude-weighted tone-frequency estimate;
-- its magnitude divided by `Σ |z[n]||z[n−1]|` as a **coherence** in `[0, 1]`
-  (near 1 for a pure tone, near 0 for modulation or noise).
+- the **frequency**, from the angle of the lag-1 autocorrelation
+  `Σ z[n]·conj(z[n−1])`, and again from the two halves of the window against each
+  other, which is finer;
+- the **coherence**: how much of the window's power is one line at that frequency,
+  in `[0, 1]`. It is near 1 for a tone, and mostly under 0.5 for traffic and
+  noise.
 
 It keeps the highest-coherence window whose frequency lands within the search
 window of the expected FCCH offset, and reports a detection when the coherence
-exceeds `GSM_FCCH_MIN_COHERENCE` (0.9). The winning window is then mixed down and
-filtered to 100 kHz (`GSM_FCCH_REFINE_RATE_HZ`) and its frequency read again, so
-nothing else in the span can pull it.
+reaches `GSM_FCCH_MIN_COHERENCE` (0.9).
 
-`update_calibration_measurement()` runs the detector each block after the
+`startup_session_tick()` runs the detector each block after the
 centroid estimator (which still supplies the peak, floor, and prominence
 metrics). With the receiver tuned 400 kHz below the carrier, the tone sits near
 `+467.708 kHz` baseband; on a confident detection the carrier is recovered as:
@@ -571,7 +565,7 @@ real BCCH was selected: the standard error, the raw residual spread, the running
 count of FCCH **hits** and consecutive **misses**, and the last tone
 **confidence** (the detector coherence). A genuine BCCH shows a high confidence
 (~0.95+), a small spread, and steadily climbing hits; a strong non-BCCH channel
-shows marginal confidence and a large spread and will not hold an FCCH lock.
+shows a low confidence and will not hold an FCCH lock.
 Note that the channel scan ranks channels by **power**, which is not the same as
 being a BCCH — use these diagnostics to confirm the selection.
 

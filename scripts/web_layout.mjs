@@ -33,6 +33,8 @@
 // Starts its own `./sdrprobe web --no-browser` over a capture and its own headless
 // Chromium, and stops both. Nothing here needs a receiver.
 
+import { PLANT_GPS } from './gps_planted.mjs';
+import { PLANT_WIFI } from './wifi_planted.mjs';
 import { appendFileSync } from 'node:fs';
 import { openViewer, sleep, stopChildren } from './viewer_browser.mjs';
 
@@ -475,7 +477,7 @@ async function run() {
         spread_ppm:0.4,measurements:80,residuals:64,locked:false,
         unmet:'too-soon',suggested_ppm:32,applied_ppm:0,
         staged_note:'STAGED',
-        gsm:{valid:false},lte:{valid:false},have_both:false,apart_ppm:0,
+        gsm:{valid:false},lte:{valid:false},references_note:'',
         gps:{offered:false,valid:false,ppm:0},health:'unknown',notice:''};
       const stage=document.getElementById('cal-stage');
       CalibrationView.render({kind:'state',state:cal});
@@ -1028,6 +1030,203 @@ async function run() {
     ok(`${size.w}x${size.h}: a retune or a stop leaves nothing playing`,
        sound.unasked === 0 && sound.retuned && sound.reopened && sound.stopped
          && sound.after === 2, JSON.stringify(sound));
+    /* The WiFi tab, over networks that are not there. What they are called is
+       the strangers' choice, and the page must come to no harm by it. */
+    {
+      const at = `${size.w}x${size.h} wifi`;
+      await evaluate(PLANT_WIFI);
+      await sleep(600);
+      const m = await evaluate(MEASURE);
+      ok(`${at}: one panel, and the page does not scroll`,
+         m.shownPanels === 1 && m.scrollHeight <= m.clientHeight,
+         JSON.stringify(m));
+      ok(`${at}: it is mostly the view, and that mostly lists`,
+         m.panelH >= m.clientHeight * 0.65
+           && m.tallestScroller >= m.panelH * 0.25, JSON.stringify(m));
+      const seen = await evaluate(`(function(){
+        const q=(id)=>document.getElementById('wifi-'+id), w=window.__wifi;
+        const rows=(id)=>[...q(id).rows], out={};
+        const name=(i)=>rows('networks')[i].cells[0].textContent;
+        const fits=(id)=>{ const p=q(id).closest('div[style*="overflow:auto"]');
+          return p.scrollWidth<=p.clientWidth; };
+        out.names=w.networks.every((n,i)=>name(i)===n.name);
+        out.harmless=!window.__ran
+          && !document.querySelector('#panel-wifi img');
+        out.fits=fits('networks') && fits('devices');
+        w.show({networks:[]});
+        out.none=q('which').textContent+'/'+rows('devices')[0].textContent;
+        w.show({}); w.sent.length=0;
+        rows('networks')[1].click();
+        out.goes=w.sent.join();
+        out.which=q('which').textContent.startsWith('<img src=x');
+        w.sent.length=0;
+        rows('networks')[8].click();
+        out.far=w.sent.join();
+        w.sent.length=0;
+        q('bands').querySelector('[data-band="5"]').click();
+        out.band=w.sent.join();
+        out.lit=[...q('bands').children].map((b)=>
+          b.getAttribute('aria-pressed')).join();
+        w.sent.length=0;
+        // The list is drawn again between the press and the release.
+        const press=(type)=>rows('networks')[2].dispatchEvent(
+          new MouseEvent(type,{bubbles:true}));
+        press('mousedown');
+        w.show({networks:w.networks.slice(1)});
+        press('click');
+        out.pressed=q('which').textContent.startsWith('planted-two')
+          && q('which').textContent.endsWith(w.networks[2].address);
+        out.stays=w.sent.join();
+        w.show({});
+        out.devices=rows('devices').map((r)=>r.cells.length).join('');
+        out.head=rows('devices')[0].textContent;
+        out.free=rows('devices')[4].textContent;
+        out.facts=q('facts').rows.length+q('facts').textContent;
+        out.before=rows('rows').length;
+        w.frames(200); w.frames(200); w.frames(200);
+        out.kept=rows('rows').length;
+        out.newest=rows('rows')[0].cells[0].textContent;
+        w.show({warning:true,note:'refused',can_move:false,can_save:false,
+          networks:[],devices:[],shares:[]});
+        out.refused=q('scan').disabled && q('channel').disabled
+          && q('save').disabled && q('note').textContent==='refused';
+        out.still=q('which').textContent;
+        w.show({scanning:true,can_move:false});
+        out.stop=q('scan').textContent+q('scan').disabled;
+        w.sent.length=0; q('scan').click(); out.stops=w.sent.join();
+        w.show({}); w.sent.length=0;
+        q('charts').click(); out.streams=w.sent.join(); w.charts();
+        out.points=q('c-scatter').series||null;
+        return out; })()`);
+      ok(`${at}: every name is there as it was sent`, seen.names);
+      ok(`${at}: and none of them is markup`, seen.harmless && seen.which,
+         JSON.stringify(seen));
+      ok(`${at}: the longest of them leave the lists their width`, seen.fits);
+      ok(`${at}: with none picked it says so`,
+         seen.none === 'click a network/of no network that was heard: 2',
+         seen.none);
+      ok(`${at}: picking a network goes to its channel`,
+         seen.goes === 'wifi channel 1', seen.goes);
+      ok(`${at}: in the other band too`, seen.far === 'wifi channel 48',
+         seen.far);
+      ok(`${at}: a band is picked, and the one in use is lit`,
+         seen.band === 'wifi band 5' && seen.lit === 'true,false',
+         JSON.stringify(seen));
+      ok(`${at}: a click is of the row it was pressed on, and one on this `
+           + 'channel moves nothing', seen.pressed && seen.stays === '',
+         JSON.stringify(seen));
+      ok(`${at}: its devices, and then nobody's`,
+         seen.devices === '1555155' && seen.head === 'of this network: 3'
+           && seen.free === 'of no network that was heard: 2',
+         JSON.stringify(seen));
+      ok(`${at}: what it says of itself`, /^7Width20 MHz/.test(seen.facts),
+         seen.facts);
+      ok(`${at}: the log keeps its last 500`,
+         seen.before === 60 && seen.kept === 500 && seen.newest === '21.042',
+         JSON.stringify(seen));
+      ok(`${at}: a refusal leaves nothing to press`, seen.refused);
+      ok(`${at}: a network that is gone is not shown as another`,
+         seen.still === 'click a network', seen.still);
+      ok(`${at}: a scan can be stopped`, seen.stop === 'Stopfalse'
+           && seen.stops === 'scan stop', JSON.stringify(seen));
+      ok(`${at}: the charts are asked for, and the log no longer`,
+         /wifi_scatter wifi_channel$/.test(seen.streams)
+           && !/wifi_log/.test(seen.streams), seen.streams);
+      await sleep(600);
+      const charts = (await evaluate(MEASURE)).canvases;
+      ok(`${at}: two charts, each of its box's size`, charts.length === 2
+           && charts.every((c) => c.storeW === c.boxW && c.storeH === c.boxH
+                                   && c.boxH > 50), JSON.stringify(charts));
+      await evaluate(`document.getElementById('wifi-charts').click();
+        window.__wifi.done(); true`);
+      await sleep(600);
+      await evaluate(`document.getElementById('tab-wifi').click(); true`);
+      ok(`${at}: the server opens it`, await settled());
+      await sleep(600);
+      const why = await evaluate(
+        `document.getElementById('wifi-note').textContent`);
+      ok(`${at}: over a capture of something else it says why not`,
+         /^WiFi takes 20 MS\/s, and this capture/.test(why), why);
+      await evaluate(`document.getElementById('tab-scope').click(); true`);
+      await settled();
+    }
+    /* The GPS tab, which a capture has none of: it is not offered, and its
+       readings are put through the view. */
+    {
+      const at = `${size.w}x${size.h} gps`;
+      ok(`${at}: no GPS, no tab`,
+         await evaluate(`document.getElementById('tab-gps').hidden`));
+      await evaluate(PLANT_GPS);
+      await sleep(600);
+      const m = await evaluate(MEASURE);
+      ok(`${at}: one panel, and the page does not scroll`,
+         m.shownPanels === 1 && m.scrollHeight <= m.clientHeight,
+         JSON.stringify(m));
+      for (const c of m.canvases)
+        ok(`${at}: ${c.id} store matches its box`,
+           c.storeW === c.boxW && c.storeH === c.boxH && c.boxH > 60,
+           JSON.stringify(c));
+      ok(`${at}: three charts`, m.canvases.length === 3);
+      const fits = await evaluate(`(function(){
+        const p=document.getElementById('gps-rows')
+          .closest('div[style*="overflow:auto"]');
+        return {wide:p.scrollWidth<=p.clientWidth,
+          rows:document.getElementById('gps-rows').textContent}; })()`);
+      ok(`${at}: the readings fit their column`,
+         fits.wide && /0\.6 ms ahead of GPS/.test(fits.rows),
+         JSON.stringify(fits));
+      const spot = (f) => evaluate(`(function(){
+        const c=document.getElementById('gps-crystal');
+        const r=c.getBoundingClientRect(), p=chartArea(c.width,c.height);
+        return {x:r.left+(p.x+p.width*${f})*r.width/c.width,
+                y:r.top+r.height/2}; })()`);
+      const point = async (f) => {
+        const { x, y } = await spot(f);
+        return (await hover(x, y)).text;
+      };
+      const good = await point(0.9), lost = await point(208 / 359);
+      ok(`${at}: a chart reads the reading under the pointer`,
+         /^3[56] min ago\ncorrection   -3\.64 ppm\ncrystal   -3\.\d\d to -3\.\d\d ppm$/
+           .test(good), JSON.stringify(good));
+      ok(`${at}: and says there was no fix`,
+         /^2\.5 h ago\ncorrection   -3\.64 ppm\nno fix$/.test(lost),
+         JSON.stringify(lost));
+      await hover(survey.x, 5);
+      const where = await evaluate(`(function(){
+        const q=(id)=>document.getElementById(id), b=q('gps-position-show');
+        const text=()=>q('gps-where').textContent, g=window.__gps;
+        const first=b.textContent, none=text();
+        g.place({}); const unasked=text();
+        b.click(); g.place({}); const shown=text(), label=b.textContent;
+        g.place({known:false,note:'NOFIX'}); const lost=text();
+        b.click(); const hidden=text(); g.place({}); const late=text();
+        b.click(); g.place({});
+        selectView(ScopeView,false); selectView(GpsView,false);
+        const left=text();
+        g.show({age:[0],fix:[0],satellites:[0],hdop:[null],
+          crystal_low:[null],crystal_high:[null],correction:[0],
+          clock_low:[null],clock_high:[null]});
+        return {first,none,unasked,shown,label,lost,hidden,late,left,
+                sent:g.sent}; })()`);
+      ok(`${at}: the position is not there until it is asked for`,
+         where.first === 'Show position' && where.none === ''
+           && where.unasked === '', JSON.stringify(where));
+      ok(`${at}: then it is, with its letters`,
+         where.label === 'Hide position' && where.shown
+           === '10.500000° S\n20.250000° E\n12 m above sea level',
+         JSON.stringify(where));
+      ok(`${at}: a fix that is lost takes it away`, where.lost === 'NOFIX');
+      ok(`${at}: and so do hiding it and leaving the tab`,
+         where.hidden === '' && where.late === '' && where.left === '',
+         JSON.stringify(where));
+      const asks = where.sent.filter((l) => /^subscribe/.test(l))
+        .map((l) => / gps_position/.test(l));
+      ok(`${at}: it is subscribed to while it is shown and no longer`,
+         asks.join() === 'false,true,false,true,false,false',
+         JSON.stringify(where.sent));
+      await evaluate(`window.__gps.done(); true`);
+      await sleep(600);
+    }
     const help = await evaluate(`(function(){
       const sent=[], send=sendCommand, bad=[];
       sendCommand=(line)=>{ sent.push(line); };
@@ -1243,6 +1442,57 @@ async function run() {
          && header.color === 'rgb(255, 105, 100)', JSON.stringify(header));
     ok(`${size.w}x${size.h}: an SRD row tunes to where it was heard, once`,
        header.sent === 'srd tune 433920000', JSON.stringify(header));
+    // Settings says what is staged four times a second, and not over what
+    // somebody is typing.
+    const typing = await evaluate(`(function(){
+      const ppm=document.getElementById('set-ppm'), was=activeView;
+      selectView(SettingsView, true);
+      const v={ppm:'5',ppm_note:'',gain:'a',fft:'f',fft_size:2048};
+      const say=()=>SettingsView.render({kind:'state',state:{
+        type:'settings_state',dirty:false,staged:v,error:'',
+        notice:'',applied:{ppm:5,gain:'a',fft_size:2048}}});
+      ppm.blur(); say();
+      const out=[ppm.value];
+      ppm.focus(); ppm.value='-3.'; say(); out.push(ppm.value);
+      ppm.blur(); say(); out.push(ppm.value);
+      selectView(was, true);
+      return out.join(); })()`);
+    ok(`${size.w}x${size.h}: a correction being typed is left alone`,
+       typing === '5,-3.,5', typing);
+    // What a broadcast says is text, wherever it is written.
+    const said = await evaluate(`(function(){
+      const q=(id)=>document.getElementById(id);
+      const bad='<img src=x onerror=1>';
+      FmView.render({kind:'state',state:{type:'fm_state',pilot_coherence:0,
+        rt_valid:true,rt:bad,ps_valid:true,ps:bad,stations:[{hz:98e6,name:bad,
+          dbfs:-40,stereo:true,rds:true,pi:0,pi_valid:false}]}});
+      const panel=q('fm-waterfall').closest('#panels > div');
+      const times=panel.textContent.split(bad).length-1;
+      return {images:panel.querySelectorAll('img').length,times}; })()`);
+    ok(`${size.w}x${size.h}: a station name that is markup is drawn as text`,
+       said.images === 0 && said.times >= 3, JSON.stringify(said));
+    // A picked row stays the picked one as new ones arrive above it.
+    const slide = await evaluate(`(function(){
+      const out={};
+      const row=(n)=>({at:n,hz:433e6+n,kind:'FULL',mcc:n,mnc:1,colour:1,la:1,
+        bursts:1,blocks:1,broadcast:1});
+      const show=(view,type,list)=>view.render({kind:'state',state:{type,
+        have_parameters:false,now_seconds:9,lock:0,offset_hz:0,log:list}});
+      for (const [id,view] of [['srd',SrdView],['tetra',TetraView]]) {
+        const rows=()=>[...document.getElementById(id+'-rows').children];
+        const lit=()=>rows().findIndex((r)=>r.style.background!=='');
+        try {
+          show(view,id+'_state',[row(2),row(1)]);
+          rows()[1].click();
+          const before=lit();
+          show(view,id+'_state',[row(3),row(2),row(1)]);
+          out[id]=before+','+lit();
+          rows()[2].click();
+        } catch (e) { out[id]=String(e); }
+      }
+      return out; })()`);
+    ok(`${size.w}x${size.h}: a picked row stays picked as the log grows`,
+       slide.srd === '1,2' && slide.tetra === '1,2', JSON.stringify(slide));
     const clock = await evaluate(`(function(){
       const hud=document.getElementById('hud');
       const state={type:'receiver_state',screen:activeView.id,live:true,
@@ -1369,6 +1619,88 @@ async function run() {
     ok(`${size.w}x${size.h}: LTE says whose cell it is, or why not`,
        whose && whose.reading && whose.answered && whose.gone
          && whose.sent === 'lte again', JSON.stringify(whose));
+    // Every decode view has the one switch: it changes what is drawn and what
+    // is asked for, and a chart does not outlive what it was measured on.
+    const switched = await evaluate(`(function(){
+      const q=(id)=>document.getElementById(id), out={};
+      const none={min:0,mean:0,max:0,count:0}, stats={};
+      for (const n of ['frequency_khz','pss','sss','rsrp_dbfs','rsrq_db',
+                       'sinr_db','delay_ns','spread_ns','drift_hz','ports'])
+        stats[n]=none;
+      const silent={offer:'--',no_list:'--',frequencies:[]};
+      const st=(v,o)=>v.render({kind:'state',state:o});
+      const tuned=(v)=>(n)=>st(v,{type:'receiver_state',live:true,
+        center_hz:4e8+n*1e6,sample_rate_hz:2e6,recording:{}});
+      // Another channel, or the next message about the same one.
+      const gsm=(n)=>st(GsmView,{type:'gsm_state',sch:'idle',bcch:'none',
+        channels:'',neighbours:'',arfcn:60+n,carrier_hz:9.4e8+n*2e5,
+        have_scan:false,scanning:false,step:1,step_count:9});
+      // The same carrier, and a cell the search has not named there.
+      const lte=(n)=>st(LteView,{type:'lte_state',bands:[],found:[],
+        findings:[],stats,on_grid:true,cell_valid:n!==2,pci:57+n*2,
+        marker:n!==2?'PCI '+(57+n*2):'',marker_hz:n!==2?8e8:0,crystal_ppm:0,
+        cell_age_seconds:0,mib_valid:false,sib1_valid:false,sib1_note:'',
+        sib1_reading:false,sib1_can_read_again:false,centre_hz:8e8,nr:silent,
+        here:[],blocks:{note:'',rows:[]}});
+      const nr=(n)=>st(NrView,{type:'nr_state',band:78,lower_hz:3.3e9,
+        upper_hz:3.8e9,can_start:true,scanning:false,ended_badly:false,note:'',
+        marks:[],watch_note:'',other_note:'',measured:true,bands:[],
+        measures:[],facts_said:0,fact_names:[],cells:[{hz:3.5e9,pci:n,pss:0.5,
+        sss:0.5,broadcast:'read',operators_read:false,operators:'',
+        tracking_areas:'',cell_identities:'',facts:[],entry:0,watched:true,
+        sib1_says:'',blocks:{note:'',rows:[]}}]});
+      const views=[
+        ['gsm',GsmView,gsm,{kind:'gsm_corr',data:[0,1,0]},'gsm-c-corr'],
+        ['adsb',AdsbView,tuned(AdsbView),
+         {kind:'adsb_confidence',data:[0,1,0]},'adsb-c-conf'],
+        ['tetra',TetraView,tuned(TetraView),
+         {kind:'tetra_profile',profile:[0,1,0]},'tetra-c-profile'],
+        ['srd',SrdView,tuned(SrdView),{kind:'srd_chips',chips:[0,1,0]},
+         'srd-c-chips'],
+        ['lte',LteView,lte,{kind:'lte_pss',data:[0,1,0]},'lte-c-pss'],
+        ['nr',NrView,nr,{kind:'nr_pss',data:[0,1,0]},'nr-c-pss'],
+        ['fm',FmView,tuned(FmView),{kind:'fm_audio',wave:[0,1,0]},
+         'fm-c-wave']];
+      for (const [id,view,subject,chart,canvas] of views) {
+        const drawn=()=>(q(canvas).series||{data:[]}).data.length;
+        const main=q(id==='fm'?'fm-main':id+'-waterfall-wrap');
+        const look=()=>[main.style.display,main.hidden,
+          q(id+'-charts-grid').style.display,q(id+'-charts-grid').hidden,
+          view.streams.includes('waterfall'),
+          view.streams.includes(chart.kind),
+          q(id+'-charts').textContent].join();
+        const said=[look()];
+        subject(1);
+        q(id+'-charts').click(); said.push(look());
+        view.render(chart); said.push(drawn());
+        subject(1); said.push(drawn());
+        subject(2); said.push(drawn());
+        // Two LTE cells can take turns in every block, and each that is heard
+        // brings charts of its own: nothing goes blank between them.
+        if (id === 'lte') {
+          lte(1); view.render(chart); lte(3);
+          if (drawn() !== 3) said.push('blank between two cells');
+        }
+        view.render(chart);
+        q(id+'-charts').click(); said.push(look());
+        // Nothing is drawn behind the waterfall, so what was there goes.
+        q(id+'-charts').click(); said.push(drawn());
+        q(id+'-charts').click();
+        out[id]=said.join('|');
+      }
+      return out; })()`);
+    for (const id of ['gsm', 'adsb', 'tetra', 'srd', 'lte', 'nr', 'fm']) {
+      const open = id === 'gsm' ? 'Show burst charts' : 'Show charts';
+      const back = id === 'fm' ? 'Show signal' : 'Show waterfall';
+      const signal = 'flex,false,none,true,true,false,' + open;
+      ok(`${size.w}x${size.h}: ${id} switches to its charts and back, and a `
+           + 'chart goes with what it was of',
+         switched && switched[id] === [signal,
+           'none,true,grid,false,false,true,' + back, 3, 3,
+           // These two draw the last frame heard, wherever that was.
+           id === 'adsb' || id === 'srd' ? 3 : 0, signal, 0]
+             .join('|'), JSON.stringify(switched && switched[id]));
+    }
     // Over the real link: a capture has no lock, so this is refused.
     await evaluate(`sendCommand('calibrate stage'); true`);
     await sleep(500);

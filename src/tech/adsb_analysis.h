@@ -3,6 +3,7 @@
 
 #include <string.h>
 
+#include "core/hertz.h"
 #include "tech/adsb_dsp.h"
 
 /*
@@ -45,9 +46,9 @@ struct adsb_log_entry {
  * slower rate cannot resolve one -- and the view says so instead of drawing
  * empty charts that look like a quiet sky.
  */
-static inline int adsb_receiver_ready(uint32_t frequency_hz,
+static inline int adsb_receiver_ready(hertz frequency_hz,
                                       uint32_t sample_rate,
-                                      uint32_t mode_s_hz) {
+                                      hertz mode_s_hz) {
     long delta = (long)frequency_hz - (long)mode_s_hz;
 
     if (delta < 0)

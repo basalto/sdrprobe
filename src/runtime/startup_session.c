@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "core/hertz.h"
 #include "core/sdr_dsp.h"
 #include "tech/lte_mib.h"
 #include "tech/lte_session.h"
@@ -23,6 +24,7 @@ const char *startup_reason_name(enum startup_reason reason) {
     case STARTUP_REASON_TIMEOUT:  return "timeout";
     case STARTUP_REASON_NO_TUNE:  return "no-tune";
     case STARTUP_REASON_SKIPPED:  return "skipped";
+    case STARTUP_REASON_NO_SAMPLES: return "no-samples";
     case STARTUP_REASON_DISAGREE: return "references-disagree";
     default:                      return "none";
     }
@@ -72,7 +74,7 @@ static void event_clear(struct startup_session_event *out) {
 /* Ask the adapter for a tuning, and stop believing blocks until it reports
    back. Every step in this file goes through here, so there is one place the
    settle rule can be got wrong. */
-static void want_tuning(struct startup_session *s, uint32_t hz, uint32_t rate,
+static void want_tuning(struct startup_session *s, hertz hz, uint32_t rate,
                         struct startup_session_event *out) {
     s->want_hz = hz;
     s->want_rate_hz = rate;
@@ -98,20 +100,6 @@ static void finish(struct startup_session *s, enum startup_phase phase,
  * The GSM 900 walk
  * ---------------------------------------------------------------------- */
 
-static void gsm_step_begin(struct startup_session *s,
-                           struct startup_session_event *out) {
-    double centre = scan_plan_step_centre(&s->plan, s->step);
-
-    want_tuning(s, (uint32_t)centre, 0, out);
-    snprintf(s->status, sizeof(s->status),
-             "Looking for a GSM 900 reference: step %d of %d",
-             s->step + 1, s->plan.step_count);
-}
-
-static void gsm_scan_finished(struct startup_session *s,
-                              struct startup_session_event *out,
-                              double now);
-
 static void lte_scan_begin_at(struct startup_session *s,
                               struct startup_session_event *out, double now);
 
@@ -136,7 +124,7 @@ static void keep_first_reference(struct startup_session *s) {
 
 static void measure_gsm_begin(struct startup_session *s,
                               struct startup_session_event *out, double now) {
-    uint32_t channel_hz = 0;
+    hertz channel_hz = 0;
 
     if (s->arfcn < 1 || s->arfcn > SCAN_ARFCN_LAST ||
         !gsm_downlink_hz((unsigned int)s->arfcn, &channel_hz)) {
@@ -181,9 +169,9 @@ static void measure_gsm_begin(struct startup_session *s,
  */
 static void verify_gsm_begin(struct startup_session *s,
                              struct startup_session_event *out, double now) {
-    uint32_t channel_hz = 0;
+    hertz channel_hz = 0;
 
-    s->arfcn = scan_select_bcch(s->power, s->bcch_conf);
+    s->arfcn = scan_select_bcch(s->gsm.power, s->gsm.bcch_conf);
     if (s->arfcn <= 0 ||
         !gsm_downlink_hz((unsigned int)s->arfcn, &channel_hz)) {
         s->arfcn = 0;
@@ -211,7 +199,7 @@ static void verify_gsm_begin(struct startup_session *s,
         lte_scan_begin_at(s, out, now);
         return;
     }
-    s->arfcn_confidence = s->bcch_conf[s->arfcn];
+    s->arfcn_confidence = s->gsm.bcch_conf[s->arfcn];
     s->phase = STARTUP_VERIFY_GSM;
     s->verify_blocks = 0;
     s->verified = 0;
@@ -241,7 +229,7 @@ static void verify_gsm_rejected(struct startup_session *s,
                                 double now) {
     if (s->arfcn > 0 && s->arfcn <= SCAN_ARFCN_LAST) {
         s->rejected[s->arfcn] = 1;
-        s->bcch_conf[s->arfcn] = 0.0f;
+        s->gsm.bcch_conf[s->arfcn] = 0.0f;
         s->rejected_arfcn = s->arfcn;
         snprintf(s->rejected_why, sizeof(s->rejected_why), "%s", s->status);
         pass_over(s);
@@ -255,7 +243,7 @@ static void gsm_scan_finished(struct startup_session *s,
                               struct startup_session_event *out, double now) {
     if (out)
         out->scan_finished = 1;
-    if (scan_select_bcch(s->power, s->bcch_conf) > 0) {
+    if (scan_select_bcch(s->gsm.power, s->gsm.bcch_conf) > 0) {
         verify_gsm_begin(s, out, now);
         return;
     }
@@ -266,65 +254,41 @@ static void gsm_scan_finished(struct startup_session *s,
     lte_scan_begin_at(s, out, now);
 }
 
-static void gsm_scan_tick(struct startup_session *s,
-                          const struct startup_block *block, int have_block,
-                          double now, struct startup_session_event *out) {
-    double elapsed;
-    enum scan_step_phase phase;
-    int arfcn;
-
-    if (!s->tuned)
-        return;
-    elapsed = now - s->step_started_at;
-    phase = scan_step_phase_at(elapsed, s->step, s->plan.step_count);
-    if (phase == SCAN_STEP_SETTLING)
-        return;
-
-    /*
-     * Measure while probing, and again on the step that ends -- the block
-     * that arrives on the last tick is as good as any other. `have_block` is
-     * a parameter and not a guard for the reason the header gives: a step is
-     * over on its own clock, so returning early here would cost a block a
-     * step.
-     */
-    if (have_block && block && block->spectrum && block->pair_count) {
-        double centre = block->centre_hz;
-        double lower = centre - block->sample_rate / 2.0;
-        double upper = centre + block->sample_rate / 2.0;
-
-        sdr_dsp_channel_powers(block->spectrum, SDR_DSP_FFT_SIZE, lower, upper,
-                               centre - s->plan.accept_half_hz,
-                               centre + s->plan.accept_half_hz,
-                               GSM900_BASE_HZ, GSM900_ARFCN_SPACING_HZ,
-                               SCAN_ARFCN_FIRST, SCAN_ARFCN_LAST, s->power);
-
-        for (arfcn = SCAN_ARFCN_FIRST; arfcn <= SCAN_ARFCN_LAST; arfcn++) {
-            double channel = GSM900_BASE_HZ +
-                             (double)arfcn * GSM900_ARFCN_SPACING_HZ;
-            struct gsm_fcch_result fcch;
-            double target;
-
-            if (!scan_plan_covers(&s->plan, centre, channel))
-                continue;
-            target = channel - centre + GSM_FCCH_TONE_HZ;
-            gsm_fcch_detect(block->i_samples, block->q_samples,
-                            block->pair_count, block->sample_rate, target,
-                            GSM_FCCH_SEARCH_HALF_HZ, &fcch);
-            /* Held across the step's blocks, never cleared: FCCH is
-               intermittent and a block between bursts reads low. */
-            s->bcch_conf[arfcn] = scan_hold_confidence(s->bcch_conf[arfcn],
-                                                       fcch.confidence);
-        }
-    }
-
-    if (phase == SCAN_STEP_PROBING)
-        return;
-    if (phase == SCAN_STEP_FINISHED) {
+/* What the walk came to after this step of it: another tuning, or its end. */
+static void gsm_scan_follow(struct startup_session *s,
+                            const struct gsm_scan_event *scan, double now,
+                            struct startup_session_event *out) {
+    if (scan->finished) {
         gsm_scan_finished(s, out, now);
         return;
     }
-    s->step++;
-    gsm_step_begin(s, out);
+    if (!scan->retune_hz)
+        return;
+    want_tuning(s, scan->retune_hz, 0, out);
+    snprintf(s->status, sizeof(s->status),
+             "Looking for a GSM 900 reference: step %d of %d",
+             s->gsm.step + 1, s->gsm.plan.step_count);
+}
+
+static void gsm_scan_tick(struct startup_session *s,
+                          const struct startup_block *block, int have_block,
+                          double now, struct startup_session_event *out) {
+    struct gsm_scan_block samples;
+    struct gsm_scan_event scan;
+    int measurable = have_block && block && block->spectrum &&
+                     block->pair_count;
+
+    memset(&samples, 0, sizeof(samples));
+    if (measurable) {
+        samples.i_samples = block->i_samples;
+        samples.q_samples = block->q_samples;
+        samples.pair_count = block->pair_count;
+        samples.spectrum = block->spectrum;
+        samples.centre_hz = block->centre_hz;
+        samples.sample_rate = block->sample_rate;
+    }
+    gsm_scan_session_tick(&s->gsm, measurable ? &samples : NULL, now, &scan);
+    gsm_scan_follow(s, &scan, now, out);
 }
 
 /*
@@ -373,8 +337,8 @@ static void verify_gsm_tick(struct startup_session *s,
 /*
  * The SCH gate proves a base station is transmitting on the channel. It does
  * not prove the line the tone detector locked onto is that station's FCCH:
- * the search is +/-50 kHz wide and returns the strongest thing inside it, so
- * on a channel whose FCCH is weak it returns traffic and calls it a tone.
+ * the search is +/-50 kHz wide and returns the most tone-like thing inside it,
+ * which may be the receiver's own: a strong neighbour's tone has harmonics.
  *
  * A real line has an absolute frequency and it cannot depend on where the
  * receiver is tuned. So the receiver is moved and the line is asked again.
@@ -453,7 +417,7 @@ static void confirm_tone_tick(struct startup_session *s,
         /* Move the receiver. The channel stays inside the span: the carrier
            sits 400 kHz off centre to begin with, so 200 kHz either way keeps
            it clear of both DC and the edge. */
-        want_tuning(s, (uint32_t)(block->centre_hz + STARTUP_TONE_SHIFT_HZ), 0,
+        want_tuning(s, hertz_of(block->centre_hz + STARTUP_TONE_SHIFT_HZ), 0,
                     out);
         return;
     }
@@ -486,7 +450,7 @@ static void confirm_tone_tick(struct startup_session *s,
 
 static void measure_lte_begin(struct startup_session *s,
                               struct startup_session_event *out, double now) {
-    uint32_t carrier = 0;
+    hertz carrier = 0;
 
     if (!lte_earfcn_downlink_hz(s->earfcn, &carrier)) {
         finish(s, STARTUP_FAILED, STARTUP_REASON_NO_CELL, out);
@@ -512,26 +476,48 @@ static void measure_lte_begin(struct startup_session *s,
              s->earfcn, carrier / 1e6);
 }
 
-static void lte_step_begin(struct startup_session *s,
-                           struct startup_session_event *out) {
-    unsigned int earfcn = lte_scan_candidate(s->band, s->lte_index);
-    uint32_t carrier = 0;
+/* What the band scan came to after this step of it: another channel, a cell to
+   measure, or the end of the search. */
+static void lte_scan_follow(struct startup_session *s,
+                            const struct lte_scan_event *scan, double now,
+                            struct startup_session_event *out) {
+    const struct lte_found_cell *cell = &s->lte.found[0];
 
-    lte_scan_looks_clear(&s->lte_looks);
-    if (!earfcn || !lte_earfcn_downlink_hz(earfcn, &carrier)) {
-        s->earfcn = 0;
-        return;                 /* the caller reads earfcn 0 as "band walked" */
+    if (scan->retune_hz) {
+        s->earfcn = lte_scan_candidate(s->band, s->lte.candidate);
+        want_tuning(s, scan->retune_hz, LTE_SAMPLE_RATE_HZ, out);
+        snprintf(s->status, sizeof(s->status),
+                 "Looking for a 4G reference in band %d: channel %d of %d",
+                 s->band->band, s->lte.candidate + 1, s->lte.total);
+        return;
     }
-    s->earfcn = earfcn;
-    want_tuning(s, carrier, LTE_SAMPLE_RATE_HZ, out);
+    if (lte_scan_session_running(&s->lte))
+        return;
+    if (s->lte.found_count) {
+        s->earfcn = cell->earfcn;
+        s->pci = cell->pci;
+        s->pss = cell->pss;
+        if (out)
+            out->scan_finished = 1;
+        measure_lte_begin(s, out, now);
+        return;
+    }
+    s->earfcn = 0;
+    if (s->lte.problem[0]) {
+        finish(s, STARTUP_FAILED, STARTUP_REASON_NO_TUNE, out);
+        snprintf(s->status, sizeof(s->status), "%s", s->lte.problem);
+        return;
+    }
+    finish(s, STARTUP_FAILED, STARTUP_REASON_NO_CELL, out);
     snprintf(s->status, sizeof(s->status),
-             "Looking for a 4G reference in band %d: channel %d of %d",
-             s->band ? s->band->band : 0, s->lte_index + 1,
-             lte_scan_count(s->band));
+             "No 4G cell found in band %d, and no GSM 900 broadcast carrier "
+             "either", s->band->band);
 }
 
 static void lte_scan_begin_at(struct startup_session *s,
                               struct startup_session_event *out, double now) {
+    struct lte_scan_event scan;
+
     if (!s->band) {
         finish(s, STARTUP_FAILED, STARTUP_REASON_NO_CELL, out);
         snprintf(s->status, sizeof(s->status),
@@ -540,66 +526,29 @@ static void lte_scan_begin_at(struct startup_session *s,
         return;
     }
     s->phase = STARTUP_SCAN_LTE;
-    s->lte_index = 0;
-    s->step_started_at = now;
-    lte_step_begin(s, out);
-    if (!s->earfcn)
-        finish(s, STARTUP_FAILED, STARTUP_REASON_NO_CELL, out);
+    lte_scan_session_begin(&s->lte, s->band, LTE_SCAN_FOR_REFERENCE, now,
+                           &scan);
+    lte_scan_follow(s, &scan, now, out);
 }
 
 static void lte_scan_tick(struct startup_session *s,
                           const struct startup_block *block, int have_block,
                           double now, struct startup_session_event *out) {
-    double elapsed;
+    struct lte_scan_block samples;
+    struct lte_scan_event scan;
 
     if (!s->tuned)
         return;
-    elapsed = now - s->step_started_at;
-    if (elapsed < LTE_SCAN_SETTLE_SECONDS)
-        return;
-
-    if (have_block && block && block->pair_count >=
-            (size_t)(LTE_HALF_FRAME_SAMPLES + LTE_FFT_SIZE)) {
-        struct lte_cell cell;
-        struct lte_mib mib;
-
-        s->lte_looks.taken++;
-        if (lte_cell_search(block->i_samples, block->q_samples,
-                            block->pair_count, block->sample_rate, &cell,
-                            NULL) == 1) {
-            /* An identity that reads, or repeats, is a cell; one that does
-               neither is what the sweep's loose gate lets through.
-               `lte_scan.h` owns that rule and the band scan has the same. */
-            lte_scan_looks_saw(&s->lte_looks, &cell,
-                               lte_broadcast_read(block->i_samples,
-                                                  block->q_samples,
-                                                  block->pair_count,
-                                                  block->sample_rate, &cell,
-                                                  &mib, NULL, NULL));
-            s->pci = cell.pci;
-            s->pss = cell.pss_correlation;
-            if (lte_scan_looks_best(&s->lte_looks) >= 0) {
-                if (out)
-                    out->scan_finished = 1;
-                measure_lte_begin(s, out, now);
-                return;
-            }
-        }
+    memset(&samples, 0, sizeof(samples));
+    if (have_block && block) {
+        samples.i_samples = block->i_samples;
+        samples.q_samples = block->q_samples;
+        samples.pair_count = block->pair_count;
+        samples.sample_rate = block->sample_rate;
     }
-
-    if (elapsed < LTE_SCAN_SETTLE_SECONDS +
-                      LTE_SCAN_PROBE_SECONDS * (double)STARTUP_LTE_LOOKS)
-        return;
-
-    s->lte_index++;
-    s->step_started_at = now;
-    lte_step_begin(s, out);
-    if (!s->earfcn) {
-        finish(s, STARTUP_FAILED, STARTUP_REASON_NO_CELL, out);
-        snprintf(s->status, sizeof(s->status),
-                 "No 4G cell found in band %d, and no GSM 900 broadcast "
-                 "carrier either", s->band ? s->band->band : 0);
-    }
+    lte_scan_session_tick(&s->lte, have_block ? &samples : NULL, NULL, now,
+                          &scan);
+    lte_scan_follow(s, &scan, now, out);
 }
 
 /* -------------------------------------------------------------------------
@@ -637,13 +586,26 @@ static void observe(struct startup_session *s, double measured_hz,
         out->measured = 1;
 }
 
-static void measure_status(struct startup_session *s) {
+static void measure_gsm_status(struct startup_session *s) {
     snprintf(s->status, sizeof(s->status),
-             "%s (%s): %d measurements, +/- %.2f ppm, suggested %+g ppm",
+             "%s (%s): %d meas, +/- %.2f PPM (spread %.2f), FCCH hits %d "
+             "miss %d conf %.2f, suggested %+g PPM",
              s->track.stable ? "Stable lock" : "Acquiring",
              s->track.source == CALIBRATION_SOURCE_FCCH ? "FCCH tone"
-                                                        : "LTE cell",
-             s->track.measurements, s->track.recent_sem, s->suggested_ppm);
+                                                        : "centroid",
+             s->track.measurements, s->track.recent_sem,
+             s->track.recent_spread, s->track.fcch_hits, s->track.fcch_miss,
+             (double)s->tone_confidence, s->suggested_ppm);
+}
+
+static void measure_lte_status(struct startup_session *s) {
+    snprintf(s->status, sizeof(s->status),
+             "%s (LTE cell %d): %d meas, +/- %.2f PPM (spread %.2f), "
+             "offset %+.1f kHz, PSS %.2f, suggested %+g PPM",
+             s->track.stable ? "Stable lock" : "Acquiring", s->pci,
+             s->track.measurements, s->track.recent_sem,
+             s->track.recent_spread, s->offset_hz / 1e3, (double)s->quality,
+             s->suggested_ppm);
 }
 
 static void measure_gsm_tick(struct startup_session *s,
@@ -658,8 +620,6 @@ static void measure_gsm_tick(struct startup_session *s,
     if (!s->tuned || !have_block || !block || !block->pair_count)
         return;
     target = (double)s->expected_hz - block->centre_hz + GSM_FCCH_TONE_HZ;
-    /* The detector returns 1 when it found the tone, which is the same test
-       the calibration overlay makes -- one convention, not two. */
     have_fcch = gsm_fcch_detect(block->i_samples, block->q_samples,
                                 block->pair_count, block->sample_rate, target,
                                 GSM_FCCH_SEARCH_HALF_HZ, &fcch);
@@ -667,14 +627,13 @@ static void measure_gsm_tick(struct startup_session *s,
     /*
      * The centroid, and only when the caller allows it.
      *
-     * Independent of the tone rather than an else-branch, exactly as the
-     * calibration overlay has it: a dip in centroid prominence must not wipe
+     * Independent of the tone rather than an else-branch: a dip in centroid prominence must not wipe
      * an FCCH accumulation, and the peak/floor/prominence are worth reporting
      * whichever source the residual comes from.
      *
      * The search says no. It chose its own reference, and a centroid residual
      * is a different measurement of a different thing -- ADR-0004's whole
-     * subject is a buffer that held two. `--calibrate` says yes, because an
+     * subject is a buffer that held two. A channel somebody named says yes: an
      * operator is reading every residual as it arrives and a reading that
      * keeps moving between bursts is worth having.
      */
@@ -695,6 +654,7 @@ static void measure_gsm_tick(struct startup_session *s,
 
     switch (calibration_track(&s->track, have_fcch, have_centroid)) {
     case CALIBRATION_USE_FCCH:
+        s->tone_confidence = fcch.confidence;
         observe(s, block->centre_hz + fcch.tone_frequency_hz - GSM_FCCH_TONE_HZ,
                 fcch.confidence, now, out);
         break;
@@ -708,11 +668,18 @@ static void measure_gsm_tick(struct startup_session *s,
          */
         observe(s, estimate.measured_frequency_hz, s->prominence_db, now, out);
         break;
+    case CALIBRATION_NOTHING:
+        if (s->allow_centroid) {
+            snprintf(s->status, sizeof(s->status),
+                     "No isolated GSM carrier at least 8 dB above guard-band "
+                     "floor");
+            return;
+        }
+        break;
     case CALIBRATION_HOLD_TONE:
-    default:
         break;
     }
-    measure_status(s);
+    measure_gsm_status(s);
 }
 
 static void measure_lte_tick(struct startup_session *s,
@@ -734,7 +701,7 @@ static void measure_lte_tick(struct startup_session *s,
     s->pci = cell.pci;
     observe(s, (double)s->expected_hz + cell.frequency_offset_hz,
             cell.pss_correlation, now, out);
-    measure_status(s);
+    measure_lte_status(s);
 }
 
 /* -------------------------------------------------------------------------
@@ -745,7 +712,7 @@ int startup_session_begin(struct startup_session *s, double sample_rate,
                           double applied_ppm, int gsm_reachable,
                           const struct lte_band *band, double now,
                           struct startup_session_event *out) {
-    enum scan_plan_status status;
+    struct gsm_scan_event scan;
 
     event_clear(out);
     if (!s)
@@ -761,8 +728,8 @@ int startup_session_begin(struct startup_session *s, double sample_rate,
      */
     s->cross_check = 0;
 
-    status = scan_plan_make(sample_rate, &s->plan);
-    if (!gsm_reachable || status != SCAN_PLAN_OK) {
+    if (!gsm_reachable ||
+        gsm_scan_session_begin(&s->gsm, sample_rate, &scan) < 0) {
         /*
          * No GSM to look at: either the tuner cannot reach the band, or the
          * rate is too narrow for a step to measure a whole channel. Straight
@@ -773,8 +740,7 @@ int startup_session_begin(struct startup_session *s, double sample_rate,
         return s->phase == STARTUP_FAILED ? -1 : 0;
     }
     s->phase = STARTUP_SCAN_GSM;
-    s->step = 0;
-    gsm_step_begin(s, out);
+    gsm_scan_follow(s, &scan, now, out);
     return 0;
 }
 
@@ -819,8 +785,8 @@ static void reference_settled(struct startup_session *s, double now,
         s->first.quality = s->quality;
         /* Take this channel out of the running and ask the next best. */
         if (s->arfcn > 0 && s->arfcn <= SCAN_ARFCN_LAST)
-            s->bcch_conf[s->arfcn] = 0.0f;
-        if (scan_select_bcch(s->power, s->bcch_conf) > 0) {
+            s->gsm.bcch_conf[s->arfcn] = 0.0f;
+        if (scan_select_bcch(s->gsm.power, s->gsm.bcch_conf) > 0) {
             verify_gsm_begin(s, out, now);
             snprintf(s->status, sizeof(s->status),
                      "ARFCN %d gave %+g ppm; checking it against another "
@@ -896,6 +862,8 @@ void startup_session_tick(struct startup_session *s,
 
     if (s->phase != STARTUP_MEASURE_GSM && s->phase != STARTUP_MEASURE_LTE)
         return;
+    if (s->keep_measuring)
+        return;
     if (s->track.stable) {
         reference_settled(s, now, out);
         return;
@@ -932,6 +900,21 @@ void startup_session_set_budget(struct startup_session *s, double seconds) {
         s->measure_budget = seconds;
 }
 
+/* The channels the last search turned down stay beside a channel that is then
+   named. */
+static void begin_named(struct startup_session *s, double applied_ppm) {
+    char passed[STARTUP_PASSED_MAX][STARTUP_WHY_MAX];
+    int passed_count = s->passed_count;
+
+    memcpy(passed, s->passed, sizeof(passed));
+    startup_session_reset(s);
+    memcpy(s->passed, passed, sizeof(passed));
+    s->passed_count = passed_count;
+    s->applied_ppm = applied_ppm;
+    s->suggested_ppm = applied_ppm;
+    s->measure_budget = STARTUP_MEASURE_SECONDS;
+}
+
 int startup_session_measure_gsm(struct startup_session *s, int arfcn,
                                 double applied_ppm, int allow_centroid,
                                 double now,
@@ -939,11 +922,8 @@ int startup_session_measure_gsm(struct startup_session *s, int arfcn,
     event_clear(out);
     if (!s)
         return -1;
-    startup_session_reset(s);
-    s->applied_ppm = applied_ppm;
-    s->suggested_ppm = applied_ppm;
+    begin_named(s, applied_ppm);
     s->allow_centroid = allow_centroid;
-    s->measure_budget = STARTUP_MEASURE_SECONDS;
     s->arfcn = arfcn;
     measure_gsm_begin(s, out, now);
     return s->phase == STARTUP_MEASURE_GSM ? 0 : -1;
@@ -955,9 +935,7 @@ int startup_session_measure_lte(struct startup_session *s, unsigned int earfcn,
     event_clear(out);
     if (!s)
         return -1;
-    startup_session_reset(s);
-    s->applied_ppm = applied_ppm;
-    s->suggested_ppm = applied_ppm;
+    begin_named(s, applied_ppm);
     /*
      * No centroid on the LTE side, and not as a policy: the offset comes from
      * `lte_cell_search`, which either found a cell or did not. There is no
@@ -965,7 +943,6 @@ int startup_session_measure_lte(struct startup_session *s, unsigned int earfcn,
      * does not exist.
      */
     s->allow_centroid = 0;
-    s->measure_budget = STARTUP_MEASURE_SECONDS;
     s->earfcn = earfcn;
     measure_lte_begin(s, out, now);
     return s->phase == STARTUP_MEASURE_LTE ? 0 : -1;
@@ -982,35 +959,38 @@ void startup_session_retuned(struct startup_session *s, double now) {
      * step measures as post-settle and the stale one among them is believed.
      */
     s->step_started_at = now;
+    if (s->phase == STARTUP_SCAN_GSM)
+        gsm_scan_session_tuned(&s->gsm, now);
+    if (s->phase == STARTUP_SCAN_LTE)
+        lte_scan_session_tuned(&s->lte, NULL, now);
     if (s->phase == STARTUP_MEASURE_GSM || s->phase == STARTUP_MEASURE_LTE)
         s->measure_started_at = now;
 }
 
-void startup_session_retune_failed(struct startup_session *s, uint32_t hz,
+void startup_session_retune_failed(struct startup_session *s, hertz hz,
                                    const char *why,
                                    struct startup_session_event *out) {
     event_clear(out);
     if (!s || !startup_session_running(s))
         return;
     /*
-     * A search can go on: the next step is a different frequency and the
+     * The GSM scan can go on: the next step is a different frequency and the
      * tuner may well take it. A measurement cannot -- there is exactly one
-     * carrier it is measuring against.
+     * carrier it is measuring against -- and nor can the LTE scan, where what
+     * is refused is as likely the rate, which every channel needs.
      */
     if (s->phase == STARTUP_SCAN_GSM) {
-        if (s->step + 1 >= s->plan.step_count) {
-            gsm_scan_finished(s, out, 0.0);
-            return;
-        }
-        s->step++;
-        gsm_step_begin(s, out);
+        struct gsm_scan_event scan;
+
+        gsm_scan_session_refused(&s->gsm, why, &scan);
+        gsm_scan_follow(s, &scan, s->step_started_at, out);
         return;
     }
     if (s->phase == STARTUP_SCAN_LTE) {
-        s->lte_index++;
-        lte_step_begin(s, out);
-        if (!s->earfcn)
-            finish(s, STARTUP_FAILED, STARTUP_REASON_NO_CELL, out);
+        struct lte_scan_event scan;
+
+        lte_scan_session_refused(&s->lte, why, &scan);
+        lte_scan_follow(s, &scan, s->step_started_at, out);
         return;
     }
     finish(s, STARTUP_FAILED, STARTUP_REASON_NO_TUNE, out);

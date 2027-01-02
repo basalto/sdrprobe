@@ -44,7 +44,8 @@ static void test_one_owner_gets_back_what_it_found(void) {
                !receiver_lease_token_active(&gsm));
 
     check_int("GSM borrows the receiver",
-              receiver_lease_acquire(&lease, at(SCOPE_HZ, HOUSE_RATE), &gsm), 0);
+              receiver_lease_acquire(&lease, at(SCOPE_HZ, HOUSE_RATE),
+                                     NULL, &gsm), 0);
     check_true("and now holds something", receiver_lease_token_active(&gsm));
     check_int("one owner deep", receiver_lease_depth(&lease), 1);
 
@@ -67,9 +68,9 @@ static void test_gsm_then_band_scan_unwinds_inwards_first(void) {
     struct receiver_tuning back;
 
     receiver_lease_reset(&lease);
-    receiver_lease_acquire(&lease, at(SCOPE_HZ, HOUSE_RATE), &gsm);
+    receiver_lease_acquire(&lease, at(SCOPE_HZ, HOUSE_RATE), NULL, &gsm);
     /* GSM has tuned to its ARFCN; the scan borrows from there. */
-    receiver_lease_acquire(&lease, at(GSM_HZ, HOUSE_RATE), &scan);
+    receiver_lease_acquire(&lease, at(GSM_HZ, HOUSE_RATE), NULL, &scan);
     check_int("two owners deep", receiver_lease_depth(&lease), 2);
 
     check_int("the scan returns first",
@@ -94,9 +95,9 @@ static void test_the_rate_comes_back_with_the_frequency(void) {
     struct receiver_tuning back;
 
     receiver_lease_reset(&lease);
-    receiver_lease_acquire(&lease, at(SCOPE_HZ, HOUSE_RATE), &lte);
+    receiver_lease_acquire(&lease, at(SCOPE_HZ, HOUSE_RATE), NULL, &lte);
     /* LTE is now at 806 MHz and 1.92 MS/s. Calibration borrows from there. */
-    receiver_lease_acquire(&lease, at(LTE_HZ, LTE_RATE), &cal);
+    receiver_lease_acquire(&lease, at(LTE_HZ, LTE_RATE), NULL, &cal);
 
     check_int("calibration returns to LTE",
               receiver_lease_begin_return(&lease, &cal, &back), 0);
@@ -117,9 +118,9 @@ static void test_three_levels_unwind_exactly(void) {
     struct receiver_tuning back;
 
     receiver_lease_reset(&lease);
-    receiver_lease_acquire(&lease, at(SCOPE_HZ, HOUSE_RATE), &a);
-    receiver_lease_acquire(&lease, at(GSM_HZ, HOUSE_RATE), &b);
-    receiver_lease_acquire(&lease, at(SCAN_HZ, HOUSE_RATE), &c);
+    receiver_lease_acquire(&lease, at(SCOPE_HZ, HOUSE_RATE), NULL, &a);
+    receiver_lease_acquire(&lease, at(GSM_HZ, HOUSE_RATE), NULL, &b);
+    receiver_lease_acquire(&lease, at(SCAN_HZ, HOUSE_RATE), NULL, &c);
     check_int("three deep", receiver_lease_depth(&lease), 3);
 
     receiver_lease_begin_return(&lease, &c, &back);
@@ -143,8 +144,8 @@ static void test_out_of_order_is_refused(void) {
     struct receiver_tuning back;
 
     receiver_lease_reset(&lease);
-    receiver_lease_acquire(&lease, at(SCOPE_HZ, HOUSE_RATE), &outer);
-    receiver_lease_acquire(&lease, at(GSM_HZ, HOUSE_RATE), &inner);
+    receiver_lease_acquire(&lease, at(SCOPE_HZ, HOUSE_RATE), NULL, &outer);
+    receiver_lease_acquire(&lease, at(GSM_HZ, HOUSE_RATE), NULL, &inner);
 
     check_true("the outer owner may not return first",
                receiver_lease_begin_return(&lease, &outer, &back) < 0);
@@ -167,7 +168,7 @@ static void test_a_returned_token_cannot_return_again(void) {
     struct receiver_tuning back;
 
     receiver_lease_reset(&lease);
-    receiver_lease_acquire(&lease, at(SCOPE_HZ, HOUSE_RATE), &first);
+    receiver_lease_acquire(&lease, at(SCOPE_HZ, HOUSE_RATE), NULL, &first);
     stale = first;                  /* a copy nobody cleared */
     receiver_lease_finish_return(&lease, &first);
     check_true("returning twice is refused",
@@ -178,7 +179,7 @@ static void test_a_returned_token_cannot_return_again(void) {
      * owner now sits where the first one did; a stale copy naming that slot
      * would return somebody else's tuning, and nothing downstream could tell.
      */
-    receiver_lease_acquire(&lease, at(LTE_HZ, LTE_RATE), &second);
+    receiver_lease_acquire(&lease, at(LTE_HZ, LTE_RATE), NULL, &second);
     check_true("and a stale copy names the old claim, not the new one",
                receiver_lease_begin_return(&lease, &stale, &back) < 0);
     check_int("the live owner is untouched",
@@ -196,11 +197,13 @@ static void test_the_stack_refuses_to_grow(void) {
         token[i].generation = 0;
         check_int("a level fits",
                   receiver_lease_acquire(&lease, at(SCOPE_HZ + (uint32_t)i,
-                                                    HOUSE_RATE), &token[i]), 0);
+                                                    HOUSE_RATE),
+                                         NULL, &token[i]), 0);
     }
     token[RECEIVER_LEASE_MAX].generation = 0;
     check_true("one past the top is refused",
                receiver_lease_acquire(&lease, at(GSM_HZ, HOUSE_RATE),
+                                      NULL,
                                       &token[RECEIVER_LEASE_MAX]) < 0);
     /* A refused acquire has borrowed nothing, so the caller must not go on to
        return it -- and cannot, because the token is inactive. */
@@ -218,8 +221,8 @@ static void test_cancel_removes_only_the_newest(void) {
     struct receiver_tuning back;
 
     receiver_lease_reset(&lease);
-    receiver_lease_acquire(&lease, at(SCOPE_HZ, HOUSE_RATE), &outer);
-    receiver_lease_acquire(&lease, at(GSM_HZ, HOUSE_RATE), &inner);
+    receiver_lease_acquire(&lease, at(SCOPE_HZ, HOUSE_RATE), NULL, &outer);
+    receiver_lease_acquire(&lease, at(GSM_HZ, HOUSE_RATE), NULL, &inner);
     check_int("the failed acquire is cancelled",
               receiver_lease_cancel(&lease, &inner), 0);
     check_int("back to one owner", receiver_lease_depth(&lease), 1);
@@ -238,7 +241,7 @@ static void test_a_failed_restore_is_retryable(void) {
     struct receiver_tuning back;
 
     receiver_lease_reset(&lease);
-    receiver_lease_acquire(&lease, at(SCOPE_HZ, HOUSE_RATE), &survey);
+    receiver_lease_acquire(&lease, at(SCOPE_HZ, HOUSE_RATE), NULL, &survey);
 
     check_int("ask what to put back",
               receiver_lease_begin_return(&lease, &survey, &back), 0);
@@ -262,11 +265,61 @@ static void test_commit_keeps_the_tuning(void) {
     struct receiver_lease_token survey = { 0 };
 
     receiver_lease_reset(&lease);
-    receiver_lease_acquire(&lease, at(SCOPE_HZ, HOUSE_RATE), &survey);
+    receiver_lease_acquire(&lease, at(SCOPE_HZ, HOUSE_RATE), NULL, &survey);
     check_int("the handoff commits", receiver_lease_commit(&lease, &survey), 0);
     check_int("the receiver is nobody's", receiver_lease_depth(&lease), 0);
     check_true("and the token is spent",
                !receiver_lease_token_active(&survey));
+}
+
+static void test_a_claim_knows_where_it_left_the_receiver(void) {
+    struct receiver_lease lease;
+    struct receiver_lease_token view = { 0 }, check = { 0 }, none = { 0 };
+
+    receiver_lease_reset(&lease);
+    receiver_lease_acquire(&lease, at(SCOPE_HZ, HOUSE_RATE), NULL, &view);
+    check_int("where it was found is where it is",
+              receiver_lease_moved(&lease, &view, at(SCOPE_HZ, HOUSE_RATE)), 0);
+    receiver_lease_left(&lease, &view, at(LTE_HZ, LTE_RATE));
+    check_int("where it was put is too",
+              receiver_lease_moved(&lease, &view, at(LTE_HZ, LTE_RATE)), 0);
+    check_int("by one hertz it has moved",
+              receiver_lease_moved(&lease, &view, at(LTE_HZ + 1, LTE_RATE)), 1);
+    check_int("and by its rate alone",
+              receiver_lease_moved(&lease, &view, at(LTE_HZ, HOUSE_RATE)), 1);
+
+    receiver_lease_acquire(&lease, at(LTE_HZ, LTE_RATE), NULL, &check);
+    receiver_lease_left(&lease, &check, at(GSM_HZ, HOUSE_RATE));
+    check_int("the one underneath sees it gone",
+              receiver_lease_moved(&lease, &view, at(GSM_HZ, HOUSE_RATE)), 1);
+    check_int("the one on top does not",
+              receiver_lease_moved(&lease, &check, at(GSM_HZ, HOUSE_RATE)), 0);
+    receiver_lease_finish_return(&lease, &check);
+    check_int("and sees it come back",
+              receiver_lease_moved(&lease, &view, at(LTE_HZ, LTE_RATE)), 0);
+    check_int("with no claim nothing has moved",
+              receiver_lease_moved(&lease, &none, at(GSM_HZ, HOUSE_RATE)), 0);
+}
+
+static int busy_now;
+static int ask_busy(const struct app *app) { (void)app; return busy_now; }
+
+static void test_any_claim_can_be_busy(void) {
+    struct receiver_lease lease;
+    struct receiver_lease_token walk = { 0 }, top = { 0 };
+
+    receiver_lease_reset(&lease);
+    busy_now = 1;
+    check_int("nobody is", receiver_lease_busy(&lease, NULL), 0);
+    receiver_lease_acquire(&lease, at(SCOPE_HZ, HOUSE_RATE), ask_busy, &walk);
+    receiver_lease_acquire(&lease, at(GSM_HZ, HOUSE_RATE), NULL, &top);
+    check_int("one is, under another", receiver_lease_busy(&lease, NULL), 1);
+    busy_now = 0;
+    check_int("until it says not", receiver_lease_busy(&lease, NULL), 0);
+    busy_now = 1;
+    receiver_lease_finish_return(&lease, &top);
+    receiver_lease_finish_return(&lease, &walk);
+    check_int("or has gone", receiver_lease_busy(&lease, NULL), 0);
 }
 
 /*
@@ -280,8 +333,14 @@ static void test_commit_keeps_the_tuning(void) {
  * connect to a stack.
  */
 static void test_ppm_is_not_leased(void) {
+    struct a_frequency_and_a_rate {
+        hertz frequency;
+        uint32_t rate;
+    };
+
     check_size("a snapshot is a frequency and a rate, and nothing else",
-               sizeof(struct receiver_tuning), 2 * sizeof(uint32_t));
+               sizeof(struct receiver_tuning),
+               sizeof(struct a_frequency_and_a_rate));
 }
 
 int main(void) {
@@ -295,6 +354,8 @@ int main(void) {
     test_cancel_removes_only_the_newest();
     test_a_failed_restore_is_retryable();
     test_commit_keeps_the_tuning();
+    test_a_claim_knows_where_it_left_the_receiver();
+    test_any_claim_can_be_busy();
     test_ppm_is_not_leased();
     return check_report("the receiver lease: borrow, restore and return");
 }

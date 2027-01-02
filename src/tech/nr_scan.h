@@ -283,35 +283,6 @@ enum nr_standing {
 };
 
 /*
- * A scan under way. nr_runtime.c moves it one step at a time, because the
- * serve loop has a page to feed between two looks.
- */
-enum nr_scan_phase {
-    NR_SCAN_IDLE,
-    NR_SCAN_SWEEP,           /* walking the band */
-    NR_SCAN_CONFIRM,         /* asking again about what did not read */
-    NR_SCAN_WHOSE            /* looking wider for SIB1 */
-};
-
-struct nr_look;
-
-struct nr_band_scan {
-    const struct nr_band *band;      /* NULL until one has been started */
-    enum nr_scan_phase phase;
-    int tunings, tuning;     /* in the sweep, and the one being looked at */
-    int looks;               /* tunings looked at */
-    int only_gscn;           /* the one frequency a scan is of, or 0 */
-    double centre_hz;        /* of the look being taken */
-    int gscn;                /* the frequency asked about after the sweep */
-    int stopped;             /* ended by a stop, not by running out of work */
-    int moved;               /* ended by something else tuning the receiver */
-    char problem[200];       /* why it could not start, or go on */
-    struct nr_look *look;    /* nr_runtime.c's, held while a scan runs */
-    uint64_t began;          /* the stream's position when the scan started */
-    struct nr_scan_list list;
-};
-
-/*
  * Whether a frequency an LTE cell names can be looked at in the 5G view, and an
  * empty string, or why it cannot. `bands` are those the receiver reaches, and
  * it has none for a recording.

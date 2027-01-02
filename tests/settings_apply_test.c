@@ -51,13 +51,13 @@ struct receiver_runtime runtime_over(struct app *a) {
     return rt;
 }
 
-int retune_receiver(struct app *a, uint32_t frequency, double ppm) {
+int retune_receiver(struct app *a, hertz frequency, double ppm) {
     struct receiver_runtime rt = runtime_over(a);
 
     return receiver_runtime_tune(&rt, frequency, ppm);
 }
 
-int retune_receiver_at_rate(struct app *a, uint32_t frequency, uint32_t rate,
+int retune_receiver_at_rate(struct app *a, hertz frequency, uint32_t rate,
                             double ppm) {
     struct receiver_runtime rt = runtime_over(a);
 
@@ -73,13 +73,25 @@ int acquisition_recording_status(struct acquisition *acq, uint64_t *bytes,
     return 0;
 }
 
+/* `main()` names a scratch directory for the files. Before it has, the one
+   found here is the configuration of whoever runs this. */
+static int scratch_is_named;
+
+static void forget_the_config(void) {
+    char path[512];
+
+    if (!scratch_is_named) {
+        fprintf(stderr, "a test began before the scratch directory\n");
+        exit(1);
+    }
+    if (config_path(path, sizeof(path)) == 0)
+        unlink(path);
+}
+
 /* A receiver with an identity, at a site, uncorrected, with nothing on
    file. */
 static void begin(void) {
-    char path[512];
-
-    if (config_path(path, sizeof(path)) == 0)
-        unlink(path);
+    forget_the_config();
     memset(&app, 0, sizeof(app));
     clock_now = 1000.0;
     app.source.backend = fake_backend();
@@ -94,7 +106,7 @@ static void begin(void) {
     installation_load(&app.installation, &app.config, "SN1", "");
 }
 
-/* What `update_calibration_measurement()` leaves behind once the gate is
+/* What a measurement leaves behind once the gate is
    satisfied. */
 static void lock(int source, int channel, double ppm) {
     app.cal.open = 1;
@@ -440,7 +452,7 @@ static void begin_mid_recheck(void) {
     app.set.open = 0;
     app.cal.auto_drift = 1;
     retune_receiver(&app, 100000000, 32);
-    receiver_borrow_at(&app, &view, 1090000000, 0);
+    receiver_borrow_at(&app, &view, NULL, 1090000000, 0);
     clock_now += DRIFT_CHECK_INTERVAL_SECONDS + 1.0;
     update_drift_check(&app, 0);
     check_int("the re-check has the receiver",
@@ -452,7 +464,8 @@ static void begin_mid_recheck(void) {
    can give it back in its turn. */
 static void the_view_has_it_back(const char *after) {
     check_msg(app.applied.frequency_hz == 1090000000,
-              "after %s the receiver is on %u, not the view's 1090 MHz\n", after,
+              "after %s the receiver is on %" PRIhertz
+              ", not the view's 1090 MHz\n", after,
               app.applied.frequency_hz);
     check_msg(app.cal.drift_phase == DRIFT_IDLE &&
                   app.cal.drift_health != CAL_HEALTH_CHECKING,
@@ -513,6 +526,21 @@ static void test_a_recheck_that_ends_by_itself(void) {
     check_close("no tone was found, so nothing was checked",
                 app.cal.drift_checked_at, checked, 1e-9);
     the_view_has_it_back("a refused return");
+
+    /* Nor is it forgotten when the box that turns the check off is what ended
+       it: no view is fed until the receiver is back. */
+    begin_mid_recheck();
+    open_settings(&app);
+    app.set.auto_drift = 0;
+    fake_backend_state()->fail_frequency_in = 1;
+    check_int("the receiver will not go back", apply(), -1);
+    app.set.open = 0;
+    update_drift_check(&app, 0);
+    check_true("it is not asked again at once",
+               app.cal.drift_phase != DRIFT_IDLE);
+    clock_now += DRIFT_CHECK_MEASURE_SECONDS + 0.1;
+    update_drift_check(&app, 0);
+    the_view_has_it_back("a refused return with the check off");
 }
 
 /* A look at the clock every five seconds, from a crystal 3.625 ppm slow. */
@@ -605,6 +633,7 @@ int main(void) {
         fprintf(stderr, "no scratch directory for the configuration\n");
         return 1;
     }
+    scratch_is_named = 1;
     test_a_staged_lock_is_saved();
     test_staging_alone_disturbs_no_other_setting();
     test_cancel_forgets_what_was_staged();
@@ -624,8 +653,7 @@ int main(void) {
     test_a_pulse_checks_the_correction();
     test_a_pulse_spares_the_gsm_recheck();
 
-    if (config_path(path, sizeof(path)) == 0)
-        unlink(path);
+    forget_the_config();
     snprintf(path, sizeof(path), "%s/sdrprobe", scratch);
     rmdir(path);
     rmdir(scratch);

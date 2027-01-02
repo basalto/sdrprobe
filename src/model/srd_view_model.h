@@ -4,6 +4,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "core/hertz.h"
 #include "tech/srd_dsp.h"
 #include "tech/srd_frame.h"
 
@@ -172,7 +173,7 @@ struct srd_view_model {
 struct srd_view;
 
 /* Fills `out`. Reads plain fields only -- no I/O. */
-void srd_view_model_build(const struct srd_view *srd, uint32_t centre_hz,
+void srd_view_model_build(const struct srd_view *srd, hertz centre_hz,
                           uint32_t sample_rate_hz, int receiver_mode,
                           struct srd_view_model *out);
 

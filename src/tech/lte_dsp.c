@@ -1,5 +1,6 @@
 #include "tech/lte_dsp.h"
 
+#include "core/hertz.h"
 #include "tech/lte_gold.h"
 
 #include <math.h>
@@ -285,12 +286,12 @@ const struct lte_band *lte_band_for_earfcn(unsigned int earfcn) {
     return NULL;
 }
 
-int lte_earfcn_downlink_hz(unsigned int earfcn, uint32_t *frequency_hz) {
+int lte_earfcn_downlink_hz(unsigned int earfcn, hertz *frequency_hz) {
     const struct lte_band *band = lte_band_for_earfcn(earfcn);
     if (!band || !frequency_hz)
         return 0;
-    *frequency_hz = (uint32_t)(band->downlink_low_hz +
-                               100000.0 * (double)(earfcn - band->earfcn_low));
+    *frequency_hz = hertz_of(band->downlink_low_hz +
+                             100000.0 * (double)(earfcn - band->earfcn_low));
     return 1;
 }
 

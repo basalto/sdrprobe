@@ -1,6 +1,7 @@
 #define _POSIX_C_SOURCE 200809L
 
 #include "server/viewer_command.h"
+#include "core/hertz.h"
 #include "core/ppm.h"
 #include "tech/srd_record.h"
 
@@ -39,9 +40,20 @@ static const struct {
     { "srd",    VIEWER_SCREEN_SRD },
     { "lte",    VIEWER_SCREEN_LTE },
     { "nr",     VIEWER_SCREEN_NR },
+    { "wifi",   VIEWER_SCREEN_WIFI },
     { "settings", VIEWER_SCREEN_SETTINGS },
-    { "calibration", VIEWER_SCREEN_CALIBRATION }
+    { "calibration", VIEWER_SCREEN_CALIBRATION },
+    { "gps", VIEWER_SCREEN_GPS }
 };
+
+const char *viewer_screen_name(enum viewer_screen screen) {
+    size_t i;
+
+    for (i = 0; i < sizeof(viewer_screens) / sizeof(viewer_screens[0]); i++)
+        if (viewer_screens[i].screen == screen)
+            return viewer_screens[i].name;
+    return NULL;
+}
 
 /*
  * The Settings fields `set` can name, and what each accepts.
@@ -100,6 +112,9 @@ static const struct {
     { "nr",   "band", VIEWER_ACTION_NR_BAND,   ACTION_NUMBER },
     { "nr",   "cell", VIEWER_ACTION_NR_CELL,   ACTION_NUMBER },
     { "nr",   "at",   VIEWER_ACTION_NR_AT,     ACTION_HZ },
+    { "wifi", "channel", VIEWER_ACTION_WIFI_CHANNEL, ACTION_NUMBER },
+    { "wifi", "band", VIEWER_ACTION_WIFI_BAND, ACTION_NUMBER },
+    { "wifi", "save", VIEWER_ACTION_WIFI_SAVE, ACTION_BARE },
     { "gsm",  "record", VIEWER_ACTION_GSM_RECORD,  ACTION_BARE },
     { "lte",  "record", VIEWER_ACTION_LTE_RECORD,  ACTION_BARE },
     { "adsb", "record", VIEWER_ACTION_ADSB_RECORD, ACTION_BARE },
@@ -118,28 +133,28 @@ static const struct {
 #define VIEWER_ACTION_ROWS \
     (sizeof(viewer_actions) / sizeof(viewer_actions[0]))
 
-/* A frequency in whole hertz and nothing after it. strtoul() rather than
+/* A frequency in whole hertz and nothing after it. strtoull() rather than
    sscanf's %lu, whose overflow is undefined behaviour (C11 7.21.6.2p10), and
    these bytes come from outside the process. */
-static int parse_hz(const char *text, uint32_t *out, char *error, size_t cap) {
+static int parse_hz(const char *text, hertz *out, char *error, size_t cap) {
     char *end;
-    unsigned long value;
+    unsigned long long value;
 
     if (!isdigit((unsigned char)*text)) {
         set_error(error, cap, "frequency must be a positive integer");
         return -1;
     }
     errno = 0;
-    value = strtoul(text, &end, 10);
+    value = strtoull(text, &end, 10);
     if (*end != '\0') {
         set_error(error, cap, "unexpected trailing field");
         return -1;
     }
-    if (errno == ERANGE || value > UINT32_MAX) {
+    if (errno == ERANGE || value > HERTZ_MAX) {
         set_error(error, cap, "frequency out of range");
         return -1;
     }
-    *out = (uint32_t)value;
+    *out = value;
     return 0;
 }
 
@@ -506,6 +521,7 @@ int viewer_command_parse(const char *line, size_t len, struct viewer_command *ou
             { "lte",  VIEWER_SCAN_LTE },
             { "nr",   VIEWER_SCAN_NR },
             { "gsm",  VIEWER_SCAN_GSM },
+            { "wifi", VIEWER_SCAN_WIFI },
             { "stop", VIEWER_SCAN_STOP }
         };
         char which[32];
@@ -516,7 +532,7 @@ int viewer_command_parse(const char *line, size_t len, struct viewer_command *ou
         while (*value_start == ' ' || *value_start == '\t')
             value_start++;
         if (sscanf(value_start, "%31s%n", which, &which_consumed) != 1) {
-            set_error(error, error_cap, "scan requires fm, gsm, lte, nr or stop");
+            set_error(error, error_cap, "scan requires fm, gsm, lte, nr, wifi or stop");
             return -1;
         }
         for (i = 0; value_start[which_consumed + i] != '\0'; i++) {
@@ -774,8 +790,9 @@ int viewer_command_parse(const char *line, size_t len, struct viewer_command *ou
    compiler warning rather than a silent no. */
 int viewer_command_moves_receiver(const struct viewer_command *cmd) {
     switch (cmd->type) {
-    case VIEWER_COMMAND_TUNE:
     case VIEWER_COMMAND_VIEW:
+        return cmd->screen != VIEWER_SCREEN_GPS;
+    case VIEWER_COMMAND_TUNE:
     case VIEWER_COMMAND_SELECT:
     case VIEWER_COMMAND_SWEEP:
     case VIEWER_COMMAND_SCAN:
@@ -803,12 +820,15 @@ int viewer_command_moves_receiver(const struct viewer_command *cmd) {
         case VIEWER_ACTION_LTE_READ_AGAIN:
         case VIEWER_ACTION_NR_CELL:
         case VIEWER_ACTION_NR_AT:
+        case VIEWER_ACTION_WIFI_CHANNEL:
+        case VIEWER_ACTION_WIFI_BAND:
             return 1;
         /* Which one Scan walks. */
         case VIEWER_ACTION_NR_BAND:
         /* Which cell is shown, on the tuning there is. */
         case VIEWER_ACTION_LTE_CELL:
         case VIEWER_ACTION_LTE_ANY:
+        case VIEWER_ACTION_WIFI_SAVE:
         case VIEWER_ACTION_GSM_RECORD:
         case VIEWER_ACTION_LTE_RECORD:
         case VIEWER_ACTION_ADSB_RECORD:

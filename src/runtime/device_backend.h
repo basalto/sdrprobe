@@ -5,6 +5,8 @@
 #include <stdint.h>
 
 #include "core/device_profile.h"
+#include "core/hertz.h"
+#include "core/nmea.h"
 
 /*
  * How a receiver is driven, as opposed to what it is.
@@ -40,7 +42,7 @@ typedef void (*device_block_fn)(void *ctx, const uint8_t *data, uint32_t bytes);
 
 /*
  * What a receiver's clock runs from, and what its GPS says, for one that can
- * tell. No position: see `core/nmea.h`.
+ * tell.
  */
 struct device_clock {
     char source[16];       /* the driver's name for it, "internal" the crystal */
@@ -50,8 +52,17 @@ struct device_clock {
     int gps_answered;
     int gps_fix;
     int gps_satellites;    /* used in the fix */
+    double gps_hdop;       /* 0 when it was not said */
+    /* The moment its last sentence names, and this computer's clock when that
+       was read: nanoseconds since 1970, and 0 for neither. */
+    long long gps_utc, gps_utc_wall;
     int has_pulse;         /* `pulse_at` is the GPS's own pulse */
     long long pulse_at;    /* the last one, on the device's clock */
+    /* The device's clock, and this computer's at the same moment. */
+    int has_now;
+    long long now_at, now_wall;
+    /* For the page that asks, and for nothing else (ADR-0033). */
+    struct nmea_position position;
 };
 
 struct device_session;
@@ -70,8 +81,8 @@ struct device_backend {
 
     /* Tuning. A source that cannot move returns negative and changes nothing;
        `profile.can_retune` says so in advance. */
-    int (*set_frequency_hz)(struct device_session *s, uint32_t hz);
-    int (*frequency_hz)(struct device_session *s, uint32_t *out);
+    int (*set_frequency_hz)(struct device_session *s, hertz hz);
+    int (*frequency_hz)(struct device_session *s, hertz *out);
     int (*set_sample_rate_hz)(struct device_session *s, uint32_t hz);
     int (*sample_rate_hz)(struct device_session *s, uint32_t *out);
     int (*set_ppm)(struct device_session *s, double ppm);
@@ -143,11 +154,11 @@ static inline void device_close(struct device_session *s) {
 }
 
 static inline int device_set_frequency_hz(struct device_session *s,
-                                          uint32_t hz) {
+                                          hertz hz) {
     return DEVICE_CALL(s, set_frequency_hz, hz);
 }
 static inline int device_frequency_hz(struct device_session *s,
-                                      uint32_t *out) {
+                                      hertz *out) {
     return DEVICE_CALL(s, frequency_hz, out);
 }
 static inline int device_set_sample_rate_hz(struct device_session *s,
@@ -210,7 +221,7 @@ const struct device_backend *device_backend_capture(void);
  * and rounds the file's length down to whole pairs *of that container*.
  */
 int device_backend_capture_open(struct device_session *s, const char *path,
-                                uint32_t frequency_hz, uint32_t sample_rate_hz,
+                                hertz frequency_hz, uint32_t sample_rate_hz,
                                 double ppm, int loop, struct device_profile *out);
 uint64_t device_backend_capture_bytes(const struct device_session *s);
 

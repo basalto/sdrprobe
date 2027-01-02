@@ -3,6 +3,8 @@
 
 #include <stdint.h>
 
+#include "core/hertz.h"
+
 /*
  * Command-line options, and the text parsers behind them.
  *
@@ -31,11 +33,13 @@ enum start_view {
     START_VIEW_ADSB,
     START_VIEW_LTE,
     START_VIEW_NR,
+    START_VIEW_WIFI,
     START_VIEW_FM,
     START_VIEW_TETRA,
     START_VIEW_SRD,
     START_VIEW_CALIBRATION,
-    START_VIEW_SETTINGS
+    START_VIEW_SETTINGS,
+    START_VIEW_GPS
 };
 
 /*
@@ -95,8 +99,23 @@ enum device_driver {
     DEVICE_DRIVER_SOAPY
 };
 
+/* What `headless` does. One to a command line: each has the receiver and
+   stdout to itself. */
+enum scripted_run {
+    RUN_ACQUIRE = 0,        /* decode, record, or neither */
+    RUN_SURVEY,
+    RUN_CALIBRATE,
+    RUN_LTE_CHAIN,
+    RUN_LTE_SCAN,
+    RUN_NR_SCAN,
+    RUN_WIFI,               /* --technology wifi --decode */
+    RUN_WIFI_SCAN
+};
+
 struct options {
-    uint32_t frequency;
+    int wifi_scan;            /* walk the channels of this `enum wifi_band` */
+    int wifi_names;           /* and say whose they are: names, addresses */
+    hertz frequency;
     uint32_t sample_rate;
     enum gain_request_kind gain_kind;
     int gain_tenths;
@@ -106,6 +125,7 @@ struct options {
     int ppm_seen;
 
     enum start_command command;
+    enum scripted_run run;
     /* A flag that went with the window, when that is why the line was
        refused; NULL otherwise. */
     const char *gone_option;
@@ -180,21 +200,14 @@ struct options {
        and then also declaring "no token" is a contradiction this ought
        to catch rather than quietly pick a side of. */
     int serve_allow_no_token;
-    /* Which clause refused --serve-bind or --serve-token, if either did:
-       empty ("") ordinarily, since a plain `struct options` memset to
-       zero already makes it so. Unlike every other flag combination's
-       refusal, this one names its own reason -- the same exception
-       `unknown_command` already is, and for the same stated reason
-       (main()'s own comment): a bad address or a token that fails one
-       specific, nameable rule is not "a bad flag or a bad combination"
-       the usage text already answers, it is a rule this flag alone has
-       that a first-time reader has no way to guess at from the dump. */
-    char serve_bind_error[160];
+    /* Why the line was refused, when that needs saying. Empty when the usage
+       text is the answer. */
+    char refusal[160];
     /* A scripted, one-shot retune during a --serve session, for exercising
        the tuning generation without a Viewer command -- retuning from the
        wire is ticket 06's, not this one's. 0 seconds means disabled. */
     double serve_retune_after_seconds;
-    uint32_t serve_retune_to_hz;
+    hertz serve_retune_to_hz;
     /* Run the confirmation pass as soon as a survey started from the command
        line finishes. The pass is otherwise a button, and a decision reachable
        only by clicking is one no check can reach (ADR-0012). */
@@ -257,8 +270,8 @@ struct options {
     int remove_dc;            /* the DC-spike filter, on unless told otherwise */
     /* Band survey: the range to load into the view, and whether to start
        sweeping it without waiting to be asked. */
-    uint32_t survey_from_hz;
-    uint32_t survey_to_hz;
+    hertz survey_from_hz;
+    hertz survey_to_hz;
     int survey_seen;
     /* Pick the nth strongest candidate once a scripted sweep finishes, so the
        detail panel can be photographed without a click. 0 for none. */
@@ -280,7 +293,7 @@ void usage(const char *program);
 int parse_int(const char *text, int *value);
 int parse_u32(const char *text, uint32_t *value);
 /* Accepts a bare figure in Hz or a K/M/G suffix. */
-int parse_frequency(const char *text, uint32_t *value);
+int parse_frequency(const char *text, hertz *value);
 /* Tenths of a dB, as librtlsdr wants them. */
 int parse_numeric_gain(const char *text, int *tenths);
 /* A positive count of seconds, at most MAX_RUN_SECONDS. */

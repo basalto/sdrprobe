@@ -3,6 +3,8 @@
 
 #include <stdint.h>
 
+#include "core/hertz.h"
+
 /*
  * What Calibration says, as plain data (`web-visualization/17`).
  *
@@ -63,7 +65,7 @@ struct calibration_view_model {
     int band;
     int scanning;               /* a calibration-driven band scan is up */
     int searching;              /* Auto: finding a reference and checking it */
-    uint32_t expected_hz;       /* the carrier being measured against */
+    hertz expected_hz;       /* the carrier being measured against */
     /* Where that carrier read, and how far from where it belongs. Zero until
        something was measured. */
     double measured_hz;
@@ -127,6 +129,7 @@ struct calibration_view_model {
     int gps_offered;            /* this receiver has a pulse to measure on */
     int have_both;
     double references_apart_ppm;
+    char references_note[96];   /* whether they agree; empty for under two */
 
     /* The health indicator, which is where the verdict lives after the
        overlay closes. */

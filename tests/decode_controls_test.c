@@ -21,7 +21,7 @@ static int refuse;
 static int scan_stopped;
 static char error[160];
 
-int retune_receiver(struct app *a, uint32_t frequency, double ppm) {
+int retune_receiver(struct app *a, hertz frequency, double ppm) {
     (void)ppm;
     if (refuse) {
         snprintf(a->receiver_error, sizeof(a->receiver_error), "no such tune");
@@ -37,11 +37,20 @@ int fm_tune(struct app *a, double hz) {
 }
 
 void fm_scan_stop(struct app *a) {
-    a->fm.scan.running = 0;
-    scan_stopped = 1;
+    scan_stopped = fm_scan_session_running(&a->fm.scan);
+    a->fm.scan.phase = FM_SCAN_IDLE;
 }
 
-int srd_tune(struct app *a, uint32_t hz) {
+int fm_scan_begin(struct app *a) {
+    if (refuse) {
+        snprintf(a->fm.scan.status, sizeof(a->fm.scan.status), "no FM here");
+        return -1;
+    }
+    a->fm.scan.phase = FM_SCAN_SWEEP;
+    return 0;
+}
+
+int srd_tune(struct app *a, hertz hz) {
     return retune_receiver(a, hz, 0);
 }
 
@@ -52,7 +61,7 @@ int srd_tune_arrow(struct app *a, int direction) {
 }
 
 int start_scan(struct app *a) {
-    a->bandscan.running = 1;
+    a->bandscan.walk.running = 1;
     return 0;
 }
 
@@ -61,7 +70,7 @@ int gsm_scan_begin(struct app *a) {
 }
 
 void gsm_scan_stop(struct app *a) {
-    a->bandscan.running = 0;
+    a->bandscan.walk.running = 0;
     scan_stopped = 1;
 }
 
@@ -74,11 +83,30 @@ void gsm_tune_selected(struct app *a, int arfcn) {
 }
 
 void lte_choose_band(struct app *a, int index) {
-    a->lte.scan.band = index;
+    a->lte.band_index = index;
 }
 
 void scan_stop(struct app *a) {
-    a->lte.scan.running = 0;
+    a->lte.scan.phase = LTE_SCAN_IDLE;
+}
+
+int scan_start(struct app *a, enum lte_scan_purpose purpose, double now) {
+    (void)now;
+    if (refuse) {
+        snprintf(a->lte.scan.problem, sizeof(a->lte.scan.problem),
+                 "no LTE here");
+        return -1;
+    }
+    a->lte.scan.purpose = purpose;
+    a->lte.scan.phase = LTE_SCAN_SWEEP;
+    return 0;
+}
+
+static int busy;
+
+int receiver_busy(const struct app *a) {
+    (void)a;
+    return busy;
 }
 
 void scan_select(struct app *a, int row) {
@@ -131,25 +159,64 @@ int nr_scan_begin_at(struct app *a, const struct nr_band *band, int gscn) {
 
 void nr_scan_stop(struct app *a) { a->nr.scan.phase = NR_SCAN_IDLE; }
 
-void set_decode(struct app *a, int kind, double now) {
+void show_decode(struct app *a, int kind, double now) {
     (void)now;
     a->decode = (enum decode_kind)kind;
-}
-
-void set_tab(struct app *a, int tab, double now) {
-    (void)now;
-    a->tab = (enum active_tab)tab;
+    a->tab = TAB_DECODE;
 }
 
 void nr_view_stop(struct app *a) {
     a->nr.scan.phase = NR_SCAN_IDLE;
 }
 
+int wifi_scan_running(const struct app *a) {
+    return a->wifi.scan.phase != WIFI_SCAN_IDLE;
+}
+
+int wifi_view_channels(const struct app *a, int *out) {
+    (void)a;
+    out[0] = 1;
+    out[1] = 6;
+    return 2;
+}
+
+int wifi_scan_begin(struct app *a) {
+    if (refuse) {
+        snprintf(a->wifi.problem, sizeof(a->wifi.problem), "no WiFi here");
+        return -1;
+    }
+    a->wifi.scan.phase = WIFI_SCAN_TUNING;
+    return 0;
+}
+
+int wifi_listen_to(struct app *a, int channel) {
+    if (refuse) {
+        snprintf(a->wifi.problem, sizeof(a->wifi.problem), "no WiFi here");
+        return -1;
+    }
+    a->wifi.channel = channel;
+    return 0;
+}
+
+int wifi_listen_to_band(struct app *a, enum wifi_band band) {
+    return wifi_listen_to(a, band == WIFI_BAND_5 ? 36 : 6);
+}
+
+void wifi_view_stop(struct app *a) { a->wifi.scan.phase = WIFI_SCAN_IDLE; }
+
+int wifi_save_log(struct app *a, char *error, size_t cap) {
+    (void)a;
+    snprintf(error, cap, "no frame yet");
+    return refuse ? -1 : 0;
+}
+
 static int rate_given_back;
 
+/* What is being read has the receiver until then. */
 int lte_sib1_give_back(struct app *a) {
     (void)a;
     rate_given_back++;
+    busy = 0;
     return 0;
 }
 
@@ -224,13 +291,96 @@ static void test_fm_takes_a_frequency_in_its_band(void) {
                                          sizeof(error)), -1);
     check_true("and nothing moved", tuned == 0);
 
-    app.fm.scan.running = 1;
+    app.fm.scan.phase = FM_SCAN_SWEEP;
     check_int("during a scan", decode_fm_tune(&app, 89500000, error,
                                               sizeof(error)), 0);
     check_int("the scan ends", scan_stopped, 1);
     refuse = 1;
     check_int("a receiver that will not", decode_fm_tune(&app, 89500000, error,
                                                          sizeof(error)), -1);
+    check_str("is quoted", error, "no such tune");
+}
+
+static void test_fm_scans_from_its_own_view(void) {
+    begin(DECODE_FM);
+    check_int("scan", decode_fm_scan(&app, error, sizeof(error)), 0);
+    check_int("runs", fm_scan_session_running(&app.fm.scan), 1);
+    decode_scan_stop(&app);
+    check_int("and the one stop ends it",
+              fm_scan_session_running(&app.fm.scan), 0);
+    refuse = 1;
+    check_int("one that cannot start",
+              decode_fm_scan(&app, error, sizeof(error)), -1);
+    check_str("is quoted", error, "no FM here");
+    refuse = 0;
+    app.tab = TAB_SCOPE;
+    check_int("not from another screen",
+              decode_fm_scan(&app, error, sizeof(error)), -1);
+    check_true("which it names", strstr(error, "FM view") != NULL);
+    begin(DECODE_FM);
+    app.cal.open = 1;
+    check_int("nor under a calibration",
+              decode_fm_scan(&app, error, sizeof(error)), -1);
+    check_int("and nothing runs", fm_scan_session_running(&app.fm.scan), 0);
+}
+
+static void test_lte_scans_from_its_own_view(void) {
+    begin(DECODE_LTE);
+    check_int("scan", decode_lte_scan(&app, 1.0, error, sizeof(error)), 0);
+    check_int("runs", app.lte.scan.phase, LTE_SCAN_SWEEP);
+    check_int("asking whose each cell is", app.lte.scan.purpose,
+              LTE_SCAN_FOR_OPERATORS);
+    decode_scan_stop(&app);
+    check_int("and the one stop ends it", app.lte.scan.phase, LTE_SCAN_IDLE);
+    refuse = 1;
+    check_int("one that cannot start",
+              decode_lte_scan(&app, 1.0, error, sizeof(error)), -1);
+    check_str("is quoted", error, "no LTE here");
+    refuse = 0;
+    app.tab = TAB_SCOPE;
+    check_int("not from another screen",
+              decode_lte_scan(&app, 1.0, error, sizeof(error)), -1);
+    check_true("which it names", strstr(error, "LTE view") != NULL);
+    begin(DECODE_LTE);
+    app.cal.open = 1;
+    check_int("nor under a calibration",
+              decode_lte_scan(&app, 1.0, error, sizeof(error)), -1);
+    begin(DECODE_LTE);
+    app.receiver_mode = 0;
+    check_int("nor on a capture",
+              decode_lte_scan(&app, 1.0, error, sizeof(error)), -1);
+    check_true("which has one tuning", strstr(error, "one tuning") != NULL);
+    begin(DECODE_LTE);
+    app.device.tune_upper_hz = 100e6;
+    strcpy(app.lte.scan.problem, "the last one ended");
+    check_int("nor where there is no band",
+              decode_lte_scan(&app, 1.0, error, sizeof(error)), -1);
+    check_str("and not for an old reason", error,
+              "this receiver reaches no LTE band");
+    check_int("and nothing runs", app.lte.scan.phase, LTE_SCAN_IDLE);
+}
+
+/* A tuning asked for under a scan would last until its next step. */
+static void test_a_tuning_waits_for_what_is_moving_the_receiver(void) {
+    begin(DECODE_FM);
+    app.tab = TAB_SCOPE;
+    check_int("100 MHz", command_tune(&app, 100000000, error, sizeof(error)),
+              0);
+    check_true("is where it goes", tuned == 100000000);
+    busy = 1;
+    check_int("one read of a cell makes way for it",
+              command_tune(&app, 100500000, error, sizeof(error)), 0);
+    busy = 1;
+    app.lte.scan.phase = LTE_SCAN_SWEEP;
+    check_int("a scan does not",
+              command_tune(&app, 101000000, error, sizeof(error)), -1);
+    check_true("it says what to do", strstr(error, "stop it first") != NULL);
+    check_true("and nothing moved", tuned == 100500000);
+    app.lte.scan.phase = LTE_SCAN_IDLE;
+    busy = 0;
+    refuse = 1;
+    check_int("one that will not",
+              command_tune(&app, 101000000, error, sizeof(error)), -1);
     check_str("is quoted", error, "no such tune");
 }
 
@@ -248,6 +398,38 @@ static void test_5g_scans_from_its_own_view(void) {
     check_int("not from another view",
               decode_nr_scan(&app, error, sizeof(error)), -1);
     check_true("which it names", strstr(error, "5G view") != NULL);
+}
+
+static void test_wifi_channels(void) {
+    begin(DECODE_WIFI);
+    check_int("a channel", decode_wifi_channel(&app, 6, error, sizeof(error)),
+              0);
+    check_int("is gone to", app.wifi.channel, 6);
+    check_int("not one it does not reach",
+              decode_wifi_channel(&app, 48, error, sizeof(error)), -1);
+    check_true("which it names", strstr(error, "channel 48") != NULL);
+    check_int("a band", decode_wifi_band(&app, 5, error, sizeof(error)), 0);
+    check_int("is gone to", app.wifi.channel, 36);
+    check_int("there are two", decode_wifi_band(&app, 6, error, sizeof(error)),
+              -1);
+    check_int("scan", decode_wifi_scan(&app, error, sizeof(error)), 0);
+    check_int("during which there is none to choose",
+              decode_wifi_channel(&app, 1, error, sizeof(error)), -1);
+    check_true("and it says why", strstr(error, "scan") != NULL);
+    check_int("nor a band", decode_wifi_band(&app, 2, error, sizeof(error)),
+              -1);
+    decode_scan_stop(&app);
+    check_int("the one stop ends it", app.wifi.scan.phase, WIFI_SCAN_IDLE);
+    check_int("the log", decode_wifi_save(&app, error, sizeof(error)), 0);
+    refuse = 1;
+    check_int("one that cannot be saved",
+              decode_wifi_save(&app, error, sizeof(error)), -1);
+    check_int("or begun", decode_wifi_scan(&app, error, sizeof(error)), -1);
+    check_str("is quoted", error, "no WiFi here");
+    begin(DECODE_LTE);
+    check_int("not from another view",
+              decode_wifi_channel(&app, 6, error, sizeof(error)), -1);
+    check_int("nor its log", decode_wifi_save(&app, error, sizeof(error)), -1);
 }
 
 static void test_5g_bands_and_cells(void) {
@@ -345,12 +527,12 @@ static void test_gsm_scans_and_goes_back(void) {
     check_int("inspects nothing", app.gsm.selected_arfcn, 0);
     check_true("and stays where it is", tuned == 0);
     check_int("scan", decode_gsm_scan(&app, error, sizeof(error)), 0);
-    check_int("is running", app.bandscan.running, 1);
+    check_int("is running", app.bandscan.walk.running, 1);
     check_int("a channel meanwhile",
               decode_gsm_select(&app, 73, error, sizeof(error)), -1);
     check_true("says why", strstr(error, "scan is running") != NULL);
     decode_scan_stop(&app);
-    check_int("stop", app.bandscan.running, 0);
+    check_int("stop", app.bandscan.walk.running, 0);
     check_int("returns the receiver", scan_stopped, 1);
     check_int("a channel after",
               decode_gsm_select(&app, 73, error, sizeof(error)), 0);
@@ -373,11 +555,11 @@ static void test_lte_offers_only_what_it_reaches(void) {
     app.device.tune_lower_hz = 24e6;
     app.device.tune_upper_hz = 900e6;
     check_int("band 20", decode_lte_band(&app, 20, error, sizeof(error)), 0);
-    check_int("by its place", app.lte.scan.band, 1);
+    check_int("by its place", app.lte.band_index, 1);
     check_int("band 3", decode_lte_band(&app, 3, error, sizeof(error)), -1);
     check_str("is refused by name", error,
               "this receiver does not reach LTE band 3");
-    app.lte.scan.running = 1;
+    app.lte.scan.phase = LTE_SCAN_SWEEP;
     check_int("a cell during a scan",
               decode_lte_select(&app, 0, error, sizeof(error)), -1);
 }
@@ -394,7 +576,7 @@ static void test_lte_shows_a_cell_it_has_read(void) {
     check_int("and changes nothing", app.lte.session.picked_pci, 158);
     check_int("any", decode_lte_cell(&app, -1, error, sizeof(error)), 0);
     check_int("of them", app.lte.session.picked_pci, -1);
-    app.lte.scan.running = 1;
+    app.lte.scan.phase = LTE_SCAN_SWEEP;
     check_int("not during a scan",
               decode_lte_cell(&app, 158, error, sizeof(error)), -1);
     begin(DECODE_GSM);
@@ -426,10 +608,10 @@ static void test_lte_reads_again_when_it_can(void) {
     check_int("not under a recording",
               decode_lte_read_again(&app, error, sizeof(error)), -1);
     recording = 0;
-    app.lte.scan.running = 1;
+    app.lte.scan.phase = LTE_SCAN_SWEEP;
     check_int("nor under a scan",
               decode_lte_read_again(&app, error, sizeof(error)), -1);
-    app.lte.scan.running = 0;
+    app.lte.scan.phase = LTE_SCAN_IDLE;
     check_int("then it does", decode_lte_read_again(&app, error,
                                                     sizeof(error)), 0);
     check_int("by forgetting the answer", app.lte.sib1.cells[0].outcome,
@@ -443,10 +625,10 @@ static void test_each_view_records_as_its_button_does(void) {
     check_int("GSM", decode_record(&app, DECODE_GSM, 0.0, error,
                                    sizeof(error)), 0);
     check_int("with its channel", record_arfcn, 69);
-    app.bandscan.running = 1;
+    app.bandscan.walk.running = 1;
     check_int("not while the receiver walks the band",
               decode_record(&app, DECODE_GSM, 0.0, error, sizeof(error)), -1);
-    app.bandscan.running = 0;
+    app.bandscan.walk.running = 0;
     check_int("not a view that is not up",
               decode_record(&app, DECODE_LTE, 0.0, error, sizeof(error)), -1);
     begin(DECODE_SRD);
@@ -503,7 +685,11 @@ int main(void) {
     test_fm_takes_a_frequency_in_its_band();
     test_5g_from_an_lte_cell();
     test_srd_walks_its_allocation();
+    test_fm_scans_from_its_own_view();
+    test_lte_scans_from_its_own_view();
+    test_a_tuning_waits_for_what_is_moving_the_receiver();
     test_5g_scans_from_its_own_view();
+    test_wifi_channels();
     test_5g_bands_and_cells();
     test_adsb_goes_home();
     test_a_view_without_the_receiver_refuses();

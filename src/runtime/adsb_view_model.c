@@ -4,6 +4,7 @@
 #include <string.h>
 
 #include "model/adsb_view_model.h"
+#include "core/hertz.h"
 #include "runtime/app.h"
 
 /*
@@ -14,7 +15,7 @@
  */
 
 void adsb_view_model_build(const struct adsb_view *adsb,
-                           uint32_t frequency_hz, uint32_t sample_rate_hz,
+                           hertz frequency_hz, uint32_t sample_rate_hz,
                            int receiver_mode, int have_samples,
                            struct adsb_view_model *out) {
     int take, i;

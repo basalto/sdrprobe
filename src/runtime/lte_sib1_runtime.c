@@ -25,7 +25,7 @@ int lte_sib1_give_back(struct app *app) {
 
     if (!lte_sib1_session_borrowing(s))
         return 0;
-    if (app->applied.frequency_hz == app->lte.sib1_tuned_hz) {
+    if (!receiver_moved(app, &app->lte.sib1_token)) {
         back = receiver_return(app, &app->lte.sib1_token);
     } else {
         back = retune_receiver_at_rate(app, app->applied.frequency_hz,
@@ -106,6 +106,10 @@ static struct lte_sib1_cell as_it_was(const struct app *app) {
     return cell ? *cell : none;
 }
 
+static int sib1_reading(const struct app *app) {
+    return lte_sib1_session_borrowing(&app->lte.sib1);
+}
+
 int lte_sib1_unstick(struct app *app) {
     struct lte_sib1_cell was = as_it_was(app);
 
@@ -117,11 +121,8 @@ int lte_sib1_unstick(struct app *app) {
 }
 
 /* Look for the message in this block, and move the receiver if that is what
-   it takes or if it is over.
-
-   It reads the clock itself. `now` is not one clock here: the serve loop's
-   counts from its own start and the headless loop's does not, and a limit
-   measured between the two never passes. */
+   it takes or if it is over. It reads the clock itself, because moving the
+   receiver takes a while. */
 int lte_sib1_step(struct app *app) {
     struct lte_sib1_session *s = &app->lte.sib1;
     struct lte_sib1_cell was = as_it_was(app);
@@ -129,7 +130,7 @@ int lte_sib1_step(struct app *app) {
     uint32_t want;
 
     if (lte_sib1_session_borrowing(s) &&
-        app->applied.frequency_hz != app->lte.sib1_tuned_hz) {
+        receiver_moved(app, &app->lte.sib1_token)) {
         lte_sib1_give_back(app);
         return 0;
     }
@@ -139,17 +140,14 @@ int lte_sib1_step(struct app *app) {
 
     /* Nobody asked for this retune, so it waits for a recording. */
     if (!acquisition_recording_status(&app->acq, NULL, NULL, 0) &&
-        app->cal.drift_phase == DRIFT_IDLE &&
         (want = lte_sib1_session_wants(s, app->applied.sample_rate_hz,
                                        app->device.rate_max_hz)) != 0) {
         /* The time starts when the receiver has moved, not when asked. */
-        if (receiver_borrow_at(app, &app->lte.sib1_token,
+        if (receiver_borrow_at(app, &app->lte.sib1_token, sib1_reading,
                                app->applied.frequency_hz, want) < 0)
             lte_sib1_session_refused(s);
-        else {
-            app->lte.sib1_tuned_hz = app->applied.frequency_hz;
+        else
             lte_sib1_session_borrowed(s, monotonic_seconds());
-        }
     }
 
     return settled_since(app, &was);

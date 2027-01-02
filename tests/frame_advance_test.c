@@ -1,6 +1,7 @@
 #include "check.h"
 
 #include "runtime/app.h"
+#include "runtime/decode_view.h"
 #include "runtime/frame_advance.h"
 
 #include <math.h>
@@ -46,6 +47,7 @@ static struct {
     int update_lte_calls;
     int unstick_calls;
     int update_nr_calls;
+    int update_wifi_calls;
 
 
     int update_drift_calls;
@@ -102,25 +104,32 @@ void update_survey(struct app *app, double now, int spectrum_updated) {
     fake.update_survey_calls++;
 }
 
-void update_adsb(struct app *app, double now) {
+int update_adsb(struct app *app, double now) {
     (void)app;
     (void)now;
     fake.update_adsb_calls++;
+    return 0;
 }
 
-void update_gsm_sch(struct app *app, double now) {
+void update_gsm_sch(struct app *app, double now,
+                    struct gsm_session_event *event) {
+    (void)event;
     (void)app;
     (void)now;
     fake.update_gsm_sch_calls++;
 }
 
-void update_tetra(struct app *app, double now) {
+void update_tetra(struct app *app, double now,
+                  struct tetra_session_event *event) {
+    (void)event;
     (void)app;
     (void)now;
     fake.update_tetra_calls++;
 }
 
-void update_srd(struct app *app, double now) {
+void update_srd(struct app *app, double now,
+                struct srd_session_event *event) {
+    (void)event;
     (void)app;
     (void)now;
     fake.update_srd_calls++;
@@ -131,6 +140,31 @@ void update_nr(struct app *app, int ended) {
     (void)ended;
     fake.update_nr_calls++;
 }
+
+size_t update_wifi(struct app *app) {
+    (void)app;
+    fake.update_wifi_calls++;
+    return 0;
+}
+
+/* Which view was entered last, and which was left. */
+static char entered[8], left[8];
+
+#define VIEW(name) \
+    void enter_##name(struct app *app, double now) { \
+        (void)app; (void)now; \
+        snprintf(entered, sizeof(entered), "%s", #name); \
+    } \
+    void leave_##name(struct app *app) { \
+        (void)app; \
+        snprintf(left, sizeof(left), "%s", #name); \
+    }
+VIEW(adsb)
+VIEW(gsm)
+VIEW(lte)
+VIEW(nr)
+VIEW(srd)
+VIEW(wifi)
 
 void update_lte_scan(struct app *app, double now, int have_block) {
     (void)app;
@@ -152,16 +186,21 @@ void update_lte(struct app *app, double now) {
 }
 
 /*
- * The three `fm_runtime.c` reaches for. The retune is `app_runtime.c`'s and
- * the other two, in `receiver_borrow.c`, call it, and `app_runtime.c` pulls in acquisition, the backends, the config and the installation --
- * the whole program, to check a dispatcher. `update_fm()` itself touches none
+ * The receiver, as `fm_runtime.c` reaches for it. The real ones pull in
+ * acquisition, the backends, the config and the installation -- the whole
+ * program, to check a dispatcher. `update_fm()` itself touches none
  * of them (only `fm_tune()` and the scan's steps do), so a fake that records
  * nothing is honest here: if the FM path ever starts retuning per block, this
  * suite stops linking rather than quietly growing a receiver.
  */
-int receiver_borrow_at(struct app *app, struct receiver_lease_token *token,
-                       uint32_t frequency_hz) {
-    (void)app; (void)token; (void)frequency_hz;
+int receiver_borrow(struct app *app, struct receiver_lease_token *token,
+                    receiver_busy_fn busy) {
+    (void)app; (void)token; (void)busy;
+    return 0;
+}
+
+int receiver_commit(struct app *app, struct receiver_lease_token *token) {
+    (void)app; (void)token;
     return 0;
 }
 
@@ -170,9 +209,17 @@ int receiver_return(struct app *app, struct receiver_lease_token *token) {
     return 0;
 }
 
-int retune_receiver(struct app *app, uint32_t frequency, double ppm) {
+int retune_receiver(struct app *app, hertz frequency, double ppm) {
     (void)app; (void)frequency; (void)ppm;
     return 0;
+}
+
+int receiver_walk(struct app *app, const struct receiver_lease_token *token,
+                  hertz frequency, uint32_t sample_rate, double *arrived) {
+    (void)token;
+    (void)sample_rate;
+    *arrived = 0.0;
+    return retune_receiver(app, frequency, app->applied.ppm);
 }
 
 void update_drift_check(struct app *app, int have_block) {
@@ -304,6 +351,47 @@ static void test_have_new_without_spectrum_updated(void) {
               fake.update_adsb_calls, 1);
 }
 
+/* For a few seconds a drift re-check has the receiver on the calibration's
+   channel, and a block from there is nobody else's: a cell read in it would go
+   under the name of the channel the view is on. */
+static void test_a_lent_receiver_feeds_nobody(void) {
+    static struct app app;
+    struct slot_snapshot snapshot;
+    int kind, phase;
+
+    for (phase = DRIFT_IDLE; phase <= DRIFT_MEASURE; phase++) {
+        int lent = phase != DRIFT_IDLE;
+
+        for (kind = 0; kind < DECODE_KIND_COUNT; kind++) {
+            int calls;
+
+            zero_app(&app);
+            fake_reset();
+            app.tab = TAB_DECODE;
+            app.decode = (enum decode_kind)kind;
+            app.cal.drift_phase = phase;
+            app.frame.pair_count = 0;
+            frame_advance(&app, &snapshot, 3.0, 2048);
+            calls = fake.update_adsb_calls + fake.update_gsm_sch_calls +
+                    fake.update_tetra_calls + fake.update_srd_calls +
+                    fake.update_lte_calls + fake.update_lte_scan_calls +
+                    fake.update_nr_calls + fake.update_wifi_calls;
+            if (kind != DECODE_FM)
+                check_msg(lent ? calls == 0 : calls > 0,
+                          "decoder %d in phase %d: %d calls\n", kind,
+                          phase, calls);
+            check_int("the re-check itself goes on", fake.update_drift_calls,
+                      1);
+        }
+        zero_app(&app);
+        fake_reset();
+        app.tab = TAB_SURVEY;
+        app.cal.drift_phase = phase;
+        frame_advance(&app, &snapshot, 3.0, 2048);
+        check_int("nor the survey", fake.update_survey_calls, !lent);
+    }
+}
+
 /* Each decode technology fires only on its own tab/decode pair, and only
    while calibration is not open -- except FM, which runs regardless. That
    asymmetry is in the code this ticket copied verbatim and is pinned here
@@ -356,6 +444,35 @@ static void test_decode_dispatch_by_tab_and_kind(void) {
     }
 }
 
+/* A view is entered and left as itself, and only on its own tab. */
+static void test_each_view_is_entered_and_left_as_itself(void) {
+    static const char *const own[DECODE_KIND_COUNT] = {
+        [DECODE_ADSB] = "adsb", [DECODE_GSM] = "gsm", [DECODE_LTE] = "lte",
+        [DECODE_NR] = "nr", [DECODE_SRD] = "srd",
+        [DECODE_WIFI] = "wifi",
+        [DECODE_TETRA] = "",    /* goes nowhere of its own */
+        [DECODE_FM] = ""        /* the real one: check-scripted-runs has it */
+    };
+    static struct app app;
+    int kind;
+
+    zero_app(&app);
+    for (kind = 0; kind < DECODE_KIND_COUNT; kind++) {
+        entered[0] = left[0] = '\0';
+        app.decode = (enum decode_kind)kind;
+        app.tab = TAB_SCOPE;
+        decode_view_enter(&app, 0.0);
+        decode_view_leave(&app);
+        check_str("off the Decode tab, nothing is entered", entered, "");
+        check_str("nor left", left, "");
+        app.tab = TAB_DECODE;
+        decode_view_enter(&app, 0.0);
+        decode_view_leave(&app);
+        check_str("on it, the one that is up is", entered, own[kind]);
+        check_str("and left", left, own[kind]);
+    }
+}
+
 /* LTE dispatches its scan every frame it is the active decode (the scan
    drives the tuning and spends most of its time settling) and only calls
    the cell search itself once a block has arrived and no scan is running. */
@@ -367,7 +484,7 @@ static void test_lte_dispatch(void) {
     fake_reset();
     app.tab = TAB_DECODE;
     app.decode = DECODE_LTE;
-    app.lte.scan.running = 1;
+    app.lte.scan.phase = LTE_SCAN_SWEEP;
     frame_advance(&app, &snapshot, 4.0, 2048);
     check_int("LTE: scan step runs while the scan is running",
               fake.update_lte_scan_calls, 1);
@@ -375,7 +492,7 @@ static void test_lte_dispatch(void) {
               fake.update_lte_calls, 0);
 
     fake_reset();
-    app.lte.scan.running = 0;
+    app.lte.scan.phase = LTE_SCAN_IDLE;
     frame_advance(&app, &snapshot, 4.0, 2048);
     check_int("LTE: cell search runs once the scan is not",
               fake.update_lte_calls, 1);
@@ -417,6 +534,25 @@ static void test_nr_dispatch(void) {
     frame_advance(&app, &snapshot, 4.0, 2048);
     check_int("5G: but not behind calibration, nor another tab",
               fake.update_nr_calls, 2);
+}
+
+/* WiFi hears the ring too, and a block that came says nothing of what is in
+   it. */
+static void test_wifi_dispatch(void) {
+    static struct app app;
+    struct slot_snapshot snapshot;
+
+    zero_app(&app);
+    fake_reset();
+    app.tab = TAB_DECODE;
+    app.decode = DECODE_WIFI;
+    frame_advance(&app, &snapshot, 4.0, 2048);
+    fake.consume_latest_returns = 0;
+    frame_advance(&app, &snapshot, 4.0, 2048);
+    check_int("WiFi: with a block and without", fake.update_wifi_calls, 2);
+    app.cal.open = 1;
+    frame_advance(&app, &snapshot, 4.0, 2048);
+    check_int("WiFi: but not behind calibration", fake.update_wifi_calls, 2);
 }
 
 /* FM is the one technology that keeps running while calibration is open -- a
@@ -517,7 +653,8 @@ static void test_fm_pilot_locks_through_the_dispatch(void) {
     app.tab = TAB_DECODE;
     app.decode = DECODE_FM;
     app.applied.sample_rate_hz = PILOT_TEST_RATE;
-    app.fm.scan.running = 1;
+    app.fm.scan.phase = FM_SCAN_VISIT;
+    app.fm.scan.found_count = 1;
 
     for (block = 0; block < 16; block++) {
         fill_pilot_carrier(&app, 65536);
@@ -590,9 +727,12 @@ int main(void) {
     test_no_new_block();
     test_spectrum_updated_gates_two_calls();
     test_have_new_without_spectrum_updated();
+    test_a_lent_receiver_feeds_nobody();
     test_decode_dispatch_by_tab_and_kind();
+    test_each_view_is_entered_and_left_as_itself();
     test_lte_dispatch();
     test_nr_dispatch();
+    test_wifi_dispatch();
     test_fm_dispatch_ignores_calibration();
     test_fm_pilot_locks_through_the_dispatch();
     test_survey_dispatch();

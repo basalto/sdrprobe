@@ -109,8 +109,7 @@ function createFreqChart(opts) {
   // How long one pixel-row of waterfall stands for: one row is one sample block
   // (SAMPLE_BLOCK_PAIRS pairs) at the current rate, so the scale is fixed by the
   // tuning rather than measured from arrival times -- which jittered with block
-  // cadence and drops and made the axis wander. The same block duration the
-  // decode views' age-dots use (ADSB_BLOCK_PAIRS / sample_rate).
+  // cadence and drops and made the axis wander. `markerTop()` places a log's marks by it.
   const WATERFALL_BLOCK_PAIRS = 131072;
   function secPerRow() {
     return anchorRate > 0 ? WATERFALL_BLOCK_PAIRS / anchorRate : 0;
@@ -521,6 +520,16 @@ function createFreqChart(opts) {
           && channels.spacingHz === grid.spacingHz) return;
       channels = grid;
       if (ref.wfCanvas) redrawWaterfall();
+    },
+    // How far down the waterfall something heard `seconds` ago is, in page
+    // pixels, or null when it is off the plot.
+    markerTop(seconds) {
+      const c = ref.wfCanvas;
+      if (!c || c.height <= 0) return null;
+      const plot = chartArea(c.width, c.height);
+      const down = seconds / (secPerRow() * plot.height);
+      if (!(down >= 0 && down <= 1)) return null;
+      return down * plot.height * measure(c).height / c.height;
     },
     plotHeightFraction() {
       const c = ref.wfCanvas;

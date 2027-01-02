@@ -78,7 +78,7 @@ static void test_defaults(void) {
 }
 
 static void test_frequency_spellings(void) {
-    uint32_t hz;
+    hertz hz;
 
     expect(parse_frequency("1090000000", &hz) >= 0 && hz == 1090000000U,
            "plain Hz did not parse");
@@ -90,6 +90,12 @@ static void test_frequency_spellings(void) {
            "a decimal megahertz did not parse");
     expect(parse_frequency("200k", &hz) >= 0 && hz == 200000U,
            "a lower-case suffix did not parse");
+    expect(parse_frequency("5240M", &hz) >= 0 && hz == 5240000000U,
+           "a frequency past 32 bits did not parse whole");
+    expect(parse_frequency("5240000001", &hz) >= 0 && hz == 5240000001U,
+           "nor to the hertz");
+    expect(parse_frequency("2000G", &hz) != 0,
+           "a frequency no receiver is near parsed");
     /* The rejections matter more: a mistyped frequency that parses tunes the
        receiver somewhere unintended and says nothing. */
     expect(parse_frequency("", &hz) != 0, "an empty frequency parsed");
@@ -210,6 +216,23 @@ static void test_conflicting_flags(void) {
     rejects("headless --nr-scan 78 --file x.bin");
     rejects("headless --nr-scan 78 --file x.bin --frequency 3564M"
             " --sample-rate 1920000");
+    /* And so is a walk along the WiFi channels, which a capture has one of. */
+    rejects("--wifi-scan 5");
+    rejects("headless --technology wifi --decode --frequency 5745M");
+    accepts("headless --technology wifi --decode --frequency 5240M");
+    rejects("headless --wifi-scan");
+    rejects("headless --wifi-scan 6");
+    rejects("headless --wifi-scan 2.4 --file x.bin");
+    rejects("headless --wifi-scan 2.4 --frequency 2437M");
+    rejects("headless --wifi-scan 2.4 --sample-rate 20M");
+    rejects("headless --wifi-scan 2.4 --technology wifi");
+    rejects("headless --wifi-scan 2.4 --nr-scan 78");
+    /* Names are only for a run that has some. */
+    rejects("headless --wifi-names");
+    rejects("headless --wifi-names --decode --technology adsb");
+    rejects("--wifi-names");
+    rejects("headless --technology wifi --decode --frequency 2437M"
+            " --sample-rate 2000000");
     rejects("--arfcn 73 --technology adsb");
     rejects("--arfcn 0");
     rejects("--arfcn 125");
@@ -259,6 +282,10 @@ static void test_conflicting_flags(void) {
     accepts("headless --lte-scan 20");
     accepts("headless --nr-scan 78");
     accepts("headless --nr-scan 28");
+    accepts("headless --wifi-scan 5");
+    accepts("headless --wifi-scan 2.4 --wifi-names");
+    accepts("headless --technology wifi --decode --frequency 2437M"
+            " --wifi-names");
     accepts("headless --lte-scan 3");        /* the receiver says, later */
     accepts("--view spectrum --duration 5");
     accepts("headless --lte-scan 28 --gain max");
@@ -268,6 +295,53 @@ static void test_conflicting_flags(void) {
     accepts("--list-devices");
     accepts("--device 3 --gain max --ppm -12");
     accepts("--ppm -3.64");
+}
+
+/* One receiver and one stdout, so one run: every pair of them, on a receiver
+   and on a capture, and the same one asked for where the browser is. */
+static void test_one_run_to_a_command_line(void) {
+    static const struct {
+        const char *name, *line;
+        enum scripted_run run;
+    } runs[] = {
+        { "--decode", "--decode --technology adsb", RUN_ACQUIRE },
+        { "--survey", "--survey --survey-range 88M:108M", RUN_SURVEY },
+        { "--survey", "--survey --file x.bin", RUN_SURVEY },
+        { "--calibrate", "--calibrate auto", RUN_CALIBRATE },
+        { "--lte-chain", "--lte-chain --lte-chain-band 20", RUN_LTE_CHAIN },
+        { "--lte-scan", "--lte-scan 20", RUN_LTE_SCAN },
+        { "--nr-scan", "--nr-scan 78", RUN_NR_SCAN },
+        { "--wifi-scan", "--wifi-scan 5", RUN_WIFI_SCAN },
+    };
+    const size_t count = sizeof(runs) / sizeof(runs[0]);
+    struct options options;
+    char line[256];
+    size_t i, j;
+
+    for (i = 0; i < count; i++) {
+        snprintf(line, sizeof(line), "headless %s", runs[i].line);
+        check_msg(parse_line(line, &options) == 0, "%s is refused\n", line);
+        check_msg(options.run == runs[i].run, "%s is another run\n", line);
+        check_msg(parse_line(runs[i].line, &options) < 0,
+                  "%s without headless is not refused\n", runs[i].line);
+        check_msg(strstr(options.refusal, runs[i].name) &&
+                      strstr(options.refusal, "headless"),
+                  "%s: nor told why: \"%s\"\n", runs[i].line,
+                  options.refusal);
+        for (j = 0; j < count; j++) {
+            if (strcmp(runs[i].name, runs[j].name) == 0)
+                continue;
+            snprintf(line, sizeof(line), "headless %s %s", runs[i].line,
+                     runs[j].line);
+            check_msg(parse_line(line, &options) < 0, "accepted: %s\n", line);
+            check_msg(strstr(options.refusal, runs[i].name) &&
+                          strstr(options.refusal, runs[j].name),
+                      "%s: names them not: \"%s\"\n", line,
+                      options.refusal);
+        }
+    }
+    parse_line("headless --technology adsb --record-seconds 2", &options);
+    check_int("a recording is no run of its own", options.run, RUN_ACQUIRE);
 }
 
 /* Flags that imply other flags have to actually imply them. */
@@ -310,6 +384,15 @@ static void test_implications(void) {
                "--lte-scan did not set LTE's sample grid");
     }
 
+    if (parse_line("headless --technology wifi --decode --file x.bin"
+                   " --frequency 2462M", &options) < 0) {
+        fail("--technology wifi --decode was rejected for a capture");
+    } else {
+        expect(options.run == RUN_WIFI, "WiFi is not a run of its own");
+        expect(options.sample_rate == 20000000U,
+               "--technology wifi did not set WiFi's rate");
+        expect(!options.wifi_names, "names are printed without being asked");
+    }
     if (parse_line("headless --nr-scan 78 --file x.bin --frequency 3564M",
                    &options) < 0) {
         fail("--nr-scan was rejected for a capture");
@@ -572,8 +655,8 @@ static void test_saving_a_scripted_sweep(void) {
  */
 static void test_every_screen_is_reachable(void) {
     static const char *const screens[] = {
-        "scope", "survey", "gsm", "adsb", "lte", "nr", "fm", "tetra", "srd",
-        "calibration", "settings"
+        "scope", "survey", "gsm", "adsb", "lte", "nr", "wifi", "fm", "tetra", "srd",
+        "calibration", "settings", "gps"
     };
     enum { COUNT = sizeof(screens) / sizeof(screens[0]) };
     enum start_view seen[COUNT];
@@ -995,7 +1078,7 @@ static void test_serve_bind_and_token(void) {
     check_true("--serve-bind any with no token is refused",
               parse_options(4, (char **)bind_any_no_token, &options) < 0);
     check_true("and names --serve-token as what is missing",
-              strstr(options.serve_bind_error, "--serve-token") != NULL);
+              strstr(options.refusal, "--serve-token") != NULL);
     check_true("--serve-bind ADDRESS with no token is refused",
               parse_options(4, (char **)bind_address_no_token, &options) < 0);
 
@@ -1017,11 +1100,11 @@ static void test_serve_bind_and_token(void) {
     check_true("neither \"any\" nor a parseable address is refused",
               parse_options(6, (char **)bind_not_an_address, &options) < 0);
     check_true("and the refusal names the bad value itself",
-              strstr(options.serve_bind_error, "not-an-address") != NULL);
+              strstr(options.refusal, "not-an-address") != NULL);
     check_true("a token under 8 characters is refused",
               parse_options(6, (char **)token_too_short, &options) < 0);
     check_true("and the refusal says how many characters it counted",
-              strstr(options.serve_bind_error, "got 7") != NULL);
+              strstr(options.refusal, "got 7") != NULL);
     memset(long_token, '1', sizeof(long_token) - 1);
     long_token[sizeof(long_token) - 1] = '\0';
     check_int("the long token is exactly 129 characters",
@@ -1029,12 +1112,12 @@ static void test_serve_bind_and_token(void) {
     check_true("a token over 128 characters is refused",
               parse_options(6, (char **)token_too_long, &options) < 0);
     check_true("and the refusal says how many characters it counted, too",
-              strstr(options.serve_bind_error, "got 129") != NULL);
+              strstr(options.refusal, "got 129") != NULL);
     check_true("a token with a character a URL query string cannot carry "
               "unescaped is refused",
               parse_options(6, (char **)token_bad_char, &options) < 0);
     check_true("and the refusal names the offending character",
-              strstr(options.serve_bind_error, "' '") != NULL);
+              strstr(options.refusal, "' '") != NULL);
 
     /* A token with no --serve-bind at all is pointless but harmless --
        refusing it would only make a future run that adds --serve-bind
@@ -1089,7 +1172,7 @@ static void test_no_token(void) {
     check_true("in either order",
               parse_options(7, (char **)both_reversed, &options) < 0);
     check_true("and the refusal names the contradiction",
-              strstr(options.serve_bind_error, "--no-token") != NULL);
+              strstr(options.refusal, "--no-token") != NULL);
 
     check_true("--no-token given twice is refused",
               parse_options(6, (char **)twice, &options) < 0);
@@ -1141,6 +1224,7 @@ int main(void) {
     test_driver_selects_the_backend();
     test_named_values();
     test_conflicting_flags();
+    test_one_run_to_a_command_line();
     test_implications();
 
     test_installation_flags();

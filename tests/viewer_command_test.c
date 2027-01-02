@@ -110,12 +110,29 @@ static void test_trailing_field_is_refused(void) {
     check_true("it says why", strstr(error, "trailing") != NULL);
 }
 
+static void test_frequencies_past_32_bits(void) {
+    static const char *const lines[] = { "tune 5240000000",
+                                         "fm tune 5240000000",
+                                         "srd tune 5240000000",
+                                         "nr at 5240000000" };
+    struct viewer_command cmd;
+    char error[64];
+    size_t i;
+
+    for (i = 0; i < sizeof(lines) / sizeof(lines[0]); i++) {
+        check_int(lines[i], viewer_command_parse(lines[i], strlen(lines[i]),
+                                                 &cmd, error, sizeof(error)),
+                  0);
+        check_true("is that one and not another", cmd.hz == 5240000000u);
+    }
+}
+
 static void test_out_of_range_value_is_refused(void) {
     struct viewer_command cmd;
     char error[64];
-    const char *line = "tune 99999999999999999999"; /* far past UINT32_MAX */
+    const char *line = "tune 99999999999999999999"; /* past any receiver */
 
-    check_int("a value that overflows uint32_t is refused",
+    check_int("a value that overflows is refused",
              viewer_command_parse(line, strlen(line), &cmd, error,
                                   sizeof(error)),
              -1);
@@ -178,7 +195,7 @@ static void test_a_valid_view_survey_line(void) {
 /*
  * Ticket 14's Phase 4 adds the first screen name that is not a tab: FM is
  * the Decode tab with DECODE_FM chosen, so `viewer_session.c` answers it
- * with a `set_decode()` as well as a `set_tab()`. None of that is this
+ * with `show_decode()` and not `set_tab()`. None of that is this
  * parser's business -- what is, is that the name resolves at all, which it
  * did not until the two hand-written `strcmp`s became a table.
  */
@@ -543,6 +560,8 @@ static void test_scan_names_its_target(void) {
     check_int("is also a scan", cmd.type, VIEWER_COMMAND_SCAN);
     check_int("of an LTE band", cmd.scan, VIEWER_SCAN_LTE);
 
+    check_int("the WiFi channels", parse("scan wifi", &cmd, error), 0);
+    check_int("of WiFi", cmd.scan, VIEWER_SCAN_WIFI);
     check_int("the 5G band", parse("scan nr", &cmd, error), 0);
     check_int("is one too", cmd.type, VIEWER_COMMAND_SCAN);
     check_int("of a 5G band", cmd.scan, VIEWER_SCAN_NR);
@@ -694,6 +713,15 @@ static void test_a_view_has_its_own_controls(void) {
     check_int("which moves the receiver", viewer_command_moves_receiver(&cmd),
               1);
     check_int("and takes nothing", parse("lte again 20", &cmd, error), -1);
+    check_int("wifi channel", parse("wifi channel 11", &cmd, error), 0);
+    check_int("goes to one", cmd.action, VIEWER_ACTION_WIFI_CHANNEL);
+    check_int("by number", cmd.value, 11);
+    check_int("which one is needed", parse("wifi channel", &cmd, error), -1);
+    check_int("wifi band", parse("wifi band 5", &cmd, error), 0);
+    check_int("goes to one", cmd.action, VIEWER_ACTION_WIFI_BAND);
+    check_int("wifi save", parse("wifi save", &cmd, error), 0);
+    check_int("writes the log", cmd.action, VIEWER_ACTION_WIFI_SAVE);
+    check_int("and takes no name", parse("wifi save /tmp/x", &cmd, error), -1);
     check_int("nr cell", parse("nr cell 3", &cmd, error), 0);
     check_int("measures it", cmd.action, VIEWER_ACTION_NR_CELL);
     check_int("by its place", cmd.value, 3);
@@ -782,9 +810,13 @@ static void test_which_commands_take_the_receiver(void) {
         int moves;
     } lines[] = {
         { "tune 948400000", 1 },   { "view gsm", 1 },
-        { "view settings", 1 },    { "calibrate auto", 1 },
+        { "view settings", 1 },    { "view gps", 0 },
+        { "calibrate auto", 1 },
         { "calibrate stop", 1 },   { "scan lte", 1 },
         { "scan nr", 1 },
+        { "scan wifi", 1 },        { "wifi channel 11", 1 },
+        { "wifi band 5", 1 },
+        { "wifi save", 0 },        { "view wifi", 1 },
         { "nr cell 0", 1 },
         { "nr at 783750000", 1 },
         { "nr band 28", 0 },
@@ -840,6 +872,7 @@ int main(void) {
     test_negative_value_is_refused();
     test_unrecognized_command_is_refused();
     test_trailing_field_is_refused();
+    test_frequencies_past_32_bits();
     test_out_of_range_value_is_refused();
     test_a_line_at_the_bound_is_refused();
     test_error_is_truncated_to_fit_rather_than_overflowing();

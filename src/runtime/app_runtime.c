@@ -13,8 +13,10 @@
 #include <sys/stat.h>
 #include <time.h>
 
+#include "core/hertz.h"
 #include "runtime/app.h"
 #include "core/capture_sidecar.h"
+#include "runtime/decode_view.h"
 #include "runtime/debug_log.h"
 #include "core/device_profile.h"
 #include "runtime/frame_advance.h"
@@ -53,8 +55,8 @@ static void on_signal(int signal_number) {
  * status and writes through a pointer, so these keep the call sites reading
  * the way they did.
  */
-static uint32_t source_frequency(struct app *app) {
-    uint32_t hz = 0;
+static hertz source_frequency(struct app *app) {
+    hertz hz = 0;
     return device_frequency_hz(&app->source, &hz) == 0 ? hz : 0;
 }
 
@@ -103,7 +105,7 @@ int configure_receiver(struct app *app) {
     int option_count;
     int selected_gain = 0;
     int result = -1;
-    uint32_t reported_frequency;
+    hertz reported_frequency;
     uint32_t reported_rate;
 
     /*
@@ -247,7 +249,8 @@ int configure_receiver(struct app *app) {
         goto done;
     }
     if (device_set_frequency_hz(&app->source, app->options.frequency) < 0) {
-        fprintf(stderr, "Failed to set %s center frequency to %u Hz.\n",
+        fprintf(stderr, "Failed to set %s center frequency to %" PRIhertz
+                " Hz.\n",
                 driver_name, app->options.frequency);
         goto done;
     }
@@ -279,11 +282,12 @@ int configure_receiver(struct app *app) {
                 app->options.sample_rate, reported_rate);
         goto done;
     }
-    uint32_t frequency_difference = reported_frequency > app->options.frequency
+    hertz frequency_difference = reported_frequency > app->options.frequency
                                         ? reported_frequency - app->options.frequency
                                         : app->options.frequency - reported_frequency;
     if (frequency_difference > 1000U) {
-        fprintf(stderr, "Frequency mismatch: requested %u Hz, reported %u Hz.\n",
+        fprintf(stderr, "Frequency mismatch: requested %" PRIhertz
+                " Hz, reported %" PRIhertz " Hz.\n",
                 app->options.frequency, reported_frequency);
         goto done;
     }
@@ -423,7 +427,8 @@ int scope_requested_fft_size(const struct app *app) {
 
 /* While LTE has borrowed the whole-cell rate a block may last only 4 ms, and it
    needs them one after another: a message may begin in one and end in the next.
-   A spectrum then comes as often as at the house rate. */
+   WiFi's last 6.5 ms, and its decoder has to hear them all. A spectrum then
+   comes as often as at the house rate. */
 #define BORROWED_SPECTRUM_SECONDS 0.065
 
 int process_block(struct app *app, double now, int fft_size) {
@@ -438,7 +443,7 @@ int process_block(struct app *app, double now, int fft_size) {
     in.now = now;
     in.fft_size = sdr_dsp_fft_size_valid(fft_size) ? fft_size
                                                    : SDR_DSP_FFT_SIZE;
-    if (lte_sib1_session_borrowing(&app->lte.sib1))
+    if (lte_sib1_session_borrowing(&app->lte.sib1) || wifi_listening(app))
         in.spectrum_every = BORROWED_SPECTRUM_SECONDS;
 
     return signal_frame_process(&app->frame, &in, &geometry_changed);
@@ -678,7 +683,7 @@ static void tune_result_logged(const struct app *app, int result) {
                                                : "no reason given");
 }
 
-int retune_receiver_at_rate(struct app *app, uint32_t frequency,
+int retune_receiver_at_rate(struct app *app, hertz frequency,
                             uint32_t sample_rate, double ppm) {
     struct receiver_runtime rt = runtime_over(app);
     int result;
@@ -696,7 +701,7 @@ int retune_receiver_at_rate(struct app *app, uint32_t frequency,
     return result;
 }
 
-int retune_receiver(struct app *app, uint32_t frequency, double ppm) {
+int retune_receiver(struct app *app, hertz frequency, double ppm) {
     struct receiver_runtime rt = runtime_over(app);
     int result;
 
@@ -719,79 +724,46 @@ int retune_receiver(struct app *app, uint32_t frequency, double ppm) {
     return result;
 }
 
-/* Switch tabs. The GSM decode view retunes the receiver, so leaving the Decode
-   tab (while on the GSM view) restores tuning. Calibration is a separate global
-   overlay (a button), not a tab, so tabs do not touch it. */
+/* Switch tabs. The view being left gives the receiver back before the next one
+   takes it. Settings and Calibration are overlays and not tabs (ADR-0008);
+   Settings is put away here. */
 void set_tab(struct app *app, int new_tab, double now) {
     if (new_tab == (int)app->tab)
         return;
-    if (app->tab == TAB_DECODE && app->decode == DECODE_GSM)
-        leave_gsm(app);
-    if (app->tab == TAB_DECODE && app->decode == DECODE_LTE)
-        leave_lte(app);
-    if (app->tab == TAB_DECODE && app->decode == DECODE_NR)
-        leave_nr(app);
-    if (app->tab == TAB_DECODE && app->decode == DECODE_SRD)
-        leave_srd(app);
-    if (app->tab == TAB_DECODE && app->decode == DECODE_ADSB)
-        leave_adsb(app);
-    /* Leaving the survey puts the receiver back where it was before a sweep
-       walked it away. */
+    decode_view_leave(app);
     if (app->tab == TAB_SURVEY)
         view_survey_leave(app);
     app->set.open = 0;
+    app->gps.open = 0;
     app->tab = new_tab;
     if (new_tab == TAB_SURVEY)
         view_survey_enter(app, now);
-    if (new_tab == TAB_DECODE && app->decode == DECODE_GSM)
-        enter_gsm(app);
-    if (new_tab == TAB_DECODE && app->decode == DECODE_FM)
-        enter_fm(app, now);
-    if (new_tab == TAB_DECODE && app->decode == DECODE_LTE)
-        enter_lte(app);
-    if (new_tab == TAB_DECODE && app->decode == DECODE_NR)
-        enter_nr(app);
-    if (new_tab == TAB_DECODE && app->decode == DECODE_SRD)
-        enter_srd(app);
-    if (new_tab == TAB_DECODE && app->decode == DECODE_ADSB)
-        enter_adsb(app);
+    decode_view_enter(app, now);
 }
 
 /*
- * Switch the Decode sub-view. Entering and leaving GSM retunes the receiver,
- * so it happens only when that view is the one on screen: called from the
- * Scope tab -- which is how the startup flags and the survey's handoff both
- * reach it -- this records the choice and leaves the tuning to the set_tab
- * that follows. Doing it here as well would enter the GSM view twice and
- * retune twice on the way in.
+ * Switch the Decode sub-view. Off the Decode tab -- which is how the startup
+ * flags and the survey's handoff both reach it -- this records the choice and
+ * leaves the receiver to the set_tab that follows, or the view would be entered
+ * twice on the way in.
  */
 void set_decode(struct app *app, int kind, double now) {
-    int showing = app->tab == TAB_DECODE;
     if (kind == (int)app->decode)
         return;
-    if (showing && app->decode == DECODE_GSM)
-        leave_gsm(app);
-    if (showing && app->decode == DECODE_LTE)
-        leave_lte(app);
-    if (showing && app->decode == DECODE_NR)
-        leave_nr(app);
-    if (showing && app->decode == DECODE_SRD)
-        leave_srd(app);
-    if (showing && app->decode == DECODE_ADSB)
-        leave_adsb(app);
+    decode_view_leave(app);
     app->decode = kind;
-    if (showing && kind == DECODE_GSM)
-        enter_gsm(app);
-    if (showing && kind == DECODE_LTE)
-        enter_lte(app);
-    if (showing && kind == DECODE_NR)
-        enter_nr(app);
-    if (showing && kind == DECODE_FM)
+    decode_view_enter(app, now);
+}
+
+void show_decode(struct app *app, int kind, double now) {
+    /* The choice first: entering the tab on the old one would enter that and
+       then leave it, retuning twice. */
+    set_decode(app, kind, now);
+    set_tab(app, TAB_DECODE, now);
+    /* Back from a calibration that ended a scan, the tab has not changed and
+       nothing else would begin it again. */
+    if (app->decode == DECODE_FM && app->fm.scan_cut_short)
         enter_fm(app, now);
-    if (showing && kind == DECODE_SRD)
-        enter_srd(app);
-    if (showing && kind == DECODE_ADSB)
-        enter_adsb(app);
 }
 
 /* Start a timestamped 2 s capture in captures/, with a sidecar describing the
@@ -805,7 +777,7 @@ int start_capture_record(struct app *app, const char *basename,
                          double carrier_offset_hz, double seconds) {
     /* The receiver is on the calibration reference for a few seconds, not on
        what this view shows, and is about to be retuned back. */
-    if (app->cal.drift_phase != DRIFT_IDLE) {
+    if (receiver_lent_to_recheck(app)) {
         acquisition_refuse_recording(&app->acq, RECORD_DRIFT_REFUSAL);
         fprintf(stderr, "Not recording: %s\n", RECORD_DRIFT_REFUSAL);
         return -1;
@@ -873,6 +845,9 @@ void cli_record_labels(const struct options *options,
     } else if (options->view == START_VIEW_NR) {
         *basename = "nr";
         *technology = "nr";
+    } else if (options->view == START_VIEW_WIFI) {
+        *basename = "wifi";
+        *technology = "wifi";
     } else {
         *basename = "raw";
         *technology = "raw";

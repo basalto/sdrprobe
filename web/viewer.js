@@ -20,8 +20,8 @@ const versionEl = document.getElementById('version');
 // The views used to also declare `tab` and `decode` as raw numbers, which
 // was two of this program's enums re-declared in JavaScript.
 const VIEWS = [ScopeView, SurveyView, FmView, GsmView, AdsbView, TetraView,
-               SrdView, LteView, NrView, SettingsView,
-               CalibrationView];
+               SrdView, LteView, NrView, WifiView, SettingsView,
+               CalibrationView, GpsView];
 
 let activeView = null;
 // The view this page has asked the server for and not yet been told it has.
@@ -205,7 +205,7 @@ function subscribeToActiveView() {
 // Letters and digits, which the charts leave free (lib/freqchart.js has the
 // arrows, + - and 0). Nothing while something is taking what is typed, a menu
 // is open for a letter, or a modifier makes it the browser's key.
-const PAGE_KEYS = { s: 'settings', c: 'calibration' };
+const PAGE_KEYS = { s: 'settings', c: 'calibration', g: 'gps', w: 'wifi' };
 const viewKeys = {};
 function onPageKey(viewId, keys) { viewKeys[viewId] = keys; }
 window.addEventListener('keydown', (ev) => {
@@ -220,7 +220,9 @@ window.addEventListener('keydown', (ev) => {
 
   if (own) own();
   else if (key === 'h') openHelp(activeView);
-  else if (view && view !== activeView && !ev.repeat) selectView(view, true);
+  else if (view && view !== activeView && !ev.repeat &&
+           !document.getElementById('tab-' + view.id).hidden)
+    selectView(view, true);
   else return;
   ev.preventDefault();
 });
@@ -296,12 +298,13 @@ function handleState(state) {
   // the socket, which is less backpressure this page itself causes.
   if (state.type === 'link_health') { lastHealth = state; return; }
   if (state.type === 'command_result') {
+    const answer = state;
     // A refused `view` is the one thing that could leave a request
     // outstanding for ever, so it is the one thing this has to notice.
-    if (!state.ok && /^view /.test(state.command || '')) pendingScreen = null;
-    signalAnswered(state);
-    refusal.textContent = state.ok ? ''
-      : '"' + state.command + '" refused: ' + (state.error || 'no reason given');
+    if (!answer.ok && /^view /.test(answer.command || '')) pendingScreen = null;
+    signalAnswered(answer);
+    refusal.textContent = answer.ok ? ''
+      : '"' + answer.command + '" refused: ' + (answer.error || 'no reason given');
     return;
   }
   if (state.type === 'receiver_state') {
@@ -313,6 +316,8 @@ function handleState(state) {
     if (state.version && versionEl.textContent !== state.version)
       versionEl.textContent = state.version;
     renderCorrection(state.correction);
+    // Last in the row, so that it moves no other tab's digit.
+    document.getElementById('tab-gps').hidden = !state.gps;
     if (screenIsSettled(state))
       selectView(viewForState(state), false); // reflects another Viewer's own
                                               // switch, and the window's

@@ -7,7 +7,7 @@
 
 #include "model/gsm_view_model.h"
 #include "runtime/app.h"
-#include "runtime/scan_plan.h"
+#include "tech/scan_plan.h"
 
 /*
  * The GSM screen's sentences and numbers, decided once.
@@ -16,11 +16,6 @@
  * the application's state and a contract may not (ADR-0028). The same split
  * the other four view models have.
  */
-
-/* The mirrored bound `gsm_view_model.h` explains: a band that grew would
-   stop the build here rather than truncate a chart somewhere. */
-typedef char gsm_view_model_channels_match
-    [(SCAN_ARFCN_LAST == GSM_VIEW_MODEL_LAST_ARFCN) ? 1 : -1];
 
 /*
  * Which of four things the SCH line says.
@@ -33,7 +28,7 @@ typedef char gsm_view_model_channels_match
 static enum gsm_sch_reading sch_reading(const struct gsm_view *gsm,
                                         const struct band_scan *scan,
                                         int recording, int receiver_mode) {
-    if (gsm->selected_arfcn <= 0 || scan->running)
+    if (gsm->selected_arfcn <= 0 || scan->walk.running)
         return GSM_SCH_IDLE;
     if (gsm->session.sch_valid)
         return GSM_SCH_DECODED;
@@ -110,21 +105,30 @@ static void cloud_fill(struct gsm_symbol_cloud *cloud, const float *x,
    no broadcast on it is worth a try and is not an answer. */
 static void scan_note(const struct band_scan *scan,
                       struct gsm_view_model *out) {
-    int arfcn = scan_select_bcch(scan->power, scan->bcch_conf);
+    const struct gsm_scan_session *walk = &scan->walk;
+    int arfcn = scan_select_bcch(walk->power, walk->bcch_conf);
+    size_t used;
 
-    if (scan->running || !out->have_scan)
+    if (walk->running || !out->have_scan)
         return;
     if (arfcn > 0) {
         snprintf(out->scan_note, sizeof(out->scan_note),
                  "strongest cell ARFCN %d at %.1f dBFS (tone %.2f); click a "
                  "green channel to inspect it", arfcn,
-                 (double)scan->power[arfcn], (double)scan->bcch_conf[arfcn]);
-        return;
+                 (double)walk->power[arfcn], (double)walk->bcch_conf[arfcn]);
+    } else {
+        arfcn = scan_select_strongest(walk->power);
+        snprintf(out->scan_note, sizeof(out->scan_note),
+                 "no cell found; strongest channel ARFCN %d at %.1f dBFS, "
+                 "click a channel to try it", arfcn,
+                 (double)walk->power[arfcn]);
     }
-    arfcn = scan_select_strongest(scan->power);
-    snprintf(out->scan_note, sizeof(out->scan_note),
-             "no cell found; strongest channel ARFCN %d at %.1f dBFS, click a "
-             "channel to try it", arfcn, (double)scan->power[arfcn]);
+    if (!walk->refused)
+        return;
+    used = strlen(out->scan_note);
+    snprintf(out->scan_note + used, sizeof(out->scan_note) - used,
+             "; %d of %d steps refused", walk->refused,
+             walk->plan.step_count);
 }
 
 static void say_list(const struct gsm_arfcn_list *list, char *out,
@@ -200,14 +204,14 @@ void gsm_view_model_build(const struct gsm_view *gsm,
     if (stats_ready)
         out->signal_stats = *stats;
 
-    out->scanning = scan->running;
-    out->step = scan->step;
-    out->step_count = scan->plan.step_count;
+    out->scanning = scan->walk.running;
+    out->step = scan->walk.step;
+    out->step_count = scan->walk.plan.step_count;
     out->bcch_min_confidence = SCAN_BCCH_MIN_CONF;
     for (arfcn = 0; arfcn < GSM_VIEW_MODEL_CHANNELS; arfcn++) {
-        out->power[arfcn] = scan->power[arfcn];
-        out->bcch_confidence[arfcn] = scan->bcch_conf[arfcn];
-        if (scan->power[arfcn] > SCAN_SENTINEL_DBFS)
+        out->power[arfcn] = scan->walk.power[arfcn];
+        out->bcch_confidence[arfcn] = scan->walk.bcch_conf[arfcn];
+        if (scan->walk.power[arfcn] > SCAN_SENTINEL_DBFS)
             out->have_scan = 1;
     }
     scan_note(scan, out);

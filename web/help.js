@@ -364,13 +364,86 @@ const HELP = {
         + 'it was measured with this receiver: it is used at once, and kept.',
         'cal-claim'],
     ]]],
+
+  wifi: [
+    ['WiFi: the networks and devices on one channel', [
+      ['2.4 GHz, 5 GHz', 'the band that the channels are of and that Scan '
+        + 'walks. At 5 GHz more of the traffic is wider than the channel heard '
+        + 'here, so more of it is header not read. A wide network says who it '
+        + 'is on one of its channels, and that is the one it is listed on.',
+        'wifi-bands'],
+      ['Channel', 'the one that is listened to. Going to another empties '
+        + 'nothing: what was heard elsewhere stays in the lists. A recording '
+        + 'holds one.', 'wifi-channel'],
+      ['Scan', 'listens to each channel in turn, a little over half a second '
+        + 'each, and comes back to the one you were on. It misses what is quiet '
+        + 'for that long, so a second scan may find more.', 'wifi-scan'],
+      ['Networks', 'each access point that was heard. One network with several '
+        + 'of them has a row for each. CH is the channel it names, and not '
+        + 'always the one it was heard on, since a strong one is heard from '
+        + 'the channels beside it. Click one for the rest of what it says, and '
+        + 'to go to its channel.'],
+      ['hidden', 'the network keeps its name out of its beacons. Everything '
+        + 'else about it is sent all the same.'],
+      ['dBFS', 'the level against the most the receiver can take, so it '
+        + 'compares what is heard here at this gain, and nothing else.'],
+      ['Devices', 'those of the network you picked, then those that no frame '
+        + 'tied to one. Sent is what the device sent, and got what was for it: '
+        + 'much of what a device sends is in a format that is not read here.'],
+      ['random', 'an address the device made up, as phones do, so the same '
+        + 'phone may be here more than once and with another one tomorrow.'],
+      ['Asked for', 'the names a device called out to see whether those '
+        + 'networks are near. Most phones no longer say any.'],
+      ['How busy the channel is', 'the share of the time that something was '
+        + 'heard, by what it was, over the last seconds. Header not read is a '
+        + 'frame of a newer format, which says only how long it lasts. Check '
+        + 'failed is one that arrived damaged. No frame found is energy that '
+        + 'no WiFi frame was read from, which is also what Bluetooth and '
+        + 'microwave ovens look like.'],
+      ['Frames', 'the last frames whose check passed, and those of a newer '
+        + 'format without their addresses. What a frame carries past its header '
+        + 'is never read, shown or kept, except what networks announce.'],
+      ['Show charts', 'swaps the frames for how the last one arrived: its '
+        + 'constellation, the channel it came through, and what became of '
+        + 'everything that began like a frame.', 'wifi-charts'],
+      ['Save frames', 'writes the last 500 frames to a pcap file in captures/, '
+        + 'which Wireshark opens. It names other people\'s networks and '
+        + 'devices, so think before you pass it on. It has their headers and '
+        + 'nothing of what they carried. A recording of the samples is another '
+        + 'matter: that holds everything that was sent.', 'wifi-save'],
+    ]]],
+
+  gps: [
+    ['GPS: what the receiver\'s own GPS says', [
+      ['GPS', 'this tab is here only for a receiver with a GPS. Opening it '
+        + 'moves and stops nothing: a scan, a decoder or a calibration goes on '
+        + 'behind it.'],
+      ['Fix', 'whether the GPS has worked out where it is and what time it is, '
+        + 'and for how long that has been so. Without one, nothing else it '
+        + 'says is to be believed.'],
+      ['Satellites in use, HDOP', 'how many satellites the fix is made from, '
+        + 'and how well they are spread over the sky: under 2 is good, over 5 '
+        + 'is poor.'],
+      ['Crystal', 'how far the receiver\'s own crystal is from true, timed '
+        + 'against the GPS\'s pulse over the last minute. The correction in '
+        + 'force should be the same number.'],
+      ['This computer', 'how far this computer\'s clock is from GPS time. It '
+        + 'should be good to about a millisecond, which has not been measured.'],
+      ['Show position', 'where the receiver is. Only this page is sent it, and '
+        + 'only until you hide it, leave the tab or load the page again. A '
+        + 'picture of the page with it shown says where you are.',
+        'gps-position-show'],
+      ['The charts', 'this run, up to a day, one reading every five seconds, '
+        + 'kept whether or not this tab is open. A band of amber is a time '
+        + 'without a fix. Point at a chart to read it.'],
+    ]]],
 };
 
 const HELP_PAGE = ['Every tab', [
   ['Tabs', 'the receiver has one screen, so changing tab changes it for '
     + 'everybody connected. Help does not: it only covers this page.'],
   ['Keys', '1 to 9 open the tabs in the order they are in, s Settings, c '
-    + 'Calibration, and h this. Not while you are typing in a field.'],
+    + 'Calibration, w WiFi, g GPS where there is one, and h this. Not while you are typing in a field.'],
   ['The line under the tabs', 'where the receiver is tuned, how fast it '
     + 'samples and its correction. A refusal is written below it in red.'],
   ['clock', 'on the same line, for a receiver that can say: what its frequency '

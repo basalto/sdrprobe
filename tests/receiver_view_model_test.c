@@ -31,7 +31,7 @@ static void test_the_applied_state_passes_through(void) {
     applied.generation = 3;
     device.full_scale = 127.5f;
 
-    receiver_view_model_build(&applied, &device, TAB_SCOPE, DECODE_FM, 0, 0,
+    receiver_view_model_build(&applied, &device, TAB_SCOPE, DECODE_FM, 0, 0, 0,
                               2048, -118.0f, &rvm);
 
     check_int("center_hz is the applied frequency", (long)rvm.center_hz,
@@ -69,7 +69,7 @@ static void test_nothing_applied_yet(void) {
     memset(&device, 0, sizeof(device));
     memset(&rvm, 0xff, sizeof(rvm));
 
-    receiver_view_model_build(&applied, &device, TAB_SURVEY, 0, 0, 0, 0, 0.0f,
+    receiver_view_model_build(&applied, &device, TAB_SURVEY, 0, 0, 0, 0, 0, 0.0f,
                               &rvm);
 
     check_int("center_hz is zero", (long)rvm.center_hz, 0);
@@ -90,10 +90,7 @@ static void test_nothing_applied_yet(void) {
  * shows.
  *
  * Walked exhaustively rather than sampled: a decode kind added to the enum
- * without a name here falls through to "decode", and this is what says so.
- * The table's own length is asserted against the enum at compile time in
- * receiver_view_model.c, so the two failures are told apart -- a build
- * error for a kind nobody named, this for one named wrongly.
+ * without a name falls through to "decode", and this is what says so.
  */
 static void test_every_screen_has_a_name(void) {
     struct named { int tab, decode; const char *want; };
@@ -105,6 +102,7 @@ static void test_every_screen_has_a_name(void) {
         { TAB_DECODE, DECODE_GSM,    "gsm"    },
         { TAB_DECODE, DECODE_LTE,    "lte"    },
         { TAB_DECODE, DECODE_NR,     "nr"     },
+        { TAB_DECODE, DECODE_WIFI,   "wifi"   },
         { TAB_DECODE, DECODE_TETRA,  "tetra"  },
         { TAB_DECODE, DECODE_SRD,    "srd"    },
     };
@@ -113,18 +111,24 @@ static void test_every_screen_has_a_name(void) {
 
     for (i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
         receiver_screen_name(name, sizeof(name), cases[i].tab,
-                             cases[i].decode, 0, 0);
+                             cases[i].decode, 0, 0, 0);
         check_msg(strcmp(name, cases[i].want) == 0,
                   "tab %d decode %d spells \"%s\", expected \"%s\"\n",
                   cases[i].tab, cases[i].decode, name, cases[i].want);
     }
+    for (i = 0; i < DECODE_KIND_COUNT; i++)
+        check_true("every decode view has a name",
+                   decode_kind_name((int)i) != NULL);
+    check_int("a name is its view", decode_kind_named("tetra"), DECODE_TETRA);
+    check_int("and a tab's is not one", decode_kind_named("scope"), -1);
+    check_int("nor is none", decode_kind_named(NULL), -1);
     /* The tab decides on the Decode tab and nowhere else: the Survey's name
        must not change with whatever decode kind was last chosen. */
-    receiver_screen_name(name, sizeof(name), TAB_SURVEY, DECODE_SRD, 0, 0);
+    receiver_screen_name(name, sizeof(name), TAB_SURVEY, DECODE_SRD, 0, 0, 0);
     check_str("the survey is the survey whatever decode is remembered",
              name, "survey");
     /* And a decode kind past the end of the table is named, not indexed. */
-    receiver_screen_name(name, sizeof(name), TAB_DECODE, 99, 0, 0);
+    receiver_screen_name(name, sizeof(name), TAB_DECODE, 99, 0, 0, 0);
     check_str("an unknown decode kind falls back rather than reading past "
              "the table", name, "decode");
 }
@@ -140,21 +144,24 @@ static void test_every_screen_has_a_name(void) {
 static void test_an_overlay_outranks_the_tab_underneath(void) {
     char name[16];
 
-    receiver_screen_name(name, sizeof(name), TAB_DECODE, DECODE_LTE, 0, 0);
+    receiver_screen_name(name, sizeof(name), TAB_DECODE, DECODE_LTE, 0, 0, 0);
     check_str("no overlay: the tab's own screen", name, "lte");
 
-    receiver_screen_name(name, sizeof(name), TAB_DECODE, DECODE_LTE, 1, 0);
+    receiver_screen_name(name, sizeof(name), TAB_DECODE, DECODE_LTE, 1, 0, 0);
     check_str("settings over it", name, "settings");
 
-    receiver_screen_name(name, sizeof(name), TAB_SURVEY, DECODE_LTE, 0, 1);
+    receiver_screen_name(name, sizeof(name), TAB_SURVEY, DECODE_LTE, 0, 1, 0);
     check_str("calibration over it", name, "calibration");
 
     /* Both at once: settings wins, the same way the frame loop's input
        chain resolves it -- settings can be opened over calibration and not
        the other way round. */
-    receiver_screen_name(name, sizeof(name), TAB_SCOPE, DECODE_FM, 1, 1);
+    receiver_screen_name(name, sizeof(name), TAB_SCOPE, DECODE_FM, 1, 1, 0);
     check_str("settings can be opened over calibration, so it is on top",
               name, "settings");
+
+    receiver_screen_name(name, sizeof(name), TAB_DECODE, DECODE_LTE, 0, 1, 1);
+    check_str("and the GPS over a calibration that goes on", name, "gps");
 }
 
 /* What the correction is worth, as every tab says it. */
@@ -235,18 +242,18 @@ static int tell_clock(struct device_session *s, struct device_clock *out) {
 }
 
 static void test_a_gps_sentence_gives_its_fix(void) {
-    struct nmea_fix fix = { -1, -1 };
+    struct nmea_fix fix = { -1, -1, 0.0 };
 
     check_int("no fix is an answer", nmea_gga_fix(
-        "$GPGGA,120000.00,,,,,0,00,99.99,,,,,,*6A", &fix), 0);
+        "$GPGGA,120000.00,,,,,0,00,99.99,,,,,,*65", &fix), 0);
     check_int("quality 0", fix.quality, 0);
     check_int("nothing in use", fix.satellites, 0);
     check_int("a fix, any talker", nmea_gga_fix(
-        "$GNGGA,120000.00,0000.0,N,00000.0,E,1,09,0.9,1.0,M,,M,,*00", &fix), 0);
+        "$GNGGA,120000.00,0000.0,N,00000.0,E,1,09,0.9,1.0,M,,M,,*6E", &fix), 0);
     check_int("quality 1", fix.quality, 1);
     check_int("nine in use", fix.satellites, 9);
     check_int("another sentence is refused",
-              nmea_gga_fix("$GPRMC,120000.00,V,,,,,,,,,,N*00", &fix), -1);
+              nmea_gga_fix("$GPRMC,120000.00,V,,,,,,,,,,N*7E", &fix), -1);
     check_int("a cut one is refused",
               nmea_gga_fix("$GPGGA,120000.00,,,,,1", &fix), -1);
     check_int("an empty one is refused", nmea_gga_fix("", &fix), -1);
@@ -288,6 +295,7 @@ static void test_what_the_clock_says(void) {
     check_str("a last pulse that stands still is none", rvm.clock,
               "own crystal, GPS has no fix (0 satellites in use), no pulse");
 
+    check_int("there is a GPS without a fix", rvm.gps, 1);
     told.gps_fix = 1;
     told.gps_satellites = 9;
     told.pulse_at += 5000000000LL;

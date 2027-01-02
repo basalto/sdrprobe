@@ -11,21 +11,24 @@
 #include "runtime/version.h"
 #include "core/device_profile.h"
 
-/*
- * The screen names, in `enum decode_kind`'s own order -- the table is
- * indexed by that enum, so the two agree or nothing does.
- */
-static const char *const decode_screens[] = {
-    "fm", "adsb", "gsm", "lte", "nr", "tetra", "srd"
+static const char *const decode_screens[DECODE_KIND_COUNT] = {
+    [DECODE_FM] = "fm", [DECODE_ADSB] = "adsb", [DECODE_GSM] = "gsm",
+    [DECODE_LTE] = "lte", [DECODE_NR] = "nr", [DECODE_TETRA] = "tetra",
+    [DECODE_SRD] = "srd", [DECODE_WIFI] = "wifi"
 };
 
-#define DECODE_SCREEN_COUNT \
-    ((int)(sizeof(decode_screens) / sizeof(decode_screens[0])))
+const char *decode_kind_name(int kind) {
+    return kind >= 0 && kind < DECODE_KIND_COUNT ? decode_screens[kind] : NULL;
+}
 
-/* Extending or reordering `enum decode_kind` without touching the table is a
-   build error, not a screen that comes back named as its neighbour. */
-typedef char decode_screens_match_the_enum
-    [(DECODE_SRD + 1 == DECODE_SCREEN_COUNT) ? 1 : -1];
+int decode_kind_named(const char *name) {
+    int kind;
+
+    for (kind = 0; name && kind < DECODE_KIND_COUNT; kind++)
+        if (decode_screens[kind] && strcmp(name, decode_screens[kind]) == 0)
+            return kind;
+    return -1;
+}
 
 /*
  * Tab plus decode kind, as the one name a reader needs. On the Decode tab the
@@ -33,7 +36,8 @@ typedef char decode_screens_match_the_enum
  * what crosses the wire.
  */
 void receiver_screen_name(char *out, size_t size, int tab, int decode,
-                          int settings_open, int calibration_open) {
+                          int settings_open, int calibration_open,
+                          int gps_open) {
     const char *name = "scope";
 
     /*
@@ -42,8 +46,13 @@ void receiver_screen_name(char *out, size_t size, int tab, int decode,
      * reporting the tab would name a screen the reader is not looking at.
      * Settings outranks calibration for the same reason the frame loop's input
      * chain does -- settings can be opened over calibration and not the other
-     * way round.
+     * way round. The GPS can be opened over either, and opening either puts
+     * it away.
      */
+    if (gps_open) {
+        snprintf(out, size, "%s", "gps");
+        return;
+    }
     if (settings_open) {
         snprintf(out, size, "%s", "settings");
         return;
@@ -55,21 +64,21 @@ void receiver_screen_name(char *out, size_t size, int tab, int decode,
     if (tab == TAB_SURVEY)
         name = "survey";
     else if (tab == TAB_DECODE)
-        name = (decode >= 0 && decode < DECODE_SCREEN_COUNT)
-                   ? decode_screens[decode] : "decode";
+        name = decode_kind_name(decode) ? decode_kind_name(decode) : "decode";
     snprintf(out, size, "%s", name);
 }
 
 void receiver_view_model_build(const struct receiver_applied *applied,
                                const struct device_profile *device,
                                int tab, int decode, int settings_open,
-                               int calibration_open, int fft_size,
+                               int calibration_open, int gps_open,
+                               int fft_size,
                                float waterfall_floor_dbfs,
                                struct receiver_view_model *out) {
     memset(out, 0, sizeof(*out));
 
     receiver_screen_name(out->screen, sizeof(out->screen), tab, decode,
-                         settings_open, calibration_open);
+                         settings_open, calibration_open, gps_open);
 
     out->center_hz = applied->frequency_hz;
     out->sample_rate_hz = applied->sample_rate_hz;
@@ -139,6 +148,7 @@ void receiver_clock_build(const struct receiver_clock *clock,
     const char *pulse = "";
 
     out->clock[0] = '\0';
+    out->gps = clock->known && c->has_gps;
     if (!clock->known)
         return;
     if (c->has_gps && !c->gps_answered)

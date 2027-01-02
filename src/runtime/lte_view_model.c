@@ -4,6 +4,7 @@
 #include <string.h>
 
 #include "model/lte_view_model.h"
+#include "core/hertz.h"
 #include "runtime/app.h"
 #include "runtime/runtime.h"
 
@@ -38,7 +39,7 @@ static void say_nr(const struct lte_says_nr *nr,
 
 /* A row of the scan's list, and whose cell it is or why that is not known. */
 static void say_found(const struct lte_found_cell *cell,
-                      const struct lte_band_scan *scan,
+                      const struct lte_scan_session *scan,
                       const struct lte_view_context *ctx,
                       struct lte_view_found *out) {
     const char *why = "--";
@@ -64,7 +65,8 @@ static void say_found(const struct lte_found_cell *cell,
     case LTE_WHOSE_UNASKED:
         /* A calibration's scan asks nobody. */
         if (scan->purpose == LTE_SCAN_FOR_OPERATORS)
-            why = scan->running ? "still to be asked" : "not asked";
+            why = lte_scan_session_running(scan) ? "still to be asked"
+                                                 : "not asked";
         break;
     case LTE_WHOSE_NO_BROADCAST: why = "its broadcast did not read"; break;
     case LTE_WHOSE_UNREAD:       why = "SIB1 did not read"; break;
@@ -74,7 +76,7 @@ static void say_found(const struct lte_found_cell *cell,
     snprintf(out->operators, sizeof(out->operators), "%s", why);
 }
 
-static void say_here(const struct lte_view *lte, uint32_t centre_hz,
+static void say_here(const struct lte_view *lte, hertz centre_hz,
                      struct lte_view_model *out) {
     const struct lte_session *s = &lte->session;
     int i;
@@ -82,7 +84,8 @@ static void say_here(const struct lte_view *lte, uint32_t centre_hz,
     /* The session keeps its list until it hears another carrier, and a scan
        feeds it nothing. */
     out->here_count = 0;
-    if (lte->scan.running || !lte_same_carrier(s->carrier_hz, centre_hz))
+    if (lte_scan_session_running(&lte->scan) ||
+        !lte_same_carrier(s->carrier_hz, centre_hz))
         return;
     out->here_count = s->carrier_count;
     for (i = 0; i < s->carrier_count; i++) {
@@ -104,8 +107,9 @@ void lte_view_model_build(const struct lte_view *lte,
                           const struct lte_view_context *ctx,
                           struct lte_view_model *out) {
     const struct lte_session *s = &lte->session;
-    const struct lte_band_scan *scan = &lte->scan;
-    uint32_t centre_hz = ctx->centre_hz;
+    const struct lte_scan_session *scan = &lte->scan;
+    int scanning = lte_scan_session_running(scan);
+    hertz centre_hz = ctx->centre_hz;
     int i;
 
     memset(out, 0, sizeof(*out));
@@ -251,8 +255,8 @@ void lte_view_model_build(const struct lte_view *lte,
      */
     lte_findings_from(&s->stats, (double)centre_hz, &out->findings);
 
-    out->scanning = scan->running;
-    out->confirming = scan->confirming;
+    out->scanning = scanning;
+    out->confirming = scan->phase == LTE_SCAN_CONFIRM;
     out->receiver_scan_possible = ctx->receiver_mode;
     out->found_count = scan->found_count;
     if (out->found_count > LTE_VIEW_MODEL_FOUND)
@@ -270,16 +274,16 @@ void lte_view_model_build(const struct lte_view *lte,
      * a scan that has hung rather than one spending its most useful four
      * seconds. So does the pass that asks whose each cell is.
      */
-    if (scan->running && scan->asking_whose)
+    if (scan->phase == LTE_SCAN_WHOSE)
         snprintf(out->scan_progress, sizeof(out->scan_progress),
                  "asking whose each cell is: %d of %d",
-                 scan->whose_index + 1, scan->found_count);
-    else if (scan->running && scan->confirming)
+                 scan->entry + 1, scan->found_count);
+    else if (scan->phase == LTE_SCAN_CONFIRM)
         snprintf(out->scan_progress, sizeof(out->scan_progress),
                  "confirming %d of %d   %d dropped",
-                 scan->confirm_index + scan->confirm_dropped + 1,
+                 scan->entry + scan->confirm_dropped + 1,
                  scan->confirm_total, scan->confirm_dropped);
-    else if (scan->running && ctx->band_number)
+    else if (scanning && ctx->band_number)
         snprintf(out->scan_progress, sizeof(out->scan_progress),
                  "%.1f MHz   %d of %d   %.0f%%",
                  ctx->scan_candidate_hz / 1e6, scan->candidate + 1,
@@ -289,18 +293,21 @@ void lte_view_model_build(const struct lte_view *lte,
 
     /* What a scan would cost, while one could be started. Silent during a
        scan, because the progress line is saying where it is. */
-    if (ctx->band_number && !scan->running && ctx->scan_channels > 0)
+    if (ctx->band_number && !scanning && ctx->scan_channels > 0)
         snprintf(out->scan_cost, sizeof(out->scan_cost),
                  "%d channels; about %.0f s for the first pass, %.0f s for "
                  "all of them", ctx->scan_channels,
                  ctx->scan_first_pass_seconds, ctx->scan_all_seconds);
 
-    /* And why the table is empty, when it is. Four reasons, and they are not
-       the same answer. */
-    if (scan->found_count == 0) {
+    /* A scan that could not go on says so beside what it had found. And why the
+       table is empty, when it is: four reasons, and they are not the same
+       answer. */
+    if (scan->problem[0]) {
+        snprintf(out->scan_note, sizeof(out->scan_note), "%s", scan->problem);
+    } else if (scan->found_count == 0) {
         const char *note;
 
-        if (scan->running)
+        if (scanning)
             note = "Looking...";
         else if (scan->confirm_dropped > 0)
             note = "Nothing held up: every candidate failed its second look.";
@@ -331,10 +338,10 @@ void lte_view_model_build(const struct lte_view *lte,
         memcpy(out->element_i, t->element_i, sizeof(out->element_i));
         memcpy(out->element_q, t->element_q, sizeof(out->element_q));
     }
-    out->port_coherence_valid = lte->session.port_coherence_valid;
-    if (lte->session.port_coherence_valid) {
+    out->port_coherence_valid = lte->session.measured.ports_valid;
+    if (lte->session.measured.ports_valid) {
         out->port_count = LTE_PORT_COUNT;
-        memcpy(out->port_coherence, lte->session.port_coherence,
+        memcpy(out->port_coherence, lte->session.measured.coherence,
                sizeof(out->port_coherence));
     }
 }

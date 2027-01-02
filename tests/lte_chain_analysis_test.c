@@ -125,8 +125,8 @@ static int walk_capture(const char *path, struct walk *out) {
         }
         if (!r.primary.extended_cp)
             out->normal_cp_blocks++;
-        if (r.have_ports && r.port_count > out->max_ports)
-            out->max_ports = r.port_count;
+        if (r.measured.ports_valid && r.measured.port_count > out->max_ports)
+            out->max_ports = r.measured.port_count;
         if (r.have_mib) {
             out->mib_ports = r.mib.antenna_ports;
             out->mib_prb = r.mib.bandwidth_prb;
@@ -300,6 +300,62 @@ static void test_two_cells_under_one_peak(void) {
     looks = looks_at(&w, 158, &read);
     check_true("158 beside it in ten or more", looks >= 10);
     check_true("and read in eight or more", read >= 8);
+}
+
+/*
+ * The LTE view and this walk measure one cell alike.
+ *
+ * 59 and 158 send their references on the same elements, so the plain power is
+ * that of both. The view allowed for it and this walk did not.
+ */
+static void test_it_measures_as_the_view_does(void) {
+    static struct lte_remainder room;
+    static struct lte_session session;
+    static struct lte_chain_run run;
+    const char *path = "testfiles/lte_b7_two_cells.bin";
+    struct device_profile profile =
+        device_profile_capture(path, SAMPLE_FORMAT_U8, FULL_SCALE, 0.0,
+                               1920000);
+    FILE *f = fopen(path, "rb");
+    float worst = 0.0f, allowed = 0.0f;
+    int compared = 0, block_at = 0;
+
+    if (!f) {
+        check_skip(path);
+        return;
+    }
+    lte_session_reset(&session);
+    lte_chain_run_reset(&run);
+    for (; fread(raw, 1, sizeof(raw), f) == sizeof(raw); block_at++) {
+        struct lte_chain_result r;
+        struct lte_chain_block block = { I, Q, 0, RATE, FULL_SCALE,
+                                         { 1, 0, 2640000000u } };
+        struct lte_reference_power both;
+
+        block.pair_count = sdr_dsp_convert_iq(&profile, raw, sizeof(raw), I, Q,
+                                              M, BLOCK_PAIRS);
+        block.place.first_pair = (uint64_t)block_at * BLOCK_PAIRS;
+        lte_session_feed(&session, I, Q, block.pair_count, RATE, FULL_SCALE,
+                         &block.place, block_at * BLOCK_PAIRS / RATE, &room,
+                         NULL, NULL);
+        if (lte_chain_analyse(&run, &block, &r) != 1 ||
+            r.primary.pci != session.cell.pci ||
+            session.carrier_count < 2 || !lte_hold_believes(&run.hold, 158) ||
+            !lte_hold_believes(&run.hold, 59))
+            continue;
+        compared++;
+        worst = fmaxf(worst, fabsf(r.measured.power.rsrp_dbfs -
+                                   session.measured.power.rsrp_dbfs));
+        lte_reference_power(I, Q, block.pair_count, RATE, FULL_SCALE,
+                            &r.primary, &both);
+        allowed = fmaxf(allowed, both.rsrp_dbfs - r.measured.power.rsrp_dbfs);
+    }
+    fclose(f);
+    check_msg(compared >= 10, "both know both cells in %d blocks", compared);
+    check_msg(worst < 0.1f, "the two levels are at most %.2f dB apart",
+              (double)worst);
+    check_msg(allowed > 1.0f, "and up to %.1f dB under the power of both",
+              (double)allowed);
 }
 
 /* And found in the blocks where the search names nobody. */
@@ -482,6 +538,7 @@ static void test_the_refusals(void) {
 int main(void) {
     test_a_crowded_carrier_reads_by_adding_copies();
     test_two_cells_under_one_peak();
+    test_it_measures_as_the_view_does();
     test_a_known_cell_is_found_again();
     test_band_20_reads_cell_28();
     test_band_8_reads_cell_330_on_four_ports();

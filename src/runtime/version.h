@@ -31,6 +31,9 @@
  * meaning; v0.69.0 is the last version with the window. 0.64.0 did the same to
  * `sdrprobe server`, which is `web --no-browser`.
  *
+ * 0.95.0 refuses a line that asks for two scripted runs, where it used to do
+ * one and not mention the other.
+ *
  * MINOR and not MAJOR only because of the leading zero below, which says
  * exactly this may happen. At 1.0.0 it would be MAJOR.
  *
@@ -43,7 +46,7 @@
  */
 
 #define SDRPROBE_VERSION_MAJOR 0
-#define SDRPROBE_VERSION_MINOR 92
+#define SDRPROBE_VERSION_MINOR 99
 #define SDRPROBE_VERSION_PATCH 0
 
 #define SDRPROBE_STRINGIFY_(x) #x

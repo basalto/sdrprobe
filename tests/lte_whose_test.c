@@ -1,15 +1,18 @@
 #define _POSIX_C_SOURCE 200809L
 
 #include "check.h"
+
+#include <math.h>
 #include "lte_si_stub.h"
 
 #include "runtime/app.h"
 #include "runtime/runtime.h"
 
 /*
- * The LTE band scan against made-up carriers, and above all its last pass:
- * which cells are asked, what each entry says afterwards, and that the receiver
- * is back at the narrow rate before the next one.
+ * The LTE band scan as the program runs it: the receiver goes where the scan
+ * wants it, the SIB1 read borrows the wide rate and gives it back, and a scan
+ * stopped or left in the middle leaves nothing behind. What the scan decides is
+ * lte_scan_session_test.c's.
  */
 
 #define NARROW 1920000u
@@ -17,7 +20,7 @@
 
 /* What is on the air at one frequency. */
 struct carrier {
-    uint32_t hz;
+    hertz hz;
     int pci;
     int appears_at;         /* the first look that finds it */
     int broadcast;          /* its broadcast reads */
@@ -41,7 +44,10 @@ void debug_log_write(const char *keyword, const char *fmt, ...) {
     (void)fmt;
 }
 
-int retune_receiver_at_rate(struct app *a, uint32_t frequency, uint32_t rate,
+/* How long the tuner takes to move. */
+static double a_move_takes;
+
+int retune_receiver_at_rate(struct app *a, hertz frequency, uint32_t rate,
                             double ppm) {
     (void)ppm;
     if (frequency == refuse_at)
@@ -51,6 +57,7 @@ int retune_receiver_at_rate(struct app *a, uint32_t frequency, uint32_t rate,
             return -1;
         retunes_wide++;
     }
+    clock_now += a_move_takes;
     if (a->applied.frequency_hz != frequency)
         looks_here = 0;
     a->applied.frequency_hz = frequency;
@@ -58,7 +65,7 @@ int retune_receiver_at_rate(struct app *a, uint32_t frequency, uint32_t rate,
     return 0;
 }
 
-int retune_receiver(struct app *a, uint32_t frequency, double ppm) {
+int retune_receiver(struct app *a, hertz frequency, double ppm) {
     return retune_receiver_at_rate(a, frequency, a->applied.sample_rate_hz,
                                    ppm);
 }
@@ -150,9 +157,9 @@ int lte_sib1_parse(const uint8_t *bits, int count,
     return 1;
 }
 
-/* A band of thirty channels, 100 kHz apart from 796 MHz. */
+/* A band of channels 100 kHz apart from 796 MHz. */
 static const struct lte_band BAND = { .band = 20, .earfcn_low = 6200,
-                                      .earfcn_high = 6229 };
+                                      .earfcn_high = 6619 };
 
 int lte_bands_reachable(double lower_hz, double upper_hz, int *out, int max) {
     (void)lower_hz; (void)upper_hz; (void)max;
@@ -164,7 +171,7 @@ const struct lte_band *lte_band_for_number(int number) {
     return number == 20 ? &BAND : NULL;
 }
 
-int lte_earfcn_downlink_hz(unsigned int earfcn, uint32_t *frequency_hz) {
+int lte_earfcn_downlink_hz(unsigned int earfcn, hertz *frequency_hz) {
     *frequency_hz = 796000000u + (earfcn - 6200) * 100000u;
     return 1;
 }
@@ -172,13 +179,15 @@ int lte_earfcn_downlink_hz(unsigned int earfcn, uint32_t *frequency_hz) {
 /* update_lte()'s own, of which only whether it feeds the session is asked. */
 static int fed, picked_pci;
 int lte_earfcn_for_hz(double hz) { (void)hz; return 0; }
-int lte_rate_multiple(double rate) { return (int)(rate / NARROW); }
+int lte_rate_multiple(double rate) {
+    return fmod(rate, NARROW) == 0.0 ? (int)(rate / NARROW) : 0;
+}
 size_t lte_narrow_add(struct lte_narrow_run *run,
                       const struct lte_sib1_samples *in) {
     (void)run; (void)in;
     return 0;
 }
-void lte_session_pick(struct lte_session *s, uint32_t carrier_hz, int pci) {
+void lte_session_pick(struct lte_session *s, hertz carrier_hz, int pci) {
     (void)s; (void)carrier_hz;
     picked_pci = pci;
 }
@@ -197,8 +206,6 @@ int lte_session_feed(struct lte_session *s, const float *i_samples,
 }
 
 static void begin(const struct carrier *carriers, int count) {
-    int i;
-
     memset(&app, 0, sizeof(app));
     receiver_lease_reset(&app.lease);
     air = carriers;
@@ -214,32 +221,75 @@ static void begin(const struct carrier *carriers, int count) {
     app.device.rate_max_hz = 61440000;
     app.applied.sample_rate_hz = NARROW;
     app.frame.pair_count = SAMPLE_BLOCK_PAIRS;
-    app.lte.scan.running = 1;
-    for (i = 0; i < count; i++) {
-        app.lte.scan.found[i].frequency_hz = carriers[i].hz;
-        app.lte.scan.found[i].pci = carriers[i].pci;
-    }
-    app.lte.scan.found_count = count;
 }
 
-/* The whole pass, a block every 68 ms or none at all. The seconds it took. */
-static double run(int have_block) {
-    double began = clock_now;
-    int steps = 0;
+/* Steps of a scan until it is over, or has borrowed the wide rate. */
+static void scan_until(int wide) {
+    int steps;
 
-    if (lte_whose_begin(&app, clock_now) < 0)
-        return -1.0;
-    do {
+    for (steps = 0; steps < 20000 && lte_scan_session_running(&app.lte.scan) &&
+                    !(wide && app.applied.sample_rate_hz == WIDE); steps++) {
         clock_now += 0.068;
-    } while (!lte_whose_step(&app, clock_now, have_block) && ++steps < 5000);
+        update_lte_scan(&app, clock_now, 1);
+    }
+    check_true("the scan gets there", steps < 20000);
+}
+
+/* A scan that lists every carrier, as far as its last pass. The air is then
+   as the test has it. */
+static void to_last_pass(void) {
+    static struct carrier easy[8];
+    const struct carrier *then = air;
+    int beside = neighbour, i;
+
+    for (i = 0; i < air_count; i++) {
+        easy[i] = then[i];
+        easy[i].appears_at = easy[i].broadcast = 1;
+        easy[i].extended = 0;
+    }
+    air = easy;
+    neighbour = 0;
+    check_int("began", lte_scan_begin(&app, 20, LTE_SCAN_FOR_OPERATORS,
+                                      clock_now), 0);
+    for (i = 0; i < 20000 && app.lte.scan.phase != LTE_SCAN_WHOSE; i++) {
+        clock_now += 0.068;
+        update_lte_scan(&app, clock_now, 1);
+    }
+    check_int("every cell listed", app.lte.scan.found_count, air_count);
+    air = then;
+    neighbour = beside;
+    looks_here = 0;
+}
+
+/* That pass, a block every 68 ms or none at all. The seconds it took. */
+static double run(int have_block) {
+    double began;
+    int steps;
+
+    to_last_pass();
+    began = clock_now;
+    for (steps = 0; steps < 5000 && lte_scan_session_running(&app.lte.scan);
+         steps++) {
+        clock_now += 0.068;
+        update_lte_scan(&app, clock_now, have_block);
+    }
     check_true("the pass ends", steps < 5000);
-    check_int("not asking any more", app.lte.scan.asking_whose, 0);
     check_int("at the narrow rate", (long)app.applied.sample_rate_hz, NARROW);
     check_int("nothing claimed", receiver_lease_depth(&app.lease), 0);
     return clock_now - began;
 }
 
-static int whose(int i) { return (int)app.lte.scan.found[i].whose; }
+/* The row of the `i`-th carrier. */
+static struct lte_found_cell *row(int i) {
+    static struct lte_found_cell none;
+    int k;
+
+    for (k = 0; k < app.lte.scan.found_count; k++)
+        if (app.lte.scan.found[k].frequency_hz == air[i].hz)
+            return &app.lte.scan.found[k];
+    return &none;
+}
+static int whose(int i) { return (int)row(i)->whose; }
 
 static void test_each_cell_is_asked(void) {
     static const struct carrier band[] = {
@@ -254,9 +304,8 @@ static void test_each_cell_is_asked(void) {
     took = run(1);
     for (i = 0; i < 3; i++) {
         check_int("read", whose(i), LTE_WHOSE_READ);
-        check_int("its own answer", app.lte.scan.found[i].sib1.tracking_area,
-                  band[i].pci);
-        check_int("and its broadcast has read", app.lte.scan.found[i].read, 1);
+        check_int("its own answer", row(i)->sib1.tracking_area, band[i].pci);
+        check_int("and its broadcast has read", row(i)->read, 1);
     }
     check_int("one excursion a cell", retunes_wide, 3);
     check_int("no search at the wide rate", looked_while_wide, 0);
@@ -265,38 +314,20 @@ static void test_each_cell_is_asked(void) {
 }
 
 static void test_why_there_is_no_answer(void) {
-    static const struct carrier band[] = {
-        { 796000000, 1, 99, 1, 0, 1 },      /* never found again */
-        { 806000000, 2, 1, 0, 0, 1 },
-        { 816000000, 3, 1, 1, 0, 0 },
-        { 826000000, 4, 1, 1, 1, 1 },
-        { 836000000, 5, 1, 1, 0, 1 },
-    };
-    double took;
+    static const struct carrier band[] = { { 796000000, 5, 1, 1, 0, 1 } };
 
-    begin(band, 5);
-    took = run(1);
-    check_int("not found again", whose(0), LTE_WHOSE_NO_BROADCAST);
-    check_int("no broadcast", whose(1), LTE_WHOSE_NO_BROADCAST);
-    check_int("no message in time", whose(2), LTE_WHOSE_UNREAD);
-    check_int("an extended prefix", whose(3), LTE_WHOSE_UNREAD);
-    check_int("and the one after them is still read", whose(4),
-              LTE_WHOSE_READ);
-    check_msg(took < 5 * (LTE_SCAN_SETTLE_SECONDS + LTE_SCAN_WHOSE_SECONDS),
-              "took %.1f s", took);
-
-    begin(band + 4, 1);
+    begin(band, 1);
     app.device.rate_max_hz = 3200000;
     run(1);
     check_int("out of reach", whose(0), LTE_WHOSE_OUT_OF_REACH);
 
-    begin(band + 4, 1);
+    begin(band, 1);
     refuse_wide = 1;
     run(1);
     check_int("refused", whose(0), LTE_WHOSE_REFUSED);
 
     /* A recording is not cut short for this, so the question is never put. */
-    begin(band + 4, 1);
+    begin(band, 1);
     recording = 1;
     run(1);
     check_int("not asked", whose(0), LTE_WHOSE_UNASKED);
@@ -312,15 +343,14 @@ static void test_no_blocks(void) {
     check_int("never asked", whose(0), LTE_WHOSE_UNASKED);
 
     begin(band, 1);
-    lte_whose_begin(&app, clock_now);
-    while (app.applied.sample_rate_hz == NARROW && clock_now < 60.0) {
-        clock_now += 0.068;
-        lte_whose_step(&app, clock_now, 1);
-    }
+    to_last_pass();
+    scan_until(1);
     check_int("reading", (long)app.applied.sample_rate_hz, WIDE);
-    for (steps = 0; !lte_whose_step(&app, clock_now, 0) && steps < 5000;
-         steps++)
+    for (steps = 0; lte_scan_session_running(&app.lte.scan) && steps < 5000;
+         steps++) {
         clock_now += 0.068;
+        update_lte_scan(&app, clock_now, 0);
+    }
     check_true("given up", steps < 5000);
     check_int("and the rate is back", (long)app.applied.sample_rate_hz,
               NARROW);
@@ -335,54 +365,70 @@ static void test_held_still(void) {
 
     for (wide = 0; wide < 2; wide++) {
         begin(band, 1);
-        lte_whose_begin(&app, clock_now);
+        to_last_pass();
         for (steps = 0; steps < 200 && (wide
                  ? app.applied.sample_rate_hz == NARROW
                  : app.lte.scan.looks.taken < 2); steps++) {
             clock_now += 0.068;
-            lte_whose_step(&app, clock_now, 1);
+            update_lte_scan(&app, clock_now, 1);
         }
         check_true("under way", steps < 200);
         lte_sib1_give_back(&app);
         retune_receiver(&app, 950000000, 0.0);
         clock_now += 20.0;
-        for (steps = 0; steps < 200 && !lte_whose_step(&app, clock_now, 1);
-             steps++)
-            clock_now += 0.068;
+        scan_until(0);
         check_int("and still read", whose(0), LTE_WHOSE_READ);
     }
 }
 
+/* A scan that cannot go on says why, in the receiver's words. */
 static void test_a_tuning_refused(void) {
-    static const struct carrier band[] = {
-        { 796000000, 1, 1, 1, 0, 1 },
-        { 806000000, 2, 1, 1, 0, 1 },
-        { 816000000, 3, 1, 1, 0, 1 },
-    };
-
-    begin(band, 3);
-    refuse_at = band[1].hz;
-    run(1);
-    check_int("the one before", whose(0), LTE_WHOSE_READ);
-    check_int("the one refused", whose(1), LTE_WHOSE_REFUSED);
-    check_int("and the one after", whose(2), LTE_WHOSE_READ);
+    static const struct carrier band[] = { { 796000000, 1, 1, 1, 0, 1 } };
 
     begin(band, 1);
-    refuse_at = band[0].hz;
-    check_int("nobody left to ask", lte_whose_begin(&app, 0.0), -1);
-    check_int("and it says why", whose(0), LTE_WHOSE_REFUSED);
+    refuse_at = 796000000;
+    strcpy(app.receiver_error, "no lock");
+    check_int("it did not begin", lte_scan_begin(&app, 20,
+              LTE_SCAN_FOR_OPERATORS, clock_now), -1);
+    check_str("and why", app.lte.scan.problem,
+              "The receiver would not tune to 796.0 MHz: no lock");
+    check_int("a band out of reach is another matter", lte_scan_begin(&app, 7,
+              LTE_SCAN_FOR_OPERATORS, clock_now), -1);
+    check_str("with nothing refused", app.lte.scan.problem, "");
+
+    refuse_at = 797000000;
+    check_int("begins", lte_scan_begin(&app, 20, LTE_SCAN_FOR_OPERATORS,
+                                       clock_now), 0);
+    scan_until(0);
+    check_str("nor in the middle", app.lte.scan.problem,
+              "The receiver would not tune to 797.0 MHz: no lock");
+    check_int("where the receiver stays", (long)app.applied.frequency_hz,
+              796000000);
+    lte_choose_band(&app, 0);
+    check_str("another band has nothing to do with it", app.lte.scan.problem,
+              "");
 }
 
-/* Steps of a whole scan until it is over, or has borrowed the wide rate. */
-static void scan_until(int wide) {
-    int steps;
+/* No block is searched for the view while a scan runs, so what its charts had
+   would be sent again all the way through it. */
+static void test_a_scan_takes_the_charts_with_the_cell(void) {
+    static const struct carrier band[] = { { 796000000, 1, 1, 1, 0, 1 } };
+    struct lte_session *s = &app.lte.session;
+    int way;
 
-    for (steps = 0; steps < 5000 && app.lte.scan.running &&
-                    !(wide && app.applied.sample_rate_hz == WIDE); steps++) {
-        clock_now += 0.068;
-        update_lte_scan(&app, clock_now, 1);
+    for (way = 0; way < 2; way++) {
+        begin(band, 1);
+        s->cell_valid = s->mib_valid = 1;
+        s->measured.ports_valid = app.lte.trace.valid = 1;
+        if (way == 0)
+            lte_scan_begin(&app, 20, LTE_SCAN_FOR_OPERATORS, clock_now);
+        else
+            lte_choose_band(&app, 0);
+        check_int("the cell is gone", s->cell_valid || s->mib_valid, 0);
+        check_int("its search with it", app.lte.trace.valid, 0);
+        check_int("and its antennas", s->measured.ports_valid, 0);
+        scan_stop(&app);
     }
-    check_true("the scan gets there", steps < 5000);
 }
 
 static void test_a_whole_scan(void) {
@@ -390,7 +436,9 @@ static void test_a_whole_scan(void) {
         { 796000000, 28, 1, 1, 0, 1 },
         { 798000000, 59, 1, 1, 0, 1 },
     };
-    struct lte_band_scan *scan = &app.lte.scan;
+    struct lte_scan_session *scan = &app.lte.scan;
+    const struct lte_sib1_cell *cell;
+    int i;
 
     begin(band, 2);
     neighbour = 0;
@@ -429,98 +477,36 @@ static void test_a_whole_scan(void) {
     check_int("stopped while reading", (long)app.applied.sample_rate_hz,
               NARROW);
     check_int("nothing claimed", receiver_lease_depth(&app.lease), 0);
-    check_int("not asking", scan->asking_whose, 0);
+    check_int("not running", lte_scan_session_running(&app.lte.scan), 0);
     check_int("the cells stay", scan->found_count, 2);
     check_int("in order", scan->found[0].pci, 59);
     check_int("and were not asked", whose(1), LTE_WHOSE_UNASKED);
 
+    /* Stopped after the block that answered, before the scan looked. */
+    begin(band, 1);
+    to_last_pass();
+    for (i = 0; i < 200 && !(cell = lte_sib1_session_current(&app.lte.sib1),
+                             cell && cell->outcome == LTE_SIB1_ANSWERED);
+         i++) {
+        clock_now += 0.068;
+        update_lte_scan(&app, clock_now, 1);
+    }
+    check_int("not looked at yet", whose(0), LTE_WHOSE_UNASKED);
+    scan_stop(&app);
+    check_int("the answer is kept", whose(0), LTE_WHOSE_READ);
+
     begin(band, 2);
     app.applied.frequency_hz = 100000000;
     app.applied.sample_rate_hz = 2000000;
-    enter_lte(&app);
+    enter_lte(&app, 0.0);
     lte_scan_begin(&app, 20, LTE_SCAN_FOR_OPERATORS, clock_now);
     scan_until(1);
     leave_lte(&app);
     check_int("leaving goes home", (long)app.applied.frequency_hz, 100000000);
     check_int("at the operator's rate", (long)app.applied.sample_rate_hz,
               2000000);
-    check_int("with nothing running", scan->running || scan->asking_whose, 0);
-}
-
-/* PCI 59 and 158 at 2640 MHz: two cells on one carrier, and the scan listed
-   whichever it happened to read. */
-static void test_both_cells_of_a_carrier(void) {
-    static const struct carrier band[] = {
-        { 796000000, 28, 1, 1, 0, 1 },
-        { 798000000, 59, 9, 1, 0, 1 },
-    };
-    static const struct carrier shadow[] = { { 796000000, 28, 1, 0, 0, 1 } };
-    struct lte_band_scan *scan = &app.lte.scan;
-    int i, on_first = 0, on_second = 0, read = 0;
-
-    begin(band, 2);
-    lte_scan_begin(&app, 20, LTE_SCAN_FOR_OPERATORS, clock_now);
-    scan_until(0);
-    check_int("two on each", scan->found_count, 4);
-    for (i = 0; i < scan->found_count; i++) {
-        int first = scan->found[i].frequency_hz == band[0].hz;
-
-        on_first += first && (scan->found[i].pci == 28 ||
-                              scan->found[i].pci == 500);
-        on_second += !first && (scan->found[i].pci == 59 ||
-                                scan->found[i].pci == 500);
-        read += scan->found[i].whose == LTE_WHOSE_READ;
-    }
-    check_int("both of the first", on_first, 2);
-    check_int("and the one that comes late", on_second, 2);
-    check_int("each asked for itself", read, 4);
-
-    begin(band, 1);
-    neighbour_reads = 0;
-    lte_scan_begin(&app, 20, LTE_SCAN_FOR_OPERATORS, clock_now);
-    scan_until(0);
-    check_int("one that never reads is not listed", scan->found_count, 1);
-    check_int("beside the one that does", scan->found[0].pci, 28);
-
-    begin(band, 1);
-    neighbour_reads = 1;
-    lte_scan_begin(&app, 20, LTE_SCAN_FOR_OPERATORS, clock_now);
-    scan_until(0);
-    check_int("nor one that reads once", scan->found_count, 1);
-
-    /* A shadow: it repeats, never reads, and the real cell reads late. */
-    begin(shadow, 1);
-    neighbour_from = 7;
-    lte_scan_begin(&app, 20, LTE_SCAN_FOR_OPERATORS, clock_now);
-    scan_until(0);
-    check_int("one that never reads gives way", scan->found_count, 1);
-    check_int("to the one that does", scan->found[0].pci, 500);
-
-    begin(band, 1);
-    lte_scan_begin(&app, 20, LTE_SCAN_FOR_OPERATORS, clock_now);
-    for (i = 0; i < 20000 && !(scan->confirming && scan->looks.taken == 1);
-         i++) {
-        clock_now += 0.068;
-        update_lte_scan(&app, clock_now, 1);
-    }
-    check_true("under way", i < 20000);
-    retune_receiver(&app, 950000000, 0.0);
-    clock_now += 10.0;
-    update_lte_scan(&app, clock_now, 0);
-    scan_until(0);
-    check_int("held still, both are still found", scan->found_count, 2);
-
-    begin(band, 1);
-    lte_scan_begin(&app, 20, LTE_SCAN_FOR_CARRIERS, clock_now);
-    scan_until(0);
-    check_int("and a scan for carriers wants one of each", scan->found_count,
-              1);
-}
-
-static void test_nothing_to_ask(void) {
-    begin(NULL, 0);
-    check_int("an empty list has no pass", lte_whose_begin(&app, 0.0), -1);
-    check_int("and none is under way", app.lte.scan.asking_whose, 0);
+    check_int("with nothing running",
+              lte_scan_session_running(&app.lte.scan), 0);
 }
 
 /* The page reads the cell it is on by itself, and may do better. */
@@ -533,97 +519,79 @@ static void test_an_answer_after_the_scan(void) {
 
     begin(band, 2);
     run(1);
-    lte_whose_keep_answer(&app);
+    lte_scan_session_keep_answer(&app.lte.scan, s);
     check_int("nothing new", whose(1), LTE_WHOSE_UNREAD);
     s->cells[s->current].outcome = LTE_SIB1_ANSWERED;
     s->cells[s->current].message.tracking_area = 7;
-    lte_whose_keep_answer(&app);
+    lte_scan_session_keep_answer(&app.lte.scan, s);
     check_int("listed", whose(1), LTE_WHOSE_READ);
-    check_int("with what it said", app.lte.scan.found[1].sib1.tracking_area,
+    check_int("with what it said", row(1)->sib1.tracking_area,
               7);
     check_int("and not on another carrier", whose(0), LTE_WHOSE_UNREAD);
 
     /* What it said of 5G stays through a try that has not got as far. */
-    app.lte.scan.found[1].nr.list_state = LTE_SI_READ;
-    app.lte.scan.found[1].nr.sib24.count = 2;
+    row(1)->nr.list_state = LTE_SI_READ;
+    row(1)->nr.sib24.count = 2;
     s->cells[s->current].nr.offer_state = LTE_SI_READING;
     s->cells[s->current].nr.list_state = LTE_SI_READING;
-    lte_whose_keep_answer(&app);
-    check_int("an answer stays under way", app.lte.scan.found[1].nr.list_state,
+    lte_scan_session_keep_answer(&app.lte.scan, s);
+    check_int("an answer stays under way", row(1)->nr.list_state,
               LTE_SI_READ);
     check_int("and nothing is left as being read",
-              app.lte.scan.found[1].nr.offer_state, LTE_SI_UNASKED);
+              row(1)->nr.offer_state, LTE_SI_UNASKED);
     s->cells[s->current].nr.offer_state = LTE_SI_MISSED;
     s->cells[s->current].nr.list_state = LTE_SI_MISSED;
-    lte_whose_keep_answer(&app);
-    check_int("and when it is missed", app.lte.scan.found[1].nr.sib24.count,
+    lte_scan_session_keep_answer(&app.lte.scan, s);
+    check_int("and when it is missed", row(1)->nr.sib24.count,
               2);
     check_int("which is said where there was none",
-              app.lte.scan.found[1].nr.offer_state, LTE_SI_MISSED);
+              row(1)->nr.offer_state, LTE_SI_MISSED);
     s->cells[s->current].nr.list_state = LTE_SI_READ;
     s->cells[s->current].nr.sib24.count = 1;
-    lte_whose_keep_answer(&app);
+    lte_scan_session_keep_answer(&app.lte.scan, s);
     check_int("a new answer replaces it",
-              app.lte.scan.found[1].nr.sib24.count, 1);
+              row(1)->nr.sib24.count, 1);
 }
 
-/* The receiver is on a GSM channel for the moment of a drift re-check, and the
-   session forgets the picked cell on another carrier. */
-static void test_a_drift_check_is_not_a_carrier(void) {
+/* The view was entered with a receiver that would not take LTE's rate. */
+static void test_a_scan_at_another_rate(void) {
     begin(NULL, 0);
-    app.applied.sample_rate_hz = NARROW;
-    fed = 0;
-    app.cal.drift_phase = DRIFT_MEASURE;
-    update_lte(&app, clock_now);
-    check_int("nothing is fed while it runs", fed, 0);
-    app.cal.drift_phase = DRIFT_IDLE;
-    update_lte(&app, clock_now);
-    check_int("and it is after", fed, 1);
+    app.applied.sample_rate_hz = 2000000;
+    check_int("refused", lte_scan_begin(&app, 20, LTE_SCAN_FOR_OPERATORS,
+                                        clock_now), -1);
+    check_true("saying so", strstr(app.lte.scan.problem, "1.92") != NULL);
+    check_int("and not running", lte_scan_session_running(&app.lte.scan), 0);
 }
 
-/* The pass waits for the 5G part of a cell too, and its limit ends that. */
-static void test_what_it_says_about_5g(void) {
-    static const struct carrier band[] = {
-        { 796000000, 1, 1, 1, 0, 1 },
-        { 806000000, 2, 1, 1, 0, 1 },
-    };
-    const struct lte_found_cell *found = app.lte.scan.found;
-    double took;
+static void test_a_settle_starts_when_the_tuner_is_there(void) {
+    uint32_t first;
+    int i;
 
-    listed.read = 1;
-    listed.window = 10;
-    si_schedule_add(&listed, 2, 0, 1, 80, 0);
-    si_arrives = 1;
-    begin(band, 2);
-    run(1);
-    check_int("whose", whose(0), LTE_WHOSE_READ);
-    check_int("and 5G", found[0].nr.offer_state, LTE_SI_READ);
-    check_int("no frequencies listed", found[0].nr.list_state, LTE_SI_ABSENT);
-    check_int("the next as well", found[1].nr.offer_state, LTE_SI_READ);
-
-    si_schedule_add(&listed, 24, 0, 2, 640, 0);
-    begin(band, 2);
-    took = run(1);
-    check_int("still whose", whose(1), LTE_WHOSE_READ);
-    check_int("SIB2", found[1].nr.offer_state, LTE_SI_READ);
-    check_int("SIB24 was missed", found[1].nr.list_state, LTE_SI_MISSED);
-    check_msg(took < 2 * (LTE_SCAN_SETTLE_SECONDS + LTE_SCAN_WHOSE_SECONDS),
-              "took %.1f s", took);
-    memset(&listed, 0, sizeof(listed));
-    si_arrives = 0;
+    begin(NULL, 0);
+    a_move_takes = 0.1;
+    lte_scan_begin(&app, 20, LTE_SCAN_FOR_OPERATORS, clock_now);
+    check_close("the first channel", app.lte.scan.step_started, clock_now,
+                1e-9);
+    first = app.applied.frequency_hz;
+    for (i = 0; i < 200 && app.applied.frequency_hz == first; i++) {
+        clock_now += 0.068;
+        update_lte_scan(&app, clock_now, 1);
+    }
+    check_close("and the next", app.lte.scan.step_started, clock_now, 1e-9);
+    check_true("is another", app.applied.frequency_hz != first);
+    a_move_takes = 0.0;
 }
 
 int main(void) {
-    test_what_it_says_about_5g();
-    test_a_drift_check_is_not_a_carrier();
+    test_a_settle_starts_when_the_tuner_is_there();
+    test_a_scan_at_another_rate();
     test_each_cell_is_asked();
     test_why_there_is_no_answer();
     test_no_blocks();
     test_held_still();
     test_a_tuning_refused();
-    test_nothing_to_ask();
+    test_a_scan_takes_the_charts_with_the_cell();
     test_a_whole_scan();
-    test_both_cells_of_a_carrier();
     test_an_answer_after_the_scan();
-    return check_report("an LTE band scan, and whose each cell it found is");
+    return check_report("an LTE band scan moving the receiver");
 }

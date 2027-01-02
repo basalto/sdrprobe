@@ -5,6 +5,7 @@
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include "core/capture_sidecar.h"
 #include "core/device_profile.h"
 
 #define PI_F 3.14159265358979323846f
@@ -17,7 +18,7 @@
 static struct device_profile g_probe_device;
 
 static void test_cellular_calibration(void) {
-    uint32_t frequency = 0;
+    hertz frequency = 0;
     check_size("GSM 900 ARFCN 113",
                (size_t)gsm_downlink_hz(113, &frequency), 1);
     check_size("GSM 900 ARFCN 113 frequency", frequency, 957600000U);
@@ -152,8 +153,8 @@ static int tone_heard(uint32_t rate) {
 }
 
 static void test_measuring_rate(void) {
-    check_int("a wide span hides the tone", tone_heard(15360000), 0);
-    check_int("the rate it is brought to does not",
+    check_int("a wide span does not hide the tone", tone_heard(15360000), 1);
+    check_int("nor does the rate it is brought to",
               tone_heard(gsm_measuring_rate(15360000)), 1);
     check_int("an RTL-SDR's rate is left alone",
               (int)gsm_measuring_rate(2048000), 2048000);
@@ -185,6 +186,146 @@ static void test_fcch_beside_a_neighbour(void) {
                     (float)(result.tone_frequency_hz + shift - tone), 0.0f,
                     50.0f);
     }
+}
+
+/* A carrier of random data at `hz`, added to what is there. MSK: a quarter turn
+   a bit either way, so its envelope is constant as GSM's nearly is. */
+static void add_traffic(float *i, float *q, size_t from, size_t to, double hz,
+                        double amplitude, unsigned *seed) {
+    const double rate = 2000000.0, bit = 2000000.0 / GSM_SYMBOL_RATE_HZ;
+    double phase = 0.0, next = 0.0, turn = 0.0;
+    size_t n;
+
+    for (n = from; n < to; n++) {
+        if ((double)(n - from) >= next) {
+            *seed = *seed * 1103515245u + 12345u;
+            turn = (*seed >> 16 & 1 ? 1.0 : -1.0) * M_PI / 2.0 / bit;
+            next += bit;
+        }
+        phase += 2.0 * M_PI * hz / rate + turn;
+        i[n] += (float)(amplitude * cos(phase));
+        q[n] += (float)(amplitude * sin(phase));
+    }
+}
+
+/*
+ * Nor does a stronger one choose the moment it is read at.
+ *
+ * On ARFCN 9 here traffic two channels away comes and goes 10 dB over the
+ * tone's carrier. The window used to be the one whose whole 2 MHz averaged out
+ * nearest to a tone in reach, which need not have the tone in it: it read
+ * +71 ppm, and the drift re-check said so.
+ */
+static void test_fcch_under_traffic(void) {
+    enum { COUNT = 131072, TONE_AT = 60000, TONE_LENGTH = 1092 };
+    static float i[COUNT], q[COUNT];
+    const double tone = 400000.0 + GSM_FCCH_TONE_HZ;
+    struct gsm_fcch_result result;
+    unsigned seed = 7;
+    size_t n;
+
+    for (n = 0; n < COUNT; n++)
+        i[n] = q[n] = 0.0f;
+    add_traffic(i, q, 0, TONE_AT, 400000.0, 10.0, &seed);
+    add_traffic(i, q, TONE_AT + TONE_LENGTH, COUNT, 400000.0, 10.0, &seed);
+    for (n = 0; n < TONE_LENGTH; n++) {
+        double phase = 2.0 * M_PI * tone * (double)n / 2000000.0;
+
+        i[TONE_AT + n] += (float)(10.0 * cos(phase));
+        q[TONE_AT + n] += (float)(10.0 * sin(phase));
+    }
+    /* Next door in half the slots, which are not the tone's, and two channels
+       down with it. */
+    for (n = 1154 - 8; n + 1154 <= COUNT; n += 2 * 1154)
+        add_traffic(i, q, n, n + 1154, 600000.0, 30.0, &seed);
+    add_traffic(i, q, TONE_AT, TONE_AT + TONE_LENGTH, 0.0, 30.0, &seed);
+    check_int("found", gsm_fcch_detect(i, q, COUNT, 2000000.0, tone,
+                                       GSM_FCCH_SEARCH_HALF_HZ, &result), 1);
+    check_close("and it is the tone", (float)(result.tone_frequency_hz - tone),
+                0.0f, 100.0f);
+    /* A block of a channel with no broadcast. */
+    for (n = 0; n < COUNT; n++)
+        i[n] = q[n] = 0.0f;
+    add_traffic(i, q, 0, COUNT, 400000.0, 10.0, &seed);
+    add_traffic(i, q, 0, COUNT, 600000.0, 30.0, &seed);
+    check_int("data alone is no tone",
+              gsm_fcch_detect(i, q, COUNT, 2000000.0, tone,
+                              GSM_FCCH_SEARCH_HALF_HZ, &result), 0);
+}
+
+/* A receiver whose crystal is 35 ppm out hears a strong cell's tone 167 kHz
+   from where the channel below it would have one, and that channel is empty. */
+static void test_fcch_of_the_next_channel(void) {
+    enum { COUNT = 131072 };
+    static float i[COUNT], q[COUNT];
+    const double below = 200000.0 + GSM_FCCH_TONE_HZ;
+    const double tone = below + 200000.0 - 33000.0;
+    struct gsm_fcch_result result;
+    size_t n;
+
+    srand(3);
+    for (n = 0; n < COUNT; n++) {
+        double phase = 2.0 * M_PI * tone * (double)n / 2000000.0;
+
+        i[n] = (float)(80.0 * cos(phase)) + (float)rand() / (float)RAND_MAX;
+        q[n] = (float)(80.0 * sin(phase)) + (float)rand() / (float)RAND_MAX;
+    }
+    check_int("it is not the channel below's",
+              gsm_fcch_detect(i, q, COUNT, 2000000.0, below,
+                              GSM_FCCH_SEARCH_HALF_HZ, &result), 0);
+    check_int("it is its own",
+              gsm_fcch_detect(i, q, COUNT, 2000000.0, below + 200000.0,
+                              GSM_FCCH_SEARCH_HALF_HZ, &result), 1);
+    check_close("where it is heard", result.tone_frequency_hz, tone, 5.0);
+}
+
+/* The same on air. A block is 65 ms and a tone comes every 46. */
+static void test_fcch_under_traffic_on_air(void) {
+    static const char path[] = "testfiles/gsm_arfcn_9_beside_traffic.bin";
+    enum { PAIRS = 131072 };
+    static uint8_t raw[PAIRS * 4];
+    static float i[PAIRS], q[PAIRS], magnitude[PAIRS];
+    struct capture_sidecar about;
+    struct device_profile device;
+    FILE *file = fopen(path, "rb");
+    /* The carriers in reach of this tuning, and which send a tone. */
+    static const struct { int arfcn, tone; } on[] = {
+        { 3, 1 }, { 4, 0 }, { 5, 1 }, { 6, 0 }, { 7, 1 }, { 8, 0 }, { 9, 1 },
+        { 10, 0 }, { 11, 1 }
+    };
+    int found[9] = { 0 }, blocks = 0, k;
+    double worst = 0.0;
+
+    if (!file) {
+        check_skip(path);
+        return;
+    }
+    check_int("its sidecar", capture_sidecar_read(path, &about), 0);
+    device = device_profile_capture(path, about.format, about.full_scale,
+                                    936400000.0, 2000000);
+    while (fread(raw, sizeof(raw), 1, file) == 1) {
+        sdr_dsp_convert_iq(&device, raw, sizeof(raw), i, q, magnitude, PAIRS);
+        blocks++;
+        for (k = 0; k < 9; k++) {
+            double tone = 935e6 + 200e3 * on[k].arfcn - 936.4e6 +
+                          GSM_FCCH_TONE_HZ;
+            struct gsm_fcch_result result;
+
+            if (!gsm_fcch_detect(i, q, PAIRS, 2000000.0, tone,
+                                 GSM_FCCH_SEARCH_HALF_HZ, &result))
+                continue;
+            found[k]++;
+            if (fabs(result.tone_frequency_hz - tone) > worst)
+                worst = fabs(result.tone_frequency_hz - tone);
+        }
+    }
+    fclose(file);
+    check_int("all of it", blocks, 16);
+    for (k = 0; k < 9; k++)
+        check_msg(on[k].tone ? found[k] >= blocks - 1 : !found[k],
+                  "ARFCN %d: a tone in %d of %d blocks\n", on[k].arfcn,
+                  found[k], blocks);
+    check_msg(worst < 300.0, "a tone read %.0f Hz out\n", worst);
 }
 
 /* Round-trip: encode + MSK-modulate a full SCH burst into noisy I/Q, then
@@ -375,7 +516,7 @@ static void check_real_capture(const char *path, int bsic, int ncc, int bcc,
                                int min_decoded) {
     FILE *file = fopen(path, "rb");
     if (!file) {
-        printf("  (skipping real-capture SCH test: %s absent)\n", path);
+        check_skip(path);
         return;
     }
     unsigned char *raw = malloc(GSM_REAL_BLOCK);
@@ -470,7 +611,7 @@ static void check_real_capture(const char *path, int bsic, int ncc, int bcc,
    and a frequency outside the band names none. */
 static void test_arfcn_for_hz(void) {
     for (unsigned int arfcn = 1; arfcn <= 124; arfcn += 17) {
-        uint32_t carrier = 0;
+        hertz carrier = 0;
         char name[48];
         gsm_downlink_hz(arfcn, &carrier);
         snprintf(name, sizeof(name), "arfcn %u round trip", arfcn);
@@ -490,6 +631,9 @@ int main(void) {
     test_fcch_detection();
     test_measuring_rate();
     test_fcch_beside_a_neighbour();
+    test_fcch_under_traffic();
+    test_fcch_of_the_next_channel();
+    test_fcch_under_traffic_on_air();
     test_sch_decode();
     test_sch_synthetic_channel();
     /* Two independent cells: the layout fix was derived from ARFCN 69, so

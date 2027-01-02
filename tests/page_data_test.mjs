@@ -1,15 +1,17 @@
 // The page's own bookkeeping, as plain data: which frequency a waterfall row
-// holds after the receiver has moved (web/lib/waterfall.js), and a log longer
-// than the server sends (web/lib/log.js).
+// holds after the receiver has moved (web/lib/waterfall.js), a log longer than
+// the server sends and the row picked in it (web/lib/log.js), and text that
+// stays text on its way into a table (web/lib/table.js).
 import { appendFileSync, readFileSync } from 'node:fs';
 import vm from 'node:vm';
 
-const page = vm.createContext({ Float32Array });
-for (const name of ['waterfall', 'log'])
+const page = vm.createContext({ Float32Array, performance });
+for (const name of ['format', 'waterfall', 'table', 'log'])
   vm.runInContext(readFileSync(new URL(`../web/lib/${name}.js`,
                                        import.meta.url), 'utf8'), page);
 const { createWaterfall, waterfallPush, waterfallBinAt,
-        waterfallDrawRowWindow, logMerge } = page;
+        waterfallDrawRowWindow, logMerge, createLog, cell, labelRow, renderRows,
+        markerPill } = page;
 
 let checks = 0, failures = 0;
 function is(name, got, want) {
@@ -73,6 +75,80 @@ is('more than were sent leaves a gap and keeps the rest', texts(kept), 'ihgfff')
 is('a server that has started again', texts(
    logMerge(kept, [row(1, 'z')], same, 6)), 'z');
 is('a log that was emptied', logMerge(kept, [], same, 6).length, 0);
+
+// Text a station sends is text, whichever way a view asks for the cell.
+const HOSTILE = '<img src=x onerror="go()">&';
+const SAFE = '&lt;img src=x onerror=&quot;go()&quot;&gt;&amp;';
+const tbody = { innerHTML: '' };
+renderRows(tbody, [[HOSTILE, cell(HOSTILE, '#fff'), 7]]);
+is('a cell is text', tbody.innerHTML, '<tr><td>' + SAFE
+   + '</td><td style="color:#fff">' + SAFE + '</td><td>7</td></tr>');
+renderRows(tbody, [labelRow('#111', '#222')('name', HOSTILE)]);
+is('so is a value beside its label', tbody.innerHTML,
+   '<tr><td style="color:#111">name</td><td style="color:#222">' + SAFE
+   + '</td></tr>');
+renderRows(tbody, [[cell('a', '', { html: '<b>b</b>', span: 3 })]]);
+is('markup is asked for by name', tbody.innerHTML,
+   '<tr><td colspan="3">a<b>b</b></td></tr>');
+is('a pill over the waterfall is text', markerPill(50, HOSTILE, '#fff')
+   .endsWith('>' + SAFE + '</div>'), true);
+// A click spans two messages, so the row it began on has to still be there.
+let built = 0;
+const counted = { set innerHTML(text) { built++; } };
+renderRows(counted, [['a']]);
+renderRows(counted, [['a']]);
+is('the same rows again are not rebuilt', built, 1);
+renderRows(counted, [['b']]);
+is('other rows are', built, 2);
+
+// A log with a row picked in it, as SRD, ADS-B and TETRA each show one.
+const shown = { innerHTML: '', children: [] }, dots = { innerHTML: '', children: [] };
+const picks = [];
+const log = createLog({
+  rows: () => shown, markers: () => dots, hidden: () => false,
+  chart: { markerPercent: (hz) => hz / 10, markerTop: (age) => age * 2 },
+  same: (x, y) => x.at === y.at && x.hz === y.hz, time: (r) => r.at,
+  cells: (r) => [r.hz, r.count],
+  mark: (r) => ({ hz: r.hz, color: '#abc', title: HOSTILE }),
+  picked: (r) => picks.push(r.hz),
+});
+const at = (when, hz, count) => ({ at: when, hz, count });
+// A press and a release on the i-th row, or on what has replaced it.
+const target = (i) => ({ target: { closest: () => i === null ? null
+  : (shown.children[i] = shown.children[i] || {}) } });
+const mark = (i) => ({ target: { closest: () => ({ dataset: { i } }) } });
+const click = (i) => { shown.onmousedown(target(i)); shown.onclick(target(i)); };
+log.mounted();
+log.update([at(2, 433.2, 1), at(1, 433.9, 1)], 2);
+click(0);
+is('a row can be picked', log.selected().hz, 433.2);
+log.update([at(3, 433.3, 1), at(2, 433.2, 5), at(1, 433.9, 1)], 3);
+is('and stays picked when another arrives on top', log.selected().hz, 433.2);
+is('with what the server says of it now', log.selected().count, 5);
+is('the picked row is the lit one', shown.innerHTML.split('<tr')
+   .findIndex((r) => r.includes('background')) - 1, 1);
+is('a mark says what it is in text', dots.innerHTML.includes(SAFE)
+   && !dots.innerHTML.includes('<img'), true);
+click(1);
+is('a second click lets it go', log.selected(), null);
+dots.onclick(mark(1));
+dots.onclick(mark(1));
+is('the view hears of a row picked, not of a mark or of letting go', picks,
+   [433.2]);
+click(2);
+log.update([at(4, 433.4, 1), at(3, 433.3, 1)], 4);
+is('a picked row the server dropped is no longer picked', log.selected(), null);
+is('no more rows than were sent', log.length(), 2);
+log.update([at(4, 433.4, 1), at(3, 433.3, 1)], 4);
+shown.onmousedown(target(1));
+log.update([at(5, 433.5, 1), at(4, 433.4, 1), at(3, 433.3, 1)], 5);
+shown.onclick(target(null));
+is('a click is of the row it was pressed on', log.selected().hz, 433.3);
+// Two marks.
+dots.children = [0, 1].map((i) => ({ dataset: { i }, style: {} }));
+log.update([at(5, 433.5, 1), at(4, 433.4, 1)], 6);
+is('a mark is as far down as it is old',
+   dots.children.map((d) => Math.round(parseFloat(d.style.top))), [2, 4]);
 
 const label = "the page's rows and logs";
 console.log(`  ${label.padEnd(56)} ${String(checks).padStart(4)} checks   ` +

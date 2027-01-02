@@ -22,9 +22,14 @@ make check-band-plan  # the frequency allocation table
 make check-options    # the command line: every flag, value, and rejection
 make check-freq-window # every chart's zoom, pan and clamp arithmetic (node)
 make check-page-data  # waterfall rows through a retune, and a kept log (node)
+make check-page-contract # every field a view reads is sent, and the reverse (node)
 make check-survey-sweep # the sweep's step plan, fold, and measurement
 make check-survey-session # the survey's machine: sweep, ask again, watch, measure
 make check-startup-session # find a reference, measure the crystal, hold it at the gate
+make check-block-loop # the loop under every scripted run
+make check-scripted-runs # what a scripted run says and exits with, and which scans are busy
+make check-startup-runtime # what a tuning Auto's receiver refuses leads to
+make check-page-calibration # the Calibration tab's Start and Scan GSM, block by block
 make check-suspect    # candidates that look like the receiver, not the band
 make check-reading-origin # whose oscillator a reading belongs to
 make check-clock-chain # a clock family in octaves, not harmonics
@@ -32,6 +37,7 @@ make check-lte-chain-analysis # one LTE chain walk, over both LTE captures
 make check-calibration # the lock gate, and the machine that fills its buffer
 make check-settings-apply # what is measured is saved and what is typed is not
 make check-gps-calibration # calibrating on the GPS's pulse, and losing it
+make check-gps-view   # the GPS tab: its sentences, the clocks, a day of readings
 make check-scan       # the band scan's coverage and the channel it chooses
 make check-adsb-analysis # trace latching, the message log, the funnel
 make check-gsm-continuity # whether consecutive SCH decodes hang together
@@ -43,7 +49,19 @@ make check-nr-shared  # 5G's shared channel: its code, and where SIB1 is in it
 make check-nr-sib1    # 5G's SIB1 and where it is, planted and on air
 make check-nr-sib1-message # whose cell 5G's SIB1 says it is
 make check-nr-scan    # the 5G raster, its tunings, which cells stay, and whose
+make check-nr-scan-session # the 5G scan's passes, one look after another
+make check-nr-whose   # whose the cells of one 5G look are
 make check-nr-view    # the 5G scan step by step, and where it leaves the receiver
+make check-wifi-ofdm  # an 802.11a/g frame from samples, each rate and its level
+make check-wifi-dsss  # an 802.11b frame from samples, each rate and its level
+make check-wifi-frame # what a WiFi frame says, and how far its lengths are trusted
+make check-wifi-stream # WiFi frames from a stream cut anywhere, and a gap in it
+make check-wifi-session # WiFi networks, devices and the last frames, as they are heard
+make check-wifi-listen # WiFi's samples from the ring, each once, and the time passed by
+make check-wifi-scan-session # the walk along the WiFi channels
+make check-wifi-pcap  # WiFi frames as pcap records, and what stays out
+make check-wifi-view-model # the WiFi screen's networks, devices, log and words
+make check-wifi-view  # the WiFi view: where the receiver goes, and the file
 make check-lte-transport # CRC-24A, the fillers, and the circular buffer
 make check-lte-control # the LTE control region, laid out and read
 make check-lte-remove # an LTE cell taken out, and the one under it
@@ -52,7 +70,8 @@ make check-lte-sib1-message # whose cell SIB1 says it is
 make check-lte-si-message # what a cell says about 5G, and the blocks it lists
 make check-lte-sib1-session # when to widen for SIB1, when to stop, whose it is
 make check-lte-sib1-borrow # the borrowed rate always goes back
-make check-lte-whose  # a scan's last pass: whose each cell it found is
+make check-lte-scan-session # a band scan's passes, one after another
+make check-lte-whose  # a band scan moving the receiver, and what it borrows
 make check-tetra-dsp  # a TETRA carrier to dibits
 make check-srd-dsp    # SRD 430-440 MHz OOK/Manchester DSP
 make check-srd-frame  # SRD 430-440 MHz frame extraction
@@ -67,7 +86,8 @@ make check-touched-picks # a changed file picks the suites that cover it
 make check-device-backend # the contract a receiver has to satisfy
 make check-installation # what a measurement belongs to
 make check-survey-installation # a change of site takes the installation with it
-make check-survey-handoff # where a survey candidate goes next
+make check-survey-handoff # the survey's controls, and where a candidate goes next
+make check-fm-scan-session # the FM scan, pass by pass: sweep, visit, name
 make check-decode-controls # the decode views' controls as a browser asks for them
 make check-signal-pick # a signal picked off a waterfall, saved and reported on
 make check-calibration-reference # choosing what to calibrate against, and what it leaves behind
@@ -79,6 +99,8 @@ make check-tetra-session # a TETRA decode, block by block
 make check-lte-session  # an LTE decode, and the repeat a message needs
 make check-adsb-session # Mode S, and the even/odd pairing across blocks
 make check-fm-session   # an RDS decode, and the bits it must not recount
+make check-json-writer # JSON into a buffer of fixed size, and its end
+make check-viewer-message # what each Viewer stream says, and when it is silent
 make check-web-layout # the page in a real browser, at several sizes
 make check-no-graphics # the shipped binary links no graphics library
 make check-pipelines  # the built program over testfiles/, asserting on stdout
@@ -221,8 +243,11 @@ against a gate of 126 to 140 s:
 | `tech/gsm_dsp.c` | 9 | 33 s |
 | `core/sdr_dsp.c` | 31 | 74 s |
 
-**There is a 24-second floor**: any change under `src/` pulls in
-`check-pipelines`, which runs the built program over every capture. The
+**There is a 24-second floor**, 37 when the first row was measured again on
+2027-01-01: any change under `src/` pulls in
+`check-pipelines`, which runs the built program over every capture.
+Nearly any also pulls in `check-scripted-runs`, which builds the program again
+to give it a receiver that fails: about 14 s, beside the other. The
 picked suites run `CHECK_JOBS` at a time, as the gate's do; until 2026-12-28
 they ran one after another, and a `core/` change cost more than the gate.
 
@@ -864,7 +889,17 @@ pass goes on for. Those looks also search under the cells that read
 the PSS correlation and the SSS margin, so a weak survivor can still be told
 from a solid one.
 
-**A last pass asks each cell left whose it is** (`src/runtime/lte_whose_runtime.c`):
+**The three passes are one machine**, `src/tech/lte_scan_session.{c,h}`, which
+the LTE tab, a calibration's band scan and the scripted ones drive through
+`lte_runtime.c`. Auto calibration runs its sweep alone, from `startup_session`, and
+stops at the first cell that holds.
+It says where it wants the receiver and is told whether it got there, as
+`survey_session` is. A tuning the receiver refuses ends the first two passes
+with a sentence in `app->lte.scan.problem`: the page shows it beside the list,
+and `--lte-scan` prints it and exits 1, as it does when acquisition fails. In the
+last pass that cell alone is marked `refused`.
+
+**The last pass asks each cell left whose it is**:
 it finds the cell again, borrows the whole-cell rate for its SIB1 and gives it
 back. A `sib1` line under each `cell` has the band and operators, or one word
 for why not. The page's list has the tracking area and cell identity too, so
@@ -915,7 +950,8 @@ subcarrier offset of 23 or less points to it, and above that it says there is
 none here and sometimes where (`nr_mib_near()`, 38.213 section 13). Here 760.95
 MHz carries cell 930, which has none.
 
-**The 5G tab is the same scan**, stepped by `nr_scan_step()`, which both the
+**The 5G tab is the same scan**: `src/tech/nr_scan_session.{c,h}` says where each
+look is and lists what was in it, and `nr_scan_step()` moves it, which both the
 serve loop and the headless report call: it searches one look at most and never
 waits for samples inside a call. A recording served to a page goes round, so a
 scan of one ends after its length: asking again has to be of other samples. The
@@ -950,6 +986,42 @@ of 66 reads where added 62 do.
 Carrying the channel from one symbol to the next needs the tuned frequency
 (`centre_hz`), because a 5G cell restarts its carrier's phase at every symbol.
 With it 15 MHz out, 13 of 73 blocks read alone where 57 do.
+
+And WiFi, which needs 20 MS/s, so the B210:
+
+```sh
+./sdrprobe headless --wifi-scan 2.4                   # channels 1 to 13, ~10 s
+./sdrprobe headless --wifi-scan 5                     # 36 to 140, 19 of them, ~19 s
+./sdrprobe headless --technology wifi --decode --frequency 2437M --duration 20
+./sdrprobe headless --technology wifi --decode --once --file testfiles/wifi_ch11.bin \
+    --frequency 2462M
+```
+
+One `network` line for each access point, then counts of devices, frames and
+how the channel was used. **No name and no address unless `--wifi-names` asks**
+(ADR-0033): with it they are other people's, so never commit or paste that, nor
+a picture of the WiFi tab over a live channel. They are never in the debug log.
+
+**The band is the one of the channel listened to**, and Scan walks that band
+alone. At 5 GHz 802.11b is not looked for, and most data is wider than the
+20 MHz heard, so more of it is logged as header not read.
+
+`src/tech/wifi_stream.c` finds frames in the samples, `wifi_ofdm.c` and
+`wifi_dsss.c` read them, and `wifi_frame.c` says what they hold. A frame is
+believed when its 32-bit check passes. 802.11n, ac and ax are named and timed
+and not read. `wifi_session.c` keeps the networks, the devices and the last 500
+frames, **each cut where the program stops reading it**, which for a data frame
+is its header, so no contents are ever in memory to leak.
+
+Its samples come from the ring by position and not from the block slot
+(`src/runtime/wifi_listen.c`), since a block is 6.55 ms at this rate and one
+missed would cut a frame. More than 0.25 s behind, it goes to the newest and
+**counts what it passed by**, which the tab and the report say: that time is
+not quiet air. One thread is enough here, at about half of a core on a
+busy channel; a channel full of frames at 54 Mb/s would take three.
+
+`make probe-wifi` walks a recording stage by stage, and `make screens
+NAMES="wifi wifi-charts"` photographs the tab over `scripts/wifi_planted.mjs`.
 
 Reading a band survey without a browser — the only way an agent can see what
 the survey found, since a sweep is otherwise reached by clicking:
@@ -1518,7 +1590,11 @@ Tabs are presentation only, not the boundary (ADR-0010, ADR-0021).
   the ticket says why — it latches one cell for a view at 68.3 ms a block,
   where this pays for a multi-cell search and up to three broadcast attempts
   per identity, so sharing would need a mode flag and would put the
-  multi-cell cost in the interactive path.
+  multi-cell cost in the interactive path. **What one cell measures to is
+  shared**, in `src/tech/lte_measure.{c,h}`: the level, antennas, channel and
+  run statistics. Until 0.95.8 this walk took the plain reference power where
+  another cell sends its references on the same elements, and read up to 3.2 dB
+  from the view. It allows for that only once it has read the other cell itself.
 - `src/lte_mib.{c,h}` — one layer further, Decoder side: 480 soft bits →
   descramble (four offsets, since one transmission does not say which quarter
   of the 40 ms period it is) → rate dematch → tail-biting rate-1/3 Viterbi →
@@ -1686,6 +1762,10 @@ Tabs are presentation only, not the boundary (ADR-0010, ADR-0021).
   those get the quarter second — eleven seconds against sixty. That asymmetry
   is what makes FM the cheap band to scan and does not hold for the cellular
   ones.
+  `src/tech/fm_scan_session.{c,h}` is its sequence, shaped as the LTE scan's: it
+  says where it wants the receiver and is told whether it got there, and a
+  refusal ends it with a sentence. **It ends with its screen**: another view or a
+  calibration stops it, where it used to go on retuning under a calibration.
   The FM view decodes baseband in **fixed non-overlapping chunks** and
   accumulates the *bits*, not the baseband: one timing search and one axis
   cost work proportional to their span, so the span stays short, while radio
@@ -1757,8 +1837,10 @@ Two hard constraints on this layer:
   `scripts/embed_web.py` joins it into the binary at build time. The `web-view`
   skill has how to change it.
 - `src/model/*_view_model.h` is what a view shows, as plain data and sentences
-  included; `src/runtime/*_view_model.c` fills it; `src/server/viewer_link.c`
-  sends it. The page draws it and concludes nothing (ADR-0012).
+  included; `src/runtime/*_view_model.c` fills it; `src/server/viewer_message.c`
+  spells it and `viewer_link.c` sends it. The page draws it and concludes
+  nothing (ADR-0012). **A stream is one row in `viewer_stream.h`**, which says
+  its name, its pacing and its type.
 - A gesture on the page is a **Viewer command**, parsed in
   `src/server/viewer_command.c` and carried out in `viewer_session.c`, which
   reports what came of it.
@@ -1797,7 +1879,7 @@ fields. **`struct survey_view` is the
 one that has been split rather than merely moved**: what decides lives in
 `struct survey_session`. Each area has a `src/runtime/<area>_runtime.c`, with
 `runtime.h` declaring what they share; `src/app/app_main.c` opens the source and
-picks a loop, `viewer_session.c` or `headless_run.c`.
+picks a loop, `viewer_session.c` or, for a scripted run, `block_loop.c`.
 
 Be clear on what that split is and isn't: every area still reads one big
 `struct app`, so this is an organisation of the same coupling, not a set of
@@ -1882,7 +1964,8 @@ Its shape:
   after the browser has gone. A subscription
   decides what is *sent*, not what is computed; the Scope's own path runs on
   every block (`.scratch/web-visualization/issues/09-*`). Don't add a mode
-  flag; extend those enums (ADR-0008).
+  flag; extend those enums (ADR-0008). What a decode view does when shown, left
+  and up is its row in `src/runtime/decode_view.c`.
 
 `--survey-save` writes a scripted sweep to `surveys/` and folds it into the
 site's history, which is what the page's Save button does.
@@ -1989,12 +2072,30 @@ reading of the crystal; the median of the last minute against the correction is
 the health dot. It retunes nothing, so it is not opt-in, and while it answers
 the GSM re-check stays away.
 
+**The GPS tab is an overlay** (`src/runtime/gps_runtime.c`), as Settings is, and
+stops nothing: what was running goes on under it. It is there only for a
+receiver that has a GPS, so no capture shows it, and `scripts/gps_planted.mjs`
+puts made-up readings in the page for `check-web-layout` and
+`make screens NAMES=gps`. **The receiver position is in one stream,
+`gps_position`**, which a page is sent only while it shows it, and in no log,
+report or other message (ADR-0033): `check-viewer-message` looks for its digits
+in all of them. **A picture with the position shown is never committed.** Which
+second a pulse began comes from a sentence sent later, and one second out looks
+steady, so `gps_clock_offset()` refuses a sentence of a doubtful age.
+
 **Auto calibration finds its own reference.** `startup_session.{c,h}` is the
 machine, behind the Calibration tab's **Auto** button and `--calibrate auto`:
-it scans GSM 900 with `scan_plan.h`'s walk, takes `scan_select_bcch()`, and
+it scans GSM 900 with `gsm_scan_session`'s walk, takes `scan_select_bcch()`, and
 falls through to an LTE band scan when nothing carried a broadcast carrier. It
 is named for the form that used to ask, at startup, where the receiver was;
 the form went with the window (ADR-0024, ADR-0029).
+
+**The tab's Start is that machine too**, on the channel it names and with
+`keep_measuring` set, so it goes on past the lock until it is stopped, and after
+a correction is applied. **Every GSM walk is `src/tech/gsm_scan_session.{c,h}`**:
+Auto's, the tab's Scan and the GSM view's. A step the receiver refuses is passed
+over and counted. There were two of each until 0.94.4, and the page's was the
+one no check ran.
 
 **GSM leads, and not because it is more precise.** Both references pass
 through the same gate at the same tolerance, and the on-air pair above agree
@@ -2007,6 +2108,12 @@ The fall-through is on **"no BCCH"**, never "no power": `scan_choose()` sits
 beside `scan_select_bcch()` and falls back to the loudest channel, which for a
 band full of carriers that are not GSM hands the calibration one with no tone
 in it.
+
+**The band it falls to is the LTE tab's**, 20 unless another was picked. It was
+the lowest in reach, 28, which has no LTE here: 179 s and no cell, where band 20
+locks in 16. A refused tuning moves the GSM scan on and ends the LTE one with
+the reason. `startup_obey()` is the one place either loop tunes for it: while
+each did its own, a refusal's next step was thrown away and the search hung.
 
 **A tone that follows the receiver is not a signal.** The SCH gate proves a
 base station is transmitting on the channel; it does not prove the line the
@@ -2024,17 +2131,20 @@ to **272 Hz**, with 71 Hz between two recordings at one tuning. An earlier
 -1.8 ppm-per-MHz "trend" across three channels was an artefact of the sweep
 that found it -- `.scratch/startup-installation/issues/09-*` has both.
 
-**The tone's frequency is read in its own 100 kHz, and until 0.70.1 it was
-not.** `gsm_fcch_detect()` took a lag-1 angle over the whole 2 MHz, which is
-the power-weighted mean frequency of everything in it, so other signals pulled
-the answer by up to kilohertz and by a different amount at every tuning.
-`fcch_refine()` takes it again after mixing down and filtering. Measured with a
-B210 on 2026-12-27: ARFCN 9 went from about 500 Hz of scatter to 5, and moved
-600 Hz with the tuning before and at most 8 after. **It also withdraws a
-finding**: ticket 09 called ARFCN 63 a transmitter 12 ppm low, and the same
-recordings that read it -9.1 to -10.6 ppm read -1.36 refined, where ARFCN 9, ARFCN 23
-and LTE EARFCN 6300 read -1.35 to -1.36 too. The cell was never wrong. The
-high coherence (0.998) hid it: a third of a percent of stray power is enough.
+**The tone is found, judged and read in its own channel, and it was not.**
+`gsm_fcch_detect()` took a lag-1 angle over the whole 2 MHz, which is the
+power-weighted mean frequency of everything in it. Until 0.70.1 that was the
+answer, kilohertz out and by a different amount at every tuning; it is why
+ticket 09 called ARFCN 63 12 ppm low, which is withdrawn. Until 0.94.2 it still
+chose the *moment*: when traffic channels stronger than the tone averaged out
+near it, that passed for the tone, and ARFCN 9 read +71 ppm or nothing,
+depending on the traffic. **It "found" a tone on ARFCN 8, which has none, in up to 114
+of 123 blocks.** The channel is filtered out first now, and the confidence is how
+much of it is one line: over 0.96 at a tone here, mostly under 0.5 in traffic and noise,
+0.72 at most.
+It hears weaker tones than it did, so a GSM scan marks more
+channels, and with an RTL-SDR that can be a harmonic of its own
+(`.scratch/startup-installation/issues/10-*`).
 
 **Two references, or none.** A search asks the band what to calibrate
 against, so it owes a second opinion: after one channel locks the gate the
@@ -2042,8 +2152,7 @@ machine measures the next-best verified carrier and requires the two within
 `STARTUP_AGREE_PPM`. Disagreement is a **refusal** that applies nothing and
 reports both numbers -- `app.h` said so before it was built, and
 `.scratch/startup-installation/issues/08-*` is why it had to be. Three channels here gave **+71, +51 and +35 ppm** through the unfiltered estimate above, and *no single-channel
-statistic separates them*: the spreads overlap, the tone coherence is flat across a
-channel (see below), and the worst offender decodes 284 synchronisation bursts
+statistic separates them*: the spreads overlap, and the worst offender decodes 284 synchronisation bursts
 in 25 s. A caller that **names** the channel is not second-guessed --
 `--calibrate gsm --arfcn N` is an instruction, not a question.
 **Only the browser's Auto button asks for that second opinion.** Commit f7ba192
@@ -2053,12 +2162,11 @@ it on.
 
 `make probe-fcch` is what settled the shape of it: it sweeps `gsm_fcch_detect`
 across a channel with a narrow search at each step, where the shipping
-detector takes one winner over +/-50 kHz. **Amplitude is the discriminator and
-confidence is not** -- GMSK is constant-envelope and continuous-phase, so the
-coherence reads 0.96 to 0.997 at *every* position inside an occupied carrier
-and says nothing about where the tone is. By amplitude each channel shows one
-clean peak, so the detector is not preferring a wrong line; it was misreading
-the right one. **Pass `RATE_FCCH`**: an empty `make` variable
+detector takes one winner over +/-50 kHz. Each channel
+shows one clean peak, so the detector was not preferring a wrong line; it was
+misreading the right one. Since 0.94.2 only the tone itself is reported, where the
+confidence used to read 0.96 to 0.997 at *every* position in an occupied carrier.
+**Pass `RATE_FCCH`**: an empty `make` variable
 vanishes from the argument list rather than becoming an empty argument, so
 omitting it shifts every positional after it. And **`STEP_FCCH` and
 `HALF_FCCH` are separate knobs on purpose** -- they were one, so resolving a
@@ -2134,7 +2242,7 @@ seconds, and sums each screen up when it is left. It is what to read before
 guessing where a stall is. It also has
 `cal`, `startup`, `gsm-scan`, `lte-scan`, `config` and `installation`
 keywords, using **the same field names `--calibrate` prints** (`observed_ppm`,
-`sem_ppm`, `source`, and the five-word reason vocabulary), because two
+`sem_ppm`, `source`, and the reason vocabulary), because two
 vocabularies for one measurement is how a grep stops working at the seam. The
 `open` line carries the version; a second `installation` line carries the
 receiver, site, antenna and gain, and has to be second because the serial is
@@ -2143,7 +2251,27 @@ that "a retune that fails is exactly the one worth having a record of" while
 logging only the request -- the outcome is logged now, quoting
 `receiver_error`.
 
-- **Calibration lock** (`update_calibration_measurement`, `robust_center_spread`)
+- **A scripted run is a step and a report over `block_loop()`**
+  (`src/runtime/block_loop.h`), which takes the block, processes it and knows
+  when to stop. Do not write another loop. One rule for a receiver that fails, or
+  refuses a tuning the run cannot go on without: report what there is, say why
+  once on stderr, exit 1. Getting to the end and finding nothing is 0.
+
+- **Borrowing the receiver says when it may not be moved.** `receiver_borrow()`
+  takes a function that answers that, or NULL for an owner with nothing to cut
+  in two. The drift re-check asks every claim and has no list of scans, so a new
+  scan under a view's claim goes in that view's answer.
+  An owner that tunes with `receiver_tune_held()` or `receiver_walk()` can then
+  ask `receiver_moved()`.
+
+- **A walk moves the receiver with `receiver_walk()`**, which says when the
+  tuner arrived, and a settle is timed from that and not from before the move.
+  Every `now` is `monotonic_seconds()`, the serve loop's too; only what the page
+  is sent counts from the start of the session. The 5G scan is the one that tunes
+  with `receiver_tune_held()`: it wants an exact rate and has no settle, since it
+  drops what the ring held.
+
+- **Calibration lock** (`calibration_gate.h`, fed by `startup_session`)
   gates on a median/MAD-based standard error over a *source-homogeneous* residual
   buffer — mixing centroid and FCCH residuals is the bug the gate exists to
   prevent (ADR-0004). Do not soften the gate without reading it.
@@ -2205,6 +2333,10 @@ share the header -- which is exactly what makes it hard to notice.
 
 - C, `-Wall -W` clean, 4-space indent, 80-ish column wrap, `/* ... */` comments.
   Prefixes are namespaces: `sdr_dsp_`, `gsm_`, `adsb_`, `signal_`.
+- **A frequency is a `hertz`** (`src/core/hertz.h`), 64 bits, printed with
+  `PRIhertz` and made from a double with `hertz_of()`. In 32 it ends at 4295 MHz,
+  and past that it wraps and tunes somewhere else with no error. A sample rate
+  is a `uint32_t`. librtlsdr takes 32 bits, and its backend refuses more.
 - Functions return `0`/negative for success/failure and print to `stderr`;
   `struct app` is threaded through explicitly, no globals beyond the signal flag.
 - Signal conventions match dump1090 and are not free parameters: unsigned 8-bit
@@ -2308,7 +2440,10 @@ share the header -- which is exactly what makes it hard to notice.
   nothing, and two seconds names it only depending on where the segment cycle
   falls -- a separate two-second recording of the same station minutes earlier
   did not. The old capture was on the lucky side of that.
-  `gsm_arfcn_113.bin` is the only one whose cell is on air **at the site
+  `gsm_arfcn_9_beside_traffic.bin` is 1 s from the B210, 16-bit, at 936.4 MHz:
+  ARFCN 3, 5, 7, 9 and 11 must show a tone at 0 ppm, and 4, 6, 8 and 10, which are traffic
+  up to 15 dB stronger, none.
+  `gsm_arfcn_113.bin` is the only one of those three whose cell is on air **at the site
   these are worked on**. 69 and 73 were recorded elsewhere and their cells are
   not audible here, so they cannot be re-recorded from this desk — which is a
   fact about where the receiver is, not about the network. This file said they

@@ -1,4 +1,4 @@
-// The wire format's one reader (viewer_link.c is the only writer): binary
+// The wire format's one reader (viewer_message.c and viewer_link.c write it): binary
 // headers and JSON payloads decoded in one place, so a message type is a
 // named constant here instead of a literal repeated in every view that
 // dispatches on it. Before this file existed the comment in
@@ -58,6 +58,9 @@ const MSG_NR_SCATTER = 32;
 const NR_SERIES = { [MSG_NR_PSS]: 'nr_pss', [MSG_NR_SSS]: 'nr_sss',
                     [MSG_NR_CHANNEL]: 'nr_channel',
                     [MSG_NR_INDEX]: 'nr_index' };
+// The WiFi charts: a frame's constellation, and its channel.
+const MSG_WIFI_SCATTER = 33;
+const MSG_WIFI_CHANNEL = 34;
 const MAGNITUDE_FIGURES = 5;
 
 function gsmCloud(data, bins, which) {
@@ -247,6 +250,17 @@ function decodeMessage(ev, latestGeneration) {
       y: new Float32Array(ev.data, 20 + bins * 4, bins),
     };
   }
+  if (type === MSG_WIFI_CHANNEL) {
+    return { kind: 'wifi_channel', bytes: bytes,
+             data: new Float32Array(ev.data, 20, bins) };
+  }
+  if (type === MSG_WIFI_SCATTER) {
+    return {
+      kind: 'wifi_scatter', bytes: bytes,
+      x: new Float32Array(ev.data, 20, bins),
+      y: new Float32Array(ev.data, 20 + bins * 4, bins),
+    };
+  }
   // The two range-header types (VIEWER_RANGE_HEADER_BYTES): an array whose
   // frequencies are its own rather than the receiver's, so it carries the
   // range it spans -- wherever a sweep walked, or the FM multiplex's
@@ -260,8 +274,9 @@ function decodeMessage(ev, latestGeneration) {
     return {
       kind: kind,
       bytes: bytes,
-      lowerHz: view.getUint32(20, true), upperHz: view.getUint32(24, true),
-      power: new Float32Array(ev.data, 28, bins),
+      lowerHz: Number(view.getBigUint64(20, true)),
+      upperHz: Number(view.getBigUint64(28, true)),
+      power: new Float32Array(ev.data, 36, bins),
     };
   }
   return { kind: 'unknown', bytes: bytes };

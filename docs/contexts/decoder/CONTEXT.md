@@ -261,9 +261,14 @@ symbols with the interference between them cancelled.
 _Avoid_: MIMO decode, diversity combining, beamforming
 
 **Control format indicator**:
-The number, from one to three, of symbols at the start of a subframe that
-carry control rather than data, sent across the cell's whole width.
+The number, from one to three, that says how many symbols of a subframe its
+control region takes.
 _Avoid_: PCFICH value, control region size, header length
+
+**Control region**:
+The first symbols of an LTE subframe, across the cell's whole width, that carry
+downlink control information rather than data.
+_Avoid_: PDCCH, control channel, control resource set, header
 
 **Control resource set 0**:
 The 5G counterpart of the control region for system information: a run of
@@ -402,3 +407,59 @@ _Avoid_: Long frame, key press, payload
 The recognised 24-bit keepalive frame sent while a remote-control action is
 held, whose tag identifies the preceding SRD full frame it repeats.
 _Avoid_: Retransmission, duplicate full frame, short frame
+
+## WiFi frames
+
+**WiFi frame**:
+One transmission between WiFi stations: a preamble, a signal field, and a
+header with what it carries, ended by a frame check sequence.
+_Avoid_: Packet, sample block, burst
+
+**Frame header**:
+The opening fields of a WiFi frame: its kind, its addresses and its sequence
+number. It is never encrypted. What follows it is the frame's contents.
+_Avoid_: Preamble, signal field, metadata
+
+**Signal field**:
+The few bits ahead of a WiFi frame that give its rate and length. It can be read
+when the frame's own format cannot.
+_Avoid_: Frame header, beacon
+
+**Frame check sequence**:
+The parity at the end of a WiFi frame that says whether all of it was received
+as sent. A frame is believed only when it passes.
+_Avoid_: Message CRC, checksum, signal field parity
+
+**Unread frame**:
+A WiFi frame whose format was recognised and whose header was not read, because
+the decoder does not cover that format. One that fails its check is a failed
+frame instead.
+_Avoid_: Failed frame, encrypted frame, noise
+
+**Beacon**:
+The WiFi frame an access point repeats, about ten times a second, to describe
+its network to anyone.
+_Avoid_: Probe response, pilot, broadcast channel
+
+**Probe request**:
+The WiFi frame a device sends to ask which networks are near. It may name one it
+has joined before.
+_Avoid_: Beacon, diagnostic probe, connection attempt
+
+**Access point**:
+The station that runs a WiFi network on one channel, known by its address.
+_Avoid_: Router, cell, hotspot
+
+**WiFi network**:
+What an access point's beacon describes. Several access points may give one
+name, and each is a network of its own in a list.
+_Avoid_: Channel, cell, name alone
+
+**WiFi device**:
+A station that is not an access point, known by its device address.
+_Avoid_: Client, user, receiver
+
+**Device address**:
+The 48-bit address a WiFi frame gives for a station. It may be random and
+changed from time to time, so one address is not always one device.
+_Avoid_: ICAO address, IP address, identity

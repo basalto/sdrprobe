@@ -70,10 +70,24 @@ static int broadcast_decodes(const struct lte_chain_block *block,
                               mib, ports, NULL);
 }
 
+/* Whether a cell believed to be on the carrier sends its references where
+   this one does. An identity nobody has read does not count: the search invents
+   those. */
+static int shares_references(const struct lte_hold *hold, int pci) {
+    int i;
+
+    for (i = 0; i < hold->count; i++)
+        if (hold->cells[i].believed &&
+            lte_shares_references(pci, hold->cells[i].cell.pci))
+            return 1;
+    return 0;
+}
+
 int lte_chain_analyse(struct lte_chain_run *run,
                       const struct lte_chain_block *block,
                       struct lte_chain_result *out) {
     struct lte_hold_block held;
+    struct lte_samples samples;
     int found, c;
 
     if (!run || !block || !out || !block->i_samples || !block->q_samples ||
@@ -84,6 +98,11 @@ int lte_chain_analyse(struct lte_chain_run *run,
         return -1;
 
     run->blocks++;
+    samples.i = block->i_samples;
+    samples.q = block->q_samples;
+    samples.count = block->pair_count;
+    samples.rate = block->sample_rate_hz;
+    samples.full_scale = block->full_scale;
 
     /*
      * One search for the whole carrier. This used to run twice -- once for the
@@ -142,58 +161,20 @@ int lte_chain_analyse(struct lte_chain_run *run,
                                           &n->mib);
         else
             lte_hold_unread(&run->hold, n->cell.pci);
-        n->have_power = lte_reference_power(block->i_samples, block->q_samples,
-                                            block->pair_count,
-                                            block->sample_rate_hz,
-                                            block->full_scale, &n->cell,
-                                            &n->power);
+        n->have_power = lte_measure_power(&samples, NULL, &n->cell,
+                                          shares_references(&run->hold,
+                                                            n->cell.pci),
+                                          &n->power);
         lte_confirm_saw(&run->tally, n->cell.pci, n->mib_decoded);
     }
 
     /* The primary, into the run's statistics as well as onto the line:
        everything here moves, and a summary of what it did beats three hundred
        lines of what it was. */
-    lte_stats_for_cell(&run->stats, out->primary.pci);
-    lte_stat_add(&run->stats.frequency_khz,
-                 (float)(out->primary.frequency_offset_hz / 1e3));
-    lte_stat_add(&run->stats.pss, out->primary.pss_correlation);
-    lte_stat_add(&run->stats.sss, out->primary.sss_correlation);
-
-    out->have_shape = lte_channel_shape(block->i_samples, block->q_samples,
-                                        block->pair_count,
-                                        block->sample_rate_hz,
-                                        block->full_scale, &out->primary,
-                                        &out->shape);
-    if (out->have_shape) {
-        lte_stat_add(&run->stats.delay_ns, out->shape.delay_ns);
-        lte_stat_add(&run->stats.spread_ns, out->shape.delay_spread_ns);
-        lte_stat_add(&run->stats.drift_hz, out->shape.drift_hz);
-    }
-
-    out->have_ports = lte_port_coherence(block->i_samples, block->q_samples,
-                                         block->pair_count,
-                                         block->sample_rate_hz, &out->primary,
-                                         out->coherence);
-    if (out->have_ports) {
-        int p;
-        for (p = 0; p < LTE_PORT_COUNT; p++)
-            if (out->coherence[p] >= LTE_PORT_COHERENCE_PRESENT)
-                out->port_count++;
-        lte_stat_add(&run->stats.ports, (float)out->port_count);
-    }
-
-    /* dBFS and not dBm: there is no calibrated gain in front of this
-       receiver. RSRQ is the comparable one. */
-    out->have_power = lte_reference_power(block->i_samples, block->q_samples,
-                                          block->pair_count,
-                                          block->sample_rate_hz,
-                                          block->full_scale, &out->primary,
-                                          &out->power);
-    if (out->have_power) {
-        lte_stat_add(&run->stats.rsrp_dbfs, out->power.rsrp_dbfs);
-        lte_stat_add(&run->stats.rsrq_db, out->power.rsrq_db);
-        lte_stat_add(&run->stats.sinr_db, out->power.sinr_db);
-    }
+    lte_measure_cell(&samples, NULL, &out->primary,
+                     shares_references(&run->hold, out->primary.pci),
+                     &out->measured);
+    lte_measured_add(&run->stats, &out->primary, &out->measured);
 
     out->have_mib = broadcast_decodes(block, &out->primary, &out->mib,
                                       &out->mib_ports_combined);
