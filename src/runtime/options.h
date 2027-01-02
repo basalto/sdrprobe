@@ -4,6 +4,7 @@
 #include <stdint.h>
 
 #include "core/hertz.h"
+#include "runtime/screen.h"
 
 /*
  * Command-line options, and the text parsers behind them.
@@ -23,24 +24,6 @@
    strong nearby signals out of saturation, and the receiver snaps this to the
    nearest gain it supports rather than rejecting it. */
 #define DEFAULT_GAIN_TENTHS 300
-
-/* Which tab the browser opens on. */
-enum start_view {
-    START_VIEW_DEFAULT = 0,     /* the Scope */
-    START_VIEW_SCOPE,
-    START_VIEW_SURVEY,
-    START_VIEW_GSM,
-    START_VIEW_ADSB,
-    START_VIEW_LTE,
-    START_VIEW_NR,
-    START_VIEW_WIFI,
-    START_VIEW_FM,
-    START_VIEW_TETRA,
-    START_VIEW_SRD,
-    START_VIEW_CALIBRATION,
-    START_VIEW_SETTINGS,
-    START_VIEW_GPS
-};
 
 /*
  * Who is looking: a browser, or a script reading stdout. A command names this
@@ -144,7 +127,7 @@ struct options {
     int show_version;         /* print the version and exit */
     double record_seconds;    /* 0 = do not record at startup */
     double duration_seconds;  /* 0 = run until quit */
-    enum start_view view;
+    enum screen view;               /* the browser opens on; none, the Scope */
     /* What a recording is labelled in its sidecar. NULL means take it from
        --view, which `headless` refuses, so it says so here instead. */
     const char *technology;
@@ -299,7 +282,7 @@ int parse_numeric_gain(const char *text, int *tenths);
 /* A positive count of seconds, at most MAX_RUN_SECONDS. */
 int parse_seconds(const char *text, double *value);
 /* The name of a tab of the browser Viewer. */
-int parse_view(const char *text, enum start_view *view);
+int parse_view(const char *text, enum screen *view);
 /* A comma-separated GSM feature list -- filter, finecfo, trellis -- or "none".
    Returns the GSM_OPT_* bitmask; the caller supplies the flag values so this
    file stays free of the DSP headers. */

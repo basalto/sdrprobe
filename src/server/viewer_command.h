@@ -5,6 +5,7 @@
 #include <stdint.h>
 
 #include "core/hertz.h"
+#include "runtime/screen.h"
 
 /*
  * The one thing read from a Viewer besides a subscription (ticket 06):
@@ -227,39 +228,11 @@ enum viewer_setting {
     VIEWER_SETTING_DRIFT
 };
 
-/*
- * The screens `view <name>` can ask for -- `view` names the screen, which is
- * the whole of what a command is for.
- *
- * A screen name is a name for a *destination*, not for a member of `enum
- * active_tab`: a decode view is the Decode tab with that view chosen.
- */
-enum viewer_screen {
-    VIEWER_SCREEN_SCOPE = 0,
-    VIEWER_SCREEN_SURVEY,
-    VIEWER_SCREEN_FM,
-    VIEWER_SCREEN_GSM,
-    VIEWER_SCREEN_ADSB,
-    VIEWER_SCREEN_TETRA,
-    VIEWER_SCREEN_SRD,
-    VIEWER_SCREEN_LTE,
-    VIEWER_SCREEN_NR,
-    VIEWER_SCREEN_WIFI,
-    /* The two overlays. They are screens here for the same reason
-       `receiver_state.screen` names them: each is a full-screen modal, so
-       "which screen is up" is the overlay, not the tab underneath
-       (`web-visualization/17`). */
-    VIEWER_SCREEN_SETTINGS,
-    VIEWER_SCREEN_CALIBRATION,
-    /* And one that stops nothing and needs a receiver with a GPS. */
-    VIEWER_SCREEN_GPS
-};
-
 struct viewer_command {
     enum viewer_command_type type;
     enum viewer_action action; /* VIEWER_COMMAND_ACTION */
     hertz hz;               /* VIEWER_COMMAND_TUNE, and an action's */
-    enum viewer_screen screen; /* VIEWER_COMMAND_VIEW */
+    enum screen screen; /* VIEWER_COMMAND_VIEW */
     enum viewer_setting setting; /* VIEWER_COMMAND_SET */
     enum viewer_calibrate reference; /* VIEWER_COMMAND_CALIBRATE */
     enum viewer_scan scan;       /* VIEWER_COMMAND_SCAN */
@@ -318,9 +291,6 @@ struct viewer_command {
  */
 int viewer_command_parse(const char *line, size_t len, struct viewer_command *out,
                          char *error, size_t error_cap);
-
-/* The word `view` takes for a screen. */
-const char *viewer_screen_name(enum viewer_screen screen);
 
 /*
  * Whether a command may move the receiver, or change which screen holds it.

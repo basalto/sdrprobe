@@ -128,17 +128,12 @@ struct receiver_view_model {
     float waterfall_top_dbfs;
 };
 
-/* What a decode view is called, on the link and on the command line, and the
-   view of that name. NULL and -1 when there is none. */
-const char *decode_kind_name(int kind);
-int decode_kind_named(const char *name);
-
 /*
  * Tab plus decode kind as the one name above. Exposed so a check can walk
  * every screen without building a receiver or a `struct app`.
  *
- * `tab` is `enum active_tab` (screen.h) and `decode` is `enum decode_kind`
- * (app.h), as ints -- the way `struct app` holds them. Neither travels; the
+ * `tab` is `enum active_tab` and `decode` is `enum decode_kind` (screen.h), as
+ * ints -- the way `struct app` holds them. Neither travels; the
  * name they collapse to is what does.
  */
 void receiver_screen_name(char *out, size_t size, int tab, int decode,

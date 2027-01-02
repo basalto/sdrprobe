@@ -10,7 +10,6 @@
 #include <string.h>
 
 #include "core/hertz.h"
-#include "model/receiver_view_model.h"
 #include "runtime/app.h"
 #include "runtime/runtime.h"
 
@@ -373,18 +372,6 @@ int decode_wifi_save(struct app *app, char *error, size_t cap) {
     if (!view_is_up(app, DECODE_WIFI, "WiFi", error, cap))
         return -1;
     return wifi_save_log(app, error, cap);
-}
-
-void decode_scan_stop(struct app *app) {
-    fm_scan_stop(app);
-    scan_stop(app);
-    nr_view_stop(app);
-    wifi_view_stop(app);
-    if (app->bandscan.walk.running) {
-        gsm_scan_stop(app);
-        /* The scan forgot the channel it interrupted. */
-        gsm_back_to_scan(app);
-    }
 }
 
 int decode_record(struct app *app, enum decode_kind kind, double seconds,

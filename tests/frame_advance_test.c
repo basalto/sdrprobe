@@ -147,6 +147,16 @@ size_t update_wifi(struct app *app) {
     return 0;
 }
 
+/* Ending a walk and the pace are asked about where the walks are real
+   (`check-scripted-runs`). */
+void gsm_scan_stop(struct app *app) { (void)app; }
+void gsm_back_to_scan(struct app *app) { (void)app; }
+void scan_stop(struct app *app) { (void)app; }
+int lte_sib1_give_back(struct app *app) { (void)app; return 0; }
+void nr_view_stop(struct app *app) { (void)app; }
+void wifi_view_stop(struct app *app) { (void)app; }
+int wifi_listening(const struct app *app) { (void)app; return 0; }
+
 /* Which view was entered last, and which was left. */
 static char entered[8], left[8];
 

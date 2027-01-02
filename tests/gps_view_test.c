@@ -175,14 +175,10 @@ static double clock_now;
 double monotonic_seconds(void) { return clock_now; }
 
 /* The drift check's part, which has a suite of its own. */
-static double crystal_said;
-void update_pulse_drift(struct app *a, double now) {
-    (void)now;
-    a->cal.pulse_fresh = a->clock.last.gps_fix && crystal_said != 0.0;
-    if (a->cal.pulse_fresh)
-        a->cal.pulse_crystal_ppm[a->cal.pulse_count++ % PULSE_DRIFT_RECENT] =
-            crystal_said;
-}
+void update_pulse_drift(struct app *a, double now) { (void)a; (void)now; }
+
+/* How far out the crystal is, which the device's clock runs off. */
+static double crystal_is;
 
 static struct device_clock *gps(void) {
     return &fake_backend_state()->clock;
@@ -191,7 +187,7 @@ static struct device_clock *gps(void) {
 static void begin(void) {
     memset(&app, 0, sizeof(app));
     clock_now = 1000.0;
-    crystal_said = -3.64;
+    crystal_is = -3.64;
     app.source.backend = fake_backend();
     app.source.backend->open(&app.source, 0, &app.device);
     app.applied.ppm = -3.64;
@@ -203,9 +199,11 @@ static void begin(void) {
 
 static void look(int times) {
     while (times-- > 0) {
+        long long ran = 5 * SECOND_NS + llround(5000.0 * crystal_is);
+
         clock_now += 5.0;
-        gps()->pulse_at += 5 * SECOND_NS;
-        gps()->now_at += 5 * SECOND_NS;
+        gps()->pulse_at += ran;
+        gps()->now_at += ran;
         gps()->now_wall += 5 * SECOND_NS;
         gps()->gps_utc += 5 * SECOND_NS;
         gps()->gps_utc_wall += 5 * SECOND_NS;
@@ -276,6 +274,44 @@ static void test_the_first_look_has_no_pulse_yet(void) {
     check_int("and only its own look is drawn", view.points[0].have_clock, 0);
 }
 
+/* The dot and the tab are told of the crystal by one function. */
+static void test_what_the_pulse_is_good_for(void) {
+    double ppm = 0.0;
+
+    begin();
+    look(1);
+    check_true("one look: not yet", !receiver_clock_believed(&app.clock) &&
+                                        !receiver_clock_timed(&app.clock));
+    look(1);
+    check_true("two: it is timed", receiver_clock_believed(&app.clock) &&
+                                       receiver_clock_timed(&app.clock));
+    check_int("with too little to say of the crystal",
+              receiver_clock_crystal(&app.clock, &ppm), 0);
+    look(2);
+    check_int("until there are three", receiver_clock_crystal(&app.clock, &ppm),
+              3);
+    check_close("which say", ppm, -3.64, 1e-3);
+    look(30);
+    check_int("a minute of them at most",
+              receiver_clock_crystal(&app.clock, &ppm), 12);
+
+    gps()->gps_fix = 0;
+    look(1);
+    check_int("without a fix a pulse still comes", app.clock.pulse,
+              RECEIVER_PULSE_ARRIVING);
+    check_true("and is good for nothing",
+               !receiver_clock_believed(&app.clock) &&
+                   !receiver_clock_timed(&app.clock) &&
+                   !receiver_clock_crystal(&app.clock, &ppm));
+    build();
+    check_int("nor is it called good", row_of("Pulse")->tone, GPS_TONE_PLAIN);
+    gps()->gps_fix = 1;
+    look(1);
+    check_true("with one again it begins a second",
+               receiver_clock_believed(&app.clock));
+    check_true("and is timed from the next", !receiver_clock_timed(&app.clock));
+}
+
 static void test_no_fix(void) {
     begin();
     gps()->gps_fix = 0;
@@ -341,9 +377,9 @@ static void test_a_whole_day(void) {
 
     begin();
     look(1000);
-    crystal_said = 9.0;
+    crystal_is = 9.0;
     look(1);
-    crystal_said = -3.64;
+    crystal_is = -3.64;
     gps()->gps_fix = 0;
     look(1);
     gps()->gps_fix = 1;
@@ -414,6 +450,7 @@ int main(void) {
     test_the_computers_clock();
     test_a_fix();
     test_the_first_look_has_no_pulse_yet();
+    test_what_the_pulse_is_good_for();
     test_no_fix();
     test_a_fix_lost_and_regained();
     test_a_whole_day();

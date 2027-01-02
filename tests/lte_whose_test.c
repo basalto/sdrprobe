@@ -167,6 +167,17 @@ int lte_bands_reachable(double lower_hz, double upper_hz, int *out, int max) {
     return 1;
 }
 
+const struct lte_band *lte_band_for_earfcn(unsigned int earfcn) {
+    (void)earfcn;
+    return NULL;
+}
+
+int nr_view_bands(const struct app *a, int out[NR_BANDS_MAX]) {
+    (void)a;
+    (void)out;
+    return 0;
+}
+
 const struct lte_band *lte_band_for_number(int number) {
     return number == 20 ? &BAND : NULL;
 }

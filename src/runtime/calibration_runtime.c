@@ -10,6 +10,7 @@
 #include "core/hertz.h"
 #include "runtime/app.h"
 #include "runtime/debug_log.h"
+#include "runtime/decode_view.h"
 #include "runtime/runtime.h"
 
 /* The scan picks a channel and calibration measures it, so selecting one fills
@@ -138,10 +139,7 @@ int close_overlays(struct app *app) {
 }
 
 void open_calibration(struct app *app) {
-    lte_sib1_give_back(app);
-    nr_view_stop(app);
-    wifi_view_stop(app);
-    leave_fm(app);
+    decode_view_interrupt_walks(app);
     app->cal.open = 1;
     app->cal.running = 0;
     app->cal.technology = 0;
@@ -152,7 +150,6 @@ void open_calibration(struct app *app) {
     app->cal.expected_hz = 0;
     calibration_tracker_init(&app->cal.track);
     app->cal.reference_quality = 0.0f;
-    gsm_scan_stop(app);
     app->cal.measured_hz = 0.0;
     app->cal.offset_hz = 0.0;
     app->cal.suggested_ppm = app->applied.ppm;

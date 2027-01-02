@@ -7,8 +7,7 @@
 #include <time.h>
 
 #include "model/gps_view_model.h"
-#include "runtime/app.h"            /* DRIFT_MAX_PPM, PULSE_DRIFT_* */
-#include "runtime/calibration_gate.h"
+#include "runtime/app.h"            /* DRIFT_MAX_PPM */
 #include "runtime/gps_history.h"
 #include "runtime/receiver_clock.h"
 
@@ -63,34 +62,12 @@ static double lasted(const struct gps_history *h, double now) {
     return now > since ? now - since : 0.0;
 }
 
-/* The crystal's error over the last minute, as the drift check reads it. -1
-   with too few pulses to say. */
-static int crystal_now(const struct gps_history *h, double now,
-                       double *crystal_ppm) {
-    double recent[PULSE_DRIFT_RECENT], spread;
-    long long i, first = h->count - gps_history_held(h);
-    int n = 0;
-
-    for (i = h->count - 1; i >= first && n < PULSE_DRIFT_RECENT; i--) {
-        const struct gps_look *look = gps_history_look(h, i);
-
-        /* What came before a gap is from before it. */
-        if (now - look->at > RECENT_SECONDS || !look->fix)
-            break;
-        if (look->crystal)
-            recent[n++] = (double)look->crystal_ppm;
-    }
-    if (n < PULSE_DRIFT_MIN_READINGS)
-        return -1;
-    robust_center_spread(recent, n, crystal_ppm, &spread);
-    return 0;
-}
-
-static void crystal_rows(const struct gps_history *h, double applied_ppm,
-                         double now, int fix, struct gps_view_model *out) {
+static void crystal_rows(const struct receiver_clock *clock,
+                         double applied_ppm, int fix,
+                         struct gps_view_model *out) {
     double crystal, off;
 
-    if (crystal_now(h, now, &crystal) < 0) {
+    if (!receiver_clock_crystal(clock, &crystal)) {
         row(out, "Crystal", GPS_TONE_NONE, "%s",
             fix ? "timing the pulse" : "needs a fix");
         row(out, "Correction in force", GPS_TONE_PLAIN, "%+g ppm", applied_ppm);
@@ -168,12 +145,12 @@ static void readings(const struct receiver_clock *clock,
     row(out, "UTC", utc[0] ? GPS_TONE_PLAIN : GPS_TONE_NONE, "%s",
         utc[0] ? utc : fix ? "--" : "needs a fix");
     if (clock->pulse == RECEIVER_PULSE_ARRIVING)
-        row(out, "Pulse", GPS_TONE_GOOD, "arriving");
+        row(out, "Pulse", fix ? GPS_TONE_GOOD : GPS_TONE_PLAIN, "arriving");
     else if (clock->pulse == RECEIVER_PULSE_ABSENT)
         row(out, "Pulse", GPS_TONE_BAD, "none");
     else
         row(out, "Pulse", GPS_TONE_NONE, "--");
-    crystal_rows(h, applied_ppm, now, fix, out);
+    crystal_rows(clock, applied_ppm, fix, out);
     computer_row(h, now, fix, out);
     if (c->gps_answered && !fix)
         snprintf(out->advice, sizeof(out->advice),

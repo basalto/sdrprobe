@@ -131,13 +131,13 @@ static void test_gain_and_numbers(void) {
 }
 
 static void test_named_values(void) {
-    enum start_view view;
+    enum screen view;
     int mask;
     int on;
 
-    expect(parse_view("survey", &view) >= 0 && view == START_VIEW_SURVEY,
+    expect(parse_view("survey", &view) >= 0 && view == SCREEN_SURVEY,
            "--view survey did not parse");
-    expect(parse_view("waterfall", &view) >= 0 && view == START_VIEW_SCOPE,
+    expect(parse_view("waterfall", &view) >= 0 && view == SCREEN_SCOPE,
            "--view waterfall did not parse");
     expect(parse_view("nope", &view) != 0, "an unknown view name parsed");
 
@@ -426,7 +426,7 @@ static void test_implications(void) {
     if (parse_line("--survey-range 88M:108M", &options) < 0) {
         fail("--survey-range was rejected");
     } else {
-        expect(options.view == START_VIEW_SURVEY,
+        expect(options.view == SCREEN_SURVEY,
                "--survey-range did not open the survey view");
         expect(options.survey_from_hz == 88000000U &&
                    options.survey_to_hz == 108000000U,
@@ -659,8 +659,8 @@ static void test_every_screen_is_reachable(void) {
         "calibration", "settings", "gps"
     };
     enum { COUNT = sizeof(screens) / sizeof(screens[0]) };
-    enum start_view seen[COUNT];
-    enum start_view view;
+    enum screen seen[COUNT];
+    enum screen view;
     struct options options;
     char line[64];
     int i, j;
@@ -669,7 +669,7 @@ static void test_every_screen_is_reachable(void) {
         snprintf(line, sizeof(line), "web --view %s", screens[i]);
         check_msg(parse_line(line, &options) == 0, "%s is refused\n", line);
         seen[i] = options.view;
-        check_msg(seen[i] != START_VIEW_DEFAULT,
+        check_msg(seen[i] != SCREEN_NONE,
                   "--view %s parses to the default\n", screens[i]);
         for (j = 0; j < i; j++)
             check_msg(seen[i] != seen[j],
@@ -677,9 +677,9 @@ static void test_every_screen_is_reachable(void) {
                       screens[i], screens[j]);
     }
     check_int("spectrum", parse_view("spectrum", &view), 0);
-    check_int("is the Scope", (int)view, (int)START_VIEW_SCOPE);
+    check_int("is the Scope", (int)view, (int)SCREEN_SCOPE);
     check_int("waterfall", parse_view("waterfall", &view), 0);
-    check_int("is the Scope", (int)view, (int)START_VIEW_SCOPE);
+    check_int("is the Scope", (int)view, (int)SCREEN_SCOPE);
     check_true("and a screen that does not exist is refused",
                parse_view("nonsense", &view) < 0);
 }
@@ -1015,7 +1015,7 @@ static void test_the_command_word(void) {
 
     check_int("and a tab to open on",
               parse_options(4, (char **)serve_view, &options), 0);
-    check_int("which it remembers", (int)options.view, (int)START_VIEW_LTE);
+    check_int("which it remembers", (int)options.view, (int)SCREEN_LTE);
 
     /* Serving is its own run, like the calibration and the survey already
        are of each other. */

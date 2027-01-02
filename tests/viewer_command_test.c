@@ -180,7 +180,7 @@ static void test_a_valid_view_scope_line(void) {
     check_int("view scope is accepted",
              viewer_command_parse("view scope", 10, &cmd, NULL, 0), 0);
     check_int("its type is VIEW", cmd.type, VIEWER_COMMAND_VIEW);
-    check_int("naming the Scope", cmd.screen, VIEWER_SCREEN_SCOPE);
+    check_int("naming the Scope", cmd.screen, SCREEN_SCOPE);
 }
 
 static void test_a_valid_view_survey_line(void) {
@@ -189,7 +189,7 @@ static void test_a_valid_view_survey_line(void) {
     check_int("view survey is accepted",
              viewer_command_parse("view survey", 11, &cmd, NULL, 0), 0);
     check_int("its type is VIEW", cmd.type, VIEWER_COMMAND_VIEW);
-    check_int("naming the Survey", cmd.screen, VIEWER_SCREEN_SURVEY);
+    check_int("naming the Survey", cmd.screen, SCREEN_SURVEY);
 }
 
 /*
@@ -205,7 +205,7 @@ static void test_a_valid_view_fm_line(void) {
     check_int("view fm is accepted",
              viewer_command_parse("view fm", 7, &cmd, NULL, 0), 0);
     check_int("its type is VIEW", cmd.type, VIEWER_COMMAND_VIEW);
-    check_int("naming FM", cmd.screen, VIEWER_SCREEN_FM);
+    check_int("naming FM", cmd.screen, SCREEN_FM);
 }
 
 /*
@@ -235,11 +235,11 @@ static void test_view_tolerates_the_same_whitespace_tune_does(void) {
 
     check_int("leading whitespace before the command word",
              viewer_command_parse(leading, strlen(leading), &cmd, NULL, 0), 0);
-    check_int("still reads Survey", cmd.screen, VIEWER_SCREEN_SURVEY);
+    check_int("still reads Survey", cmd.screen, SCREEN_SURVEY);
     check_int("trailing whitespace after the screen name",
              viewer_command_parse(trailing, strlen(trailing), &cmd, NULL, 0),
              0);
-    check_int("still reads Survey", cmd.screen, VIEWER_SCREEN_SURVEY);
+    check_int("still reads Survey", cmd.screen, SCREEN_SURVEY);
 }
 
 static void test_view_with_no_screen_is_refused(void) {
@@ -442,9 +442,9 @@ static void test_the_overlays_are_screens(void) {
     char error[64];
 
     check_int("settings", parse("view settings", &cmd, error), 0);
-    check_int("is a screen", cmd.screen, VIEWER_SCREEN_SETTINGS);
+    check_int("is a screen", cmd.screen, SCREEN_SETTINGS);
     check_int("calibration", parse("view calibration", &cmd, error), 0);
-    check_int("too", cmd.screen, VIEWER_SCREEN_CALIBRATION);
+    check_int("too", cmd.screen, SCREEN_CALIBRATION);
 }
 
 /*

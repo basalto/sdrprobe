@@ -9,22 +9,13 @@
 
 #include "server/browser.h"
 #include "server/loop_watch.h"
-#include "model/fm_view_model.h"
-#include "model/adsb_view_model.h"
-#include "model/gsm_view_model.h"
-#include "model/lte_view_model.h"
-#include "model/calibration_view_model.h"
-#include "model/settings_view_model.h"
-#include "model/srd_view_model.h"
-#include "model/tetra_view_model.h"
+#include "runtime/decode_view.h"
 #include "runtime/frame_advance.h"
-#include "server/process_cpu.h"
 #include "model/receiver_view_model.h"
 #include "runtime/debug_log.h"
-#include "model/scope_view_model.h"
-#include "model/survey_view_model.h"
 #include "runtime/runtime.h"
 #include "server/viewer_link.h"
+#include "server/viewer_models.h"
 
 /* How often the link is serviced between blocks. Short enough that a
    65.5 ms block is never delayed by more than a fraction of its own
@@ -201,9 +192,9 @@ static int viewer_session_handle_command(void *ctx, const struct viewer_command 
              * the rest of the session. Before the switch, so a borrowed
              * receiver is given back before the next view takes it.
              */
-            if (cmd->screen != VIEWER_SCREEN_SETTINGS &&
-                cmd->screen != VIEWER_SCREEN_GPS &&
-                cmd->screen != VIEWER_SCREEN_CALIBRATION &&
+            if (cmd->screen != SCREEN_SETTINGS &&
+                cmd->screen != SCREEN_GPS &&
+                cmd->screen != SCREEN_CALIBRATION &&
                 close_overlays(app) < 0) {
                 snprintf(error, error_cap, "%s",
                          app->receiver_error[0]
@@ -212,11 +203,11 @@ static int viewer_session_handle_command(void *ctx, const struct viewer_command 
                                "back");
                 return -1;
             }
-            kind = decode_kind_named(viewer_screen_name(cmd->screen));
+            kind = screen_decode(cmd->screen);
             if (kind >= 0)
                 show_decode(app, kind, now);
             else switch (cmd->screen) {
-            case VIEWER_SCREEN_SURVEY:
+            case SCREEN_SURVEY:
                 set_tab(app, TAB_SURVEY, now);
                 break;
             /*
@@ -225,10 +216,10 @@ static int viewer_session_handle_command(void *ctx, const struct viewer_command 
              * (ADR-0008). `receiver_state.screen` then reports the overlay
              * rather than the tab underneath, so a browser follows.
              */
-            case VIEWER_SCREEN_SETTINGS:
+            case SCREEN_SETTINGS:
                 open_settings(app);
                 break;
-            case VIEWER_SCREEN_CALIBRATION:
+            case SCREEN_CALIBRATION:
                 /* Settings opens over calibration, so coming back is closing
                    it: opening again would throw away the run underneath. */
                 app->set.open = 0;
@@ -236,13 +227,13 @@ static int viewer_session_handle_command(void *ctx, const struct viewer_command 
                 if (!app->cal.open)
                     open_calibration(app);
                 break;
-            case VIEWER_SCREEN_GPS:
+            case SCREEN_GPS:
                 if (open_gps(app) < 0) {
                     snprintf(error, error_cap, "this receiver has no GPS");
                     return -1;
                 }
                 break;
-            case VIEWER_SCREEN_SCOPE:
+            case SCREEN_SCOPE:
             default:
                 set_tab(app, TAB_SCOPE, now);
                 break;
@@ -363,7 +354,7 @@ static int viewer_session_handle_command(void *ctx, const struct viewer_command 
         if (cmd->scan == VIEWER_SCAN_STOP) {
             /* The Stop button names no technology, so stop whichever walk is
                running; stopping an idle one is a no-op. */
-            decode_scan_stop(app);
+            decode_view_stop_walks(app);
             return 0;
         }
         if (cmd->scan == VIEWER_SCAN_GSM)
@@ -432,38 +423,20 @@ static const char *environment(const char *name) {
    nothing can only say that it lost the connection. Tried for a fifth of a
    second, because a socket may be holding an older message. */
 static void say_it_failed(struct viewer_link *link,
-                          struct receiver_view_model *rvm, const char *why) {
+                          const struct receiver_view_model *last,
+                          const char *why) {
+    struct receiver_view_model rvm = *last;
     struct viewer_models models;
     int i;
 
     memset(&models, 0, sizeof(models));
-    models.receiver = rvm;
-    snprintf(rvm->failure, sizeof(rvm->failure), "%s", why);
+    models.receiver = &rvm;
+    snprintf(rvm.failure, sizeof(rvm.failure), "%s", why);
     for (i = 0; i < 10; i++) {
         models.now_ms = (uint64_t)(monotonic_seconds() * 1000.0);
         viewer_link_publish(link, VIEWER_STREAM_RECEIVER_STATE, &models);
         viewer_link_poll(link, 20);
     }
-}
-
-static enum viewer_screen screen_of_view(enum start_view view) {
-    switch (view) {
-    case START_VIEW_SURVEY:      return VIEWER_SCREEN_SURVEY;
-    case START_VIEW_FM:          return VIEWER_SCREEN_FM;
-    case START_VIEW_GSM:         return VIEWER_SCREEN_GSM;
-    case START_VIEW_ADSB:        return VIEWER_SCREEN_ADSB;
-    case START_VIEW_TETRA:       return VIEWER_SCREEN_TETRA;
-    case START_VIEW_SRD:         return VIEWER_SCREEN_SRD;
-    case START_VIEW_LTE:         return VIEWER_SCREEN_LTE;
-    case START_VIEW_NR:          return VIEWER_SCREEN_NR;
-    case START_VIEW_WIFI:        return VIEWER_SCREEN_WIFI;
-    case START_VIEW_SETTINGS:    return VIEWER_SCREEN_SETTINGS;
-    case START_VIEW_CALIBRATION: return VIEWER_SCREEN_CALIBRATION;
-    case START_VIEW_GPS:         return VIEWER_SCREEN_GPS;
-    case START_VIEW_SCOPE:
-    case START_VIEW_DEFAULT:     break;
-    }
-    return VIEWER_SCREEN_SCOPE;
 }
 
 /* One pass of the loop, into the debug log when there is anything to say. */
@@ -482,6 +455,20 @@ static void watch_the_loop(struct loop_watch *watch, const struct app *app,
         debug_log_write("loop", "%s", line);
 }
 
+/* Taken once: on a screen that is not decoding FM, the last block's sound would
+   otherwise be sent over and over. A scan stops on every carrier for a moment
+   and is not listening. */
+static void send_fm_sound(struct app *app, struct viewer_link *link,
+                          const struct viewer_models *models) {
+    if (app->fm.block_audio_frames > 0 &&
+        !fm_scan_session_running(&app->fm.scan))
+        viewer_link_publish_fm_sound(link, app->fm.block_audio,
+                                     app->fm.block_audio_frames,
+                                     fm_audio_rate(&app->fm.audio),
+                                     models->tuning_generation, models->now_ms);
+    app->fm.block_audio_frames = 0;
+}
+
 int viewer_session_run(struct app *app) {
     /* struct viewer_link is ~12 MB (VIEWER_LINK_MAX_CLIENTS clients, each
        carrying a slot per stream sized to the largest message this link
@@ -494,49 +481,10 @@ int viewer_session_run(struct app *app) {
                                            : VIEWER_SESSION_DEFAULT_PORT;
     int retuned = 0;
     struct loop_watch watch;
-    struct process_cpu_sample cpu_previous;
     struct viewer_schedule schedule;
-    /* What the messages are made of. A chart is paced on time and goes out on
-       passes with no block, so these outlive the pass that filled them, and
-       zeroed they have nothing to say. Static for their size; there is one
-       session. */
-    static struct scope_charts scope_charts;
-    static struct survey_view_model survey_svm;
-    static struct survey_detail_view survey_detail;
-    static struct fm_view_model fm_svm;
-    static struct gsm_view_model gsm_svm;
-    static struct adsb_view_model adsb_svm;
-    static struct tetra_view_model tetra_svm;
-    static struct srd_view_model srd_svm;
-    static struct lte_view_model lte_svm;
-    static struct nr_view_model nr_svm;
-    static struct wifi_view_model wifi_svm;
-    static struct wifi_log_view wifi_log;
-    static struct settings_view_model settings_svm;
-    static struct calibration_view_model cal_svm;
-    static struct gps_view_model gps_svm;
-    static struct gps_position_view gps_position;
-    struct viewer_models models;
+    struct viewer_models *models = viewer_models_begin(started);
 
-    memset(&models, 0, sizeof(models));
-    models.charts = &scope_charts;
-    models.survey = &survey_svm;
-    models.survey_detail = &survey_detail;
-    models.fm = &fm_svm;
-    models.gsm = &gsm_svm;
-    models.adsb = &adsb_svm;
-    models.tetra = &tetra_svm;
-    models.srd = &srd_svm;
-    models.lte = &lte_svm;
-    models.nr = &nr_svm;
-    models.wifi = &wifi_svm;
-    models.wifi_log = &wifi_log;
-    models.settings = &settings_svm;
-    models.calibration = &cal_svm;
-    models.gps = &gps_svm;
-    models.gps_position = &gps_position;
     viewer_schedule_init(&schedule);
-    process_cpu_sample_now(&cpu_previous);
     loop_watch_begin(&watch, "");
 
     sdr_dsp_init(&app->frame.dsp);
@@ -669,13 +617,13 @@ int viewer_session_run(struct app *app) {
 
     /* The tab asked for, by the command a click on it sends. The page follows
        the screen it is told is up. */
-    if (app->options.view != START_VIEW_DEFAULT) {
+    if (app->options.view != SCREEN_NONE) {
         struct viewer_command open;
         char error[160] = "";
 
         memset(&open, 0, sizeof(open));
         open.type = VIEWER_COMMAND_VIEW;
-        open.screen = screen_of_view(app->options.view);
+        open.screen = app->options.view;
         /* Whether there is a GPS is not known until it was asked. */
         update_gps(app, monotonic_seconds());
         if (viewer_session_handle_command(app, &open, error,
@@ -687,7 +635,7 @@ int viewer_session_run(struct app *app) {
         struct slot_snapshot snapshot;
         double now = monotonic_seconds();
         int spectrum_updated;
-        struct scope_view_model svm;
+        struct decode_pace pace;
         uint32_t tuning_generation;
         int stream;
         uint32_t generation = app->applied.generation;
@@ -710,218 +658,27 @@ int viewer_session_run(struct app *app) {
         spectrum_updated = frame_advance(app, &snapshot, now,
                                          scope_requested_fft_size(app));
         advanced = monotonic_seconds();
-        {
-            struct scope_view_model_input in;
-            struct acquisition_recording recording;
-            struct signal_view_model signal;
-
-            in.frame = &app->frame;
-            in.sv = &app->sv;
-            in.applied = &app->applied;
-            in.device = &app->device;
-            in.tab = (int)app->tab;
-            in.decode = (int)app->decode;
-            in.settings_open = app->set.open;
-            in.calibration_open = app->cal.open;
-            in.gps_open = app->gps.open;
-            in.live = app->receiver_mode;
-            in.waterfall_floor_dbfs = app->waterfall_lower_dbfs;
-            acquisition_recording_report(&app->acq, &recording);
-            in.recording = &recording;
-            signal_view_model_build(&app->signal, monotonic_seconds(),
-                                    &signal);
-            in.signal = &signal;
-            scope_view_model_build(&in, &svm);
-            update_gps(app, now);
-            receiver_correction_build(&app->cal, monotonic_seconds(),
-                                      &svm.receiver);
-            receiver_clock_build(&app->clock, &svm.receiver);
-            snprintf(svm.receiver.source, sizeof(svm.receiver.source), "%s",
-                     app->source_label);
-        }
-        tuning_generation = svm.receiver.tuning_generation;
-        models.scope = &svm;
-        models.receiver = &svm.receiver;
-        models.tuning_generation = tuning_generation;
-        models.now_ms = (uint64_t)(monotonic_seconds() * 1000.0);
-        models.now_seconds = now;
-        models.began_seconds = started;
-
-        /* What a block is made into, whatever tab is open. Without a block
-           there is nothing new to build. */
-        if (spectrum_updated) {
-            if (viewer_link_wanted(&link, VIEWER_STREAM_MAGNITUDE))
-                scope_charts_magnitude(&svm, &scope_charts);
-            if (viewer_link_wanted(&link, VIEWER_STREAM_SCATTER))
-                scope_charts.scatter_points = (int)scope_scatter_points(
-                    app->frame.i_samples, app->frame.q_samples,
-                    app->frame.pair_count, app->device.full_scale,
-                    scope_charts.scatter_i, scope_charts.scatter_q,
-                    SCOPE_CHART_POINTS);
-            {
-                struct survey_record_tuning tuning;
-                int selected = app->survey.selected;
-                double selected_hz = 0.0;
-
-                survey_tuning_from(&tuning, app);
-                survey_view_model_build(&app->survey.session, &tuning,
-                                        &survey_svm);
-                survey_places_build(&app->config, &app->installation,
-                                    &survey_svm);
-                /* Which candidate is selected is the survey view's to say;
-                   the session has what was measured of it. */
-                if (selected >= 0 && selected < app->survey.session.peak_count)
-                    selected_hz = survey_session_bin_hz(
-                        &app->survey.session,
-                        app->survey.session.peaks[selected].index);
-                survey_detail_view_build(&app->survey.session, &tuning,
-                                         selected, selected_hz,
-                                         &survey_detail);
-            }
-            fm_view_model_build(&app->fm, &fm_svm);
-            /* Taken once: on a screen that is not decoding FM, the last
-               block's sound would otherwise be sent over and over. A scan
-               stops on every carrier for a moment and is not listening. */
-            if (app->fm.block_audio_frames > 0 &&
-                !fm_scan_session_running(&app->fm.scan))
-                viewer_link_publish_fm_sound(&link, app->fm.block_audio,
-                                             app->fm.block_audio_frames,
-                                             fm_audio_rate(&app->fm.audio),
-                                             tuning_generation, models.now_ms);
-            app->fm.block_audio_frames = 0;
-            gsm_view_model_build(&app->gsm, &app->bandscan,
-                                 &app->frame.signal_stats,
-                                 app->frame.signal_stats_ready,
-                                 acquisition_recording_status(&app->acq, NULL,
-                                                              NULL, 0),
-                                 app->receiver_mode, &gsm_svm);
-            adsb_view_model_build(&app->adsb, app->applied.frequency_hz,
-                                  app->applied.sample_rate_hz,
-                                  app->receiver_mode,
-                                  app->frame.have_samples, &adsb_svm);
-            tetra_view_model_build(&app->tetra, &tetra_svm);
-            srd_view_model_build(&app->srd, app->applied.frequency_hz,
-                                 app->applied.sample_rate_hz,
-                                 app->receiver_mode, &srd_svm);
-            /* The tuning it is handed is the applied one, because the crystal
-               error in ppm is that offset over *this* carrier and means
-               nothing without it. */
-            {
-                const struct lte_band *lte_band = selected_band(app);
-                struct lte_view_context lte_ctx;
-
-                memset(&lte_ctx, 0, sizeof(lte_ctx));
-                const struct lte_band *tuned =
-                    lte_band_for_earfcn(app->lte.earfcn);
-
-                lte_ctx.centre_hz = app->applied.frequency_hz;
-                lte_ctx.band_number = lte_band ? lte_band->band : 0;
-                lte_ctx.tuned_band = tuned ? tuned->band : 0;
-                lte_ctx.tuned_band_name = tuned ? tuned->name : NULL;
-                if (lte_band) {
-                    lte_ctx.scan_channels = lte_scan_count(lte_band);
-                    lte_ctx.scan_first_pass_seconds =
-                        lte_scan_first_pass_seconds(lte_band);
-                    lte_ctx.scan_all_seconds = lte_scan_seconds(lte_band);
-                }
-                if (lte_band && app->lte.scan.phase == LTE_SCAN_SWEEP)
-                    lte_earfcn_downlink_hz(
-                        lte_scan_candidate(lte_band,
-                                           app->lte.scan.candidate),
-                        &lte_ctx.scan_candidate_hz);
-                lte_ctx.on_grid = lte_on_grid(app);
-                lte_ctx.receiver_mode = app->receiver_mode;
-                lte_ctx.now = now;
-                lte_ctx.band_count = view_lte_bands(app, lte_ctx.bands);
-                lte_ctx.nr_band_count = nr_view_bands(app, lte_ctx.nr_bands);
-                lte_view_model_build(&app->lte, &lte_ctx, &lte_svm);
-            }
-            if (viewer_link_wanted(&link, VIEWER_STREAM_NR_STATE)) {
-                struct nr_view_context nr_ctx;
-
-                nr_ctx.band = nr_view_band(app);
-                nr_ctx.band_count = nr_view_bands(app, nr_ctx.bands);
-                nr_ctx.elsewhere = app->nr.elsewhere;
-                nr_ctx.starved = app->nr.starved;
-                nr_ctx.centre_hz = app->applied.frequency_hz;
-                nr_ctx.receiver_mode = app->receiver_mode;
-                nr_ctx.can_start = nr_scan_can_start(app, nr_ctx.band);
-                nr_ctx.can_ask_sib1 = nr_scan_can_ask_sib1(
-                    app->receiver_mode, app->device.rate_max_hz,
-                    app->applied.sample_rate_hz);
-                nr_view_model_build(&app->nr.scan, &app->nr.watch, &nr_ctx,
-                                    &nr_svm);
-            }
-        }
-        /* Those that are made from the clock rather than from a block. */
-        if (viewer_schedule_due(&schedule, VIEWER_STREAM_SETTINGS_STATE,
-                                spectrum_updated, now, tuning_generation))
-            settings_view_model_build(&app->set, &app->device,
-                                      app->receiver_mode,
-                                      app->applied_manual_gain,
-                                      app->applied_gain_tenths,
-                                      app->applied.ppm, app->sv.fft_size,
-                                      app->remove_dc, app->cal.auto_drift,
-                                      app->applied.sample_rate_hz,
-                                      &settings_svm);
-        if (viewer_schedule_due(&schedule, VIEWER_STREAM_CAL_STATE,
-                                spectrum_updated, now, tuning_generation)) {
-            calibration_view_model_build(&app->cal, now,
-                                         app->applied.ppm,
-                                         app->bandscan.walk.running,
-                                         &app->set.staged_lock, &cal_svm);
-            calibration_claim_build(&app->installation, &cal_svm);
-            calibration_gps_build(&app->clock, &cal_svm);
-            calibration_passed_build(&app->startup.session, &cal_svm);
-        }
-        if (viewer_link_wanted(&link, VIEWER_STREAM_GPS_STATE) &&
-            viewer_schedule_due(&schedule, VIEWER_STREAM_GPS_STATE,
-                                spectrum_updated, now, tuning_generation))
-            gps_view_model_build(&app->clock, &app->gps.history,
-                                 app->applied.ppm, now, &gps_svm);
-        /* The charts are of the same moment, and as often. */
-        if (viewer_link_wanted(&link, VIEWER_STREAM_WIFI_STATE) &&
-            viewer_schedule_due(&schedule, VIEWER_STREAM_WIFI_STATE,
-                                spectrum_updated, now, tuning_generation)) {
-            struct wifi_view_context wifi_ctx;
-
-            wifi_view_context_from(app, now, &wifi_ctx);
-            wifi_view_model_build(app->wifi.session, &wifi_ctx, &wifi_svm);
-        }
-        if (viewer_link_wanted(&link, VIEWER_STREAM_WIFI_LOG) &&
-            viewer_schedule_due(&schedule, VIEWER_STREAM_WIFI_LOG,
-                                spectrum_updated, now, tuning_generation))
-            wifi_log_view_build(app->wifi.session, now, &wifi_log);
-        if (viewer_link_wanted(&link, VIEWER_STREAM_GPS_POSITION))
-            gps_position_view_build(&app->clock, &gps_position);
-        if (viewer_schedule_due(&schedule, VIEWER_STREAM_LINK_HEALTH,
-                                spectrum_updated, now, tuning_generation)) {
-            struct process_cpu_sample cpu_now;
-
-            if (process_cpu_sample_now(&cpu_now) == 0) {
-                models.server_cpu_percent =
-                    process_cpu_percent(&cpu_previous, &cpu_now);
-                cpu_previous = cpu_now;
-            }
-        }
+        update_gps(app, now);
+        viewer_models_build(models, app, &link, &schedule, spectrum_updated,
+                            now);
+        tuning_generation = models->tuning_generation;
+        if (spectrum_updated)
+            send_fm_sound(app, &link, models);
 
         for (stream = 0; stream < VIEWER_STREAM_COUNT; stream++) {
             if (!viewer_schedule_due(&schedule, stream, spectrum_updated, now,
                                      tuning_generation))
                 continue;
-            viewer_link_publish(&link, stream, &models);
+            viewer_link_publish(&link, stream, models);
             viewer_schedule_sent(&schedule, stream, now, tuning_generation);
         }
 
         published = monotonic_seconds();
-        /* A block at LTE's borrowed rate is 8.5 ms, and the usual wait would
-           sleep through two of every three. It is held four seconds at most.
-           WiFi's are 6.5 ms, and one turn hears eight of them. */
-        viewer_link_poll(&link, lte_sib1_session_borrowing(&app->lte.sib1)
-                                    ? 1 : VIEWER_SESSION_POLL_MS);
+        decode_view_pace(app, &pace);
+        viewer_link_poll(&link, pace.wait_ms ? pace.wait_ms
+                                             : VIEWER_SESSION_POLL_MS);
         if (debug_log_active()) {
             struct loop_pass pass;
-            size_t pairs;
             double end = monotonic_seconds();
             double waited = VIEWER_SESSION_POLL_MS / 1000.0;
 
@@ -930,13 +687,8 @@ int viewer_session_run(struct app *app) {
             pass.seconds[LOOP_PUBLISH] = published - advanced;
             pass.seconds[LOOP_LINK] =
                 end - published > waited ? end - published - waited : 0.0;
-            /* What the pass had to keep up with: WiFi hears several blocks
-               in one, straight from the ring. */
-            pairs = SAMPLE_BLOCK_PAIRS;
-            if (wifi_listening(app) && app->wifi.turn_pairs > pairs)
-                pairs = app->wifi.turn_pairs;
             pass.block_seconds = app->applied.sample_rate_hz
-                                     ? (double)pairs /
+                                     ? (double)pace.pairs /
                                            app->applied.sample_rate_hz
                                      : 0.0;
             pass.had_block = spectrum_updated;
@@ -947,7 +699,7 @@ int viewer_session_run(struct app *app) {
         if (snapshot.worker_failed) {
             fprintf(stderr, "Acquisition failed: %s\n",
                    snapshot.worker_error);
-            say_it_failed(&link, &svm.receiver, snapshot.worker_error);
+            say_it_failed(&link, models->receiver, snapshot.worker_error);
             viewer_link_close(&link);
             return -1;
         }

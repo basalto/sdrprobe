@@ -11,25 +11,6 @@
 #include "runtime/version.h"
 #include "core/device_profile.h"
 
-static const char *const decode_screens[DECODE_KIND_COUNT] = {
-    [DECODE_FM] = "fm", [DECODE_ADSB] = "adsb", [DECODE_GSM] = "gsm",
-    [DECODE_LTE] = "lte", [DECODE_NR] = "nr", [DECODE_TETRA] = "tetra",
-    [DECODE_SRD] = "srd", [DECODE_WIFI] = "wifi"
-};
-
-const char *decode_kind_name(int kind) {
-    return kind >= 0 && kind < DECODE_KIND_COUNT ? decode_screens[kind] : NULL;
-}
-
-int decode_kind_named(const char *name) {
-    int kind;
-
-    for (kind = 0; name && kind < DECODE_KIND_COUNT; kind++)
-        if (decode_screens[kind] && strcmp(name, decode_screens[kind]) == 0)
-            return kind;
-    return -1;
-}
-
 /*
  * Tab plus decode kind, as the one name a reader needs. On the Decode tab the
  * screen *is* the technology; elsewhere it is the tab. Kept here because it is
@@ -38,7 +19,8 @@ int decode_kind_named(const char *name) {
 void receiver_screen_name(char *out, size_t size, int tab, int decode,
                           int settings_open, int calibration_open,
                           int gps_open) {
-    const char *name = "scope";
+    enum screen up = tab == TAB_SURVEY ? SCREEN_SURVEY : SCREEN_SCOPE;
+    const char *name;
 
     /*
      * An overlay outranks the tab, because that is what is showing: they are
@@ -49,21 +31,14 @@ void receiver_screen_name(char *out, size_t size, int tab, int decode,
      * way round. The GPS can be opened over either, and opening either puts
      * it away.
      */
-    if (gps_open) {
-        snprintf(out, size, "%s", "gps");
-        return;
-    }
-    if (settings_open) {
-        snprintf(out, size, "%s", "settings");
-        return;
-    }
-    if (calibration_open) {
-        snprintf(out, size, "%s", "calibration");
-        return;
-    }
-    if (tab == TAB_SURVEY)
-        name = "survey";
-    else if (tab == TAB_DECODE)
+    if (gps_open)
+        up = SCREEN_GPS;
+    else if (settings_open)
+        up = SCREEN_SETTINGS;
+    else if (calibration_open)
+        up = SCREEN_CALIBRATION;
+    name = screen_info(up)->name;
+    if (tab == TAB_DECODE && up == SCREEN_SCOPE)
         name = decode_kind_name(decode) ? decode_kind_name(decode) : "decode";
     snprintf(out, size, "%s", name);
 }

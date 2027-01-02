@@ -155,7 +155,7 @@ CORE_SRC=$(SRC)/runtime/installation.c $(SRC)/runtime/backend_rtlsdr.c $(SRC)/ru
 	$(SRC)/runtime/scope_charts.c \
 	$(SRC)/runtime/survey_view_model.c $(SRC)/runtime/fm_view_model.c $(SRC)/runtime/gsm_view_model.c $(SRC)/runtime/adsb_view_model.c $(SRC)/runtime/tetra_view_model.c $(SRC)/runtime/srd_view_model.c $(SRC)/runtime/lte_view_model.c $(SRC)/runtime/nr_view_model.c $(SRC)/runtime/settings_view_model.c $(SRC)/runtime/settings_runtime.c $(SRC)/runtime/calibration_view_model.c $(SRC)/server/websocket.c \
 	$(SRC)/server/viewer_link.c $(SRC)/server/viewer_message.c \
-	$(SRC)/server/json_writer.c $(SRC)/server/viewer_session.c $(SRC)/runtime/fm_runtime.c \
+	$(SRC)/server/json_writer.c $(SRC)/server/viewer_models.c $(SRC)/server/viewer_session.c $(SRC)/runtime/fm_runtime.c \
 	$(SRC)/runtime/gsm_runtime.c $(SRC)/runtime/adsb_runtime.c $(SRC)/runtime/tetra_runtime.c \
 	$(SRC)/runtime/srd_runtime.c $(SRC)/runtime/lte_runtime.c \
 	$(SRC)/runtime/lte_sib1_runtime.c $(SRC)/runtime/nr_runtime.c $(SRC)/runtime/wifi_runtime.c $(SRC)/runtime/wifi_listen.c $(SRC)/runtime/wifi_view_model.c $(SRC)/runtime/scope_runtime.c \
@@ -167,7 +167,7 @@ CORE_SRC=$(SRC)/runtime/installation.c $(SRC)/runtime/backend_rtlsdr.c $(SRC)/ru
 	$(SRC)/runtime/survey_report.c $(SRC)/runtime/survey_store.c $(SRC)/runtime/survey_session.c \
 	$(SRC)/runtime/startup_session.c \
 	$(SRC)/runtime/debug_log.c $(SRC)/server/process_cpu.c $(SRC)/server/viewer_command.c $(SRC)/server/browser.c
-CORE_HDR=$(SRC)/core/hertz.h $(SRC)/model/wifi_view_model.h $(SRC)/runtime/wifi_listen.h $(SRC)/app/decode_report.h $(SRC)/app/wifi_report.h $(SRC)/core/ppm.h $(SRC)/model/si_list.h $(SRC)/runtime/options.h $(SRC)/runtime/config.h $(SRC)/core/reading_origin.h \
+CORE_HDR=$(SRC)/core/hertz.h $(SRC)/server/viewer_models.h $(SRC)/model/wifi_view_model.h $(SRC)/runtime/wifi_listen.h $(SRC)/app/decode_report.h $(SRC)/app/wifi_report.h $(SRC)/core/ppm.h $(SRC)/model/si_list.h $(SRC)/runtime/options.h $(SRC)/runtime/config.h $(SRC)/core/reading_origin.h \
 	$(SRC)/core/clock_chain.h $(SRC)/tech/lte_chain_analysis.h $(SRC)/core/survey_carrier.h \
 	$(SRC)/core/survey_confirm.h $(SRC)/runtime/site_history.h $(SRC)/runtime/survey_store.h \
 	$(SRC)/runtime/survey_record.h $(SRC)/core/signal_frame.h $(SRC)/runtime/receiver_runtime.h \
@@ -581,7 +581,7 @@ check-viewer-link: $(TESTS)/viewer_link_test.c $(TESTS)/check.h \
 		$(SRC)/runtime/receiver_view_model.c $(SRC)/model/receiver_view_model.h \
 		$(SRC)/model/survey_view_model.h $(SRC)/model/fm_view_model.h $(SRC)/model/survey_mark.h \
 		$(SRC)/runtime/debug_log.c $(SRC)/runtime/debug_log.h \
-		$(SRC)/server/viewer_command.c $(SRC)/server/viewer_command.h
+		$(SRC)/server/viewer_command.c $(SRC)/server/viewer_command.h $(SRC)/runtime/screen.h
 	@mkdir -p $(BUILD)
 	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -I$(TESTS) $(WEB_CFLAGS) \
 		-o $(BUILD)/viewer_link_test \
@@ -604,7 +604,7 @@ check-process-cpu: $(TESTS)/process_cpu_test.c $(TESTS)/check.h \
 # struct app, no receiver -- what it accepts and, deliberately more of
 # what it rejects.
 check-viewer-command: $(TESTS)/viewer_command_test.c $(TESTS)/check.h \
-		$(SRC)/server/viewer_command.c $(SRC)/server/viewer_command.h \
+		$(SRC)/server/viewer_command.c $(SRC)/server/viewer_command.h $(SRC)/runtime/screen.h \
 		$(SRC)/core/ppm.h
 	@mkdir -p $(BUILD)
 	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -I$(TESTS) -o $(BUILD)/viewer_command_test \
@@ -1031,7 +1031,7 @@ check-survey-carrier: $(TESTS)/survey_carrier_test.c $(TESTS)/check.h \
 		$(TESTS)/survey_carrier_test.c -lm
 	$(Q)./$(BUILD)/survey_carrier_test
 
-check-options: $(TESTS)/options_test.c $(TESTS)/check.h $(SRC)/runtime/options.c $(SRC)/runtime/options.h \
+check-options: $(TESTS)/options_test.c $(TESTS)/check.h $(SRC)/runtime/options.c $(SRC)/runtime/options.h $(SRC)/runtime/screen.h \
 		$(SRC)/core/ppm.h $(NR_SIB1_HDR)
 	@mkdir -p $(BUILD)
 	$(Q)$(CC) $(CFLAGS) $(SRC_INC) -o $(BUILD)/options_test \

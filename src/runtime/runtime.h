@@ -213,8 +213,6 @@ int decode_lte_cell(struct app *app, int pci, char *error, size_t cap);
    always take the button's two. */
 int decode_record(struct app *app, enum decode_kind kind, double seconds,
                   char *error, size_t cap);
-/* Ends whichever walk is running and gives back what it borrowed. */
-void decode_scan_stop(struct app *app);
 
 /* No channel inspected, the receiver left where it is. */
 void gsm_back_to_scan(struct app *app);
@@ -291,6 +289,8 @@ void enter_nr(struct app *app, double now);
 void leave_nr(struct app *app);
 void nr_view_stop(struct app *app);
 void update_nr(struct app *app, int ended);
+struct nr_view_context;
+void nr_view_context_from(const struct app *app, struct nr_view_context *out);
 
 /*
  * The WiFi view, which borrows the tuning and 20 MS/s.
@@ -329,6 +329,9 @@ int wifi_save_log(struct app *app, char *error, size_t cap);
 /* Whether the receiver is on LTE's 1.92 MS/s grid, which is the one thing
    that has to be true before any of it works (ADR-0014). */
 int lte_on_grid(const struct app *app);
+struct lte_view_context;
+void lte_view_context_from(const struct app *app, double now,
+                           struct lte_view_context *out);
 /* The whole-cell rate (ADR-0030). A step takes one block and returns what it
    settled of the current cell, one way or another: its SIB1, what it says about
    5G, both together or neither. */

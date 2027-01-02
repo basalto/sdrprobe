@@ -305,9 +305,7 @@ static void test_fm_scans_from_its_own_view(void) {
     begin(DECODE_FM);
     check_int("scan", decode_fm_scan(&app, error, sizeof(error)), 0);
     check_int("runs", fm_scan_session_running(&app.fm.scan), 1);
-    decode_scan_stop(&app);
-    check_int("and the one stop ends it",
-              fm_scan_session_running(&app.fm.scan), 0);
+    fm_scan_stop(&app);
     refuse = 1;
     check_int("one that cannot start",
               decode_fm_scan(&app, error, sizeof(error)), -1);
@@ -330,8 +328,7 @@ static void test_lte_scans_from_its_own_view(void) {
     check_int("runs", app.lte.scan.phase, LTE_SCAN_SWEEP);
     check_int("asking whose each cell is", app.lte.scan.purpose,
               LTE_SCAN_FOR_OPERATORS);
-    decode_scan_stop(&app);
-    check_int("and the one stop ends it", app.lte.scan.phase, LTE_SCAN_IDLE);
+    scan_stop(&app);
     refuse = 1;
     check_int("one that cannot start",
               decode_lte_scan(&app, 1.0, error, sizeof(error)), -1);
@@ -388,8 +385,7 @@ static void test_5g_scans_from_its_own_view(void) {
     begin(DECODE_NR);
     check_int("scan", decode_nr_scan(&app, error, sizeof(error)), 0);
     check_int("runs", app.nr.scan.phase, NR_SCAN_SWEEP);
-    decode_scan_stop(&app);
-    check_int("and the one stop ends it", app.nr.scan.phase, NR_SCAN_IDLE);
+    nr_view_stop(&app);
     refuse = 1;
     check_int("one that cannot start",
               decode_nr_scan(&app, error, sizeof(error)), -1);
@@ -418,8 +414,7 @@ static void test_wifi_channels(void) {
     check_true("and it says why", strstr(error, "scan") != NULL);
     check_int("nor a band", decode_wifi_band(&app, 2, error, sizeof(error)),
               -1);
-    decode_scan_stop(&app);
-    check_int("the one stop ends it", app.wifi.scan.phase, WIFI_SCAN_IDLE);
+    wifi_view_stop(&app);
     check_int("the log", decode_wifi_save(&app, error, sizeof(error)), 0);
     refuse = 1;
     check_int("one that cannot be saved",
@@ -531,9 +526,7 @@ static void test_gsm_scans_and_goes_back(void) {
     check_int("a channel meanwhile",
               decode_gsm_select(&app, 73, error, sizeof(error)), -1);
     check_true("says why", strstr(error, "scan is running") != NULL);
-    decode_scan_stop(&app);
-    check_int("stop", app.bandscan.walk.running, 0);
-    check_int("returns the receiver", scan_stopped, 1);
+    gsm_scan_stop(&app);
     check_int("a channel after",
               decode_gsm_select(&app, 73, error, sizeof(error)), 0);
     check_int("is chosen", app.gsm.selected_arfcn, 73);

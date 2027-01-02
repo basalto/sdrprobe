@@ -84,34 +84,9 @@
  * per-channel power and BCCH confidence -- stay in struct app, because two
  * screens read them.
  */
-/*
- * Sub-views of the Decode tab, selected by number keys like the Scope views.
- *
- * The order is the key order and the order the labels are drawn in, so the
- * three cannot drift apart. ADS-B is first, and so is the zero-initialised
- * default, which is the one that agrees with the receiver: nothing has been
- * tuned yet at startup, and the default tuning is 1090 MHz.
- */
-/*
- * The Decode tab's screens, in the order they are offered.
- *
- * The order is load-bearing: the header draws the row from this enum's values,
- * so the numbers a reader presses are these positions. FM leads because it is
- * the one that always has something to show here -- broadcast is on the air
- * every hour of every day, where a GSM capture needs a cell within reach of
- * wherever the receiver is and ADS-B needs an aircraft overhead.
- */
-enum decode_kind {
-    DECODE_FM,
-    DECODE_ADSB,
-    DECODE_GSM,
-    DECODE_LTE,
-    DECODE_NR,
-    DECODE_TETRA,
-    DECODE_SRD,
-    DECODE_WIFI,
-    DECODE_KIND_COUNT
-};
+/* The tabs, the decode views and the overlays, and which of them owns the
+   spectrum. */
+#include "runtime/screen.h"
 /* What the ADS-B view decides -- the log row, which frame the charts are
    drawn from, and the funnel -- is in a header the checks can reach. */
 #include "tech/adsb_analysis.h"
@@ -220,8 +195,6 @@ enum drift_phase {
     DRIFT_SETTLE,
     DRIFT_MEASURE
 };
-/* The tabs, and which of them owns the spectrum. */
-#include "runtime/screen.h"
 
 struct band_scan {
     struct gsm_scan_session walk;
@@ -325,12 +298,6 @@ struct calibration {
     struct receiver_lease_token drift_token;
     double drift_recent_ppm[DRIFT_RECENT];
     int drift_recent_count;
-    /* What the GPS's pulse last said of the crystal. The crystal and not the
-       residual, so a correction changing leaves them standing. */
-    struct gps_reference pulse;
-    double pulse_crystal_ppm[PULSE_DRIFT_RECENT];
-    int pulse_count;               /* ever; the ring holds the last of them */
-    int pulse_fresh;               /* the last look at the clock gave one */
 };
 
 /*

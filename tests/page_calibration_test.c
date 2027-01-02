@@ -42,10 +42,7 @@ int retune_receiver(struct app *a, hertz hz, double ppm) {
 
 /* Everybody else's. */
 const struct lte_band *selected_band(const struct app *a) { (void)a; return 0; }
-int lte_sib1_give_back(struct app *a) { (void)a; return 0; }
-void nr_view_stop(struct app *a) { (void)a; }
-void wifi_view_stop(struct app *a) { (void)a; }
-void leave_fm(struct app *a) { (void)a; }
+void decode_view_interrupt_walks(struct app *a) { (void)a; }
 void scan_stop(struct app *a) { (void)a; }
 void update_lte_scan(struct app *a, double now, int have_block) {
     (void)a; (void)now; (void)have_block;

@@ -577,6 +577,10 @@ C sources and headers live in `src/`; hardware-free DSP test sources live in
   typed or read from a file is rounded here, so equal ones compare equal.
 - `src/runtime/gps_calibration.c` — a calibration on the GPS pulse. It tunes
   nothing, so it borrows nothing.
+- `src/runtime/receiver_clock.h` — the last look at the receiver's clock and
+  GPS, and what its pulse is good for: whether it is believed, whether it was
+  timed, and how far out it puts the crystal. The health dot and the GPS tab
+  read the same answer.
 - `src/runtime/drift_check.c` — the periodic re-check of an FCCH-backed
   correction (ADR-0006). `drift_check_end()` gives one up, and comes before
   anything else that moves the receiver. `update_pulse_drift()` asks the same
@@ -631,10 +635,16 @@ C sources and headers live in `src/`; hardware-free DSP test sources live in
   step for the sweep, the pass and the measurement, because the session makes
   them one machine.
 - `src/runtime/decode_view.{c,h}` — one row for each decode view: what it does
-  when it is shown, when it is left, and while it is up. `set_tab()` and
-  `set_decode()` go through it, and so does `frame_advance()`.
+  when it is shown, when it is left, and while it is up; how its walk of a band
+  ends, for Stop and for a calibration; and what it asks of the loop while its
+  blocks are short. `set_tab()` and `set_decode()` go through it, and so does
+  `frame_advance()`.
   `check-scripted-runs` shows every view, leaves it for every other, and asks
   whether the receiver came back.
+- `src/runtime/screen.h` — the one table of screens: what each is called, and
+  which decode view it is.
+- `src/server/viewer_models.{c,h}` — what the messages are made of: every view
+  model there is, and when each is built.
 - `src/runtime/block_loop.c` — the loop under every scripted run: take a block,
   process it, hand it to the run's step, and stop when the step is done, the
   source fails or ends, or on Ctrl-C. `check-scripted-runs` holds what each run

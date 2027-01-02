@@ -166,30 +166,17 @@ void update_drift_check(struct app *app, int have_block) {
  */
 void update_pulse_drift(struct app *app, double now) {
     struct calibration *cal = &app->cal;
-    double crystal_ppm = 0.0, spread = 0.0;
-    enum gps_reading reading;
+    double crystal_ppm = 0.0;
     int held, was = cal->drift_health;
 
-    cal->pulse_fresh = 0;
-    reading = gps_reference_observe(&cal->pulse, &app->clock.last, now,
-                                    &crystal_ppm);
-    if (!gps_reading_usable(reading))
-        cal->pulse_count = 0;
-    if (reading != GPS_READING_MEASURED)
+    if (!receiver_clock_timed(&app->clock) || cal->drift_phase != DRIFT_IDLE)
         return;
-    cal->pulse_crystal_ppm[cal->pulse_count++ % PULSE_DRIFT_RECENT] =
-        crystal_ppm;
-    cal->pulse_fresh = 1;
-    if (cal->pulse_count < PULSE_DRIFT_MIN_READINGS ||
-        cal->drift_phase != DRIFT_IDLE)
+    held = receiver_clock_crystal(&app->clock, &crystal_ppm);
+    if (!held)
         return;
     if (app->applied.ppm == 0 && !cal->gsm_valid && !cal->lte_valid &&
         !cal->gps_valid)
         return;
-
-    held = cal->pulse_count < PULSE_DRIFT_RECENT ? cal->pulse_count
-                                                 : PULSE_DRIFT_RECENT;
-    robust_center_spread(cal->pulse_crystal_ppm, held, &crystal_ppm, &spread);
     cal->drift_ppm = gps_reference_residual(app->applied.ppm, crystal_ppm);
     cal->drift_checked_at = cal->drift_last_check_at = now;
     if (fabs(cal->drift_ppm) >= DRIFT_MAX_PPM) {

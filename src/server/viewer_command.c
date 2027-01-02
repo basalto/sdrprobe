@@ -18,44 +18,6 @@ static void set_error(char *error, size_t error_cap, const char *msg) {
 }
 
 /*
- * The screen names, as a table rather than a chain of `strcmp`s.
- *
- * Two names were two `if`s, which was unremarkable; ticket 07 already
- * recorded what the same shape costs one file over, where
- * `handle_subscribe_line()`'s hand-matched list "had no branch for
- * survey_spectrum or survey_state, so a client subscribing to them received
- * nothing, silently". A table is what a check can walk, and adding a screen
- * is then a row rather than a branch somebody has to remember to write.
- */
-static const struct {
-    const char *name;
-    enum viewer_screen screen;
-} viewer_screens[] = {
-    { "scope",  VIEWER_SCREEN_SCOPE },
-    { "survey", VIEWER_SCREEN_SURVEY },
-    { "fm",     VIEWER_SCREEN_FM },
-    { "gsm",    VIEWER_SCREEN_GSM },
-    { "adsb",   VIEWER_SCREEN_ADSB },
-    { "tetra",  VIEWER_SCREEN_TETRA },
-    { "srd",    VIEWER_SCREEN_SRD },
-    { "lte",    VIEWER_SCREEN_LTE },
-    { "nr",     VIEWER_SCREEN_NR },
-    { "wifi",   VIEWER_SCREEN_WIFI },
-    { "settings", VIEWER_SCREEN_SETTINGS },
-    { "calibration", VIEWER_SCREEN_CALIBRATION },
-    { "gps", VIEWER_SCREEN_GPS }
-};
-
-const char *viewer_screen_name(enum viewer_screen screen) {
-    size_t i;
-
-    for (i = 0; i < sizeof(viewer_screens) / sizeof(viewer_screens[0]); i++)
-        if (viewer_screens[i].screen == screen)
-            return viewer_screens[i].name;
-    return NULL;
-}
-
-/*
  * The Settings fields `set` can name, and what each accepts.
  *
  * A table for the reason the screen names are one: a hand-written branch per
@@ -328,13 +290,10 @@ int viewer_command_parse(const char *line, size_t len, struct viewer_command *ou
                 return -1;
             }
         }
-        for (i = 0; i < sizeof(viewer_screens) / sizeof(viewer_screens[0]);
-             i++) {
-            if (strcmp(screen, viewer_screens[i].name) == 0) {
-                out->type = VIEWER_COMMAND_VIEW;
-                out->screen = viewer_screens[i].screen;
-                return 0;
-            }
+        out->screen = screen_named(screen);
+        if (out->screen != SCREEN_NONE) {
+            out->type = VIEWER_COMMAND_VIEW;
+            return 0;
         }
         set_error(error, error_cap, "unrecognized screen");
         return -1;
@@ -791,7 +750,7 @@ int viewer_command_parse(const char *line, size_t len, struct viewer_command *ou
 int viewer_command_moves_receiver(const struct viewer_command *cmd) {
     switch (cmd->type) {
     case VIEWER_COMMAND_VIEW:
-        return cmd->screen != VIEWER_SCREEN_GPS;
+        return cmd->screen != SCREEN_GPS;
     case VIEWER_COMMAND_TUNE:
     case VIEWER_COMMAND_SELECT:
     case VIEWER_COMMAND_SWEEP:

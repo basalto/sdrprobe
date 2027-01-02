@@ -282,7 +282,7 @@ the failure these exist for.
   receiver's own grid and so carries its range), or a function of `json_*()`
   calls for JSON. `check-viewer-message` fails for a row with nothing behind it.
   A view model of its own is a pointer in `struct viewer_models`, set in
-  `viewer_session.c`, where it is also built.
+  `viewer_models.c`, where it is also built.
 - **A list that can be long ends with `json_keep()`**, which takes out the row
   that did not fit. Anything else that is too long is not sent, and stderr and
   the debug log say so once.
@@ -313,7 +313,9 @@ the failure these exist for.
 - **An analysis chart is paced on time**, `VIEWER_CHART_SECONDS`, because
   nobody reads one at 15 Hz. It goes out on passes with no block, so its view
   model outlives the pass that filled it: they are all static in
-  `viewer_session_run()`. `check-viewer-session` counts each family, so a stream
+  `src/server/viewer_models.c`, which is also the one place that says when each
+  is built. What a view cannot know about itself comes from its own runtime, as
+  `lte_view_context_from()` does, and is not gathered there. `check-viewer-session` counts each family, so a stream
   added has to be put in one.
 - **The switch between a view's waterfall and its charts is
   `createChartSwitch()`**, `lib/chartswitch.js`. A view gives its two lists of
@@ -343,10 +345,10 @@ the failure these exist for.
     circle; ADS-B's bit-decision y centred on the expected amplitude), so the
     browser only plots.
 - **A new decode view is a row in `views[]`**, in `src/runtime/decode_view.c`:
-  what it does when shown, when left, and while it is up. Give it its name in
-  `decode_screens[]` (`receiver_view_model.c`), and the same name in
-  `viewer_screens[]` and `enum viewer_screen`. `show_decode()` is how one is
-  opened.
+  what it does when shown, when left and while it is up, how its walk ends if it
+  has one, and what it asks of the loop if its blocks are short. Its name is a
+  row in `screen.h`, which `--view`, the `view` command, `receiver_state` and a
+  recording's label all read. `show_decode()` is how one is opened.
 - **A tab that is not always there** is hidden by the shell from a field of
   `receiver_state`, as GPS is, and stands last in `VIEWS` so that no other tab's
   digit moves. A state no capture has is planted: `scripts/gps_planted.mjs`.
@@ -664,7 +666,7 @@ changes how this repository is worked on. After each of the remaining views:
   ticket 14 wants to know which. **Across all seven it held for the page
   side and never for the whole change**: a view is three `web/` files *plus*
   a model header, a builder, a check, a Makefile rule, a stream, a screen
-  name and a `viewer_session.c` call. That is nine or ten files, and the
+  name and a `viewer_models.c` call. That is nine or ten files, and the
   prediction was only ever about `web/`. Say "three page files" rather than
   "three files".
 - Name the change in your reply: which section, what moved, and what in the

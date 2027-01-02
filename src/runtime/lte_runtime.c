@@ -9,6 +9,7 @@
 #include <string.h>
 
 #include "core/hertz.h"
+#include "model/lte_view_model.h"
 #include "runtime/app.h"
 #include "runtime/debug_log.h"
 #include "runtime/runtime.h"
@@ -377,4 +378,32 @@ int update_lte(struct app *app, double now) {
         }
     }
     return read_sib1(app);
+}
+
+/* The tuning is the applied one: the crystal's error in ppm is an offset over
+   this carrier and means nothing without it. */
+void lte_view_context_from(const struct app *app, double now,
+                           struct lte_view_context *out) {
+    const struct lte_band *band = selected_band(app);
+    const struct lte_band *tuned = lte_band_for_earfcn(app->lte.earfcn);
+
+    memset(out, 0, sizeof(*out));
+    out->centre_hz = app->applied.frequency_hz;
+    out->tuned_band = tuned ? tuned->band : 0;
+    out->tuned_band_name = tuned ? tuned->name : NULL;
+    if (band) {
+        out->band_number = band->band;
+        out->scan_channels = lte_scan_count(band);
+        out->scan_first_pass_seconds = lte_scan_first_pass_seconds(band);
+        out->scan_all_seconds = lte_scan_seconds(band);
+        if (app->lte.scan.phase == LTE_SCAN_SWEEP)
+            lte_earfcn_downlink_hz(
+                lte_scan_candidate(band, app->lte.scan.candidate),
+                &out->scan_candidate_hz);
+    }
+    out->on_grid = lte_on_grid(app);
+    out->receiver_mode = app->receiver_mode;
+    out->now = now;
+    out->band_count = view_lte_bands(app, out->bands);
+    out->nr_band_count = nr_view_bands(app, out->nr_bands);
 }

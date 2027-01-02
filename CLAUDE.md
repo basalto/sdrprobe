@@ -1962,11 +1962,13 @@ Its shape:
 - **The serve loop advances each block through `frame_advance()`**, and runs
   one decoder, the open tab's: `enum active_tab` with `enum decode_kind`, which
   a Viewer sets by opening one. It goes on running with Settings over it, and
-  after the browser has gone. A subscription
+  after the browser has gone. What a view asks of the loop, a spectrum only now
+  and then, goes with the rate it borrowed (`decode_view_pace()`): a calibration
+  over it that measures a signal is at another and needs every block. A subscription
   decides what is *sent*, not what is computed; the Scope's own path runs on
   every block (`.scratch/web-visualization/issues/09-*`). Don't add a mode
   flag; extend those enums (ADR-0008). What a decode view does when shown, left
-  and up is its row in `src/runtime/decode_view.c`.
+  and up, and how its walk ends, is its row in `src/runtime/decode_view.c`.
 
 `--survey-save` writes a scripted sweep to `surveys/` and folds it into the
 site's history, which is what the page's Save button does.

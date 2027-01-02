@@ -273,38 +273,16 @@ int parse_seconds(const char *text, double *value) {
     return 0;
 }
 
-int parse_view(const char *text, enum start_view *view) {
-    static const struct {
-        const char *name;
-        enum start_view view;
-    } names[] = {
-        { "scope", START_VIEW_SCOPE },
-        /* What the Scope opens on, by the names it had in the window. */
-        { "spectrum", START_VIEW_SCOPE },
-        { "waterfall", START_VIEW_SCOPE },
-        { "survey", START_VIEW_SURVEY },
-        { "gsm", START_VIEW_GSM },
-        { "adsb", START_VIEW_ADSB },
-        { "lte", START_VIEW_LTE },
-        { "nr", START_VIEW_NR },
-        { "wifi", START_VIEW_WIFI },
-        { "fm", START_VIEW_FM },
-        { "tetra", START_VIEW_TETRA },
-        { "srd", START_VIEW_SRD },
-        { "calibration", START_VIEW_CALIBRATION },
-        { "settings", START_VIEW_SETTINGS },
-        { "gps", START_VIEW_GPS }
-    };
+int parse_view(const char *text, enum screen *view) {
+    /* What the Scope opens on, by the names it had in the window. */
+    int scope = text && (strcmp(text, "spectrum") == 0 ||
+                         strcmp(text, "waterfall") == 0);
+    enum screen named = scope ? SCREEN_SCOPE : screen_named(text);
 
-    if (!text)
+    if (named == SCREEN_NONE)
         return -1;
-    for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++) {
-        if (strcmp(text, names[i].name) == 0) {
-            *view = names[i].view;
-            return 0;
-        }
-    }
-    return -1;
+    *view = named;
+    return 0;
 }
 
 int parse_gsm_features(const char *text, int filter_flag, int finecfo_flag,
@@ -523,7 +501,7 @@ int parse_options(int argc, char **argv, struct options *options) {
                 options->survey_to_hz <= options->survey_from_hz)
                 return -1;
             options->survey_seen = 1;
-            options->view = START_VIEW_SURVEY;
+            options->view = SCREEN_SURVEY;
         } else if (strcmp(option, "--survey-dwell") == 0) {
             if (options->survey_dwell_seconds > 0.0 || i + 1 >= argc ||
                 parse_seconds(argv[++i], &options->survey_dwell_seconds) < 0)
@@ -879,7 +857,7 @@ int parse_options(int argc, char **argv, struct options *options) {
     if (headless && options->survey_seen && !options->survey_report)
         return -1;
     if (options->survey_seen && view_seen &&
-        options->view != START_VIEW_SURVEY)
+        options->view != SCREEN_SURVEY)
         return -1;
     /* Asking again is about what a sweep found, so there has to be one. */
     if (options->survey_confirm && !options->survey_seen)

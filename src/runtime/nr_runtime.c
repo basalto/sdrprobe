@@ -18,6 +18,7 @@
 #include "core/iq_ring.h"
 #include "core/sdr_dsp.h"
 #include "core/capture_sidecar.h"
+#include "model/nr_view_model.h"
 #include "runtime/app.h"
 #include "runtime/debug_log.h"
 #include "runtime/runtime.h"
@@ -690,4 +691,18 @@ void update_nr(struct app *app, int ended) {
     nr_scan_step(app, ended);
     if (!nr_scan_running(app))
         park(app, app->nr.scan.band);
+}
+
+void nr_view_context_from(const struct app *app, struct nr_view_context *out) {
+    memset(out, 0, sizeof(*out));
+    out->band = nr_view_band(app);
+    out->band_count = nr_view_bands(app, out->bands);
+    out->elsewhere = app->nr.elsewhere;
+    out->starved = app->nr.starved;
+    out->centre_hz = app->applied.frequency_hz;
+    out->receiver_mode = app->receiver_mode;
+    out->can_start = nr_scan_can_start(app, out->band);
+    out->can_ask_sib1 = nr_scan_can_ask_sib1(app->receiver_mode,
+                                             app->device.rate_max_hz,
+                                             app->applied.sample_rate_hz);
 }

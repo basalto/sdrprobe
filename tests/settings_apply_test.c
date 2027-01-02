@@ -618,7 +618,7 @@ static void test_a_pulse_spares_the_gsm_recheck(void) {
     /* The view is lost: the pulse's verdict stands, and GSM's turn comes. */
     fake_backend_state()->clock.gps_fix = 0;
     five_seconds(1, 999996375LL);
-    check_int("readings from before are not kept", app.cal.pulse_count, 0);
+    check_int("readings from before are not kept", app.clock.crystal_count, 0);
     clock_now += DRIFT_CHECK_INTERVAL_SECONDS + 1.0;
     update_drift_check(&app, 0);
     check_int("and without it GSM does", app.cal.drift_phase, DRIFT_SETTLE);

@@ -17,7 +17,6 @@ static int has_gps(const struct app *app) {
 
 void update_gps(struct app *app, double now) {
     const struct device_clock *c = &app->clock.last;
-    const struct calibration *cal = &app->cal;
     struct gps_look look;
     double offset;
 
@@ -36,14 +35,12 @@ void update_gps(struct app *app, double now) {
     look.pulse = app->clock.pulse == RECEIVER_PULSE_ARRIVING;
     look.satellites = (short)c->gps_satellites;
     look.hdop = (float)c->gps_hdop;
-    if (cal->pulse_fresh) {
+    if (receiver_clock_timed(&app->clock)) {
         look.crystal = 1;
-        look.crystal_ppm = (float)
-            cal->pulse_crystal_ppm[(cal->pulse_count - 1) % PULSE_DRIFT_RECENT];
+        look.crystal_ppm = (float)receiver_clock_last_crystal(&app->clock);
     }
-    /* Just opened, the last pulse is from before the board listened to the GPS,
-       and is anywhere in the second. One that has moved since is the GPS's. */
-    if (look.pulse && gps_clock_offset(c, &offset) == 0) {
+    if (receiver_clock_believed(&app->clock) &&
+        gps_clock_offset(c, &offset) == 0) {
         look.clock = 1;
         look.clock_seconds = (float)offset;
     }

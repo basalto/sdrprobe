@@ -5,8 +5,11 @@
 #include "wifi_air.h"
 #include "fake_backend.h"
 
+#include "model/lte_view_model.h"
+#include "model/nr_view_model.h"
 #include "runtime/app.h"
 #include "runtime/debug_log.h"
+#include "runtime/decode_view.h"
 #include "runtime/frame_advance.h"
 #include "runtime/runtime.h"
 #include "server/viewer_session.h"
@@ -277,6 +280,31 @@ static void test_a_gps_run_says_no_position(void) {
                !strstr(printed, "12.34") && !strstr(printed, "87.65"));
 }
 
+/* A recording is labelled by the view it was asked for with. Three of them
+   came out "raw". */
+static void test_what_a_recording_is_labelled(void) {
+    static const char *const views[] = {
+        "fm", "adsb", "gsm", "lte", "nr", "tetra", "srd", "wifi"
+    };
+    const char *basename, *technology;
+    struct options options;
+    size_t i;
+
+    memset(&options, 0, sizeof(options));
+    for (i = 0; i < sizeof(views) / sizeof(views[0]); i++) {
+        check_int(views[i], parse_view(views[i], &options.view), 0);
+        cli_record_labels(&options, &basename, &technology);
+        check_str("the file", basename, views[i]);
+        check_str("and its sidecar", technology, views[i]);
+    }
+    options.view = SCREEN_SCOPE;
+    cli_record_labels(&options, &basename, &technology);
+    check_str("the Scope is of no technology", technology, "raw");
+    options.technology = "tetra";
+    cli_record_labels(&options, &basename, &technology);
+    check_str("unless one is named", technology, "tetra");
+}
+
 /* Somebody's name and address are in it only when asked for. */
 static void test_a_wifi_report_names_nobody(void) {
     struct wifi_air air;
@@ -415,6 +443,121 @@ static void test_a_scan_says_it_is_busy(void) {
                   walks[i].name);
         unplug();
     }
+}
+
+static void stop_button(void) { decode_view_stop_walks(&app); }
+static void calibration(void) { open_calibration(&app); }
+
+/* Stop and a calibration end whichever view's walk is running, with no list of
+   their own. A walk left under a calibration held its claim, stood still, and
+   went on by itself when its view was shown again. */
+static void test_any_walk_ends_for_stop_and_for_a_calibration(void) {
+    static const struct {
+        const char *name;
+        void (*begin)(void);
+        int view;
+    } walks[] = {
+        { "GSM", gsm_scan, DECODE_GSM }, { "FM", fm_scan, DECODE_FM },
+        { "LTE", lte_scan, DECODE_LTE }, { "5G", nr_scan, DECODE_NR },
+        { "WiFi", wifi_scan, DECODE_WIFI },
+    };
+    static const struct {
+        const char *name;
+        void (*end)(void);
+    } ends[] = {
+        { "Stop", stop_button }, { "a calibration", calibration },
+    };
+    size_t i, j;
+
+    for (i = 0; i < sizeof(walks) / sizeof(walks[0]); i++) {
+        for (j = 0; j < sizeof(ends) / sizeof(ends[0]); j++) {
+            plug_in(1 << 20);
+            app.tab = TAB_DECODE;
+            app.decode = (enum decode_kind)walks[i].view;
+            walks[i].begin();
+            check_msg(receiver_busy(&app), "%s: nothing began\n",
+                      walks[i].name);
+            ends[j].end();
+            check_msg(!receiver_busy(&app), "%s: %s does not end it\n",
+                      walks[i].name, ends[j].name);
+            unplug();
+        }
+    }
+}
+
+/* What the LTE and 5G views are told that they cannot know of themselves. */
+static void test_what_the_cellular_views_are_told(void) {
+    struct lte_view_context lte;
+    struct nr_view_context nr;
+
+    plug_in(1 << 20);
+    app.device.tune_lower_hz = 70e6;
+    app.device.tune_upper_hz = 6e9;
+    app.lte.earfcn = 3475;
+    lte_view_context_from(&app, 12.0, &lte);
+    check_int("the band tuned to is band 8", lte.tuned_band, 8);
+    check_true("and not the picker's", lte.band_number != 8);
+    check_close("no scan, no place in one", (double)lte.scan_candidate_hz, 0.0,
+                0.0);
+    check_true("what one would cost", lte.scan_channels > 0 &&
+                   lte.scan_all_seconds > lte.scan_first_pass_seconds);
+    check_true("the bands to pick from", lte.band_count > 0 &&
+                                             lte.nr_band_count > 0);
+    check_close("the time", lte.now, 12.0, 0.0);
+    lte_scan();
+    lte_view_context_from(&app, 12.0, &lte);
+    check_true("where the scan is", lte.scan_candidate_hz > 700000000);
+    unplug();
+
+    plug_in(1 << 20);
+    app.device.tune_lower_hz = 70e6;
+    app.device.tune_upper_hz = 6e9;
+    app.nr.starved = 1;
+    nr_view_context_from(&app, &nr);
+    check_true("5G has a band", nr.band != NULL && nr.band_count > 0);
+    check_int("and a cell that is not being heard", nr.starved, 1);
+    check_int("from a receiver", nr.receiver_mode, 1);
+    unplug();
+}
+
+/* WiFi's blocks last 6.5 ms and take a spectrum every tenth. A calibration
+   over it has blocks of 65.5 ms and needs every one of them: it was hearing
+   half. */
+static void test_a_calibration_over_wifi_hears_every_block(void) {
+    struct decode_pace pace;
+
+    plug_in(1 << 20);
+    decode_view_pace(&app, &pace);
+    check_close("nothing in a hurry", pace.spectrum_every, 0.0, 0.0);
+    check_int("nor to be waited for less", pace.wait_ms, 0);
+    check_int("a pass is a block", (int)pace.pairs, SAMPLE_BLOCK_PAIRS);
+
+    app.tab = TAB_DECODE;
+    app.decode = DECODE_WIFI;
+    enter_wifi(&app, 0.0);
+    app.wifi.turn_pairs = 3 * SAMPLE_BLOCK_PAIRS;
+    decode_view_pace(&app, &pace);
+    check_true("WiFi spares the spectrum", pace.spectrum_every > 0.0);
+    check_int("and hears several blocks in a pass", (int)pace.pairs,
+              3 * SAMPLE_BLOCK_PAIRS);
+
+    /* Nothing measured yet: the blocks are WiFi's own, and as short. */
+    open_calibration(&app);
+    decode_view_pace(&app, &pace);
+    check_true("a calibration just opened still spares it",
+               pace.spectrum_every > 0.0);
+    check_int("with no turn of WiFi's in the pass", (int)pace.pairs,
+              SAMPLE_BLOCK_PAIRS);
+    app.applied.sample_rate_hz = 2000000;
+    decode_view_pace(&app, &pace);
+    check_close("one that measures has them all", pace.spectrum_every, 0.0,
+                0.0);
+    app.cal.open = 0;
+    app.cal.drift_phase = DRIFT_MEASURE;
+    decode_view_pace(&app, &pace);
+    check_close("and so has the re-check", pace.spectrum_every, 0.0, 0.0);
+    app.cal.drift_phase = DRIFT_IDLE;
+    unplug();
 }
 
 /* On the FM tab, with its scan under way. */
@@ -566,10 +709,14 @@ static void test_every_decode_view_gives_the_receiver_back(void) {
 int main(void) {
     test_every_decode_view_gives_the_receiver_back();
     test_back_to_the_scan_drops_the_burst();
+    test_any_walk_ends_for_stop_and_for_a_calibration();
+    test_a_calibration_over_wifi_hears_every_block();
+    test_what_the_cellular_views_are_told();
     test_an_fm_scan_ends_with_its_screen();
     test_how_an_fm_scan_leaves_the_receiver();
     test_a_scan_says_it_is_busy();
     test_a_receiver_that_fails();
+    test_what_a_recording_is_labelled();
     test_a_wifi_report_names_nobody();
     test_a_gps_run_says_no_position();
     test_a_receiver_that_will_not_tune();

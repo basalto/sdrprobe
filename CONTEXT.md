@@ -398,6 +398,10 @@ _Avoid_: Demodulation, decode
 One tab of the Viewer, showing one activity or one technology.
 _Avoid_: Screen, page, window
 
+**Screen**:
+What fills the Viewer: a view, or an overlay (Settings, Calibration, GPS) open over one.
+_Avoid_: Using it for a view alone
+
 **View model**:
 What a view shows, as plain data decided before anything is drawn. It carries the sentences and verdicts as well as the numbers, so a view arranges them and concludes nothing of its own.
 _Avoid_: Display list, view state
