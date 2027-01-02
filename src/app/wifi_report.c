@@ -30,11 +30,14 @@ static void print_networks(const struct wifi_session *s, int names) {
     qsort(list, (size_t)count, sizeof(list[0]), by_channel);
     for (n = 0; n < count; n++) {
         const struct wifi_known_network *k = list[n];
-        char address[18], name[WIFI_NAME_TEXT_MAX];
+        char address[18], name[WIFI_NAME_TEXT_MAX], level[16] = "--";
 
-        printf("network %d %d \"%s\" %.1f frames %u %s",
+        /* One that was only spoken to has none. */
+        if (k->frames)
+            snprintf(level, sizeof(level), "%.1f", (double)k->level_dbfs);
+        printf("network %d %d \"%s\" %s frames %u %s",
                wifi_network_channel(k), k->described ? k->says.width_mhz : 0,
-               wifi_security_name(k->says.security), (double)k->level_dbfs,
+               wifi_security_name(k->says.security), level,
                k->frames,
                !k->described ? "undescribed"
                              : k->says.name_length ? "named" : "hidden");
@@ -80,6 +83,7 @@ static void print_report(const struct app *app) {
     const struct wifi_session *s = app->wifi.session;
     int names = app->options.wifi_names, n;
     struct wifi_totals t;
+    double all;
 
     wifi_session_totals(s, &t);
     print_networks(s, names);
@@ -95,8 +99,12 @@ static void print_report(const struct app *app) {
         if (t.kinds[n])
             printf("kind %d \"%s\"\n", t.kinds[n],
                    wifi_kind_name((enum wifi_kind)n));
-    printf("air heard %.2f skipped %.2f gaps %llu networks %d%s devices %d%s\n",
-           t.heard_seconds, t.skipped_seconds, (unsigned long long)t.gaps,
+    all = t.heard_seconds + t.skipped_seconds;
+    printf("air heard %.2f skipped %.2f share %.1f%% gaps %llu networks %d%s "
+           "devices %d%s\n",
+           t.heard_seconds, t.skipped_seconds,
+           all > 0.0 ? 100.0 * t.skipped_seconds / all : 0.0,
+           (unsigned long long)t.gaps,
            wifi_session_networks(s), t.dropped_networks ? "+" : "",
            wifi_session_devices(s), t.dropped_devices ? "+" : "");
 }

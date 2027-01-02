@@ -3,7 +3,7 @@
 
 /*
  * The worked example of IEEE 802.11a-1999 annex G, which is annex I.1 of
- * 802.11-2020: the message of table G.1 and the packet of table G.24, its 881
+ * 802.11-2020: the message of table G.1 and the frame of table G.24, its 881
  * samples at 20 MS/s in thousandths. Nothing in this repository wrote them.
  *
  * The last four octets are as printed, and are a known mistake in the older
@@ -23,7 +23,7 @@ static const unsigned char wifi_annex_message[100] = {
     0xda, 0x57, 0x99, 0xed,
 };
 
-static const short wifi_annex_packet[881][2] = {
+static const short wifi_annex_frame[881][2] = {
     {23, 23}, {-132, 2}, {-13, -79}, {143, -13}, {92, 0}, {143, -13},
     {-13, -79}, {-132, 2}, {46, 46}, {2, -132}, {-79, -13}, {-13, 143},
     {0, 92}, {-13, 143}, {-79, -13}, {2, -132}, {46, 46}, {-132, 2},

@@ -280,6 +280,14 @@ static void test_the_other_band(void) {
     check_int("and stays", app.applied.frequency_hz, 2437000000u);
     wifi_view_context_from(&app, clock_now, &c);
     check_int("with one band to pick", c.band_count, 1);
+    app.wifi.channel = 36;
+    check_int("nor does it scan there", wifi_scan_begin(&app), -1);
+    check_true("and says so", strstr(app.wifi.problem, "5 GHz") != NULL);
+
+    begin();
+    app.device.tune_lower_hz = 4.9e9;
+    enter_wifi(&app, clock_now);
+    check_int("one that only goes there begins there", app.wifi.channel, 36);
 }
 
 static void test_a_scan_that_ends_early(void) {

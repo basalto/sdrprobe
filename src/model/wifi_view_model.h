@@ -68,6 +68,7 @@ struct wifi_view_network {
     int named;
     int channel;
     const char *security;
+    int has_level;           /* it was heard, and not only spoken to */
     float level_dbfs;
     int seconds_ago;
     char fact[WIFI_FACT_COUNT][WIFI_VIEW_TEXT];

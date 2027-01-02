@@ -972,6 +972,13 @@ int parse_options(int argc, char **argv, struct options *options) {
                          "WiFi is decoded at 20 MS/s and at no other rate");
                 return -1;
             }
+            if (frequency_seen && !options->file_path &&
+                !wifi_channel_of((double)options->frequency)) {
+                snprintf(options->refusal, sizeof(options->refusal),
+                         "%.3f MHz is not the middle of a WiFi channel",
+                         (double)options->frequency / 1e6);
+                return -1;
+            }
             options->run = RUN_WIFI;
         }
     }

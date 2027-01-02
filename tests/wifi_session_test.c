@@ -324,6 +324,43 @@ static void test_the_channels_use(void) {
     wifi_session_free(a.session);
 }
 
+/* Listening began part of the way into a tenth of a second. What was heard in
+   it is not the next one's. */
+static void test_a_part_of_a_stretch(void) {
+    static const uint8_t body[1500];
+    struct air a = air_make(6);
+    struct wifi_totals totals;
+    struct wifi_octets f = wifi_data(1, 2, 3, body, 1500);
+
+    while (a.at < 1800000)
+        send_tx(&a, wifi_tx_frame(0, f.at, f.length, 33));
+    while (a.at < 8100000)
+        quiet(&a, 100000);
+    wifi_session_totals(a.session, &totals);
+    check_close("quiet since", totals.share[WIFI_SHARE_DATA], 0.0, 1e-6);
+    wifi_session_free(a.session);
+}
+
+/* A frame that fails its check takes no place in the log. */
+static void test_a_full_log_keeps_its_oldest(void) {
+    struct air a = air_make(6);
+    struct wifi_octets f = wifi_ack(2);
+    int n;
+
+    send(&a, wifi_beacon(1, "Invented", 6, 1));
+    for (n = 1; n < WIFI_LOG_MAX; n++)
+        send(&a, f);
+    f.at[5] ^= 4;
+    send(&a, f);
+    quiet(&a, 100000);
+    check_int("a full log", wifi_session_logged(a.session), WIFI_LOG_MAX);
+    check_true("with its oldest in it",
+               wifi_session_entry(a.session, WIFI_LOG_MAX - 1)->believed &&
+                   wifi_session_entry(a.session, WIFI_LOG_MAX - 1)
+                           ->frame.kind == WIFI_KIND_BEACON);
+    wifi_session_free(a.session);
+}
+
 static void test_the_look(void) {
     static const uint8_t body[300] = { 7, 1, 200 };
     struct air a = air_make(6);
@@ -381,6 +418,8 @@ int main(void) {
     test_an_access_point_is_not_a_device();
     test_full_tables();
     test_the_channels_use();
+    test_a_part_of_a_stretch();
+    test_a_full_log_keeps_its_oldest();
     test_the_look();
     return check_report("WiFi networks, devices and the last frames, as they "
                         "are heard");

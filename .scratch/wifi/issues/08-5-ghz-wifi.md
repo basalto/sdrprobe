@@ -39,3 +39,9 @@ operator's own network is listed on channel 48, 80 MHz wide. 26 frames were of a
 newer format, against 110 read.
 
 Bluetooth, 6 GHz and channels 149 and up are not in it.
+
+**2027-01-02, after review.** `--wifi-scan 5` on a receiver that does not reach
+5 GHz says so and exits 1, where it printed nothing and exited 0. A receiver that
+reaches only 5 GHz opens on 36. `--technology wifi --decode` refuses a
+`--frequency` that is not the middle of a channel, where it went to channel 6
+without saying so.

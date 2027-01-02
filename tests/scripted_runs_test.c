@@ -1,6 +1,8 @@
 #define _POSIX_C_SOURCE 200809L
+#define _DEFAULT_SOURCE
 
 #include "check.h"
+#include "wifi_air.h"
 #include "fake_backend.h"
 
 #include "runtime/app.h"
@@ -239,6 +241,29 @@ static void test_a_receiver_that_fails(void) {
         first = strstr(printed, "read failed");
         check_msg(first && !strstr(first + 1, "read failed"),
                   "%s: says why, once:\n%s", runs[i].name, printed);
+    }
+}
+
+/* Somebody's name and address are in it only when asked for. */
+static void test_a_wifi_report_names_nobody(void) {
+    struct wifi_air air;
+    int names;
+
+    for (names = 0; names < 2; names++) {
+        plug_in(20);
+        as_wifi();
+        app.options.wifi_names = names;
+        air = wifi_air_make(6);
+        wifi_air_send(&air, wifi_beacon(1, "Planted", 6, 1));
+        wifi_air_send(&air, wifi_asking(3, "Elsewhere", 1));
+        wifi_air_quiet(&air, 200000);
+        app.wifi.session = air.session;
+        check_run("--technology wifi", -1, "network 6 ");
+        check_int("a network's name", strstr(printed, "Planted") != NULL,
+                  names);
+        check_int("one that was asked for",
+                  strstr(printed, "Elsewhere") != NULL, names);
+        check_int("an address", strstr(printed, "02:00:") != NULL, names);
     }
 }
 
@@ -500,6 +525,7 @@ int main(void) {
     test_how_an_fm_scan_leaves_the_receiver();
     test_a_scan_says_it_is_busy();
     test_a_receiver_that_fails();
+    test_a_wifi_report_names_nobody();
     test_a_receiver_that_will_not_tune();
     test_a_receiver_that_goes_on();
     return check_report("what a scripted run says and exits with, and which scans are busy");

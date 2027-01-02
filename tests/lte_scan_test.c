@@ -92,7 +92,7 @@ static void test_the_likely_ones_come_first(void) {
         hertz hz = 0;
         lte_earfcn_downlink_hz(lte_scan_candidate(band, index), &hz);
         check_msg(hz % 500000U == 0,
-                  "second-pass candidate %d is %u Hz, not a half megahertz\n",
+                  "second-pass candidate %d is %" PRIhertz " Hz, not a half megahertz\n",
                   index, hz);
         check_msg(hz % 1000000U != 0,
                   "second-pass candidate %d repeats the first pass\n", index);

@@ -170,7 +170,7 @@ const WifiView = (function () {
       cell(n.name, n.named ? NAME : MUTED, { cls: 'wifi-name' }),
       cell(n.channel, n.channel === s.channel ? VALUE : MUTED),
       cell(n.security, LABEL),
-      cell(n.level_dbfs, VALUE, { style: 'text-align:right;' }),
+      cell(n.level_dbfs === null ? '--' : n.level_dbfs, VALUE, { style: 'text-align:right;' }),
       cell(ago(n.seconds_ago), LABEL, { style: 'text-align:right;' }),
     ]), (i) => 'cursor:pointer' + (s.networks[i] === one ? PICKED_ROW : ''));
     e.which.textContent = one ? one.name + '   ' + one.address

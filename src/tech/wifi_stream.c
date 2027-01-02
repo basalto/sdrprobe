@@ -145,6 +145,7 @@ static void close_stretches(struct wifi_stream *s,
            done >= s->cells_at + WIFI_USE_PAIRS &&
            s->cells_to >= s->cells_at + WIFI_USE_PAIRS) {
         struct wifi_use use = { .at = s->cells_at };
+        float floor;
         int n, other = 0;
 
         memcpy(sorted, s->cell, sizeof(sorted));
@@ -153,11 +154,11 @@ static void close_stretches(struct wifi_stream *s,
         s->floors[0] = sorted[CELLS / 10];
         if (s->floor_count < FLOORS)
             s->floor_count++;
-        use.floor = s->floors[0];
+        floor = s->floors[0];
         for (n = 1; n < s->floor_count; n++)
-            use.floor = fminf(use.floor, s->floors[n]);
+            floor = fminf(floor, s->floors[n]);
         for (n = 0; n < CELLS; n++)
-            other += !s->covered[n] && s->cell[n] > CELL_BUSY * use.floor;
+            other += !s->covered[n] && s->cell[n] > CELL_BUSY * floor;
         use.other = (float)other / CELLS;
         if (to->use)
             to->use(to->context, &use);

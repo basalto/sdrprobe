@@ -29,7 +29,7 @@ struct wifi_known_network {
     struct wifi_network says;        /* a hidden one may have told its name */
     uint32_t frames;
     double last;             /* when it was last heard, in seconds */
-    float level_dbfs;
+    float level_dbfs;        /* of one it sent; nothing when it sent none */
     int heard_on;            /* the channel the receiver was on */
 };
 
@@ -57,10 +57,8 @@ struct wifi_log_entry {
     enum wifi_format format;
     int rate_kbps;           /* 0 for a frame whose header was not read */
     int length;              /* octets, its check included; 0 if not known */
-    int width_mhz;
     uint32_t air_us;
     float level_dbfs;
-    float snr_db;
     int channel;             /* the receiver's */
     int believed;            /* `frame` is filled in */
     struct wifi_frame frame;

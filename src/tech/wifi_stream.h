@@ -40,7 +40,6 @@ struct wifi_heard {
 struct wifi_use {
     uint64_t at;
     float other;             /* share with energy in it and no frame found */
-    float floor;             /* the quiet level it was held against */
 };
 
 /* How far each attempt got, since the last reset of the counts. */

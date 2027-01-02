@@ -218,6 +218,8 @@ static void test_conflicting_flags(void) {
             " --sample-rate 1920000");
     /* And so is a walk along the WiFi channels, which a capture has one of. */
     rejects("--wifi-scan 5");
+    rejects("headless --technology wifi --decode --frequency 5745M");
+    accepts("headless --technology wifi --decode --frequency 5240M");
     rejects("headless --wifi-scan");
     rejects("headless --wifi-scan 6");
     rejects("headless --wifi-scan 2.4 --file x.bin");

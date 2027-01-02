@@ -5,8 +5,8 @@
 #include "wifi_annex.h"
 #include "wifi_tx.h"
 
-/* The published packet with quiet either side, scaled as a receiver would. */
-static void test_the_standards_own_packet(void) {
+/* The published frame with quiet either side, scaled as a receiver would. */
+static void test_the_standards_own_frame(void) {
     static float i[3000], q[3000];
     static struct wifi_ofdm_chunk chunks[180];
     static struct wifi_phy_frame frame;
@@ -14,13 +14,13 @@ static void test_the_standards_own_packet(void) {
     int skip;
 
     for (n = 0; n < 881; n++) {
-        i[500 + n] = 3.0f * wifi_annex_packet[n][0];
-        q[500 + n] = 3.0f * wifi_annex_packet[n][1];
+        i[500 + n] = 3.0f * wifi_annex_frame[n][0];
+        q[500 + n] = 3.0f * wifi_annex_frame[n][1];
     }
     wifi_ofdm_chunks(i, q, 180, chunks);
     for (c = 0; c < 160 && !wifi_ofdm_opens(chunks + c, &skip); c += skip)
         ;
-    check_msg(c >= 25 && c <= 32, "the annex's packet opens at %zu\n", c * 16);
+    check_msg(c >= 25 && c <= 32, "the annex's frame opens at %zu\n", c * 16);
     check_int("it is read whole", wifi_ofdm_read(i, q, 3000, c * 16, &frame),
               WIFI_PHY_OCTETS);
     check_msg(frame.start >= 496 && frame.start <= 504,
@@ -31,9 +31,9 @@ static void test_the_standards_own_packet(void) {
                !memcmp(frame.octets, wifi_annex_message, 100));
 }
 
-/* The checks' own sender against the same packet, sample for sample. The
+/* The checks' own sender against the same frame, sample for sample. The
    annex blends each part into the next over the one sample between them, and
-   its packet is scrambled from all ones and not from the 1011101 its text
+   its frame is scrambled from all ones and not from the 1011101 its text
    names: no other start comes nearer than 0.3. */
 static void test_the_sender_sends_it_too(void) {
     struct wifi_tx *tx = wifi_tx_frame(5, wifi_annex_message, 100, 0x7f);
@@ -47,8 +47,8 @@ static void test_the_sender_sends_it_too(void) {
         if (n == 160 || (n >= 320 && n % 80 == 0))
             continue;
         wifi_tx_at(tx, n, &re, &im);
-        worst = fmax(worst, fabs(re - wifi_annex_packet[n][0] / 1000.0));
-        worst = fmax(worst, fabs(im - wifi_annex_packet[n][1] / 1000.0));
+        worst = fmax(worst, fabs(re - wifi_annex_frame[n][0] / 1000.0));
+        worst = fmax(worst, fabs(im - wifi_annex_frame[n][1] / 1000.0));
     }
     check_msg(worst < 0.0011, "the sender is %.4f from the annex\n", worst);
     free(tx);
@@ -304,6 +304,6 @@ int main(void) {
     test_the_signal_fields_check();
     test_newer_formats();
     test_the_sender_sends_it_too();
-    test_the_standards_own_packet();
+    test_the_standards_own_frame();
     return check_report("an 802.11a/g frame, from samples to octets");
 }

@@ -952,7 +952,10 @@ static void wifi_networks(struct json_writer *w,
         json_bool(w, "named", n->named);
         json_value(w, "channel", "%d", n->channel);
         json_string(w, "security", n->security);
-        json_value(w, "level_dbfs", "%.0f", (double)n->level_dbfs);
+        if (n->has_level)
+            json_value(w, "level_dbfs", "%.0f", (double)n->level_dbfs);
+        else
+            json_value(w, "level_dbfs", "null");
         json_value(w, "seconds_ago", "%d", n->seconds_ago);
         json_open(w, "facts", '[');
         for (k = 0; k < WIFI_FACT_COUNT; k++)

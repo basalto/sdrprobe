@@ -8,7 +8,7 @@
 
 /*
  * An 802.11a/g sender for the checks, written from the standard's text and not
- * from the receiver, and held to the annex's packet in check-wifi-ofdm.
+ * from the receiver, and held to the annex's frame in check-wifi-ofdm.
  *
  * It works a frame out as carriers, and a sample as their sum at any moment,
  * so a sender whose clock runs fast is one more multiplication.

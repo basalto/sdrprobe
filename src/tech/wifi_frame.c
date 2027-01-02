@@ -271,7 +271,7 @@ int wifi_frame_read(const uint8_t *octets, int length, struct wifi_frame *out) {
 
     memset(out, 0, sizeof(*out));
     out->to = out->from = out->network = -1;
-    out->sequence = out->fragment = out->priority = out->duration_us = -1;
+    out->sequence = out->fragment = out->priority = -1;
     if (end < 10)
         return -1;
     tail = octets + end;
@@ -290,8 +290,6 @@ int wifi_frame_read(const uint8_t *octets, int length, struct wifi_frame *out) {
     ordered = octets[1] >> 7;
     if (out->type == 3)
         return -1;           /* not sent in this band */
-    if (!(octets[3] & 0x80))
-        out->duration_us = (int)two(octets + 2);
     if (out->type == 1) {
         out->address_count = control_addresses(out->subtype);
         size = 4 + WIFI_ADDRESS_OCTETS * out->address_count;

@@ -198,8 +198,8 @@ int decode_nr_at(struct app *app, hertz hz, double now, char *error,
 int decode_wifi_scan(struct app *app, char *error, size_t cap);
 int decode_wifi_channel(struct app *app, int channel, char *error,
                         size_t cap);
-/* The frame log, to a file. The view's notice says which. */
 int decode_wifi_band(struct app *app, int band, char *error, size_t cap);
+/* The frame log, to a file. The view's notice says which. */
 int decode_wifi_save(struct app *app, char *error, size_t cap);
 int decode_gsm_scan(struct app *app, char *error, size_t cap);
 int decode_gsm_back(struct app *app, char *error, size_t cap);

@@ -164,16 +164,23 @@ int wifi_listen_to(struct app *app, int channel) {
     return 0;
 }
 
+/* Its channels, or 0 with `problem` saying that there are none. */
+static int channels_or_why(struct app *app, enum wifi_band band, int *out) {
+    int count = wifi_band_channels(app, band, out);
+
+    if (!count)
+        snprintf(app->wifi.problem, sizeof(app->wifi.problem),
+                 "This receiver does not reach WiFi at %s.",
+                 wifi_band_name(band));
+    return count;
+}
+
 int wifi_listen_to_band(struct app *app, enum wifi_band band) {
     struct wifi_view *w = &app->wifi;
     int channels[WIFI_CHANNELS_MAX], channel;
 
-    if (!wifi_band_channels(app, band, channels)) {
-        snprintf(w->problem, sizeof(w->problem),
-                 "This receiver does not reach WiFi at %s.",
-                 wifi_band_name(band));
+    if (!channels_or_why(app, band, channels))
         return -1;
-    }
     if (w->channel && wifi_channel_band(w->channel) == band)
         channel = w->channel;
     else if (band == WIFI_BAND_5)
@@ -216,7 +223,7 @@ int wifi_scan_begin(struct app *app) {
     }
     if (wifi_refusal(app, w->problem, sizeof(w->problem))[0] || make(app) < 0)
         return -1;
-    count = wifi_band_channels(app, wifi_channel_band(w->channel), channels);
+    count = channels_or_why(app, wifi_channel_band(w->channel), channels);
     if (wifi_scan_start(&w->scan, channels, count) < 0)
         return -1;
     debug_log_write("wifi-scan", "begin, %d channels at %s", count,
@@ -395,7 +402,9 @@ void enter_wifi(struct app *app, double now) {
     (void)now;
     w->notice[0] = '\0';
     if (!w->channel)
-        w->channel = here ? here : WIFI_VIEW_CHANNEL;
+        w->channel = here ? here
+                     : wifi_band_channels(app, WIFI_BAND_24, NULL)
+                         ? WIFI_VIEW_CHANNEL : 36;
     if (wifi_refusal(app, w->problem, sizeof(w->problem))[0])
         return;
     if (receiver_borrow(app, &w->lease_token, wifi_scan_running) < 0) {

@@ -189,8 +189,12 @@ static struct point against(const struct frame *f, struct point p) {
 #define CLOCK_BITS 32
 static struct point next_code(struct frame *f) {
     size_t at = (size_t)lrint(f->at);
-    struct point p = code_at(f, at), d;
+    struct point p, d;
 
+    /* A clock that ran away ends at the end of what there is. */
+    if (at > f->count - BIT - 1)
+        at = f->count - BIT - 1;
+    p = code_at(f, at);
     f->early += size2(code_at(f, at - 1));
     f->late += size2(code_at(f, at + 1));
     f->prompt += size2(p);

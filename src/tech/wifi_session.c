@@ -28,6 +28,9 @@ struct wifi_session {
 
     /* By kind, of the stretch being filled and the one after it: a frame near
        its end is heard before it is closed. */
+    /* Which stretch each of the two is of. One that was partly missed is never
+       closed, and what was counted for it is not the next one's. */
+    uint64_t filling_of[2];
     float filling[2][WIFI_SHARE_COUNT];
     float used[USES][WIFI_SHARE_COUNT];
     int used_count, used_next;
@@ -290,30 +293,38 @@ static void keep_look(struct wifi_session *s, const struct wifi_heard *heard,
     s->looked = at;
 }
 
+/* Where this stretch is being counted, from nothing when it is a new one. */
+static float *stretch_at(struct wifi_session *s, uint64_t at) {
+    uint64_t of = at / WIFI_USE_PAIRS;
+    int slot = (int)(of & 1);
+
+    if (s->filling_of[slot] != of)
+        memset(s->filling[slot], 0, sizeof(s->filling[slot]));
+    s->filling_of[slot] = of;
+    return s->filling[slot];
+}
+
 static void took(void *context, const struct wifi_heard *heard) {
     struct wifi_session *s = context;
-    struct wifi_log_entry *e = s->log + s->log_next;
+    struct wifi_log_entry entry, *e = &entry;
     double at = s->clock_seconds +
                 ((double)heard->at - (double)s->clock_pair) / WIFI_RATE_HZ;
-    unsigned stretch = (unsigned)(heard->at / WIFI_USE_PAIRS & 1);
 
     memset(e, 0, sizeof(*e));
     e->at = at;
     e->format = heard->format;
     e->rate_kbps = heard->rate_kbps;
     e->length = heard->length;
-    e->width_mhz = heard->width_mhz;
     e->air_us = heard->pairs / (WIFI_RATE_HZ / 1000000);
     e->level_dbfs = (float)(10.0 * log10(heard->power /
                                              (s->full_scale * s->full_scale) +
                                          1e-20));
-    e->snr_db = heard->snr_db;
     e->channel = s->channel;
     e->believed = heard->read && !wifi_frame_read(heard->octets, heard->length,
                                                   &e->frame);
-    s->filling[stretch][share_of(e)] += (float)heard->pairs / WIFI_USE_PAIRS;
+    stretch_at(s, heard->at)[share_of(e)] += (float)heard->pairs / WIFI_USE_PAIRS;
     if (!e->believed && e->rate_kbps)
-        return;              /* its slot is used again */
+        return;
     if (e->believed) {
         /* The contents of anything that is not for everybody end here. */
         e->kept_length = wifi_frame_kept(&e->frame, heard->length);
@@ -325,6 +336,7 @@ static void took(void *context, const struct wifi_heard *heard) {
         keep_look(s, heard, at);
     }
     s->totals.logged++;
+    s->log[s->log_next] = entry;
     s->log_next = (s->log_next + 1) % WIFI_LOG_MAX;
     if (s->log_count < WIFI_LOG_MAX)
         s->log_count++;
@@ -332,7 +344,7 @@ static void took(void *context, const struct wifi_heard *heard) {
 
 static void used(void *context, const struct wifi_use *use) {
     struct wifi_session *s = context;
-    float *filling = s->filling[use->at / WIFI_USE_PAIRS & 1];
+    float *filling = stretch_at(s, use->at);
 
     filling[WIFI_SHARE_OTHER] = use->other;
     memcpy(s->used[s->used_next], filling, sizeof(s->used[0]));

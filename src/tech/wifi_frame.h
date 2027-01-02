@@ -68,7 +68,6 @@ struct wifi_network {
 struct wifi_frame {
     enum wifi_kind kind;
     int type, subtype;
-    int duration_us;         /* the air it claims after itself, or -1 */
     int retry, protected_contents;
     int address_count;
     uint8_t address[4][WIFI_ADDRESS_OCTETS];

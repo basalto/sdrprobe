@@ -53,3 +53,15 @@ moves nobody's: Settings and Calibration had none either.
   compared with one block. It compares with what the pass had to hear.
 - `tests/wifi_view_test.c` has every line this would log, over a scan of
   planted frames, and neither the name nor an address is in it.
+
+**2027-01-02, after review.**
+
+- It opens on the channel the receiver is already on, when it is on one, rather
+  than on 6 whatever it was doing. After that it is the last one chosen, as
+  written.
+- A network known only from what a device sent to it has no level. That was sent
+  as `-inf`, which is not JSON, and the tab would have stopped until the access
+  point was heard.
+- Frames heard in the part of a tenth of a second before the count began were
+  added to a later one, so a channel read busier than it was just after a tune.
+- With the log full, a frame that failed its check took the oldest one's place.

@@ -94,6 +94,7 @@ static void tables(const struct wifi_session *s, double now,
         to->channel = wifi_network_channel(from);
         to->security = from->described
                            ? wifi_security_name(from->says.security) : "--";
+        to->has_level = from->frames > 0;
         to->level_dbfs = from->level_dbfs;
         to->seconds_ago = ago(now, from->last);
         facts(from, to->fact);
