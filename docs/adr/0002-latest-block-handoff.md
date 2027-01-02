@@ -2,7 +2,7 @@
 
 ## Status
 
-accepted
+accepted; amended 2027-01-02
 
 ## Context and decision
 
@@ -55,3 +55,19 @@ one it read (see `struct latest_block`, `publish_block`, `consume_latest` in
   block covers 65.5. Every assertion about a decode was therefore a coin toss;
   `check-pipelines` now decodes a capture twice and requires the same answer
   (ADR-0012).
+
+## Amendment, 2027-01-02 -- what a block is, and the ring beside the slot
+
+**A block is 131072 I/Q pairs, not 256 KB.** The two were the same while every
+sample was 8-bit. A 16-bit container makes the block 512 KB, and counting in
+bytes would have halved the time it covers, which cost decodes
+(`.scratch/device-model/issues/09-a-block-in-pairs-or-in-bytes.md`).
+
+**There is an I/Q ring now, and it is not the one rejected above.** That was a
+queue between acquisition and rendering. `struct iq_ring` holds the last
+seconds of samples, filled by the acquisition thread upstream of the slot, as a
+recording is. Nobody consumes it in order: a reader takes a copy of a stretch
+that has already been heard. It is for what one block cannot hold or what was
+noticed too late: a signal picked off the waterfall, an SRD transmission that
+did not decode, and a 5G look. Nothing waits for a reader, so the slot and its
+rule are unchanged.

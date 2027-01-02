@@ -2,7 +2,7 @@
 
 ## Status
 
-accepted
+accepted; amended 2027-01-02
 
 ## Context and decision
 
@@ -41,3 +41,19 @@ govern this (see `src/runtime/calibration_gate.h`, `robust_center_spread`, and `
   smoothing is applied.
 - This supersedes the earlier "stddev ≤ 3 PPM" gate described in
   `docs/sdrprobe-implementation.md`.
+
+## Amendment, 2027-01-02 -- four sources, and the same rule
+
+The carrier estimate had two sources when this was written. There are four: the
+FCCH tone, the power centroid, an LTE cell search's offset, and a GPS's pulse
+timed on the receiver's own clock. They still never share a buffer, and the
+rule matters more with each: each is measured against a different reference, so
+a mixed buffer has a centre belonging to none of them.
+
+The pulse measures the crystal itself, where the others measure what the
+correction in force leaves over. The correction is taken off its reading before
+it reaches the gate.
+
+The gate judges one reference and cannot tell a steady reading of the wrong
+thing from a right one. What a search does about that is ADR-0024's amendment
+of the same date.

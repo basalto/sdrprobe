@@ -6,6 +6,7 @@ accepted; **amended 2026-09-15** -- the form is opt-in. See "Amendment" at the
 end, which replaces the first sentence of the Decision and the whole of
 "Saying what the form would ask is how it is bypassed".
 Withdrawn in part 2026-12-27 by ADR-0029: there is no form.
+Amended 2027-01-02: a search asks for a second reference.
 
 ## Context
 
@@ -235,3 +236,25 @@ which correction is in force. The receiver label is a flag only.
 `SDRPROBE_NO_STARTUP` are ignored, so an old unit file still starts. A session
 can still begin at the wrong installation without being told. That was already
 true from 2026-09-15, when the form became opt-in.
+
+## Amendment, 2027-01-02 -- a search asks for a second reference
+
+**Whoever asks the program to find a reference is owed a second opinion.** Once
+one GSM carrier has passed the gate, the search measures the next best, and if
+the two differ by more than `STARTUP_AGREE_PPM` it refuses: it applies nothing
+and reports both numbers. Parity-verified carriers here once gave corrections
+tens of ppm apart, and nothing about any one of them said which to believe
+(`.scratch/startup-installation/issues/08-two-cells-one-crystal.md`).
+
+It refuses on disagreement and not on absence. With no second carrier, or one
+that never settles, the first stands and the status says that nothing checked
+it. An LTE cell found by the fall-through is not checked either, because a
+second one costs another walk of the band.
+
+A caller that **names** the channel gets that channel: `--calibrate gsm --arfcn
+N` is an instruction and not a search.
+
+This applies to the browser's Auto and to `--calibrate auto` alike. **The second
+does not do it yet**: f7ba192 switched it off without saying why,
+and a script is where nobody is watching for a wrong reference
+(`.scratch/startup-installation/issues/11-a-scripted-search-takes-the-first.md`).

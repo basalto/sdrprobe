@@ -1,7 +1,7 @@
 # Context Map
 
 `sdrprobe` spans two bounded contexts. The **Probe** context acquires and
-inspects raw RTL-SDR signals and performs calibration-grade carrier detection.
+inspects raw signals from a receiver and performs calibration-grade carrier detection.
 The **Decoder** context recovers standardized transmitted information from
 those signals: synchronization identities, symbols and bits, messages, and
 audio. They deliberately keep separate vocabularies: the Probe context stops

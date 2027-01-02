@@ -301,3 +301,8 @@ anyway.
 **The UHD adapter**, which stays unwritten until there is hardware to compile
 it against -- see above for why, and `backend_uhd.c` for the obligation list.
 
+## Comments
+
+**2027-01-02.** The ADR owed above is written:
+`docs/adr/0031-receivers-sit-behind-one-backend-contract.md`. It also records
+that the B210 went through SoapySDR, and that `backend_uhd.c` stays a stub.
