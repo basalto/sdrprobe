@@ -13,7 +13,7 @@ const WifiView = (function () {
   function elements() {
     if (!els) {
       const q = (id) => document.getElementById('wifi-' + id);
-      els = { channel: q('channel'), scan: q('scan'), charts: q('charts'),
+      els = { channel: q('channel'), bands: q('bands'), scan: q('scan'), charts: q('charts'),
               save: q('save'), note: q('note'), notice: q('notice'),
               networks: q('networks'), networkCount: q('network-count'),
               which: q('which'), facts: q('facts'), devices: q('devices'),
@@ -24,6 +24,10 @@ const WifiView = (function () {
               cc: { scatter: q('c-scatter'), response: q('c-response') } };
       els.channel.onchange = () =>
         sendCommand('wifi channel ' + els.channel.value);
+      els.bands.onclick = (ev) => {
+        if (ev.target.dataset.band)
+          sendCommand('wifi band ' + ev.target.dataset.band);
+      };
       els.scan.onclick = () =>
         sendCommand(last && last.scanning ? 'scan stop' : 'scan wifi');
       els.charts.onclick = () => analysis.flip();
@@ -106,8 +110,7 @@ const WifiView = (function () {
   function pick(network) {
     selected = network.address;
     renderNetworks(last);
-    if (last.can_move && network.channel !== last.channel
-        && last.channels.includes(network.channel))
+    if (last.can_move && network.channel !== last.channel)
       sendCommand('wifi channel ' + network.channel);
   }
 
@@ -118,6 +121,14 @@ const WifiView = (function () {
     setEnabled(e.scan, s.scanning || s.can_move);
     setEnabled(e.channel, s.can_move);
     setEnabled(e.save, s.can_save);
+    // The one the channels are of and that Scan walks is lit.
+    setMarkup(e.bands, s.bands.map((b) => '<button data-band="' + b.band
+      + '" aria-pressed="' + (b.band === s.band) + '"'
+      + (s.can_move ? '' : ' disabled') + ' style="' + TOOL_BUTTON
+      + 'margin-right:8px' + (b.band === s.band
+        ? ';color:#63e4aa;border-color:#63e4aa' : '')
+      + (s.can_move ? '' : ';opacity:0.5;cursor:default') + '">'
+      + escapeHtml(b.name) + '</button>').join(''));
     setMarkup(e.channel, s.channels.map((c) =>
       '<option value="' + c + '">Channel ' + c + '</option>').join(''));
     if (document.activeElement !== e.channel || s.scanning)
@@ -239,6 +250,7 @@ const WifiView = (function () {
       + '#panel-wifi td{vertical-align:top}'
       + '#wifi-rows .wifi-name{min-width:14em}</style>'
       + '<div style="margin-bottom:6px;flex:0 0 auto">'
+      + '<span id="wifi-bands"></span>'
       + '<select id="wifi-channel" aria-label="Channel" style="' + TOOL_BUTTON
       + 'margin-right:8px"></select>'
       + '<button id="wifi-scan" style="' + TOOL_BUTTON

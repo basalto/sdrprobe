@@ -407,9 +407,10 @@ C sources and headers live in `src/`; hardware-free DSP test sources live in
 - `src/model/wifi_view_model.h` / `src/runtime/wifi_view_model.c` — what the WiFi
   tab says, in the streams `wifi_state`, `wifi_log`, `wifi_scatter` and
   `wifi_channel`, and `web/views/wifi.js` draws it. **Scan** is `scan wifi`, Stop
-  `scan stop`, the channel picker and a row of the networks `wifi channel <n>`,
+  `scan stop`, the band buttons `wifi band 2` and `wifi band 5`, the channel
+  picker and a row of the networks `wifi channel <n>`,
   and **Save frames** `wifi save`. Its key is `w`: nine tabs are before it.
-- `src/app/wifi_report.{c,h}` — `--wifi-scan` and `--technology wifi --decode`,
+- `src/app/wifi_report.{c,h}` — `--wifi-scan 2.4|5` and `--technology wifi --decode`,
   with names and addresses only for `--wifi-names`.
 - `src/tech/nr_dsp.h` / `src/tech/nr_dsp.c` — the 5G NR cell search, primary
   and secondary sequences to a physical cell identity, at 30 kHz spacing and

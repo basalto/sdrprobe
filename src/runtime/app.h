@@ -532,6 +532,7 @@ struct wifi_listen;
 struct wifi_view {
     struct receiver_lease_token lease_token;
     int channel;             /* the one chosen, 0 before any was */
+    int channel_24, channel_5;      /* the last chosen in each band */
     int on;                  /* and where the receiver was put, in a scan too */
     int listening;
     int elsewhere;           /* somebody moved the receiver */

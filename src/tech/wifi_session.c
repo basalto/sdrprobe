@@ -4,6 +4,8 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "tech/wifi_channel.h"
+
 /* The channel's use is over this many of the stream's stretches: 5 s. */
 #define USES 50
 #define LOOK_SECONDS 0.2
@@ -65,6 +67,8 @@ void wifi_session_tuned(struct wifi_session *s, int channel,
     s->used_count = s->used_next = 0;
     s->has_look = 0;
     memset(s->filling, 0, sizeof(s->filling));
+    wifi_stream_look_for_b(s->stream,
+                           wifi_channel_band(channel) == WIFI_BAND_24);
     wifi_stream_reset(s->stream);
 }
 

@@ -1019,6 +1019,15 @@ static void wifi_state(struct json_writer *w, const struct viewer_models *m) {
     json_bool(w, "can_save", s->can_save);
     json_value(w, "channel", "%d", s->channel);
     numbers(w, "channels", s->channels, s->channel_count);
+    json_value(w, "band", "%d", (int)s->band);
+    json_open(w, "bands", '[');
+    for (i = 0; i < s->band_count; i++) {
+        json_open(w, NULL, '{');
+        json_value(w, "band", "%d", (int)s->bands[i]);
+        json_string(w, "name", wifi_band_name(s->bands[i]));
+        json_close(w, '}');
+    }
+    json_close(w, ']');
     json_string(w, "note", s->note);
     json_bool(w, "warning", s->warning);
     json_string(w, "notice", s->notice);

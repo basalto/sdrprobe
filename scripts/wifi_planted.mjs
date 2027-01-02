@@ -19,7 +19,9 @@ export const PLANT_WIFI = `(function(){
     net(5,'\u7db2'.repeat(32),6,'WPA2 and WPA3',-66,{seconds_ago:3}),
     net(6,'hidden',6,'WPA2',-71,{named:false}),
     net(7,'W'.repeat(32),11,'WEP',-80,{seconds_ago:240}),
-    net(8,'\\\\x1b[31mplanted\\\\x00',11,'WPA',-77)];
+    net(8,'\\\\x1b[31mplanted\\\\x00',11,'WPA',-77),
+    net(9,'planted-two',48,'WPA3',-58,{facts:['80 MHz'].concat(
+      facts(9).slice(1))})];
   const dev=(n,network,more)=>Object.assign({address:at(64+n),random:true,
     network,sent:12*n,received:40*n,level_dbfs:-50-n,seconds_ago:n,asked:[]},
     more);
@@ -36,6 +38,7 @@ export const PLANT_WIFI = `(function(){
   let number=0;
   const show=(more)=>WifiView.render({kind:'state',state:Object.assign({
     type:'wifi_state',scanning:false,can_move:true,can_save:true,channel:6,
+    band:2,bands:[{band:2,name:'2.4 GHz'},{band:5,name:'5 GHz'}],
     channels:[1,2,3,4,5,6,7,8,9,10,11,12,13],
     note:'Listening to channel 6, 2437 MHz. The last scan heard 13 of 13 '
       +'channels.',warning:false,notice:'',full:'',

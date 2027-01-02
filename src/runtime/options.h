@@ -113,7 +113,7 @@ enum scripted_run {
 };
 
 struct options {
-    int wifi_scan;            /* walk the WiFi channels */
+    int wifi_scan;            /* walk the channels of this `enum wifi_band` */
     int wifi_names;           /* and say whose they are: names, addresses */
     hertz frequency;
     uint32_t sample_rate;

@@ -75,6 +75,20 @@ int wifi_view_channels(const struct app *app, int *out) {
     return count;
 }
 
+int wifi_band_channels(const struct app *app, enum wifi_band band, int *out) {
+    int all[WIFI_CHANNELS_MAX], n, count = 0;
+    int reached = wifi_view_channels(app, all);
+
+    for (n = 0; n < reached; n++) {
+        if (wifi_channel_band(all[n]) != band)
+            continue;
+        if (out)
+            out[count] = all[n];
+        count++;
+    }
+    return count;
+}
+
 int wifi_listening(const struct app *app) {
     return app->wifi.listening;
 }
@@ -142,8 +156,31 @@ int wifi_listen_to(struct app *app, int channel) {
         return -1;
     }
     w->channel = channel;
+    if (wifi_channel_band(channel) == WIFI_BAND_5)
+        w->channel_5 = channel;
+    else
+        w->channel_24 = channel;
     debug_log_write("wifi", "listening to channel %d", channel);
     return 0;
+}
+
+int wifi_listen_to_band(struct app *app, enum wifi_band band) {
+    struct wifi_view *w = &app->wifi;
+    int channels[WIFI_CHANNELS_MAX], channel;
+
+    if (!wifi_band_channels(app, band, channels)) {
+        snprintf(w->problem, sizeof(w->problem),
+                 "This receiver does not reach WiFi at %s.",
+                 wifi_band_name(band));
+        return -1;
+    }
+    if (w->channel && wifi_channel_band(w->channel) == band)
+        channel = w->channel;
+    else if (band == WIFI_BAND_5)
+        channel = w->channel_5 ? w->channel_5 : channels[0];
+    else
+        channel = w->channel_24 ? w->channel_24 : WIFI_VIEW_CHANNEL;
+    return wifi_listen_to(app, channel);
 }
 
 static void log_totals(const struct app *app) {
@@ -179,10 +216,11 @@ int wifi_scan_begin(struct app *app) {
     }
     if (wifi_refusal(app, w->problem, sizeof(w->problem))[0] || make(app) < 0)
         return -1;
-    count = wifi_view_channels(app, channels);
+    count = wifi_band_channels(app, wifi_channel_band(w->channel), channels);
     if (wifi_scan_start(&w->scan, channels, count) < 0)
         return -1;
-    debug_log_write("wifi-scan", "begin, %d channels", count);
+    debug_log_write("wifi-scan", "begin, %d channels at %s", count,
+                    wifi_band_name(wifi_channel_band(w->channel)));
     return 0;
 }
 
@@ -331,7 +369,12 @@ void wifi_view_context_from(const struct app *app, double now,
     out->notice = w->notice;
     out->scan = &w->scan;
     out->now = now;
-    out->channel_count = wifi_view_channels(app, out->channels);
+    out->band = wifi_channel_band(w->channel);
+    out->channel_count = wifi_band_channels(app, out->band, out->channels);
+    if (wifi_band_channels(app, WIFI_BAND_24, NULL))
+        out->bands[out->band_count++] = WIFI_BAND_24;
+    if (wifi_band_channels(app, WIFI_BAND_5, NULL))
+        out->bands[out->band_count++] = WIFI_BAND_5;
 }
 
 

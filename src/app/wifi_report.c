@@ -138,17 +138,23 @@ int wifi_scan_report(struct app *app) {
     enum block_loop_end end;
     int result;
 
+    /* The scan is of the band of the channel it would go back to. */
+    app->wifi.channel = app->options.wifi_scan == WIFI_BAND_5
+                            ? 36 : WIFI_VIEW_CHANNEL;
     if (wifi_scan_begin(app) < 0) {
         result = finish(app, BLOCK_LOOP_DONE, app->wifi.problem);
         wifi_free(app);
         return result;
     }
-    fprintf(stderr, "Listening to %d WiFi channels.\n", scan->count);
+    fprintf(stderr, "Listening to %d WiFi channels at %s.\n", scan->count,
+            wifi_band_name(wifi_channel_band(app->wifi.channel)));
     /* Unprocessed: the samples come from the ring. */
     end = block_loop(app, 0, scan_step, NULL);
     wifi_scan_stop(app);
     print_report(app);
-    printf("wifi-scan channels %d of %d\n", scan->done, scan->count);
+    printf("wifi-scan band %s channels %d of %d\n",
+           app->options.wifi_scan == WIFI_BAND_5 ? "5" : "2.4", scan->done,
+           scan->count);
     result = finish(app, end, scan->problem);
     wifi_free(app);
     return result;

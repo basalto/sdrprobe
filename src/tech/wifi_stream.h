@@ -64,6 +64,10 @@ struct wifi_stream;
 struct wifi_stream *wifi_stream_make(void);
 void wifi_stream_free(struct wifi_stream *s);
 
+/* Whether to look for 802.11b, which 5 GHz has none of. It is looked for until
+   this says otherwise. */
+void wifi_stream_look_for_b(struct wifi_stream *s, int on);
+
 /* The samples after this do not follow on from the ones before. */
 void wifi_stream_reset(struct wifi_stream *s);
 

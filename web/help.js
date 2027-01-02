@@ -367,6 +367,11 @@ const HELP = {
 
   wifi: [
     ['WiFi: the networks and devices on one channel', [
+      ['2.4 GHz, 5 GHz', 'the band that the channels are of and that Scan '
+        + 'walks. At 5 GHz more of the traffic is wider than the channel heard '
+        + 'here, so more of it is header not read. A wide network says who it '
+        + 'is on one of its channels, and that is the one it is listed on.',
+        'wifi-bands'],
       ['Channel', 'the one that is listened to. Going to another empties '
         + 'nothing: what was heard elsewhere stays in the lists. A recording '
         + 'holds one.', 'wifi-channel'],

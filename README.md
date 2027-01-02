@@ -101,9 +101,10 @@ one that needs a person to click cannot be checked (ADR-0012):
 # samples at 30.72 MS/s
 ./sdrprobe headless --nr-scan 78
 ./sdrprobe headless --nr-scan 28
-# The WiFi networks on every channel, without their names, on a receiver that
-# samples at 20 MS/s
-./sdrprobe headless --wifi-scan
+# The WiFi networks on every channel of a band, without their names, on a
+# receiver that samples at 20 MS/s
+./sdrprobe headless --wifi-scan 2.4
+./sdrprobe headless --wifi-scan 5
 ./sdrprobe headless --calibrate auto --site home
 ```
 

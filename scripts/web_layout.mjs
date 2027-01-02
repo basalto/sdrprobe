@@ -1060,6 +1060,14 @@ async function run() {
         out.goes=w.sent.join();
         out.which=q('which').textContent.startsWith('<img src=x');
         w.sent.length=0;
+        rows('networks')[8].click();
+        out.far=w.sent.join();
+        w.sent.length=0;
+        q('bands').querySelector('[data-band="5"]').click();
+        out.band=w.sent.join();
+        out.lit=[...q('bands').children].map((b)=>
+          b.getAttribute('aria-pressed')).join();
+        w.sent.length=0;
         // The list is drawn again between the press and the release.
         const press=(type)=>rows('networks')[2].dispatchEvent(
           new MouseEvent(type,{bubbles:true}));
@@ -1099,6 +1107,11 @@ async function run() {
          seen.none);
       ok(`${at}: picking a network goes to its channel`,
          seen.goes === 'wifi channel 1', seen.goes);
+      ok(`${at}: in the other band too`, seen.far === 'wifi channel 48',
+         seen.far);
+      ok(`${at}: a band is picked, and the one in use is lit`,
+         seen.band === 'wifi band 5' && seen.lit === 'true,false',
+         JSON.stringify(seen));
       ok(`${at}: a click is of the row it was pressed on, and one on this `
            + 'channel moves nothing', seen.pressed && seen.stays === '',
          JSON.stringify(seen));

@@ -8,6 +8,7 @@
 #include "check.h"
 #include "runtime/app.h"
 #include "runtime/runtime.h"
+#include "model/wifi_view_model.h"
 #include "wifi_frames.h"
 #include "wifi_tx.h"
 
@@ -64,7 +65,7 @@ int retune_receiver_at_rate(struct app *a, hertz frequency, uint32_t rate,
     a->applied.frequency_hz = frequency;
     a->applied.sample_rate_hz = rate;
     if (retunes < 64)
-        went[retunes] = frequency;
+        went[retunes] = (uint32_t)frequency;
     retunes++;
     follow();
     return 0;
@@ -243,6 +244,44 @@ static void test_a_scan(void) {
               6);
 }
 
+static void test_the_other_band(void) {
+    struct wifi_view_context c;
+    int n;
+
+    begin();
+    enter_wifi(&app, clock_now);
+    wifi_listen_to(&app, 11);
+    check_int("to 5 GHz", wifi_listen_to_band(&app, WIFI_BAND_5), 0);
+    check_true("which begins at its first",
+               app.applied.frequency_hz == 5180000000u);
+    check_int("one of them", wifi_listen_to(&app, 48), 0);
+    wifi_view_context_from(&app, clock_now, &c);
+    check_int("the channels are this band's", c.channel_count, 19);
+    check_int("from", c.channels[0], 36);
+    check_int("to", c.channels[18], 140);
+    check_int("of two bands", c.band_count, 2);
+    retunes = 0;
+    wifi_scan_begin(&app);
+    for (n = 0; n < 9000 && wifi_scan_running(&app); n++)
+        turn();
+    check_int("and so is the scan", app.wifi.scan.done, 19);
+    check_true("which comes back", app.applied.frequency_hz == 5240000000u);
+    check_int("the other band", wifi_listen_to_band(&app, WIFI_BAND_24), 0);
+    check_int("is where it was left", app.wifi.channel, 11);
+    wifi_listen_to_band(&app, WIFI_BAND_5);
+    check_int("and so is this", app.wifi.channel, 48);
+
+    begin();
+    app.device.tune_upper_hz = 3.8e9;
+    enter_wifi(&app, clock_now);
+    check_int("a receiver that does not go there",
+              wifi_listen_to_band(&app, WIFI_BAND_5), -1);
+    check_true("is told so", strstr(app.wifi.problem, "5 GHz") != NULL);
+    check_int("and stays", app.applied.frequency_hz, 2437000000u);
+    wifi_view_context_from(&app, clock_now, &c);
+    check_int("with one band to pick", c.band_count, 1);
+}
+
 static void test_a_scan_that_ends_early(void) {
     begin();
     enter_wifi(&app, clock_now);
@@ -376,6 +415,7 @@ int main(void) {
     test_opening_and_leaving();
     test_what_it_cannot_do();
     test_a_scan();
+    test_the_other_band();
     test_a_scan_that_ends_early();
     test_the_file();
     test_the_debug_log_names_nobody();

@@ -198,6 +198,10 @@ int wifi_listen_to(struct app *a, int channel) {
     return 0;
 }
 
+int wifi_listen_to_band(struct app *a, enum wifi_band band) {
+    return wifi_listen_to(a, band == WIFI_BAND_5 ? 36 : 6);
+}
+
 void wifi_view_stop(struct app *a) { a->wifi.scan.phase = WIFI_SCAN_IDLE; }
 
 int wifi_save_log(struct app *a, char *error, size_t cap) {
@@ -404,10 +408,16 @@ static void test_wifi_channels(void) {
     check_int("not one it does not reach",
               decode_wifi_channel(&app, 48, error, sizeof(error)), -1);
     check_true("which it names", strstr(error, "channel 48") != NULL);
+    check_int("a band", decode_wifi_band(&app, 5, error, sizeof(error)), 0);
+    check_int("is gone to", app.wifi.channel, 36);
+    check_int("there are two", decode_wifi_band(&app, 6, error, sizeof(error)),
+              -1);
     check_int("scan", decode_wifi_scan(&app, error, sizeof(error)), 0);
     check_int("during which there is none to choose",
               decode_wifi_channel(&app, 1, error, sizeof(error)), -1);
     check_true("and it says why", strstr(error, "scan") != NULL);
+    check_int("nor a band", decode_wifi_band(&app, 2, error, sizeof(error)),
+              -1);
     decode_scan_stop(&app);
     check_int("the one stop ends it", app.wifi.scan.phase, WIFI_SCAN_IDLE);
     check_int("the log", decode_wifi_save(&app, error, sizeof(error)), 0);

@@ -113,6 +113,7 @@ static const struct {
     { "nr",   "cell", VIEWER_ACTION_NR_CELL,   ACTION_NUMBER },
     { "nr",   "at",   VIEWER_ACTION_NR_AT,     ACTION_HZ },
     { "wifi", "channel", VIEWER_ACTION_WIFI_CHANNEL, ACTION_NUMBER },
+    { "wifi", "band", VIEWER_ACTION_WIFI_BAND, ACTION_NUMBER },
     { "wifi", "save", VIEWER_ACTION_WIFI_SAVE, ACTION_BARE },
     { "gsm",  "record", VIEWER_ACTION_GSM_RECORD,  ACTION_BARE },
     { "lte",  "record", VIEWER_ACTION_LTE_RECORD,  ACTION_BARE },
@@ -820,6 +821,7 @@ int viewer_command_moves_receiver(const struct viewer_command *cmd) {
         case VIEWER_ACTION_NR_CELL:
         case VIEWER_ACTION_NR_AT:
         case VIEWER_ACTION_WIFI_CHANNEL:
+        case VIEWER_ACTION_WIFI_BAND:
             return 1;
         /* Which one Scan walks. */
         case VIEWER_ACTION_NR_BAND:

@@ -5,6 +5,7 @@
 
 #include "tech/gsm_dsp.h"
 #include "tech/nr_scan.h"
+#include "tech/wifi_channel.h"
 #include "tech/wifi_phy.h"
 
 #include <arpa/inet.h>
@@ -100,11 +101,11 @@ void usage(const char *program) {
             "                    them at 30.72 for whose. Or a --file at one\n"
             "                    of those rates, with its --frequency and\n"
             "                    --sample-rate\n"
-            "  --wifi-scan       headless: listen to each WiFi channel and\n"
-            "                    print the networks heard, without their names\n"
-            "                    or addresses. Needs a receiver that samples\n"
-            "                    at 20 MS/s, as --technology wifi --decode\n"
-            "                    does on the one channel of --frequency\n"
+            "  --wifi-scan 2.4|5 headless: listen to each WiFi channel of a\n"
+            "                    band and print the networks heard, without\n"
+            "                    their names or addresses. Needs a receiver\n"
+            "                    that samples at 20 MS/s, as --technology wifi\n"
+            "                    --decode does on the channel of --frequency\n"
             "  --wifi-names      with either, print the names and addresses\n"
             "  --gsm-features    SCH decoder refinements to enable: any of\n"
             "                    filter,finecfo,trellis, or none (default all)\n"
@@ -541,7 +542,15 @@ int parse_options(int argc, char **argv, struct options *options) {
                 !nr_band_for_number(options->nr_scan_band))
                 return -1;
         } else if (strcmp(option, "--wifi-scan") == 0) {
-            options->wifi_scan = 1;
+            if (options->wifi_scan || i + 1 >= argc)
+                return -1;
+            i++;
+            if (!strcmp(argv[i], "2.4"))
+                options->wifi_scan = WIFI_BAND_24;
+            else if (!strcmp(argv[i], "5"))
+                options->wifi_scan = WIFI_BAND_5;
+            else
+                return -1;
         } else if (strcmp(option, "--wifi-names") == 0) {
             options->wifi_names = 1;
         } else if (strcmp(option, "--earfcn") == 0) {

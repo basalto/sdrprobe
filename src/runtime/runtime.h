@@ -199,6 +199,7 @@ int decode_wifi_scan(struct app *app, char *error, size_t cap);
 int decode_wifi_channel(struct app *app, int channel, char *error,
                         size_t cap);
 /* The frame log, to a file. The view's notice says which. */
+int decode_wifi_band(struct app *app, int band, char *error, size_t cap);
 int decode_wifi_save(struct app *app, char *error, size_t cap);
 int decode_gsm_scan(struct app *app, char *error, size_t cap);
 int decode_gsm_back(struct app *app, char *error, size_t cap);
@@ -306,6 +307,10 @@ int wifi_listening(const struct app *app);
 const char *wifi_refusal(const struct app *app, char *out, size_t cap);
 /* The channels there are to pick from, into `out` unless it is NULL. */
 int wifi_view_channels(const struct app *app, int *out);
+/* The same of one band. The scan walks the band of the channel listened to,
+   and wifi_listen_to_band() goes to the last one chosen in the other. */
+int wifi_band_channels(const struct app *app, enum wifi_band band, int *out);
+int wifi_listen_to_band(struct app *app, enum wifi_band band);
 /* The walk along them all. wifi_scan_step() is for a script: a view's is in
    update_wifi(), which also goes back after it. */
 int wifi_scan_begin(struct app *app);

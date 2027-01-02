@@ -39,6 +39,7 @@ struct wifi_stream {
     size_t at;               /* the chunk looked at next */
     size_t code_at;          /* and the code */
     size_t need;             /* samples wanted before looking at it again */
+    int no_b;                /* 802.11b is not looked for */
     int joined;              /* there are samples to follow on from */
 
     /* How the channel is used. Two stretches, as a frame can run on. */
@@ -63,6 +64,10 @@ struct wifi_stream *wifi_stream_make(void) {
 
 void wifi_stream_free(struct wifi_stream *s) {
     free(s);
+}
+
+void wifi_stream_look_for_b(struct wifi_stream *s, int on) {
+    s->no_b = !on;
 }
 
 void wifi_stream_reset(struct wifi_stream *s) {
@@ -346,8 +351,14 @@ void wifi_stream_feed(struct wifi_stream *s, const float *i, const float *q,
         if (whole > s->code_count) {
             size_t from = s->code_count * WIFI_CODE_PAIRS;
 
-            wifi_dsss_codes(s->i + from, s->q + from, whole - s->code_count,
-                            s->codes + s->code_count);
+            /* Codes of nothing open nothing, and are passed over. */
+            if (s->no_b)
+                memset(s->codes + s->code_count, 0,
+                       (whole - s->code_count) * sizeof(*s->codes));
+            else
+                wifi_dsss_codes(s->i + from, s->q + from,
+                                whole - s->code_count,
+                                s->codes + s->code_count);
             s->code_count = whole;
         }
         fill_cells(s);

@@ -133,6 +133,7 @@ enum viewer_action {
     /* `wifi channel <n>` listens to another, and `wifi save` writes the frame
        log to a file. */
     VIEWER_ACTION_WIFI_CHANNEL,
+    VIEWER_ACTION_WIFI_BAND,         /* 2 or 5: `enum wifi_band` */
     VIEWER_ACTION_WIFI_SAVE,
     VIEWER_ACTION_GSM_RECORD,
     VIEWER_ACTION_LTE_RECORD,

@@ -217,12 +217,14 @@ static void test_conflicting_flags(void) {
     rejects("headless --nr-scan 78 --file x.bin --frequency 3564M"
             " --sample-rate 1920000");
     /* And so is a walk along the WiFi channels, which a capture has one of. */
-    rejects("--wifi-scan");
-    rejects("headless --wifi-scan --file x.bin");
-    rejects("headless --wifi-scan --frequency 2437M");
-    rejects("headless --wifi-scan --sample-rate 20M");
-    rejects("headless --wifi-scan --technology wifi");
-    rejects("headless --wifi-scan --nr-scan 78");
+    rejects("--wifi-scan 5");
+    rejects("headless --wifi-scan");
+    rejects("headless --wifi-scan 6");
+    rejects("headless --wifi-scan 2.4 --file x.bin");
+    rejects("headless --wifi-scan 2.4 --frequency 2437M");
+    rejects("headless --wifi-scan 2.4 --sample-rate 20M");
+    rejects("headless --wifi-scan 2.4 --technology wifi");
+    rejects("headless --wifi-scan 2.4 --nr-scan 78");
     /* Names are only for a run that has some. */
     rejects("headless --wifi-names");
     rejects("headless --wifi-names --decode --technology adsb");
@@ -278,8 +280,8 @@ static void test_conflicting_flags(void) {
     accepts("headless --lte-scan 20");
     accepts("headless --nr-scan 78");
     accepts("headless --nr-scan 28");
-    accepts("headless --wifi-scan");
-    accepts("headless --wifi-scan --wifi-names");
+    accepts("headless --wifi-scan 5");
+    accepts("headless --wifi-scan 2.4 --wifi-names");
     accepts("headless --technology wifi --decode --frequency 2437M"
             " --wifi-names");
     accepts("headless --lte-scan 3");        /* the receiver says, later */
@@ -307,7 +309,7 @@ static void test_one_run_to_a_command_line(void) {
         { "--lte-chain", "--lte-chain --lte-chain-band 20", RUN_LTE_CHAIN },
         { "--lte-scan", "--lte-scan 20", RUN_LTE_SCAN },
         { "--nr-scan", "--nr-scan 78", RUN_NR_SCAN },
-        { "--wifi-scan", "--wifi-scan", RUN_WIFI_SCAN },
+        { "--wifi-scan", "--wifi-scan 5", RUN_WIFI_SCAN },
     };
     const size_t count = sizeof(runs) / sizeof(runs[0]);
     struct options options;

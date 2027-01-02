@@ -75,6 +75,8 @@ static int handle_action(struct app *app, const struct viewer_command *cmd,
                             error, cap);
     case VIEWER_ACTION_WIFI_CHANNEL:
         return decode_wifi_channel(app, cmd->value, error, cap);
+    case VIEWER_ACTION_WIFI_BAND:
+        return decode_wifi_band(app, cmd->value, error, cap);
     case VIEWER_ACTION_WIFI_SAVE:
         return decode_wifi_save(app, error, cap);
     case VIEWER_ACTION_GSM_RECORD:

@@ -27,8 +27,10 @@ struct wifi_view_context {
     const char *problem;     /* why it is not listening, or empty */
     const char *notice;      /* what came of a save, or empty */
     const struct wifi_scan_session *scan;
-    int channel_count;
+    int channel_count;       /* of the band */
     int channels[WIFI_CHANNELS_MAX];
+    enum wifi_band band, bands[2];
+    int band_count;
     double now;
 };
 
@@ -90,6 +92,8 @@ struct wifi_view_model {
     int channel;
     int channel_count;
     int channels[WIFI_CHANNELS_MAX];
+    enum wifi_band band, bands[2];      /* the one it is in, of those there are */
+    int band_count;
     /* One sentence, and whether it is bad news. */
     char note[240];
     int warning;

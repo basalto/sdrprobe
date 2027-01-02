@@ -329,21 +329,39 @@ int decode_wifi_scan(struct app *app, char *error, size_t cap) {
     return wifi_scan_begin(app) < 0 ? wifi_refused(app, error, cap) : 0;
 }
 
+static int wifi_cannot_move(struct app *app, char *error, size_t cap) {
+    if (!view_has_receiver(app, DECODE_WIFI, "WiFi", error, cap))
+        return 1;
+    if (!wifi_scan_running(app))
+        return 0;
+    snprintf(error, cap, "a scan is running; stop it first");
+    return 1;
+}
+
+int decode_wifi_band(struct app *app, int band, char *error, size_t cap) {
+    if (wifi_cannot_move(app, error, cap))
+        return -1;
+    if (band != WIFI_BAND_24 && band != WIFI_BAND_5) {
+        snprintf(error, cap, "WiFi is at 2.4 or 5 GHz");
+        return -1;
+    }
+    return wifi_listen_to_band(app, band) < 0 ? wifi_refused(app, error, cap)
+                                              : 0;
+}
+
 int decode_wifi_channel(struct app *app, int channel, char *error,
                         size_t cap) {
     int channels[WIFI_CHANNELS_MAX], count, n;
 
-    if (!view_has_receiver(app, DECODE_WIFI, "WiFi", error, cap))
+    if (wifi_cannot_move(app, error, cap))
         return -1;
-    if (wifi_scan_running(app)) {
-        snprintf(error, cap, "a scan is running; stop it first");
-        return -1;
-    }
     count = wifi_view_channels(app, channels);
     for (n = 0; n < count && channels[n] != channel; n++)
         ;
     if (n == count) {
-        snprintf(error, cap, "this receiver does not reach WiFi channel %d",
+        snprintf(error, cap, wifi_channel_known(channel)
+                     ? "this receiver does not reach WiFi channel %d"
+                     : "WiFi channel %d is not one this program goes to",
                  channel);
         return -1;
     }

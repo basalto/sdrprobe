@@ -118,6 +118,8 @@ static void build(void) {
     }
 }
 
+static int no_b;
+
 static struct wifi_funnel feed(struct log *log, size_t block, uint64_t first,
                                size_t gap_at) {
     struct wifi_stream *s = wifi_stream_make();
@@ -126,6 +128,8 @@ static struct wifi_funnel feed(struct log *log, size_t block, uint64_t first,
     size_t at, take;
 
     memset(log, 0, sizeof(*log));
+    if (no_b)
+        wifi_stream_look_for_b(s, 0);
     for (at = 0; at < PAIRS; at += take) {
         take = PAIRS - at < block ? PAIRS - at : block;
         if (gap_at && at >= gap_at && at < gap_at + block) {
@@ -211,11 +215,28 @@ static void test_a_gap(void) {
     check_int("and all the others are", log.count, 7);
 }
 
+/* 5 GHz has no 802.11b, and looking costs. */
+static void test_without_b(void) {
+    struct log log, cut;
+    int k;
+
+    no_b = 1;
+    feed(&log, SIZE_MAX / 2, 0, 0);
+    feed(&cut, 20000, 0, 0);
+    no_b = 0;
+    check_int("the four that are not 802.11b", log.count, 4);
+    for (k = 0; k < log.count; k++)
+        check_true("are of the other formats",
+                   log.entries[k].format != WIFI_FORMAT_B);
+    check_int("however it was cut", cut.count, 4);
+}
+
 int main(void) {
     build();
     test_what_is_there();
     test_any_size_of_block();
     test_a_gap();
+    test_without_b();
     free(si);
     free(sq);
     return check_report("WiFi frames out of a stream cut anywhere");

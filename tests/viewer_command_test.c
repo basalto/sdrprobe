@@ -717,6 +717,8 @@ static void test_a_view_has_its_own_controls(void) {
     check_int("goes to one", cmd.action, VIEWER_ACTION_WIFI_CHANNEL);
     check_int("by number", cmd.value, 11);
     check_int("which one is needed", parse("wifi channel", &cmd, error), -1);
+    check_int("wifi band", parse("wifi band 5", &cmd, error), 0);
+    check_int("goes to one", cmd.action, VIEWER_ACTION_WIFI_BAND);
     check_int("wifi save", parse("wifi save", &cmd, error), 0);
     check_int("writes the log", cmd.action, VIEWER_ACTION_WIFI_SAVE);
     check_int("and takes no name", parse("wifi save /tmp/x", &cmd, error), -1);
@@ -813,6 +815,7 @@ static void test_which_commands_take_the_receiver(void) {
         { "calibrate stop", 1 },   { "scan lte", 1 },
         { "scan nr", 1 },
         { "scan wifi", 1 },        { "wifi channel 11", 1 },
+        { "wifi band 5", 1 },
         { "wifi save", 0 },        { "view wifi", 1 },
         { "nr cell 0", 1 },
         { "nr at 783750000", 1 },

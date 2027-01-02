@@ -990,7 +990,8 @@ With it 15 MHz out, 13 of 73 blocks read alone where 57 do.
 And WiFi, which needs 20 MS/s, so the B210:
 
 ```sh
-./sdrprobe headless --wifi-scan                       # channels 1 to 13, ~10 s
+./sdrprobe headless --wifi-scan 2.4                   # channels 1 to 13, ~10 s
+./sdrprobe headless --wifi-scan 5                     # 36 to 140, 19 of them, ~19 s
 ./sdrprobe headless --technology wifi --decode --frequency 2437M --duration 20
 ./sdrprobe headless --technology wifi --decode --once --file testfiles/wifi_ch11.bin \
     --frequency 2462M
@@ -1000,6 +1001,10 @@ One `network` line for each access point, then counts of devices, frames and
 how the channel was used. **No name and no address unless `--wifi-names` asks**
 (ADR-0033): with it they are other people's, so never commit or paste that, nor
 a picture of the WiFi tab over a live channel. They are never in the debug log.
+
+**The band is the one of the channel listened to**, and Scan walks that band
+alone. At 5 GHz 802.11b is not looked for, and most data is wider than the
+20 MHz heard, so more of it is logged as header not read.
 
 `src/tech/wifi_stream.c` finds frames in the samples, `wifi_ofdm.c` and
 `wifi_dsss.c` read them, and `wifi_frame.c` says what they hold. A frame is

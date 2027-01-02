@@ -144,7 +144,10 @@ static void as_nr_scan(void) {
     app.options.nr_scan_band = 78;
 }
 
-static void as_wifi_scan(void) { app.options.run = RUN_WIFI_SCAN; }
+static void as_wifi_scan(void) {
+    app.options.run = RUN_WIFI_SCAN;
+    app.options.wifi_scan = WIFI_BAND_24;
+}
 
 static void as_wifi(void) {
     app.options.run = RUN_WIFI;
@@ -214,7 +217,7 @@ static void test_a_receiver_that_fails(void) {
     } runs[] = {
         { "--lte-scan", as_lte_scan, "lte-scan band 20 channels" },
         { "--nr-scan", as_nr_scan, "Scanning 5G band 78" },
-        { "--wifi-scan", as_wifi_scan, "wifi-scan channels" },
+        { "--wifi-scan", as_wifi_scan, "wifi-scan band 2.4 channels" },
         { "--technology wifi", as_wifi, "wifi channel 6" },
         { "--lte-chain", as_lte_chain, "held 0 reason no-samples" },
         { "--lte-chain-band", as_lte_chain_band, "reason no-samples" },
@@ -248,7 +251,7 @@ static void test_a_receiver_that_will_not_tune(void) {
         const char *report;
     } runs[] = {
         { "--lte-scan", as_lte_scan, 2, "lte-scan band 20 channels" },
-        { "--wifi-scan", as_wifi_scan, 2, "wifi-scan channels 1 of 13" },
+        { "--wifi-scan", as_wifi_scan, 2, "wifi-scan band 2.4 channels 1 of 13" },
         { "--technology wifi", as_wifi, 1, "Could not tune channel 6" },
         { "--lte-chain", as_lte_chain, 1, "reason no-tune" },
         { "--lte-chain-band", as_lte_chain_band, 2, "reason no-tune" },

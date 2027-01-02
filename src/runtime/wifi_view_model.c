@@ -209,6 +209,9 @@ void wifi_view_model_build(const struct wifi_session *s,
     out->channel = out->scanning ? c->on : c->channel;
     out->channel_count = c->channel_count;
     memcpy(out->channels, c->channels, sizeof(out->channels));
+    out->band = c->band;
+    out->band_count = c->band_count;
+    memcpy(out->bands, c->bands, sizeof(out->bands));
     snprintf(out->notice, sizeof(out->notice), "%s", c->notice);
     if (s) {
         wifi_session_totals(s, &t);

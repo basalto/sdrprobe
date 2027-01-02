@@ -347,7 +347,7 @@ static void test_the_look(void) {
 }
 
 static void test_channels(void) {
-    int n;
+    int n, five;
 
     check_close("channel 1", wifi_channel_hz(1), 2412e6, 0.5);
     check_close("channel 13", wifi_channel_hz(13), 2472e6, 0.5);
@@ -356,6 +356,19 @@ static void test_channels(void) {
         check_int("there and back",
                   wifi_channel_of(wifi_channel_hz(wifi_channel_at(n))),
                   wifi_channel_at(n));
+    check_close("channel 36", wifi_channel_hz(36), 5180e6, 0.5);
+    check_close("channel 48", wifi_channel_hz(48), 5240e6, 0.5);
+    check_close("channel 64", wifi_channel_hz(64), 5320e6, 0.5);
+    check_close("none between the two parts", wifi_channel_hz(68), 0, 0.5);
+    check_close("channel 100", wifi_channel_hz(100), 5500e6, 0.5);
+    check_close("channel 140", wifi_channel_hz(140), 5700e6, 0.5);
+    check_close("no channel 144", wifi_channel_hz(144), 0, 0.5);
+    check_close("nor one between two", wifi_channel_hz(38), 0, 0.5);
+    for (n = 0, five = 0; n < wifi_channel_count(); n++)
+        five += wifi_channel_band(wifi_channel_at(n)) == WIFI_BAND_5;
+    check_int("nineteen of them", five, 19);
+    check_int("and thirteen", wifi_channel_count() - five, 13);
+    check_int("the gap between the bands", wifi_channel_of(5000e6), 0);
     check_int("between two", wifi_channel_of(2414.5e6), 0);
 }
 
