@@ -41,7 +41,9 @@ void update_gps(struct app *app, double now) {
         look.crystal_ppm = (float)
             cal->pulse_crystal_ppm[(cal->pulse_count - 1) % PULSE_DRIFT_RECENT];
     }
-    if (gps_clock_offset(c, &offset) == 0) {
+    /* Just opened, the last pulse is from before the board listened to the GPS,
+       and is anywhere in the second. One that has moved since is the GPS's. */
+    if (look.pulse && gps_clock_offset(c, &offset) == 0) {
         look.clock = 1;
         look.clock_seconds = (float)offset;
     }

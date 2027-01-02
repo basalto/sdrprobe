@@ -259,6 +259,23 @@ static void test_a_fix(void) {
               "Calibration tab, would correct it.");
 }
 
+/* Just opened, the board's last pulse is from before it listened to the GPS:
+   read on air as 7 to 212 ms out, and right from the next pulse on. */
+static void test_the_first_look_has_no_pulse_yet(void) {
+    begin();
+    gps()->pulse_at -= 211000000;
+    look(1);
+    build();
+    check_int("one look does not say what the clock is",
+              view.points[0].have_clock, 0);
+    gps()->pulse_at += 211000000;
+    look(1);
+    build();
+    check_str("the next pulse does", row_of("This computer")->text,
+              "0.6 ms ahead of GPS");
+    check_int("and only its own look is drawn", view.points[0].have_clock, 0);
+}
+
 static void test_no_fix(void) {
     begin();
     gps()->gps_fix = 0;
@@ -396,6 +413,7 @@ int main(void) {
     test_numbers_that_are_not();
     test_the_computers_clock();
     test_a_fix();
+    test_the_first_look_has_no_pulse_yet();
     test_no_fix();
     test_a_fix_lost_and_regained();
     test_a_whole_day();

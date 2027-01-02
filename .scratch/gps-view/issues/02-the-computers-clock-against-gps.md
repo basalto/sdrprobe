@@ -1,6 +1,6 @@
 # 02 - The computer's clock against GPS
 
-Status: needs-info
+Status: resolved
 Blocked by: 01
 
 How far this computer's clock is from GPS time. **How good it can be is not
@@ -48,3 +48,14 @@ new pulse without a fix.
 2027-01-02, after review. An age over a second cannot be told from a clock that is
 a second ahead, and `gps_clock.h` and a check say so. What the age comes to with a
 fix is still to be measured.
+
+2027-01-02, 0.99.1. **Measured with a fix**, outdoors, 4 satellites, HDOP 1.4 to 8.7.
+
+- While streaming, 85 looks over 7 minutes: median +0.03 ms, from -0.11 to +0.16.
+- Without streaming, 239 looks over 4 minutes: +0.08 to +0.43 ms, none refused. NTP's
+  last offset was +0.52 ms with 2 ms of jitter.
+- A sentence was 0.05 to 0.56 s old when read, so never near the second that
+  cannot be told. The 10 to 900 ms bounds stay.
+- **The first look after opening was wrong**, by 7 to 212 ms in four of five
+  openings and refused in the fifth: the board's last pulse is then from before it listened to the
+  GPS. The reading now waits for a pulse that has moved, and a check holds it.

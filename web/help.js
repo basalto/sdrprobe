@@ -428,7 +428,8 @@ const HELP = {
         + 'against the GPS\'s pulse over the last minute. The correction in '
         + 'force should be the same number.'],
       ['This computer', 'how far this computer\'s clock is from GPS time. It '
-        + 'should be good to about a millisecond, which has not been measured.'],
+        + 'repeats to about 0.2 ms, and agreed with network time to within a '
+        + 'millisecond.'],
       ['Show position', 'where the receiver is. Only this page is sent it, and '
         + 'only until you hide it, leave the tab or load the page again. A '
         + 'picture of the page with it shown says where you are.',
